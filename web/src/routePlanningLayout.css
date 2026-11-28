@@ -10,6 +10,8 @@
 .planning-pane .section-heading-row h2 { font-size:15px; }
 .planning-pane .form-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px 10px; }
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-column:auto; }
+.planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-template-columns:minmax(0,1fr); }
+.planning-pane .flight-date-field input[type=date] { box-sizing:border-box; max-width:100%; }
 .planning-pane .endpoint-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
 .planning-pane .endpoint-row > small { grid-column:1/-1; }
 .planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { min-height:34px; padding:5px 8px; font-size:13px; width:100%; min-width:0; }
