@@ -2,7 +2,7 @@ import type { SeaInterval } from "./sea";
 import { wgs84Inverse } from "./vorRadial";
 import type { NavLogDisplayRow, NavSection, SectionResult, RouteNode } from "./types";
 
-// RCA/EOC split calculation rows, not SEA intervals. Put each SEA at its
+// RCA/EOC can also be SEA endpoints. Put each SEA at its
 // interval endpoint; section identity and coordinates also disambiguate names.
 export function seaIntervalsByRow(rows: NavLogDisplayRow[], intervals: SeaInterval[]): Map<number, SeaInterval> {
   const result = new Map<number, SeaInterval>();
@@ -27,7 +27,9 @@ export function seaOnlyRowsByParent(rows: NavLogDisplayRow[], intervals: SeaInte
   for (const row of rows) {
     if (row.row_type !== "PHYSICAL_LEG_SUMMARY") continue;
     const sectionIntervals = intervals.filter(interval => interval.section_id === row.section_id);
-    if (sectionIntervals.length > 1
+    const matchesSummary = sectionIntervals.length === 1
+      && seaIntervalsByRow([row], sectionIntervals).has(row.sequence);
+    if (sectionIntervals.length > 0 && !matchesSummary
       && !rows.some(child => child.section_id === row.section_id && child.row_type === "CALCULATION_ZONE")) {
       result.set(row.sequence, sectionIntervals);
     }

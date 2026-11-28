@@ -216,7 +216,13 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert calculated["verticalProfile"] is not None
     assert len(calculated["project"]["route_nodes"]) == 3
     assert len(calculated["project"]["sections"]) == 2
-    assert len(calculated["sea"]["intervals"]) == 2
+    sea_intervals = calculated["sea"]["intervals"]
+    assert [(item["from_name"], item["to_name"]) for item in sea_intervals] == [("RCA", "EOC")]
+    cruise = calculated["outcome"]["sections"][1]
+    assert sea_intervals[0]["coordinates"] == [
+        [cruise["from_longitude_deg"], cruise["from_latitude_deg"]],
+        [cruise["to_longitude_deg"], cruise["to_latitude_deg"]],
+    ]
     assert [row["row_type"] for row in calculated["outcome"]["display_rows"]].count(
         "PHYSICAL_LEG_SUMMARY",
     ) == 2
@@ -224,6 +230,7 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert restored["project"] == calculated["project"]
     assert restored["outcome"] == calculated["outcome"]
     assert restored["verticalProfile"] == calculated["verticalProfile"]
+    assert restored["sea"] == calculated["sea"]
     assert restored["readiness"]["calculationIsCurrent"]
     recalculated = json.loads(local.dispatch("calculate"))
     assert recalculated["outcome"]["summary"] == calculated["outcome"]["summary"]

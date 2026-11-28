@@ -51,7 +51,7 @@ from autonavlog.application.rjfm_inbound_service import build_rjfm_inbound_guida
 from autonavlog.application.sea import SeaUpdate, apply_sea, prune_sea, sea_plan
 from autonavlog.application.vertical_profile import project_vertical_profile
 from autonavlog.domain.airport_vor import AIRPORT_VORS
-from autonavlog.domain.calculation import CalculationOutcome, Issue
+from autonavlog.domain.calculation import CalculationOutcome, Issue, SectionResult
 from autonavlog.domain.enums import (
     AdoptedSource,
     FlightPhase,
@@ -826,22 +826,31 @@ class AutoNavLogWebApplication:
         with self.owner_operation(session.owner_id), session.lock:
             if session.project is None:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
+            cruise = self._sea_cruise_results(session)
             working = session.project.model_copy(deep=True)
             try:
-                apply_sea(working, request)
+                apply_sea(working, request, cruise_results=cruise)
             except ValueError as error:
                 raise WebApplicationError(
                     "SEA_INPUT_INVALID",
                     "地形データを保存できませんでした。現在の経路を確認し、「地形を再取得」を押してください。"
                 ) from error
-            self._persist_draft(session, working)
+            self._persist_draft(session, working, sea_cruise_results=cruise)
             session.project = working
             return self.present(session)
+
+    @staticmethod
+    def _sea_cruise_results(session: WebSession) -> list[SectionResult] | None:
+        if (session.readiness is not None and session.readiness.calculation_is_current
+                and session.outcome is not None):
+            return session.outcome.sections
+        return None  # Pre-calculate reusable terrain regions; do not display an SEA value.
 
     def sea_plan(self, session: WebSession) -> dict[str, Any]:
         with self.owner_operation(session.owner_id), session.lock:
             return ({"geometry_key": "", "intervals": []} if session.project is None
-                    else sea_plan(session.project, regions=True))
+                    else sea_plan(session.project, regions=True,
+                                  cruise_results=self._sea_cruise_results(session)))
 
     def replace_check_points(
         self,
@@ -1481,7 +1490,8 @@ class AutoNavLogWebApplication:
                 project_to_save.name = self._normalize_project_name(request.name)
                 if project_to_save.name != session.project.name:
                     project_to_save.metadata["project_name_auto"] = False
-            self._persist_draft(session, project_to_save)
+            self._persist_draft(session, project_to_save,
+                                sea_cruise_results=self._sea_cruise_results(session))
             try:
                 saved = self.project_service.save(project_to_save)
             except RevisionConflictError as error:
@@ -1551,8 +1561,9 @@ class AutoNavLogWebApplication:
         project: Project,
         *,
         set_last_opened: bool = False,
+        sea_cruise_results: list[SectionResult] | None = None,
     ) -> None:
-        prune_sea(project)
+        prune_sea(project, cruise_results=sea_cruise_results)
         refresh_automatic_name(
             project,
             {summary.name for summary in self._owned_project_summaries(session)
@@ -1590,7 +1601,12 @@ class AutoNavLogWebApplication:
         materialized: MaterializedReadiness,
         destination_wind: DestinationWindForecast | None,
     ) -> None:
-        self._persist_draft(session, materialized.project)
+        self._persist_draft(
+            session, materialized.project,
+            sea_cruise_results=(materialized.outcome.sections
+                                if materialized.evaluation.calculation_is_current
+                                and materialized.outcome is not None else None),
+        )
         has_effective_blocker = any(
             item.effective_severity == IssueSeverity.BLOCKER
             for item in materialized.evaluation.effective_issues
@@ -1885,7 +1901,8 @@ class AutoNavLogWebApplication:
                 == [(node.id, node.name) for node in last.project.ordered_nodes()]
             )
         return {
-            "sea": None if session.project is None else sea_plan(session.project),
+            "sea": (None if session.project is None else
+                    sea_plan(session.project, cruise_results=self._sea_cruise_results(session))),
             "verticalProfile": vertical_profile,
             "verticalProfileStale": vertical_profile_stale,
             "roundingMode": session.rounding_mode,
