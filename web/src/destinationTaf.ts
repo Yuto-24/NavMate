@@ -1,5 +1,5 @@
 // Network acquisition only. Python retains the shared ETA/prevailing-wind semantics.
-export interface TafAcquisition { records: Record<string, unknown>[]; reason_code: string | null }
+export interface TafAcquisition { records: Record<string, unknown>[]; reason_code: string | null; expiresAt?: number }
 const MAX_BYTES = 64 * 1024;
 
 export async function fetchDestinationTaf(
@@ -19,7 +19,8 @@ export async function fetchDestinationTaf(
       return unavailable("TAF_PROXY_NOT_CONFIGURED");
     }
     url.searchParams.set("icao", icao);
-    const response = await fetcher(url, { credentials: "omit", redirect: "error", signal: controller.signal });
+    const started = Date.now();
+    const response = await fetcher(url, { cache: "no-store", credentials: "omit", redirect: "error", signal: controller.signal });
     if (!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") ?? "") ||
         Number(response.headers.get("Content-Length")) > MAX_BYTES || !response.body) {
       await response.body?.cancel();
@@ -43,7 +44,10 @@ export async function fetchDestinationTaf(
     const records: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!Array.isArray(records) || records.some(record => !record || typeof record !== "object" ||
         Array.isArray(record) || record.icaoId !== icao)) return unavailable("TAF_FETCH_FAILED");
-    return { records, reason_code: null };
+    const maxAge = response.headers.get("Cache-Control")?.match(/(?:^|,)\s*max-age=(\d+)/i);
+    return { records, reason_code: null, ...(maxAge && {
+      expiresAt: started + Math.min(Number(maxAge[1]), 3600) * 1000,
+    }) };
   } catch { return unavailable(controller.signal.aborted ? "TAF_FETCH_TIMEOUT" : "TAF_FETCH_FAILED"); }
   finally { clearTimeout(timer); }
 }

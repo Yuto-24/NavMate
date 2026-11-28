@@ -1,3 +1,4 @@
+import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { ForecastBackupTransport, permitsForecastBackup, type BackupInput, type BackupTransport } from "./forecastBackup";
 import { backupMessages } from "./forecastBackupMessages";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
@@ -19,6 +20,35 @@ export class LocalApplication implements AutoNavLogApplication {
   readonly checkpointLoads = true;
   sync?: import("./accountSync").AccountSyncControl;
   private active = true;
+  private tafCache = new Map<string, TafAcquisition>();
+  private tafGeneration = 0;
+  private pendingTaf = new WeakMap<WebState, number>();
+
+  private applyTaf(state: WebState, acquisition: TafAcquisition) {
+    return this.request<WebState | null>("applyDestinationTaf", {
+      project_id: state.project!.id, icao: state.destinationWind!.airport_icao,
+      eta: state.destinationWind!.valid_time_utc, acquisition,
+    });
+  }
+
+  async finishDestinationTaf(state: WebState, isCurrent: () => boolean) {
+    const generation = this.pendingTaf.get(state);
+    if (generation === undefined) return null;
+    this.pendingTaf.delete(state);
+    const current = () => this.active && generation === this.tafGeneration && isCurrent();
+    if (!current()) return null;
+    const airport = state.destinationWind!.airport_icao;
+    const acquisition = await fetchDestinationTaf(import.meta.env.VITE_TAF_PROXY_URL, airport);
+    if (!current()) return null;
+    if (acquisition.expiresAt && acquisition.expiresAt > Date.now()) this.tafCache.set(airport, acquisition);
+    return this.serial(async () => {
+      if (!current()) return null;
+      const updated = await this.applyTaf(state, acquisition);
+      if (!updated || !current()) return null;
+      const saved = await this.persist(updated);
+      return current() ? saved : null;
+    });
+  }
   private generation = 0;
   private pendingBackup?: AbortController;
   private client: Pick<LocalClient, "request" | "dispose"> | undefined;
@@ -40,7 +70,8 @@ export class LocalApplication implements AutoNavLogApplication {
     this.client?.dispose();
     this.client = undefined;
   }
-  private invalidatePending() {
+  private invalidatePending(keepTaf = false) {
+    if (!keepTaf) this.tafGeneration++;
     this.generation++;
     this.pendingBackup?.abort();
     this.pendingBackup = undefined;
@@ -146,6 +177,7 @@ export class LocalApplication implements AutoNavLogApplication {
     // Other edits invalidate immediately, before waiting for network work.
     if (operation !== "updateSea") this.invalidatePending();
     const generation = this.generation;
+    const tafGeneration = this.tafGeneration;
     return this.serial(async () => {
       this.assertResolved();
       let state: WebState;
@@ -204,7 +236,20 @@ export class LocalApplication implements AutoNavLogApplication {
       }
       if (operation === "importRoute") return this.present(state);
       progress?.({ percent: 90, message: "計算結果を反映しています。" });
-      try { return await this.persist(state); }
+      try {
+        const wind = state.destinationWind;
+        const acquire = (operation === "calculate" || operation === "updateAndRecalculate")
+          && state.project?.weather_mode === "FORECAST" && wind?.valid_time_utc
+          && state.readiness.calculationIsCurrent && wind.availability !== "AVAILABLE";
+        const cached = acquire && this.tafCache.get(wind.airport_icao);
+        if (cached && (cached.expiresAt ?? 0) > Date.now()) {
+          state = await this.applyTaf(state, cached) ?? state;
+          return await this.persist(state);
+        }
+        const saved = await this.persist(state);
+        if (acquire && import.meta.env.VITE_TAF_PROXY_URL) this.pendingTaf.set(saved, tafGeneration);
+        return saved;
+      }
       catch (error) {
         if ((operation === "confirmRoute" || operation === "calculate" || operation === "updateSea") && error instanceof ApplicationError) {
           // Python has committed the result; retain it for recovery/save retry.
@@ -258,7 +303,7 @@ export class LocalApplication implements AutoNavLogApplication {
     });
   }
   saveProject(name: string) {
-    this.invalidatePending();
+    this.invalidatePending(true);
     return this.serial(async () => { this.assertResolved(); return this.persist(await this.request<WebState>("state"), name); });
   }
   loadProject(projectId: string, options: LoadProjectOptions = {}) {

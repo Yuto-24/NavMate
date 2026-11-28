@@ -555,7 +555,7 @@ function DestinationWindSummary({
 }: {
   forecast: DestinationWindForecast | null;
 }) {
-  if (forecast === null) return null;
+  if (forecast === null || forecast.reason_code === "TAF_PENDING") return null;
   const available =
     forecast.availability === "AVAILABLE" && forecast.wind_speed_kt !== null;
   const wind =

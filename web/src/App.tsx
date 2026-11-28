@@ -389,6 +389,23 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }
       return next;
     });
+    const tafGeneration = calculationInputGenerationRef.current;
+    const tafEpoch = lifecycle.current;
+    const tafCurrent = () => options.syncCalculationInputs === true && lifecycle.current === tafEpoch
+      && projectIdRef.current === nextProjectId
+      && calculationInputGenerationRef.current === tafGeneration;
+    void application.finishDestinationTaf?.(next, tafCurrent).then(updated => {
+      if (updated && tafCurrent()) setState(current => current && tafCurrent() ? {
+        ...current, destinationWind: updated.destinationWind, outcome: updated.outcome,
+        workingRecovery: updated.workingRecovery,
+      } : current);
+    }).catch(reason => {
+      if (tafCurrent() && reason instanceof Error) {
+        recordOperationError("taf-save", reason.message);
+        setError(reason.message);
+      }
+    });
+
     setForm((current) => {
       let updated = current;
       if (!current.departureAirportId && next.airports.length) {

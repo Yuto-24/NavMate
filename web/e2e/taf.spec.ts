@@ -35,19 +35,27 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
     ) });
   });
   let mode = "available";
+  let release!: () => void;
+  const firstResponse = new Promise<void>(resolve => { release = resolve; });
+  let releaseStale!: () => void;
+  const staleResponse = new Promise<void>(resolve => { releaseStale = resolve; });
   let count = 0;
   const apiRequests: string[] = [];
   context.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url()); });
   await context.route("**/api/**", route => route.abort());
   await context.route("**/taf?icao=*", async route => {
     count++;
+    if (count === 1) await firstResponse;
+    if (mode === "stale") await staleResponse;
     const icao = new URL(route.request().url()).searchParams.get("icao");
     expect(icao).toBe("RJFS");
     if (mode === "outage") return route.abort();
     if (mode === "timeout") { await new Promise(resolve => setTimeout(resolve, 7500)); return route.abort().catch(() => undefined); }
     if (mode === "quota") return route.fulfill({ status: 503, contentType: "text/html", body: "Cloudflare 1027" });
     const from = Date.parse("2026-09-12T00:00:00Z") / 1000;
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify([{
+    await route.fulfill({ contentType: "application/json",
+      headers: mode === "cacheable" ? { "Cache-Control": "public, max-age=3600" } : {},
+      body: JSON.stringify([{
       icaoId: icao, mostRecent: 1, validTimeFrom: from, validTimeTo: from + 86400,
       rawTAF: "TAF RJFS test fixture", fcsts: [{ timeFrom: from, timeTo: from + 86400, wdir: 240, wspd: 18 }],
     }]) });
@@ -64,6 +72,9 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
     await input.fill(altitude); await input.blur();
   }
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect.poll(async () => Boolean((await records(page))[0]?.lastCalculation?.outcome)).toBe(true);
+  release();
   await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
   await expect(page.getByRole("region", { name: "目的地空港の風予報" })).not.toContainText("到着区間の計算はCALMです。");
   const initial = await working(page);
@@ -107,5 +118,27 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   expect(count).toBe(6);
   expect((await records(page))[0].id).toBe(saved.id);
   expect((await working(page)).outcome).not.toBeNull();
+  mode = "stale";
+  await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
+  await expect.poll(() => count).toBe(7);
+  const etd = page.getByLabel("ETD JST", { exact: true });
+  await etd.fill("12:10");
+  await etd.blur();
+  await expect.poll(async () => (await records(page))[0].draft.planned_departure_time_jst).toContain("12:10");
+  const edited = (await records(page))[0];
+  const delivered = page.waitForResponse(response => response.url().includes("/taf?icao="));
+  releaseStale();
+  await (await delivered).finished();
+  expect((await records(page))[0]).toEqual(edited);
+  expect((await working(page)).destination_wind?.availability).not.toBe("AVAILABLE");
+  mode = "cacheable";
+  await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
+  await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
+  const cachedToken = (await records(page))[0].token;
+  mode = "outage";
+  await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
+  await expect.poll(async () => (await records(page))[0].token).not.toBe(cachedToken);
+  await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
+  expect(count).toBe(8);
   expect(apiRequests).toEqual([]);
 });
