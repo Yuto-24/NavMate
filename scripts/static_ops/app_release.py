@@ -1,6 +1,7 @@
 """Prepare a pinned app release; publish only an explicitly reviewed plan.
 
-No login, settings repair, rollback or failure-time scheduler restart is performed.
+No login or production rollback is performed. Only unattended releases may restore
+their scheduler settings before the first upload attempt.
 Provider command output is captured privately and never copied into reports.
 """
 
@@ -80,10 +81,15 @@ ROOT_ANALYTICS_INSERTIONS = (
 )
 ROOT_HTML_END = b"</body>\n</html>\n"
 SERVING_BYTE_LIMIT = 8 * 1024 * 1024
+CONTROL_READ_DELAYS = (0, 1, 2, 4, 8)
 
 
 class Blocked(Exception):
     """Fixed messages only; native API/command errors must not escape."""
+
+
+class TransientObservation(Blocked):
+    """A read failed without establishing a mismatch or a rejected write."""
 
 
 def require(condition: object, message: str) -> None:
@@ -119,6 +125,7 @@ def command(
     input_text: str | None = None,
     timeout: int = 180,
 ) -> str:
+    gh_read = args[:2] == ["gh", "api"] and args[4:6] == ["--method", "GET"]
     try:
         result = subprocess.run(
             args,
@@ -130,11 +137,18 @@ def command(
             timeout=timeout,
             check=False,
         )
+        if (gh_read and result.returncode
+                and re.search(r"\(HTTP (?:429|5\d\d)\)", result.stderr)):
+            raise TransientObservation("GitHub read temporarily unavailable")
         require(
             result.returncode == 0, "Command failed; inspect locally without exposing credentials"
         )
         return result.stdout
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        if gh_read:
+            raise TransientObservation("GitHub read timed out") from None
+        raise Blocked("Command unavailable or timed out") from None
+    except OSError:
         raise Blocked("Command unavailable or timed out") from None
 
 
@@ -284,6 +298,11 @@ class Journal:
             "separately authorized recovery/resume. No automatic rollback or unconditional "
             "restart after failure was attempted."
         )
+        if not success and self.value.get("pause_recovery") == "RESTORED":
+            self.value["required_action"] = (
+                "Scheduler settings restored before any upload. "
+                "Investigate the failure before replaying the release."
+            )
         self.save()
         # Full journal (receipts, configuration, provider details) stays private.
         try:
@@ -332,7 +351,8 @@ class Operator:
         except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
             raise Blocked("Pinned Rules source unavailable") from None
 
-    def gh(self, endpoint: str, method: str = "GET", body: dict | None = None):
+    def gh(self, endpoint: str, method: str = "GET", body: dict | None = None,
+           *, timeout: int = 180):
         args = [
             "gh",
             "api",
@@ -348,6 +368,7 @@ class Operator:
             args,
             env={**self.env, "GH_PROMPT_DISABLED": "1"},
             input_text=json.dumps(body) if body is not None else None,
+            timeout=timeout,
         )
         return json.loads(output) if output.strip() else None
 
@@ -438,23 +459,67 @@ class Operator:
             require(len(rows) == 100, "Incomplete workflow run inventory")
             page += 1
 
+    def observe_control(self, read):
+        """Retry only transient reads; the caller still rejects mismatched state."""
+        for delay in CONTROL_READ_DELAYS:
+            if delay:
+                time.sleep(delay)
+            try:
+                return read()
+            except (TransientObservation, json.JSONDecodeError):
+                continue
+        raise Blocked("Publication control state could not be read")
+
+    def _read_control(self, endpoint: str, key: str):
+        return self.workflow() if key == "state" else self.gh(endpoint)
+
+    def _confirm_control(self, endpoint: str, key: str, expected: str, message: str) -> None:
+        # Poll only the observation; do not repeat a write with an uncertain outcome.
+        for delay in CONTROL_READ_DELAYS:
+            if delay:
+                time.sleep(delay)
+            try:
+                observed = self._read_control(endpoint, key)
+            except (TransientObservation, json.JSONDecodeError):
+                continue
+            if isinstance(observed, dict) and observed.get(key) == expected:
+                return
+        raise Blocked(message)
+
+    def confirm_variables(self, expected: dict, previous: dict, message: str) -> None:
+        # Only the complete known previous inventory can be delayed. An unrelated
+        # configuration change must still stop publication at the first observation.
+        for delay in CONTROL_READ_DELAYS:
+            if delay:
+                time.sleep(delay)
+            try:
+                observed = self.variables()
+            except (TransientObservation, json.JSONDecodeError):
+                continue
+            if observed == expected:
+                return
+            require(observed == previous, message)
+        raise Blocked(message)
+
+    def confirm_workflow(self, enabled: bool, message: str) -> None:
+        self._confirm_control("actions/workflows/" + WORKFLOW, "state",
+                              "active" if enabled else "disabled_manually", message)
+
     def set_variable(self, name: str, value: str) -> None:
         require(
             name in ("STATIC_AUTOMATION_ENABLED", "STATIC_APPROVED_SHA"),
             "Unapproved variable mutation",
         )
-        self.gh("actions/variables/" + name, "PATCH", {"name": name, "value": value})
-        require(
-            self.gh("actions/variables/" + name)["value"] == value,
-            "Repository variable update could not be confirmed",
+        endpoint = "actions/variables/" + name
+        self.gh(endpoint, "PATCH", {"name": name, "value": value})
+        self._confirm_control(
+            endpoint, "value", value, "Repository variable update could not be confirmed",
         )
 
     def set_workflow(self, enabled: bool) -> None:
-        self.gh("actions/workflows/" + WORKFLOW + ("/enable" if enabled else "/disable"), "PUT")
-        require(
-            self.workflow()["state"] == ("active" if enabled else "disabled_manually"),
-            "Workflow state change could not be confirmed",
-        )
+        endpoint = "actions/workflows/" + WORKFLOW
+        self.gh(endpoint + ("/enable" if enabled else "/disable"), "PUT")
+        self.confirm_workflow(enabled, "Workflow state change could not be confirmed")
 
     def target(self, variables: dict) -> dict:
         try:
@@ -1247,8 +1312,43 @@ def prepare(operator: Operator, sha: str, current: str, store: Path, journal: Jo
     return plan
 
 
+def restore_scheduler(operator: Operator, snapshot: dict, journal: Journal) -> None:
+    """Compensate only for this run's scheduler writes, before production upload."""
+    changes = journal.value["changes"]
+    journal.value["pause_recovery"] = "RECONCILE"
+    journal.save()
+    try:
+        require(changes["production"] == changes["approved_sha"] == "UNCHANGED",
+                "Production publication may have been attempted")
+        operator.observe_control(operator.idle)
+        before = snapshot["variables"]
+        paused = {**before, "STATIC_AUTOMATION_ENABLED": "false"}
+        variables = operator.observe_control(operator.variables)
+        require(variables in (before, paused),
+                "Publication configuration changed during pause")
+        require(operator.target(variables) == snapshot["target"],
+                "Production target changed during pause")
+        changed_workflow = changes["workflow"] != "UNCHANGED"
+        state = operator.observe_control(operator.workflow).get("state")
+        require(state == "active" or (changed_workflow and state == "disabled_manually"),
+                "Unexpected workflow state during pause recovery")
+        if changed_workflow:
+            # Restore even if an early read still shows active; disable may have been in flight.
+            operator.set_workflow(True)
+        operator.set_variable("STATIC_AUTOMATION_ENABLED", before["STATIC_AUTOMATION_ENABLED"])
+        operator.confirm_variables(before, paused, "Scheduler restoration could not be confirmed")
+        operator.confirm_workflow(True, "Scheduler restoration could not be confirmed")
+        journal.value["pause_recovery"] = "RESTORED"
+    except Exception:
+        # Do not hide the triggering failure; the journal will report reconciliation needed.
+        pass
+    finally:
+        journal.save()
+
+
 def publish(
-    operator: Operator, sha: str, current: str, store: Path, reviewed: str, journal: Journal
+    operator: Operator, sha: str, current: str, store: Path, reviewed: str, journal: Journal,
+    *, restore_before_upload: bool = False,
 ) -> None:
     require(re.fullmatch(r"[0-9a-f]{64}", reviewed), "Explicit reviewed plan SHA-256 required")
     raw = (store / "plan.json").read_bytes()
@@ -1278,40 +1378,55 @@ def publish(
         "Reviewed prepared evidence changed",
     )
     operator.validate_build(store / "prepared", sha, snapshot)
-    journal.stage("pause")
-    journal.mutation(
-        "automation", lambda: operator.set_variable("STATIC_AUTOMATION_ENABLED", "false")
-    )
-    # Also block new dispatches. Existing queued/running jobs are not canceled.
-    journal.mutation("workflow", lambda: operator.set_workflow(False))
-    journal.stage("quiescence")
-    paused = operator.snapshot(sha, current, paused=True)
-    unchanged(snapshot, paused, paused=True)
-    journal.value["previous_deployment"] = paused["target"]["id"]
-    journal.save()
-    journal.stage("fresh-build-test")
-    operator.build(sha, paused, store / "fresh")  # Never upload prepare's dist.
-    unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
-    journal.stage("pre-upload")
-    upload_env = operator.prepare_upload(store / "fresh", sha, paused)
-    journal.stage("upload")
-    journal.mutation("production", lambda: operator.upload(store / "fresh", sha, upload_env))
+    try:
+        journal.stage("pause")
+        journal.mutation(
+            "automation", lambda: operator.set_variable("STATIC_AUTOMATION_ENABLED", "false")
+        )
+        # Also block new dispatches. Existing queued/running jobs are not canceled.
+        journal.mutation("workflow", lambda: operator.set_workflow(False))
+        journal.stage("quiescence")
+        if restore_before_upload:
+            before = snapshot["variables"]
+            operator.confirm_variables({**before, "STATIC_AUTOMATION_ENABLED": "false"}, before,
+                                       "Recurring publication not paused")
+        paused = operator.snapshot(sha, current, paused=True)
+        unchanged(snapshot, paused, paused=True)
+        journal.value["previous_deployment"] = paused["target"]["id"]
+        journal.save()
+        journal.stage("fresh-build-test")
+        operator.build(sha, paused, store / "fresh")  # Never upload prepare's dist.
+        unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
+        journal.stage("pre-upload")
+        upload_env = operator.prepare_upload(store / "fresh", sha, paused)
+        journal.stage("upload")
+        journal.mutation("production", lambda: operator.upload(store / "fresh", sha, upload_env))
+    except BaseException:
+        changes = journal.value["changes"]
+        if (restore_before_upload and changes["automation"] != "UNCHANGED"
+                and changes["production"] == "UNCHANGED"):
+            restore_scheduler(operator, snapshot, journal)
+        raise
     journal.stage("canonical-verification")
     operator.verify(store / "fresh", sha, paused)
     # Check config/state again before changing the approved source or resuming.
     expected = {**paused["variables"]}
-    require(operator.variables() == expected, "Variables changed after publication")
-    require(operator.workflow()["state"] == "disabled_manually", "Workflow resumed unexpectedly")
+    require(operator.observe_control(operator.variables) == expected,
+            "Variables changed after publication")
+    require(operator.observe_control(operator.workflow)["state"] == "disabled_manually",
+            "Workflow resumed unexpectedly")
     require(
         operator.compatibility(sha, current, expected) == paused["rules_digest"],
         "Rules changed after publication",
     )
-    operator.idle()
+    operator.observe_control(operator.idle)
     journal.stage("approved-sha")
     journal.mutation("approved_sha", lambda: operator.set_variable("STATIC_APPROVED_SHA", sha))
     journal.stage("resume")
-    expected["STATIC_APPROVED_SHA"] = sha
-    require(operator.variables() == expected, "Approved/configuration update mismatch")
+    operator.confirm_variables(
+        {**expected, "STATIC_APPROVED_SHA": sha}, expected,
+        "Approved/configuration update mismatch",
+    )
     with journal.measure("canonical-after-approval"):
         operator.verify(store / "fresh", sha, paused)
     journal.mutation("workflow", lambda: operator.set_workflow(True))
