@@ -18,9 +18,10 @@ export async function migrationRequest(url: string, init?: RequestInit): Promise
 
 const migrationError = "引継ぎ状態を確認できません。接続を確認して再試行してください。";
 class StatusUnavailable extends Error {}
+const gatewayStatuses = new Set([408, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 async function readMigrationStatus(response: Response, initial = false): Promise<MigrationStatus> {
-  const gatewayUnavailable = [408, 502, 503, 504, 520, 521, 522, 523, 524, 530].includes(response.status);
+  const gatewayUnavailable = gatewayStatuses.has(response.status);
   let body;
   try {
     body = await response.json();
@@ -67,15 +68,25 @@ export async function activateLegacyAccount(accountId: string, signal: AbortSign
       method: initial ? "GET" : "POST", credentials: "omit", cache: "no-store",
       signal: AbortSignal.any([signal, timeout]), headers: { Authorization: `Bearer ${token}` },
     };
-    let response;
-    try {
-      response = await fetch(url, init);
-    } catch (error) {
-      assert();
-      if (initial && (error instanceof TypeError || timeout.aborted)) throw new StatusUnavailable(migrationError);
-      throw error;
-    }
-    const result = await readMigrationStatus(response, initial);
+    let response: Response | undefined;
+    const read = async () => {
+      try {
+        response = await fetch(url, init);
+      } catch (error) {
+        assert();
+        if (initial && (error instanceof TypeError || timeout.aborted)) throw new StatusUnavailable(migrationError);
+        throw error;
+      }
+      return readMigrationStatus(response, initial);
+    };
+    // WebKit may keep fetch pending after its signal aborts. Limit the wait for
+    // the first read independently, retaining any HTTP rejection already seen.
+    const result = initial ? await Promise.race([read(), new Promise<never>((_, reject) => {
+      timeout.addEventListener("abort", () => {
+        reject(response && !response.ok && !gatewayStatuses.has(response.status)
+          ? new Error(migrationError) : new StatusUnavailable(migrationError));
+      }, { once: true });
+    })]) : await read();
     assert();
     return result;
   };
