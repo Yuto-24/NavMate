@@ -5,7 +5,7 @@ import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkf
 import { openProjectMenu } from "./helpers/header";
 
 for (const width of [1100, 1440]) {
-  test(`#314 SEA automatic/unknown, reload, recalculation and workflow positions ${width}px`, async ({ page }) => {
+  test(`#314 SEA automatic/unknown, reload, recalculation and workflow positions ${width}px`, { tag: "@sea-detail" }, async ({ page }) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -129,7 +129,7 @@ for (const width of [1100, 1440]) {
 }
 
 for (const partial of [false, true]) {
-test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and retained diagnostics without detail UI`, async ({ page }) => {
+test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and retained diagnostics without detail UI`, { tag: "@sea-detail" }, async ({ page }) => {
   const display = partial ? "1100*" : "1100";
   // Allow initial readiness, reload recovery, and explicit DEM reacquisition to complete.
   test.setTimeout(300_000);
