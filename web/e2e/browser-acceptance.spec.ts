@@ -1,3 +1,4 @@
+import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect, test } from "@playwright/test";
@@ -22,6 +23,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
     if (new URL(request.url()).pathname.startsWith("/api/")) legacyRequests.push(request.url());
   });
   await context.route("**/api/**", route => route.abort());
+  await useFixtureTerrain(context);
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(fixture);
@@ -41,6 +43,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await expect(page.locator(".status-rail")).toBeVisible();
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expectCalculatedSea(page);
   const initialResult = await page.locator(".nav-log-table").innerText();
   const scroll = page.locator(".nav-log-scroll");
   await scroll.evaluate(element => { element.scrollLeft = 420; });
@@ -55,6 +58,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await page.reload();
   // Reload initializes Pyodide again; use the initial startup budget before checking recovery.
   await enterImportWorkflow(page);
+  await expectCalculatedSea(page);
   await expect(page.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
 
   // This is a persistence/lifecycle check, not a concurrent-worker stress test.
@@ -75,6 +79,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await expect(other.getByLabel("保存済み", { exact: true }).locator(`option[value="${savedId}"]`)).toHaveCount(1);
   await other.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await other.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await expectCalculatedSea(other);
   await expect(other.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
   await other.close();
   await page.bringToFront();
@@ -85,6 +90,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await expectCalculatedSea(page);
   await expect(page.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
   expect(legacyRequests).toEqual([]);
 });

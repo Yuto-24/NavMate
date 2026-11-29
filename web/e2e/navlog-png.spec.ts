@@ -1,3 +1,4 @@
+import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -114,7 +115,9 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
       return read.apply(this, args);
     };
   });
+  await useFixtureTerrain(page.context());
   await calculate(page);
+  await expectCalculatedSea(page);
   const boundaries = page.locator(".nav-leg-detail-row").filter({ has: page.locator('.route-to-cell').filter({ hasText: /^(RCA|EOC)$/ }) });
   await expect(boundaries).toHaveCount(2);
   for (const cell of await boundaries.locator(".vor-reference-cell").all()) await expect(cell).toBeEmpty();
