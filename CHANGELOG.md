@@ -2,11 +2,10 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
-## 2.7.1
+## 2.7.2
 
 ### 利用者向け
 
-#### 修正
 - SEAを巡航区間だけに表示するようにしました
 - iPhoneで日付と出発時刻の入力欄が重なる問題を直しました
 
@@ -15,6 +14,20 @@ NavMate のRelease履歴です。公開日時はGitHub Releaseを正本としま
 - [#572](https://github.com/Yuto-24/NavMate/pull/572)：SEAの評価範囲と表示行を巡航に合わせ、v2.7.0のお知らせを短く訂正
 - [#569](https://github.com/Yuto-24/NavMate/pull/569)：iPhoneの日付・時刻入力欄の幅を調整
 - [#567](https://github.com/Yuto-24/NavMate/pull/567)：PR前の試用、レビュー、検証範囲のルールを整理
+
+## 2.7.1
+
+### 利用者向け
+
+#### 修正
+- 旧版サーバーが停止中でも、Googleでログインできるようにしました。
+- 最終VREPから到着空港までの飛行高度が予報の下限を下回る場合も、地上気温を使ってNAV LOGを作成できます。
+- iPhoneで日付と出発時刻の入力欄が重ならないようにしました。
+
+### 開発者向け
+
+- [#573](https://github.com/Yuto-24/NavMate/pull/573)：旧版サーバー停止時のログインと最終区間の気象計算を修正
+- [#569](https://github.com/Yuto-24/NavMate/pull/569)：iPhoneの日付・時刻入力欄の重なりを解消
 
 ## 2.7.0
 

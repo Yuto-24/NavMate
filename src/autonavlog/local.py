@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
+from autonavlog.application.navlog_display import destination_wind_cell
 from autonavlog.application.project_fingerprints import forecast_selection_fingerprint
 from autonavlog.application.project_service import ProjectService
 from autonavlog.application.sea import SeaUpdate
@@ -23,7 +24,6 @@ from autonavlog.domain.enums import IssueSeverity
 from autonavlog.domain.project_naming import refresh_automatic_name
 from autonavlog.domain.weather import ForecastModel, coverage_exclusion_reasons
 from autonavlog.forecast_backup import (
-    WEATHER_FAILURES,
     BackupInput,
     BackupRequest,
     BackupResult,
@@ -344,22 +344,6 @@ class LocalApplication:
         except LocalWeatherError as error:
             return json.dumps({"error": {"code": error.code, "message": str(error)}})
 
-    def destination_taf_airport(self, operation: str, payload: dict[str, Any]) -> str | None:
-        """Prepare acquisition outside the calculation core and invalidate previous records."""
-        if operation not in {"calculate", "updateAndRecalculate"}:
-            return None
-        self.app.destination_wind_provider = DecodedTafProvider([], "TAF_PROXY_NOT_CONFIGURED")
-        project = self.session.project
-        mode = payload.get("weather_mode", project.weather_mode if project else None)
-        if project is None or mode != "FORECAST":
-            return None
-        return self.app.airports.get(project.destination_airport_id).icao
-
-    def set_destination_taf(self, acquisition: dict[str, Any]) -> None:
-        self.app.destination_wind_provider = DecodedTafProvider(
-            acquisition["records"], acquisition["reason_code"]
-        )
-
     def dispatch(self, path: str, body: dict[str, Any] | None = None) -> str:
         """Execute application operations using the existing facade on transient MEMFS."""
         payload = body or {}
@@ -443,7 +427,32 @@ class LocalApplication:
             return refresh_legacy_references(
                 migrate_record(payload), self._data_root / "reference"
             ).model_dump_json()
-        if path == "state":
+        if path == "applyDestinationTaf":
+            project, last = self.session.project, self.session.last_calculation
+            wind = self.session.destination_wind
+            if (project is None or last is None or wind is None
+                    or project.weather_mode != "FORECAST"
+                    or str(project.id) != payload["project_id"]
+                    or wind.airport_icao != payload["icao"]
+                    or wind.model_dump(mode="json")["valid_time_utc"] != payload["eta"]
+                    or wind.valid_time_utc is None):
+                return "null"
+            airport = self.app.airports.get(project.destination_airport_id)
+            if airport.icao != wind.airport_icao:
+                return "null"
+            acquisition = payload["acquisition"]
+            taf = DecodedTafProvider(acquisition["records"], acquisition["reason_code"])
+            forecast = taf.forecast(airport.icao, wind.valid_time_utc)
+            self.session.destination_wind = last.destination_wind = forecast
+            for outcome in (self.session.outcome, last.outcome):
+                if outcome:
+                    for row in outcome.display_rows:
+                        if row.row_type == "DESTINATION_INFO":
+                            row.wind = destination_wind_cell(
+                                airport, forecast, blank_unavailable=True
+                            )
+            state = self.app.present(self.session)
+        elif path == "state":
             state = self.app.present(self.session)
         elif path == "resolveProjectName":
             if self.session.project is not None:
@@ -542,9 +551,7 @@ class LocalApplication:
                 for field, value in before.items():
                     setattr(self.session, field, value)
                 if isinstance(error, LocalWeatherError):
-                    message = (MESSAGES["backup_progress"] if error.code in WEATHER_FAILURES
-                               else str(error))
-                    raise WebApplicationError(error.code, message) from error
+                    raise WebApplicationError(error.code, str(error)) from error
                 raise
         elif path == "seaPlan":
             return json.dumps(self.app.sea_plan(self.session), ensure_ascii=False, allow_nan=False)

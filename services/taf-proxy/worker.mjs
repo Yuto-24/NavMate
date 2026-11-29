@@ -1,6 +1,10 @@
 const ENDPOINT = "https://aviationweather.gov/api/data/taf";
 const MAX_BYTES = 64 * 1024;
-const TTL_SECONDS = 300;
+const HOUR = 3_600_000;
+function nextIssueWindow(time) {
+  const lead = 55 * 60_000;
+  return (Math.floor((time + lead) / (6 * HOUR)) + 1) * 6 * HOUR - lead;
+}
 
 // Slots are per isolate, not a global concurrency/quota accounting system.
 export function createTafProxy({ fetchUpstream = fetch, cache = () => caches.default, timeoutMs = 5000, now = Date.now } = {}) {
@@ -31,10 +35,11 @@ export function createTafProxy({ fetchUpstream = fetch, cache = () => caches.def
             headers: { ...headers, "Cache-Control": `public, max-age=${remaining}` },
           });
         }
-        const respond = result => {
+        const respond = (result, fresh = false) => {
           if (result.status !== 200) return error(result.status);
-          const remaining = Math.floor((result.expires - now()) / 1000);
-          if (remaining <= 0) return error(503);
+          const lifetime = result.expires - now();
+          if (!fresh && lifetime <= 0) return error(503);
+          const remaining = Math.max(0, Math.floor(lifetime / 1000));
           return new Response(result.payload, { headers: {
             ...headers, "Cache-Control": `public, max-age=${remaining}`,
           } });
@@ -52,6 +57,7 @@ export function createTafProxy({ fetchUpstream = fetch, cache = () => caches.def
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), timeoutMs);
           try {
+            const started = now();
             const response = await fetchUpstream(`${ENDPOINT}?ids=${icao}&format=json`, {
               headers: { Accept: "application/json", "User-Agent": "AutoNavLog destination-taf-proxy" },
               redirect: "manual", signal: controller.signal,
@@ -87,13 +93,15 @@ export function createTafProxy({ fetchUpstream = fetch, cache = () => caches.def
               if (!Array.isArray(records) || records.some(record => !record || typeof record !== "object" ||
                   Array.isArray(record) || record.icaoId !== icao)) return { status: 502 };
             }
-            const ttl = JSON.parse(payload).length === 0 ? 60 : TTL_SECONDS;
-            const expires = now() + ttl * 1000;
+            const received = now();
+            const expires = JSON.parse(payload).length === 0 ? received + 60_000
+              : Math.min(received + HOUR, nextIssueWindow(started));
+            const ttl = Math.max(0, Math.ceil((expires - received) / 1000));
             const stored = new Response(payload, { headers: {
               "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}`,
               "X-TAF-Expires": String(expires),
             } });
-            writing = cache().put(key, stored).catch(() => undefined);
+            if (ttl > 0) writing = cache().put(key, stored).catch(() => undefined);
             return { status: 200, payload, expires };
           } catch { return { status: controller.signal.aborted ? 504 : 502 }; }
           finally { clearTimeout(timer); }
@@ -107,7 +115,7 @@ export function createTafProxy({ fetchUpstream = fetch, cache = () => caches.def
           active--;
         });
         ctx.waitUntil(cleanup);
-        return respond(await pending);
+        return respond(await pending, true);
       } catch { return error(503); }
     },
   };

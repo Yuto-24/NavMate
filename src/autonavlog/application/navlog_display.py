@@ -589,9 +589,10 @@ def _weather_temperature(result: WeatherResult | None, reason_code: str) -> NavL
     return _display(_temperature(value), value)
 
 
-def _destination_wind_cell(
+def destination_wind_cell(
     destination: Airport,
     forecast: DestinationWindForecast | None,
+    *, blank_unavailable: bool = False,
 ) -> NavLogDisplayCell:
     if (
         forecast is None
@@ -604,6 +605,10 @@ def _destination_wind_cell(
             and forecast.wind_direction_deg_from is None
         )
     ):
+        if blank_unavailable or (
+            forecast and forecast.reason_code in {"TAF_PENDING", "TAF_PROXY_NOT_CONFIGURED"}
+        ):
+            return _blank()
         reason = (
             "DESTINATION_WIND_UNAVAILABLE"
             if forecast is None
@@ -1296,7 +1301,7 @@ def build_navlog_display_rows(
                     tc=blank["tc"],
                     variation=blank["variation"],
                     mc=blank["mc"],
-                    wind=_destination_wind_cell(destination, destination_wind),
+                    wind=destination_wind_cell(destination, destination_wind),
                     wca=blank["wca"],
                     mh=blank["mh"],
                     distance=blank["distance"],

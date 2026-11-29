@@ -555,7 +555,7 @@ function DestinationWindSummary({
 }: {
   forecast: DestinationWindForecast | null;
 }) {
-  if (forecast === null) return null;
+  if (forecast === null || forecast.reason_code === "TAF_PENDING") return null;
   const available =
     forecast.availability === "AVAILABLE" && forecast.wind_speed_kt !== null;
   const wind =
@@ -1064,7 +1064,8 @@ export function NavLogTable({
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}
           {seaMessage && <p role="status">{seaMessage}</p>}
-          {outcome.issues.filter(issue => issue.code === "FORECAST_STALE_RUN").map(issue => (
+          {outcome.issues.filter(issue => issue.code === "FORECAST_STALE_RUN"
+            || issue.code === "VISUAL_ARRIVAL_SURFACE_TEMPERATURE").map(issue => (
             <aside className="forecast-advisory" key={issue.code} aria-label="Advisory">
               <strong>Advisory</strong>
               <p>{issue.message}</p>

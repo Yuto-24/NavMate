@@ -1,4 +1,3 @@
-import { fetchDestinationTaf } from "./destinationTaf";
 import { expose } from "comlink";
 import { loadPyodide } from "pyodide";
 import { LocalWeatherTransport, WeatherError } from "./localWeather";
@@ -68,10 +67,14 @@ del asset_bytes, asset_hash
     startup("assets", 55 + 9 * (index + 1) / filenames.length);
   }
   startup("application", 65);
+  pyodide.globals.set("taf_configured", Boolean(import.meta.env.VITE_TAF_PROXY_URL));
   pyodide.runPython(`
 from pathlib import Path
 from autonavlog.local import LocalApplication
 local_application = LocalApplication(Path("/home/pyodide/data"))
+if taf_configured:
+    from autonavlog.weather.destination_taf import DecodedTafProvider
+    local_application.app.destination_wind_provider = DecodedTafProvider([], "TAF_PENDING")
 `);
   startup("application", 89);
   return pyodide;
@@ -146,16 +149,6 @@ const workerApi = {
       const reportPhase = (phase: LocalCalculationPhase) => {
         if (calculating) self.postMessage({ type: "calculation-phase", phase, percent });
       };
-      const airport = pyodide.runPython(`
-import json
-local_application.destination_taf_airport(local_path, json.loads(local_body_json))
-`) as string | undefined;
-      if (airport) {
-        if (import.meta.env.VITE_TAF_PROXY_URL) reportPhase("weather");
-        const taf = await fetchDestinationTaf(import.meta.env.VITE_TAF_PROXY_URL, airport);
-        pyodide.globals.set("local_taf_json", JSON.stringify(taf));
-        pyodide.runPython(`local_application.set_destination_taf(json.loads(local_taf_json))`);
-      }
       if (calculating) {
         // Commit the same validated draft before acquisition as the facade does before
         // calculation. The existing Application adapter persists it on failure (#124).

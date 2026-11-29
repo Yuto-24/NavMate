@@ -136,7 +136,8 @@ def test_local_forecast_uses_actual_fixture_without_network(local, monkeypatch):
     assert state["outcome"]["summary"]["distance"]["text"] == "125.5"
     assert state["readiness"]["calculationIsCurrent"]
     assert state["savedProjects"] == []
-    assert state["outcome"]["display_rows"][-2]["wind"]["reason_code"] == "TAF_PROXY_NOT_CONFIGURED"
+    assert state["outcome"]["display_rows"][-2]["wind"]["state"] == "BLANK"
+    assert state["destinationWind"]["reason_code"] == "TAF_PROXY_NOT_CONFIGURED"
 
 
 @pytest.mark.parametrize(
@@ -411,48 +412,44 @@ def test_local_kmz_uses_shared_importer_and_preserves_document_selection(local):
     assert json.loads(local.dispatch("bootstrap"))["import"] == plain["import"]
 
 
-def test_browser_taf_records_reuse_selection_and_do_not_change_navigation(local):
+def test_browser_taf_records_reuse_selection_and_do_not_change_navigation(local, monkeypatch):
     from datetime import datetime
 
     baseline = calculate(local, forecast=True)
-    assert local.destination_taf_airport("calculate", {}) == "RJFS"
     eta = datetime.fromisoformat(baseline["destinationWind"]["valid_time_utc"]).timestamp()
     records = [{"icaoId": "RJFS", "mostRecent": 1, "validTimeFrom": eta - 3600,
                 "validTimeTo": eta + 3600, "rawTAF": "TAF RJFS", "fcsts": [
                     {"timeFrom": eta - 3600, "timeTo": eta + 3600, "wdir": 240, "wspd": 18},
                     {"timeFrom": eta - 3600, "timeTo": eta + 3600, "fcstChange": "TEMPO",
                      "wdir": 90, "wspd": 40}]}]
-    local.set_destination_taf({"records": records, "reason_code": None})
-    available = json.loads(local.dispatch("calculate"))
+    def no_calculation(*args, **kwargs):
+        pytest.fail("late TAF must not recalculate navigation")
+    monkeypatch.setattr(local.session.calculation_service, "calculate", no_calculation)
+    target = {"project_id": baseline["project"]["id"], "icao": "RJFS",
+              "eta": baseline["destinationWind"]["valid_time_utc"]}
+    def apply(response, reason=None, **change):
+        return json.loads(local.dispatch("applyDestinationTaf", {
+            **target, **change, "acquisition": {"records": response, "reason_code": reason},
+        }))
+    for change in [{"project_id": "other"}, {"icao": "RJFM"}, {"eta": "different"}]:
+        assert apply(records, **change) is None
+        assert json.loads(local.dispatch("state"))["destinationWind"] == baseline["destinationWind"]
+    available = apply(records)
     assert available["destinationWind"]["wind_speed_kt"] == 18
     assert available["destinationWind"]["availability"] == "AVAILABLE"
-    for reason in ["TAF_FETCH_FAILED", "TAF_FETCH_TIMEOUT", "TAF_PROXY_NOT_CONFIGURED"]:
-        assert local.destination_taf_airport("calculate", {}) == "RJFS"
-        local.set_destination_taf({"records": [], "reason_code": reason})
-        failed = json.loads(local.dispatch("calculate"))
+    for response, reason in [([], "TAF_FETCH_FAILED"), ([], None),
+                             ([{**records[0], "validTimeTo": eta - 1}], None)]:
+        failed = apply(response, reason)
         assert failed["destinationWind"]["availability"] == "UNAVAILABLE"
-        assert failed["destinationWind"]["reason_code"] == reason
-        assert failed["project"] == available["project"]
-        last_wind = failed["workingRecovery"]["last_calculation"]["destination_wind"]
-        assert last_wind["reason_code"] == reason
-        for section, expected in zip(
-            failed["outcome"]["sections"], available["outcome"]["sections"], strict=True
-        ):
-            for key, value in section.items():
-                if isinstance(value, dict) and "automatic_value" in value:
-                    assert value["automatic_value"] == expected[key]["automatic_value"]
-                    assert value["manual_override"] == expected[key]["manual_override"]
-                else:
-                    assert value == expected[key]
-        for key in ["fuel_plan", "summary", "status"]:
-            assert failed["outcome"][key] == available["outcome"][key]
-        assert failed["readiness"]["calculationIsCurrent"]
-    # Records cannot leak into the next acquisition, and FTD/non-calculation never fetch.
-    assert local.destination_taf_airport("updateAndRecalculate", {"weather_mode": "FTD"}) is None
-    assert local.destination_taf_airport("saveProject", {}) is None
-    assert local.destination_taf_airport("calculate", {}) == "RJFS"
-    reset = json.loads(local.dispatch("calculate"))
-    assert reset["destinationWind"]["reason_code"] == "TAF_PROXY_NOT_CONFIGURED"
+        saved = failed["workingRecovery"]["last_calculation"]
+        assert saved["destination_wind"] == failed["destinationWind"]
+        for state in (available, failed):
+            for key, value in baseline["outcome"].items():
+                if key != "display_rows":
+                    assert state["outcome"][key] == value
+        rows = failed["outcome"]["display_rows"]
+        row = next(row for row in rows if row["row_type"] == "DESTINATION_INFO")
+        assert row["wind"]["state"] == "BLANK"
 
 
 def test_sync_resolution_retains_only_matching_calculation_and_reidentifies_copy(local):

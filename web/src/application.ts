@@ -58,6 +58,7 @@ export interface AutoNavLogApplication {
   readonly checkpointLoads?: boolean;
   readonly auth?: AuthProvider;
   readonly sync?: import("./accountSync").AccountSyncControl;
+  finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;
   seaPlan?(): Promise<import("./sea").SeaPlan>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;
   exportProject?(): Promise<string>;

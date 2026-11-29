@@ -186,7 +186,7 @@ def test_arrival_altitude_flows_through_descent_eoc_weather_and_nav_alt(
     visual_request = next(
         request
         for request in requests.values()
-        if request.kind == WeatherRequestKind.ALOFT
+        if request.kind == WeatherRequestKind.ALOFT_TEMPERATURE
         and request.metadata["phase"] == FlightPhase.VISUAL_ARRIVAL.value
     )
     assert descent_request.metadata["lower_altitude_ft_msl"] == 1_500
