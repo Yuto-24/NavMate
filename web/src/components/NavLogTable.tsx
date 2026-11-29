@@ -141,6 +141,7 @@ function EditableNumberCell({
   formatter = integer,
   displayPlaceholder,
   projectedValue,
+  pending = false,
   required = false,
 }: {
   value: AdoptedValue<number>;
@@ -155,6 +156,7 @@ function EditableNumberCell({
   formatter?: NumberFormatter;
   displayPlaceholder?: string;
   projectedValue?: string;
+  pending?: boolean;
   required?: boolean;
 }) {
   const formatted = numberValue(value, formatter);
@@ -172,9 +174,9 @@ function EditableNumberCell({
         aria-label={label}
         aria-invalid={Boolean(error)}
         title={error ?? (required ? "この値は必須です。" : "空欄にすると自動値へ戻ります。")}
-        committed={draftValue && projectedValue !== undefined ? projectedValue : draftValue}
-        startValue={projectedValue ?? (draftValue || displayPlaceholder || formatted.text)}
-        placeholder={displayPlaceholder ?? formatted.text}
+        committed={!pending && draftValue && projectedValue !== undefined ? projectedValue : draftValue}
+        startValue={pending ? draftValue : projectedValue ?? (draftValue || displayPlaceholder || formatted.text)}
+        placeholder={pending ? "" : displayPlaceholder ?? formatted.text}
         onCommit={value => onChange(field, value)}
       />
       {error && <small className="nav-log-field-error">要確認</small>}
@@ -188,6 +190,8 @@ function EditableWindCell({
   speed,
   directionValue,
   speedValue,
+  directionPending,
+  speedPending,
   label,
   errors,
   displayText,
@@ -198,6 +202,8 @@ function EditableWindCell({
   speed: AdoptedValue<number>;
   directionValue: string;
   speedValue: string;
+  directionPending: boolean;
+  speedPending: boolean;
   label: string;
   errors: Partial<Record<NavLogEditableField, string>>;
   displayText?: string;
@@ -233,10 +239,10 @@ function EditableWindCell({
             aria-label={`${label} 手動風向`}
             aria-invalid={Boolean(errors.windDirection)}
             title={errors.windDirection ?? "空欄にすると自動値へ戻ります。"}
-            committed={roundingMode && directionValue ? directionPlaceholder : directionValue}
-            startValue={roundingMode || !directionValue
+            committed={roundingMode && directionValue && !directionPending ? directionPlaceholder : directionValue}
+            startValue={!directionPending && (roundingMode || !directionValue)
               ? directionPlaceholder === "000" ? "360" : directionPlaceholder : directionValue}
-            placeholder={directionPlaceholder}
+            placeholder={directionPending ? "" : directionPlaceholder}
             onCommit={value => onChange("windDirection", value)}
           />
           <span>/</span>
@@ -248,10 +254,10 @@ function EditableWindCell({
             aria-label={`${label} 手動風速`}
             aria-invalid={Boolean(errors.windSpeed)}
             title={errors.windSpeed ?? "空欄にすると自動値へ戻ります。"}
-            committed={roundingMode && speedValue ? speedPlaceholder : speedValue}
-            startValue={roundingMode ? (Number.isFinite(Number(speedPlaceholder))
+            committed={roundingMode && speedValue && !speedPending ? speedPlaceholder : speedValue}
+            startValue={speedPending ? speedValue : roundingMode ? (Number.isFinite(Number(speedPlaceholder))
               ? integer(Number(speedPlaceholder)) : "") : speedValue || speedPlaceholder}
-            placeholder={speedPlaceholder}
+            placeholder={speedPending ? "" : speedPlaceholder}
             onCommit={value => onChange("windSpeed", value)}
           />
         </div>
@@ -424,13 +430,12 @@ function DisplayResultCells({
   ) => void;
 }) {
   const editable = source !== undefined && inputSection !== undefined && row.phase !== null;
-  const draft = inputSection === undefined
-    ? undefined
-    : drafts[inputSection.id] ?? draftFromSection(inputSection);
+  // The outcome still describes the previous inputs while an edit is recalculating.
+  const applied = inputSection && draftFromSection(inputSection);
+  const draft = inputSection && (drafts[inputSection.id] ?? applied);
   const errors = inputSection === undefined ? {} : editErrors[inputSection.id] ?? {};
-  const windDraft = windInputSection === undefined
-    ? undefined
-    : drafts[windInputSection.id] ?? draftFromSection(windInputSection);
+  const appliedWind = windInputSection === inputSection ? applied : windInputSection && draftFromSection(windInputSection);
+  const windDraft = windInputSection && (drafts[windInputSection.id] ?? appliedWind);
   const windErrors = windInputSection === undefined
     ? {}
     : editErrors[windInputSection.id] ?? {};
@@ -487,6 +492,7 @@ function DisplayResultCells({
           step={roundingMode ? 1 : 0.1}
           displayPlaceholder={row.toat.text ?? undefined}
           projectedValue={roundingMode ? row.toat.text ?? undefined : undefined}
+          pending={(draft.temperatureByPhase[row.phase!] ?? "") !== (applied?.temperatureByPhase[row.phase!] ?? "")}
           onChange={change}
         />
       ) : (
@@ -521,6 +527,8 @@ function DisplayResultCells({
           speed={source.wind_speed_kt}
           directionValue={windDraft.windDirectionByPhase[row.phase!] ?? ""}
           speedValue={windDraft.windSpeedByPhase[row.phase!] ?? ""}
+          directionPending={(windDraft.windDirectionByPhase[row.phase!] ?? "") !== (appliedWind?.windDirectionByPhase[row.phase!] ?? "")}
+          speedPending={(windDraft.windSpeedByPhase[row.phase!] ?? "") !== (appliedWind?.windSpeedByPhase[row.phase!] ?? "")}
           label={inputLabel}
           errors={windErrors}
           displayText={row.wind.text ?? undefined}

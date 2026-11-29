@@ -47,6 +47,15 @@ test.beforeEach(async ({ page }) => {
           message.argumentList[0].value = "updateAndRecalculate";
           message.argumentList[1].value = { weather_mode: "INVALID" };
         }
+        if (root.holdNavLogRecalculation && message.type === "APPLY" &&
+            message.argumentList?.[0]?.value === "updateAndRecalculate") {
+          root.releaseNavLogRecalculation = () => {
+            root.holdNavLogRecalculation = false;
+            root.releaseNavLogRecalculation = undefined;
+            super.postMessage(message, options);
+          };
+          return;
+        }
         super.postMessage(message, options);
       }
     };
@@ -710,8 +719,18 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await expect(direction).toHaveValue("142");
   expect(await overrides()).toEqual([]);
   expect(await groundSpeed.textContent()).toBe(previousTable);
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
   await direction.press("Enter");
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
   await expect(page.locator(".nav-log-edit-status")).toContainText("前回の結果を表示しています");
+  await expect(direction).toHaveValue("142");
+  await expect(speed).toHaveValue("");
+  expect(await groundSpeed.textContent()).toBe(previousTable);
+  expect(await overrides()).toEqual([]);
+  await direction.focus();
+  await expect(direction).toHaveValue("142");
+  await direction.blur();
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
   await expect.poll(overrides).toEqual([{ direction_deg_from: 142, speed_kt: null }]);
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
   await expect(speed).toHaveValue("");
@@ -732,7 +751,11 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await speed.focus();
   await expect(speed).toHaveValue(/^\d+$/);
   await speed.fill("23");
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
   await speed.blur();
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await expect(speed).toHaveValue("23");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
   await expect.poll(overrides).toEqual([{ direction_deg_from: null, speed_kt: 23 }]);
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
   const temperature = parent.locator("input[aria-label$='手動気温']");
@@ -741,7 +764,12 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   expect(Number.isInteger(oldTemperature)).toBe(true);
   await temperature.press("ArrowUp");
   await expect(temperature).toHaveValue(String(oldTemperature + 1));
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
   await temperature.press("Enter");
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await expect(temperature).toHaveValue(String(oldTemperature + 1));
+  await expect(speed).toHaveValue("23");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
   expect(await overrides()).toEqual([{ direction_deg_from: null, speed_kt: 23 }]);
 });
