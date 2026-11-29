@@ -111,7 +111,12 @@ for (const width of [1100, 1440]) {
       await page.reload();
       await expect(cpCells).toHaveCount(2);
       await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
-      for (const cell of await cpCells.all()) await expect(cell).toHaveText("未確定");
+      // EOC is between these CPs: the last cruise interval ends at EOC, not at the second CP.
+      await expect(cpCells).toHaveText(["未確定", ""]);
+      const eocSea = table.locator('tr[data-row-type="CALCULATION_ZONE"]').filter({
+        has: page.locator('.route-to-cell', { hasText: /^EOC$/ }),
+      }).locator(".nav-log-sea-cell");
+      await expect(eocSea).toHaveText("未確定");
       const state = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
       expect(state.outcome.check_point_projections).toHaveLength(2);
       // The last CP-to-TP interval ends after cruise; only three intervals overlap cruise.
@@ -149,9 +154,9 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     raw[y * 769 + x * 3 + 3] = 0;
   }
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-  let tileRequests = 0;
+  const tileRequests: string[] = [];
   await page.route("**/xyz/dem_png/**", route => {
-    tileRequests++;
+    tileRequests.push(route.request().url());
     return route.fulfill({ contentType: "image/png", body: png });
   });
   await page.goto("/"); await enterImportWorkflow(page);
@@ -170,7 +175,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   await expect(first.locator("input")).toHaveCount(0);
   const saved = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
-  const records = Object.values(saved.records) as { terrain: { complete: boolean; required: number; valid: number; provenance: { url: string; acquiredAt: string; sha256: string }[] } }[];
+  const records = Object.values(saved.records) as { terrain: { complete: boolean; evaluated: boolean; required: number; valid: number; provenance: { url: string; acquiredAt: string; sha256: string }[] } }[];
   const terrain = records[0]!.terrain;
   expect(terrain.complete).toBe(!partial);
   expect(terrain.required).toBeGreaterThan(0);
@@ -191,11 +196,44 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(page.locator(".sea-caution")).toHaveCount(0);
   const restored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
   expect(restored).toEqual(saved);
-  const beforeInputChanges = tileRequests;
-  await page.getByLabel("地上風速 kt").fill("16");
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  const reacquire = page.getByRole("button", { name: "地形を再取得" });
+  const readSea = () => page.evaluate(key =>
+    JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
+  const recalculate = () => page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+
+  // Fuel changes leave RCA/EOC unchanged; the saved terrain should remain reusable.
+  const beforeFuelChange = tileRequests.length;
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("89");
+  await recalculate();
   await expect(first).toHaveAttribute("data-display-text", display);
-  expect(tileRequests).toBe(beforeInputChanges);
+  await expect(reacquire).toBeEnabled({ timeout: 90_000 });
+  expect(await readSea()).toEqual(restored);
+  expect(tileRequests).toHaveLength(beforeFuelChange);
+
+  // On this fixture the wind moves the cruise bounds. Permit requests for newly
+  // evaluated intervals only, without coupling the test to a fixed tile count.
+  const beforeWindChange = tileRequests.length;
+  await page.getByLabel("地上風速 kt").fill("16");
+  await recalculate();
+  await expect(first).toHaveAttribute("data-display-text", display);
+  type TerrainRecord = (typeof records)[number];
+  const isNewRecord = ([key]: [string, TerrainRecord]) => !(key in restored.records);
+  const readRecords = async () => Object.entries((await readSea()).records as Record<string, TerrainRecord>);
+  // Automatic acquisition starts after the calculation paints, so wait for
+  // an evaluated new record before using the button as the completion signal.
+  await expect.poll(async () => (await readRecords()).some(entry =>
+    isNewRecord(entry) && entry[1].terrain.evaluated), { timeout: 90_000 }).toBe(true);
+  await expect(reacquire).toBeEnabled({ timeout: 90_000 });
+  const recalculated = await readRecords();
+  for (const [key, record] of recalculated.filter(entry => !isNewRecord(entry))) {
+    expect(record).toEqual(restored.records[key]);
+  }
+  const changedCoverage = new Set(recalculated.filter(isNewRecord).flatMap(([, record]) =>
+    record.terrain.provenance.map(source => source.url)));
+  const windRequests = tileRequests.slice(beforeWindChange);
+  expect(windRequests.length).toBeGreaterThan(0);
+  expect(windRequests.filter(url => !changedCoverage.has(url))).toEqual([]);
   // A saved number remains readable while an explicit reacquisition is in flight.
   let releaseRetry!: () => void;
   const retryGate = new Promise<void>(resolve => { releaseRetry = resolve; });
@@ -209,20 +247,33 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   });
   await page.getByRole("button", { name: "地形を再取得" }).click();
   await expect(first.locator(".sea-loading-icon")).toBeVisible();
+  await expect.poll(() => heldRetryTile).toBe(true);
   await expect(first).toContainText(display);
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("SEA pending");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.name,
     artifactSessionKey)).toBe("SEA pending");
-  await page.getByLabel("地上風速 kt").fill("17");
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(first.locator(".sea-loading-icon")).toBeVisible();
+  await fuel.fill("88");
+  await recalculate();
+  // Editing inputs can retire the earlier acquisition. Whether the pending
+  // icon survives is not the contract; a late result must not undo the edit.
+  const persistedCalculation = () => page.evaluate(key => {
+    const working = JSON.parse(sessionStorage.getItem(key)!).working;
+    return {
+      name: working.project.name,
+      fuel: working.project.total_usable_fuel_gal,
+      calculatedFuel: working.outcome?.fuel_plan?.total_usable_gal,
+    };
+  }, artifactSessionKey);
+  const expectedCalculation = { name: "SEA pending", fuel: 88, calculatedFuel: 88 };
+  await expect.poll(persistedCalculation).toEqual(expectedCalculation);
   releaseRetry();
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   await expect(first.locator(".sea-loading-icon")).toHaveCount(0);
   await expect(first).toHaveAttribute("data-display-text", display);
-  await expect(page.getByLabel("地上風速 kt")).toHaveValue("17");
+  await expect(fuel).toHaveValue("88");
+  await expect.poll(persistedCalculation).toEqual(expectedCalculation);
   await expect(page.locator(".sea-caution")).toHaveCount(0);
   await expect(page.locator(".sea-reference-note")).toHaveCount(partial ? 1 : 0);
   if (partial) {
@@ -282,10 +333,22 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await altitude.fill("3500");
   await expect(page.locator(".sea-caution")).toHaveCount(0);
   await altitude.blur();
-  // NAV LOG edits invoke the existing automatic recalculation.
-  await expect(page.locator(".sea-caution").first()).toBeVisible();
-  await page.getByRole("button", { name: "地形を再取得" }).click();
+  // This short route has no valid RCA/EOC at 3,500 ft. A stale reference
+  // must not produce a caution until valid cruise bounds are restored.
+  await expect(page.getByText("RCA_BEYOND_FIRST_TURN", { exact: true })).toBeVisible();
+  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  await altitude.fill("2500");
+  await altitude.blur();
+  // The real DEM fixture, not the injected legacy record, drives recovered
+  // cruise evaluation. Verify valid SEA and no stale caution before re-fetching.
   await expect(first).toHaveAttribute("data-display-text", display, { timeout: 90_000 });
+  await expect(reacquire).toBeEnabled({ timeout: 90_000 });
+  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  const beforeExplicitRetry = tileRequests.length;
+  await reacquire.click();
+  await expect.poll(() => tileRequests.length).toBeGreaterThan(beforeExplicitRetry);
+  await expect(reacquire).toBeEnabled({ timeout: 90_000 });
+  await expect(first).toHaveAttribute("data-display-text", display);
   await expect(page.locator(".sea-caution")).toHaveCount(0);
 });
 
