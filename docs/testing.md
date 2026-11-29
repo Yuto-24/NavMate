@@ -151,14 +151,14 @@ CI jobの共通準備やPython分配は[#459 PR/mainの重複・分配改善](ht
 
 ### Browser検証の実行入口
 
-`test:e2e`は`test:local`の別名で、通常CIと同じ選択を使う。既定のPlaywright configもLocal向けとし、
+`test:e2e`は`test:local`の別名。main の必須 CI と同じ選択にするには `--grep-invert '@sea-detail'` を加える。既定のPlaywright configもLocal向けとし、
 Composeの自動起動を廃止する。Local suiteは配信済みbuildを使い、harness suiteは既存Viteを起動する。
 
 ```bash
 AUTONAVLOG_TEST_FIXTURES=1 VITE_FORECAST_BACKUP_URL= npm --prefix web run build:local
 python -m http.server 4174 --bind 127.0.0.1 --directory web/dist-local
 # 別terminalで実行。reference用Pythonはアプリの依存を導入した3.12を指定する。
-AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 AUTONAVLOG_REFERENCE_PYTHON=python3 npm --prefix web run test:e2e
+AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 AUTONAVLOG_REFERENCE_PYTHON=python3 npm --prefix web run test:e2e -- --grep-invert '@sea-detail'
 npm --prefix web run test:sync-component
 npm --prefix web run test:notification
 ```
@@ -580,10 +580,17 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 
 On main pushes and manual runs, `local-browser-tests` runs the existing Local regression selection on four runners using
 Playwright's file-level `--shard=N/4`. Tests within a file remain ordered, and each runner
-keeps `--workers=2`. New selected tests are assigned by Playwright, without a file allowlist.
+keeps `--workers=2`. Selected tests except `@sea-detail` are assigned by Playwright, without a file allowlist.
 Terrain, static storage notice, manifest mismatch/reload and forecast-backup tests run once, on Local shard 1.
 The auth runner also runs sync component and notification suites; `acceptance` retains scroll, all browser/device acceptance projects
-and TAF. `focused-ux` and `clipboard` keep their existing configurations and two workers.
+and TAF. `clipboard` keeps its existing configuration and two workers.
+
+[#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
+`@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移します。
+毎週月曜 05:41 JST と手動実行で検証し、失敗時は該当ジョブのログと成果物を確認できます。
+`@sea-detail` は2画面幅の参考 SEA 取得・再計算、および完全／部分 DEM の再利用・詳細診断です。
+巡航区間外の SEA を空欄にする代表ケースと、地形データの専用検証は `test.yml` に残します。
+`browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
 Each runner owns its build directory, including the TAF-specific rebuild. The auth runner uses
 its suite-owned Vite harnesses and does not start the unused port 4174 static server.
 Local asset preparation remains necessary for notification tests using the real Worker.
