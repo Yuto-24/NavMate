@@ -324,8 +324,8 @@ class MsmWeatherProvider:
             return None
         # Use the lowest height supported by every interpolation corner and time.
         # Round up by a tiny margin so the feet/metres round trip stays in range.
-        lower = max(c["lowest_height_m"] for c in columns)
-        upper = min(c["highest_height_m"] for c in columns)
+        lower = max(float(c["lowest_height_m"]) for c in columns)
+        upper = min(float(c["highest_height_m"]) for c in columns)
         source = (lower + 1e-6) / FT_TO_M
         difference = source - request.altitude_ft_msl
         if source * FT_TO_M <= upper and 0 < difference <= 1_000.0:
