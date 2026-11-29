@@ -131,14 +131,35 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   await (await delivered).finished();
   expect((await records(page))[0]).toEqual(edited);
   expect((await working(page)).destination_wind?.availability).not.toBe("AVAILABLE");
-  mode = "cacheable";
-  await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
-  await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
+  // Fail only the late TAF write, after the navigation result has been saved.
+  const failNextTafWrite = () => page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      const request = put.call(this, value, key);
+      if (this.name === "projects" && value.lastCalculation?.destination_wind?.availability === "AVAILABLE") {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
+  const headerMessages = page.locator("#operation-messages");
+  for (const [failedResponse, retryResponse] of [["available", "available"], ["cacheable", "outage"]]) {
+    await failNextTafWrite();
+    mode = failedResponse;
+    await recalculate.click();
+    await expect(headerMessages).toContainText("端末への保存に失敗しました");
+    mode = retryResponse;
+    await recalculate.click();
+    await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
+    await expect(headerMessages).not.toContainText("端末への保存に失敗しました");
+  }
   const cachedToken = (await records(page))[0].token;
   mode = "outage";
   await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
   await expect.poll(async () => (await records(page))[0].token).not.toBe(cachedToken);
   await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText("240/18 kt");
-  expect(count).toBe(8);
+  expect(count).toBe(10);
   expect(apiRequests).toEqual([]);
 });

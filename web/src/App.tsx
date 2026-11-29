@@ -395,7 +395,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       && projectIdRef.current === nextProjectId
       && calculationInputGenerationRef.current === tafGeneration;
     void application.finishDestinationTaf?.(next, tafCurrent).then(updated => {
-      if (updated && tafCurrent()) setState(current => current && tafCurrent() ? {
+      if (!updated || !tafCurrent()) return;
+      const resolvedError = operationErrorsRef.current["taf-save"];
+      recordOperationError("taf-save", null);
+      setError(current => current === resolvedError ? null : current);
+      if (updated === next) return; // Cached TAF was saved with the initial result.
+      setState(current => current && tafCurrent() ? {
         ...current, destinationWind: updated.destinationWind, outcome: updated.outcome,
         workingRecovery: updated.workingRecovery,
       } : current);

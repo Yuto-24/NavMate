@@ -22,7 +22,7 @@ export class LocalApplication implements AutoNavLogApplication {
   private active = true;
   private tafCache = new Map<string, TafAcquisition>();
   private tafGeneration = 0;
-  private pendingTaf = new WeakMap<WebState, number>();
+  private tafResults = new WeakMap<WebState, { generation: number; saved: boolean }>();
 
   private applyTaf(state: WebState, acquisition: TafAcquisition) {
     return this.request<WebState | null>("applyDestinationTaf", {
@@ -32,11 +32,12 @@ export class LocalApplication implements AutoNavLogApplication {
   }
 
   async finishDestinationTaf(state: WebState, isCurrent: () => boolean) {
-    const generation = this.pendingTaf.get(state);
-    if (generation === undefined) return null;
-    this.pendingTaf.delete(state);
-    const current = () => this.active && generation === this.tafGeneration && isCurrent();
+    const result = this.tafResults.get(state);
+    if (!result) return null;
+    this.tafResults.delete(state);
+    const current = () => this.active && result.generation === this.tafGeneration && isCurrent();
     if (!current()) return null;
+    if (result.saved) return state;
     const airport = state.destinationWind!.airport_icao;
     const acquisition = await fetchDestinationTaf(import.meta.env.VITE_TAF_PROXY_URL, airport);
     if (!current()) return null;
@@ -243,11 +244,16 @@ export class LocalApplication implements AutoNavLogApplication {
           && state.readiness.calculationIsCurrent && wind.availability !== "AVAILABLE";
         const cached = acquire && this.tafCache.get(wind.airport_icao);
         if (cached && (cached.expiresAt ?? 0) > Date.now()) {
-          state = await this.applyTaf(state, cached) ?? state;
-          return await this.persist(state);
+          const updated = await this.applyTaf(state, cached);
+          state = updated ?? state;
+          const saved = await this.persist(state);
+          if (updated) this.tafResults.set(saved, { generation: tafGeneration, saved: true });
+          return saved;
         }
         const saved = await this.persist(state);
-        if (acquire && import.meta.env.VITE_TAF_PROXY_URL) this.pendingTaf.set(saved, tafGeneration);
+        if (acquire && import.meta.env.VITE_TAF_PROXY_URL) {
+          this.tafResults.set(saved, { generation: tafGeneration, saved: false });
+        }
         return saved;
       }
       catch (error) {
