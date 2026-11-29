@@ -165,7 +165,7 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     for shard in [2, 3, 4]:
         assert f'{{"suite":"local","shard":{shard}}}' in block
     assert (
-        "npm --prefix web run test:local -- --grep-invert '@sea-detail' "
+        "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
         "--workers=2 --shard=${{ matrix.shard }}/4"
     ) in block
     assert block.count("if: matrix.suite == 'local' && matrix.shard == 1") == 2

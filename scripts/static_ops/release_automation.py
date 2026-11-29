@@ -147,7 +147,9 @@ class ActionsOperator(app.Operator):
     def snapshot(self, sha: str, current: str, *, paused: bool = False) -> dict:
         with self.measure("source-ci"):
             try:
-                receipt = source_ci.require_success(self.gh, sha)
+                receipt = source_ci.require_success(
+                    self.gh, sha, main_only=self.source_branch(sha) == "main"
+                )
             except source_ci.Unavailable as error:
                 raise app.Blocked(str(error)) from None
         app.require(self.gh("actions/variables/STATIC_APP_RELEASE_ENABLED").get("value") == "true",

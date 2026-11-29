@@ -80,20 +80,23 @@ def successful(value: dict) -> bool:
     return value.get("status") == "completed" and value.get("conclusion") == "success"
 
 
-def require_success(get, sha: str) -> dict:
+def require_success(get, sha: str, *, main_only: bool = False) -> dict:
     """Use the latest push attempt, never a PR merge SHA or older successful retry."""
     try:
         if not re.fullmatch(r"[a-f0-9]{40}", sha):
             raise Unavailable("Invalid application SHA")
-        runs = get(f"actions/workflows/test.yml/runs?head_sha={sha}&event=push&per_page=100")
+        branch = "&branch=main" if main_only else ""
+        query = f"head_sha={sha}&event=push{branch}&per_page=100"
+        runs = get(f"actions/workflows/test.yml/runs?{query}")
         candidates = [run for run in runs["workflow_runs"] if run.get("head_sha") == sha
                       and run.get("event") == "push"]
         if not candidates:
             raise Unavailable("Source CI push run missing")
         run = max(candidates, key=lambda item: item["id"])
+        branches = ("main",) if main_only else ("main", "release/1.x", "release/2.x")
         if (not successful(run) or run.get("path") != WORKFLOW
                 or run.get("head_repository", {}).get("full_name") != REPO
-                or run.get("head_branch") not in ("main", "release/1.x", "release/2.x")
+                or run.get("head_branch") not in branches
                 or type(run.get("id")) is not int or run["id"] < 1
                 or type(run.get("run_attempt")) is not int or run["run_attempt"] < 1):
             raise Unavailable("Source CI is not a successful trusted push run")

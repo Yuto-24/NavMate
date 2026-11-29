@@ -27,10 +27,11 @@ def evidence():
     return {"run": run, "jobs": jobs}
 
 
-def reader(evidence):
+def reader(evidence, *, main_only=False):
     def get(path):
         if path.startswith("actions/workflows/test.yml/runs?"):
             assert f"head_sha={SHA}&event=push" in path
+            assert ("&branch=main" in path) == main_only
             return {"workflow_runs": [evidence["run"]]}
         assert path.startswith("actions/runs/42/attempts/2/jobs?")
         return {"jobs": evidence["jobs"], "total_count": len(evidence["jobs"])}
@@ -39,6 +40,30 @@ def reader(evidence):
 
 def test_full_push_run_and_executed_source_suites(evidence):
     assert ci.require_success(reader(evidence), SHA) == {"sha": SHA, "run_id": 42, "run_attempt": 2}
+
+
+def test_failed_separate_workflow_does_not_block_successful_main_push(evidence):
+    workflow_runs = {
+        "test.yml": evidence["run"],
+        "browser-regression.yml": {**evidence["run"], "id": 43, "conclusion": "failure",
+                                   "path": ".github/workflows/browser-regression.yml"},
+    }
+
+    def get(path):
+        if path.startswith("actions/workflows/"):
+            workflow = path.split("/")[2]
+            return {"workflow_runs": [workflow_runs[workflow]]}
+        return reader(evidence)(path)
+
+    assert ci.require_success(get, SHA, main_only=True)["run_id"] == 42
+
+
+@pytest.mark.parametrize("branch", ["release/1.x", "release/2.x"])
+def test_maintenance_push_cannot_authorize_main_promotion(evidence, branch):
+    evidence["run"]["head_branch"] = branch
+    with pytest.raises(ci.Unavailable):
+        ci.require_success(reader(evidence, main_only=True), SHA, main_only=True)
+    assert ci.require_success(reader(evidence), SHA)["run_id"] == 42
 
 
 @pytest.mark.parametrize("field,value", [
@@ -154,7 +179,13 @@ def test_unattended_static_ci_wait_precedes_pause_and_build(monkeypatch, tmp_pat
 
     operator = auto.ActionsOperator({}, tmp_path)
     writes = []
-    operator.gh = lambda _: {"workflow_runs": []}
+    operator.source_branch = lambda _: "main"
+
+    def no_main_run(path):
+        assert f"head_sha={SHA}&event=push&branch=main" in path
+        return {"workflow_runs": []}
+
+    operator.gh = no_main_run
     monkeypatch.setattr(app.Operator, "snapshot", lambda *a, **k: writes.append("snapshot"))
     with pytest.raises(app.Blocked, match="push run missing"):
         operator.snapshot(SHA, "b" * 40)

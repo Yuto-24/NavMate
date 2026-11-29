@@ -80,8 +80,7 @@ def test_workflow_preserves_aggregate_gates_and_all_browser_suites():
     assert "fail-fast: false" in workflow
     for command in (
         "npm --prefix web run test:auth",
-        "npm --prefix web run test:local -- --grep-invert '@sea-detail' --workers=2",
-        "playwright.navlog-scroll.config.ts --workers=2",
+        "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2",
         "playwright.browser-acceptance.config.ts --workers=2",
         "npm --prefix web run test:taf",
     ):

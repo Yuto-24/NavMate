@@ -46,7 +46,7 @@ async function pick(page: Page, latitude: number, longitude: number) {
   await page.mouse.click(frame.x + frame.width / 2 + target[0]! - center[0]!, frame.y + frame.height / 2 + target[1]! - center[1]!);
 }
 
-test("Leaflet zoom controls contain long-press styling without blocking map interaction", async ({ page }) => {
+test("Leaflet zoom controls contain long-press styling without blocking map interaction", { tag: "@map-detail" }, async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await start(page);
   const zoomButtons = page.locator("#route-map-frame .leaflet-control-zoom a");

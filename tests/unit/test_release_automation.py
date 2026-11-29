@@ -468,7 +468,12 @@ def test_every_normal_entry_checks_selected_tag_database_version(monkeypatch, tr
     op.git = git
     op.gh = lambda path: ({"value": "true"} if path.startswith("actions/variables/")
                           else source.gh(path))
-    monkeypatch.setattr(auto.source_ci, "require_success", lambda *_: {})
+    def require_success(_, sha, *, main_only):
+        assert sha == NEW
+        assert main_only is False  # Source() is a release/1.x candidate.
+        return {}
+
+    monkeypatch.setattr(auto.source_ci, "require_success", require_success)
     reached = []
 
     def snapshot(*args, **kwargs):
