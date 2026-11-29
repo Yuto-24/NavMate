@@ -68,6 +68,7 @@ class IssueSeverity(StrEnum):
 
 class WeatherRequestKind(StrEnum):
     ALOFT = "ALOFT"
+    ALOFT_TEMPERATURE = "ALOFT_TEMPERATURE"
     SURFACE_TEMPERATURE = "SURFACE_TEMPERATURE"
 
 

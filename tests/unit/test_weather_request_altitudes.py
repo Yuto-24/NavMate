@@ -123,12 +123,13 @@ def test_weather_requests_use_cac_phase_representative_altitudes(
     aloft = {
         request.metadata["phase"]: request
         for request in requests
-        if request.kind == WeatherRequestKind.ALOFT
+        if request.kind in (WeatherRequestKind.ALOFT, WeatherRequestKind.ALOFT_TEMPERATURE)
         and request.request_id.endswith(":aloft")
     }
     assert aloft["CLIMB"].altitude_ft_msl == 3_010
     assert aloft["CRUISE"].altitude_ft_msl == 6_000
     assert aloft["DESCENT"].altitude_ft_msl == 4_000
+    assert aloft["VISUAL_ARRIVAL"].kind == WeatherRequestKind.ALOFT_TEMPERATURE
     assert aloft["VISUAL_ARRIVAL"].altitude_ft_msl == 1_009.5
 
     for phase in ("CLIMB", "DESCENT", "VISUAL_ARRIVAL"):

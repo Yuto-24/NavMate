@@ -270,3 +270,34 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
         "WEATHER_PROCESSING_FAILED" if programming_error else "WEATHER_CATALOG_INVALID"
     )
     assert error.value.code not in WEATHER_FAILURES
+
+
+@pytest.mark.parametrize("surface_available", [True, False])
+def test_final_temperature_below_msm_floor_uses_only_matching_surface(
+    project, requirement, catalog, surface_available,
+):
+    from autonavlog.domain.weather import ForecastDataError
+
+    weather, asset = setup_weather(project, requirement, catalog)
+    run = asset["run"]
+    weather.provider.prepare_run(run, requirement)
+    request = WeatherRequest(
+        request_id="visual:aloft", kind=WeatherRequestKind.ALOFT_TEMPERATURE,
+        latitude_deg=32.1, longitude_deg=131.2,
+        valid_time_utc=requirement.valid_times_utc[0], altitude_ft_msl=-100,
+    )
+    prepared = weather.provider._prepared[run]
+    if not surface_available:
+        prepared.surface.clear()
+        with pytest.raises(ForecastDataError, match="SURFACE_TEMPERATURE_UNAVAILABLE"):
+            weather.provider.query_batch(run, [request])
+        return
+    actual, = weather.provider.query_batch(run, [request])
+    expected = prepared.query(SurfaceTemperatureQuery(
+        request.latitude_deg, request.longitude_deg, request.valid_time_utc,
+    ))
+    assert actual.kind == WeatherRequestKind.SURFACE_TEMPERATURE
+    assert actual.values == expected.values
+    assert actual.metadata["forecast_run_id"] == run
+    assert actual.metadata["requested_altitude_ft_msl"] == -100
+    assert actual.metadata["source_variable"] == "tmp_surface"
