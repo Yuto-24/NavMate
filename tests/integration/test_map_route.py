@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from autonavlog.domain.calculation import Issue
+from autonavlog.domain.enums import IssueSeverity
 from autonavlog.local import LocalApplication
 from autonavlog.web.models import ConfirmRouteRequest
 
@@ -156,8 +158,8 @@ def test_direct_airports_and_repeated_airport_occurrences(local):
     assert nodes[1]["id"] != nodes[3]["id"]
 
 
-@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz"])
-def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry):
+@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked"])
+def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry, monkeypatch):
     points = [
         point("FROM", airport="RJFO"),
         point("VREP", 33.029605, 130.444088),
@@ -260,6 +262,52 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
         result = json.loads(local.dispatch(action, request))
         assert result["readiness"]["calculationIsCurrent"], action
         assert result["sea"]["intervals"] == [expected], action
+
+    def stored_terrain():
+        assert local.session.project is not None
+        return local.session.project.metadata["sea"]["records"]
+
+    key = interval["key"]
+    if entry == "stale":
+        stale = json.loads(local.dispatch("updateProject", {**update, "total_usable_fuel_gal": 87}))
+        assert not stale["readiness"]["calculationIsCurrent"]
+        assert key not in {item["key"] for item in stale["sea"]["intervals"]}
+        assert key in stored_terrain(), "fuel-only autosave removed cropped terrain"
+        local.dispatch("bootstrap", stale["workingRecovery"])
+        assert key in stored_terrain(), "reload removed cropped terrain"
+        acquired = json.loads(local.dispatch("seaPlan"))
+        local.dispatch("updateSea", {
+            "project_id": project["id"], "geometry_key": acquired["geometry_key"],
+            "terrain": {acquired["intervals"][0]["key"]: {
+                "complete": True, "evaluated": True, "maximum_m": 950,
+                "required": 1, "valid": 1,
+            }},
+        })
+        assert key in stored_terrain(), "full-route preflight update removed cropped terrain"
+    elif entry == "blocked":
+        assert local.session.outcome is not None
+        blocked = local.session.outcome.model_copy(update={
+            "sections": [],
+            "issues": [Issue(code="FORECAST_PREPARE_FAILED", severity=IssueSeverity.BLOCKER,
+                             message="Forecast unavailable")],
+        })
+        with monkeypatch.context() as patch:
+            patch.setattr(local.app, "_calculate_outcome", lambda *args, **kwargs: (blocked, None))
+            failed = json.loads(local.dispatch("calculate"))
+        assert failed["readiness"]["calculationIsCurrent"]
+        assert local.session.outcome is not None and not local.session.outcome.sections
+        assert key in stored_terrain(), "blocked recalculation removed cropped terrain"
+        local.dispatch("bootstrap", failed["workingRecovery"])
+        assert key in stored_terrain(), "reload after blocked recalculation removed cropped terrain"
+
+    if entry in {"stale", "blocked"}:
+        retried = json.loads(local.dispatch("updateAndRecalculate", update))
+        assert retried["readiness"]["calculationIsCurrent"]
+        assert retried["sea"]["intervals"] == [expected]
+        edited = edit_payload(retried["project"])
+        edited["map_points"][1]["longitude_deg"] += 0.08
+        local.dispatch("confirmRoute", edited)
+        assert key not in stored_terrain(), "changed leg retained its old terrain record"
 
 
 @pytest.mark.parametrize(

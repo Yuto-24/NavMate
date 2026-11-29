@@ -452,6 +452,7 @@ def sea_plan(
 
 def apply_sea(
     project: Project, update: SeaUpdate, *, cruise_results: Sequence[SectionResult] | None = None,
+    retained_cruise_results: Sequence[SectionResult] | None = None,
 ) -> None:
     if update.manual:
         raise ValueError("manual-sea-retired")
@@ -466,12 +467,15 @@ def apply_sea(
     previous = project.metadata.get("sea", {})
     if isinstance(previous, dict) and previous.get("policy") == LEGACY_POLICY:
         previous_keys.clear()
-    if cruise_results is not None:
-        # Keep reusable full intervals for future preflight evaluation, but
-        # allow only current cropped keys in this request.
-        storage_items = {item["key"]: item for item in _intervals(project)} | current
-    else:
-        storage_items = current
+    intervals = _intervals(project) if (
+        cruise_results is not None or retained_cruise_results is not None
+    ) else []
+    storage_items = {item["key"]: item for item in intervals} | current
+    if retained_cruise_results is not None:
+        # Old keys are eligible for storage only, not for incoming updates or display.
+        storage_items.update(
+            (item["key"], item) for item in _cruise_intervals(intervals, retained_cruise_results)
+        )
     records = {key: records.get(key, SeaRecord()) for key in storage_items
                if key in current or key in records}
     for key, terrain in (update.terrain or {}).items():
