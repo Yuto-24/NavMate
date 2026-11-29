@@ -1,8 +1,9 @@
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
-import { enterImportWorkflow } from "./helpers/importWorkflow";
+import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect } from "@playwright/test";
-import { backend } from "./helpers/sync-auth";
+import { resolve } from "node:path";
+import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 
 const path = "/e2e/auth-harness/index.html?sync&migration";
 test("first login migrates 200 Legacy Projects through Firestore and fresh device restores calculation", async ({ page, context, browser, request }) => {
@@ -65,6 +66,103 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
   } finally { await second.close(); }
 });
 
+test("Legacy offline on first login allows account work and recovery preserves saved Projects", async ({ page, context, request }) => {
+  const subject = `migration-${crypto.randomUUID()}`;
+  const seed = await request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}`);
+  expect(seed.ok()).toBeTruthy();
+  const { projectId } = await seed.json();
+  await backend(context);
+  let outage = true;
+  const operations: string[] = [];
+  await context.route("**/api/navmate-migration/**", async route => {
+    operations.push(new URL(route.request().url()).pathname.split("/").pop()!);
+    if (outage) await route.fulfill({ status: 530, contentType: "text/html", body: "Cloudflare 1033" });
+    else await route.continue();
+  });
+  await page.goto(path);
+  await signInSyncAccount(page, subject);
+  await waitForSyncAccount(page, subject);
+  await expect.poll(() => operations).toEqual(["status"]);
+  await enterImportWorkflow(page);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const marker = () => page.evaluate(() => localStorage.getItem(
+    `autonavlog.migration.active.${(window as any).authTest.state().account.account_id}`));
+  expect(await marker()).toBeNull();
+  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("気象モード").selectOption("FTD");
+  for (const [node, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
+    await page.getByLabel(`${node}出発Legの計画高度`, { exact: true }).fill(altitude!);
+  }
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await openProjectMenu(page);
+  await page.getByLabel("プロジェクト", { exact: true }).fill("Offline project");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  const saved = page.locator("#saved-project option").filter({ hasText: "Offline project" });
+  await expect(saved).toHaveCount(1);
+  const id = await saved.getAttribute("value");
+  const readSaved = () => page.evaluate(async id => {
+    const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+    const row = rows.find((r: any) => r.id === id);
+    return row && { draft: row.draft, checkpoint: row.checkpoint, calculation: row.lastCalculation };
+  }, id);
+  const original = await readSaved();
+  expect(original.calculation).toBeTruthy();
+  await page.reload();
+  await waitForSyncAccount(page, subject);
+  await expect(saved).toHaveCount(1);
+  await openProjectMenu(page);
+  await page.locator("#saved-project").selectOption(id!);
+  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  expect(await marker()).toBeNull();
+  const other = `migration-${crypto.randomUUID()}`;
+  await page.evaluate(s => (window as any).authTest.signIn(s), other);
+  await waitForSyncAccount(page, other);
+  await enterImportWorkflow(page);
+  await expect(saved).toHaveCount(0);
+  await expect(page.locator(".nav-log-table")).toHaveCount(0);
+  outage = false;
+  await page.evaluate(s => (window as any).authTest.signIn(s), subject);
+  await waitForSyncAccount(page, subject);
+  await expect(page.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+  await expect(saved).toHaveCount(1);
+  expect(await readSaved()).toEqual(original);
+  expect(await marker()).toBe("1");
+  expect(operations).toContain("step");
+});
+
+test("initial status distinguishes identity errors from timeout and offline transport", async ({ page, context }) => {
+  await backend(context);
+  const subject = `migration-${crypto.randomUUID()}`;
+  let mode: "identity" | "timeout" | "offline" = "identity";
+  let reads = 0;
+  await context.route("**/api/navmate-migration/status", async route => {
+    reads++;
+    if (mode === "identity") await route.fulfill({ status: 401, json: { error: { message: "Google認証を確認できません。" } } });
+    else if (mode === "offline") await route.abort("connectionrefused");
+    // A stalled request must release the account context at its short deadline.
+  });
+  await page.goto("/e2e/auth-harness/index.html?migration");
+  await signInSyncAccount(page, subject);
+  await expect(page.getByRole("alert")).toHaveText("Google認証を確認できません。");
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toHaveCount(0);
+  mode = "timeout";
+  await page.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).authTest.contexts.length),
+    { timeout: 8000 }).toBe(2);
+  await enterImportWorkflow(page);
+  mode = "offline";
+  await page.reload();
+  await waitForSyncAccount(page, subject);
+  await enterImportWorkflow(page);
+  await expect.poll(() => reads).toBe(3);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("autonavlog.migration.")))).toEqual([]);
+});
+
 test("activation failure never creates account Application; retry progresses automatically", async ({ page, context }) => {
   await backend(context);
   let fail = true, steps = 0;
@@ -84,6 +182,11 @@ test("activation failure never creates account Application; retry progresses aut
   expect(await page.evaluate(() => (window as any).authTest.contexts.length)).toBe(1);
   await expect(page.getByLabel("DATE", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toHaveCount(0);
+  await context.route("**/api/navmate-migration/status", route => route.abort("connectionrefused"));
+  await page.reload();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toHaveCount(0);
+  await context.unroute("**/api/navmate-migration/status");
   fail = false;
   await page.getByRole("button", { name: "再試行", exact: true }).click();
   await enterImportWorkflow(page);

@@ -13,8 +13,30 @@ export interface MigrationStatus {
 export interface MigrationProgress { percent: number; message: string; error?: string; retry?: () => void; signOut?: () => void }
 export async function migrationRequest(url: string, init?: RequestInit): Promise<MigrationStatus> {
   const response = await fetch(url, { ...init, cache: "no-store" });
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw new Error(body?.error?.message || "引継ぎ状態を確認できません。接続を確認して再試行してください。");
+  return readMigrationStatus(response);
+}
+
+const migrationError = "引継ぎ状態を確認できません。接続を確認して再試行してください。";
+class StatusUnavailable extends Error {}
+
+async function readMigrationStatus(response: Response, initial = false): Promise<MigrationStatus> {
+  const gatewayUnavailable = [408, 502, 503, 504, 520, 521, 522, 523, 524, 530].includes(response.status);
+  let body;
+  try {
+    body = await response.json();
+  } catch (error) {
+    const interrupted = error instanceof TypeError || (error instanceof DOMException
+      && ["AbortError", "TimeoutError"].includes(error.name));
+    if (initial && (gatewayUnavailable || (response.ok && interrupted)))
+      throw new StatusUnavailable(migrationError);
+    throw new Error(migrationError);
+  }
+  if (!response.ok) {
+    if (initial && gatewayUnavailable && !body?.error) throw new StatusUnavailable(migrationError);
+    throw new Error(body?.error?.message || migrationError);
+  }
+  if (!body || !["UNLINKED", "LINKED", "MIGRATING", "NAVMATE_ACTIVE"].includes(body.state))
+    throw new Error(migrationError);
   return body;
 }
 export const progressOf = (status: MigrationStatus): MigrationProgress => ({
@@ -33,31 +55,56 @@ export async function activateLegacyAccount(accountId: string, signal: AbortSign
   const user = getAuth(getApp()).currentUser;
   if (!user || (await googleAccount(user)).account_id !== accountId) throw accountBoundaryClosed();
   const assert = () => { if (signal.aborted || getAuth(getApp()).currentUser !== user) throw accountBoundaryClosed(); };
-  const request = async (operation: string) => {
+  const startedKey = `autonavlog.migration.started.${accountId}`;
+  const request = async (operation: "status" | "begin" | "step") => {
     assert();
     const token = await user.getIdToken();
     assert();
-    const result = await migrationRequest(`${origin.replace(/\/$/, "")}/api/navmate-migration/${operation}`, {
-      method: operation === "status" ? "GET" : "POST", credentials: "omit", signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const initial = operation === "status";
+    const timeout = AbortSignal.timeout(initial ? 3000 : 120_000);
+    const url = new URL(`${origin.replace(/\/$/, "")}/api/navmate-migration/${operation}`, location.href);
+    const init: RequestInit = {
+      method: initial ? "GET" : "POST", credentials: "omit", cache: "no-store",
+      signal: AbortSignal.any([signal, timeout]), headers: { Authorization: `Bearer ${token}` },
+    };
+    let response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      assert();
+      if (initial && (error instanceof TypeError || timeout.aborted)) throw new StatusUnavailable(migrationError);
+      throw error;
+    }
+    const result = await readMigrationStatus(response, initial);
     assert();
     return result;
   };
   progress({ percent: 0, message: "Legacyの引継ぎ状態を確認中" });
-  let status = await request("status");
-  if (status.state === "UNLINKED") return;
-  if (status.state === "NAVMATE_ACTIVE") {
-    try { localStorage.setItem(activeKey, "1"); } catch { /* storage optional */ }
+  let status;
+  try {
+    status = await request("status");
+  } catch (error) {
+    assert();
+    // Only this first read is optional. An unresolved write survives reloads.
+    if (error instanceof StatusUnavailable && localStorage.getItem(startedKey) === null) return;
+    throw error;
+  }
+  if (status.state === "UNLINKED") {
+    try { localStorage.removeItem(startedKey); } catch { /* no server migration */ }
     return;
   }
+  if (status.state === "NAVMATE_ACTIVE") {
+    try { localStorage.setItem(activeKey, "1"); localStorage.removeItem(startedKey); } catch { /* storage optional */ }
+    return;
+  }
+  localStorage.setItem(startedKey, "1");
   status = await request("begin");
   while (status.state === "MIGRATING") {
     progress(progressOf(status));
     status = await request("step");
   }
   if (status.state !== "NAVMATE_ACTIVE") throw new Error(status.error || "引継ぎが中断されました。再試行してください。Legacyは利用できます。");
-  try { localStorage.setItem(activeKey, "1"); } catch { /* storage optional */ }
+  try { localStorage.setItem(activeKey, "1"); localStorage.removeItem(startedKey); } catch { /* storage optional */ }
 }
 
 let legacyProvider: Promise<import("./firebaseAuthProvider").FirebaseAuthProvider> | undefined;
