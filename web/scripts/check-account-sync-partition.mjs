@@ -61,18 +61,32 @@ export function check() {
     "${{ fromJSON(github.event_name == 'pull_request'",
     "&& (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'",
     `&& '["smoke"]' || '["smoke","auth"]')`,
-    `|| '["local","acceptance","focused-ux","clipboard","auth"]') }}`,
+    `|| '["local","acceptance","clipboard","auth"]') }}`,
     'shard: [1]',
     'include: >-',
     "${{ fromJSON(github.event_name == 'pull_request' && '[]'",
     `|| '[{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4}]') }}`,
   ]);
-  const local = shard => identities(JSON.parse(execFileSync('npm', [
-    '--silent', 'run', 'test:local', '--', '--list', '--reporter=json',
-    ...(shard ? [`--shard=${shard}/4`] : []),
+  const regression = readFileSync(resolve(web, '../.github/workflows/browser-regression.yml'), 'utf8');
+  verifyMatrix(regression, ['suite: [focused-ux, sea-detail]']);
+  assert.ok(regression.includes('playwright.focused-ux.config.ts --workers=2'));
+  assert.ok(regression.includes("npm --prefix web run test:local:full -- --grep '@sea-detail' --workers=2"));
+  assert.ok(localBlock.includes("npm --prefix web run test:local -- --grep-invert '@sea-detail' --workers=2"));
+  assert.ok(!workflow.includes('browser-regression'), 'regressions must not affect required CI');
+
+  const listLocal = (script, args = []) => identities(JSON.parse(execFileSync('npm', [
+    '--silent', 'run', script, '--', '--list', '--reporter=json', ...args,
   ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })));
+  const local = shard => listLocal('test:local', [
+    '--grep-invert', '@sea-detail', ...(shard ? [`--shard=${shard}/4`] : []),
+  ]);
   const localFull = local();
   verify(localFull, [1, 2, 3, 4].map(local));
+  const seaDetail = listLocal('test:local:full', ['--grep', '@sea-detail']);
+  assert.equal(seaDetail.length, 4, 'all four SEA detail cases must run in regression');
+  assert.ok(seaDetail.every(id => JSON.parse(id)[0].endsWith('sea.spec.ts')),
+    'only SEA specs belong in the SEA detail selection');
+  verify(listLocal('test:local'), [localFull, seaDetail]);
   const contracts = Object.fromEntries(['firestore', 'storage-upgrade', 'migration']
     .map(config => [config, collect(config).length]));
   console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, projects, contracts }));
