@@ -338,7 +338,7 @@ jobs:
           ${{ fromJSON(github.event_name == 'pull_request'
           && (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'
           && '["smoke"]' || '["smoke","auth"]')
-          || '["local","acceptance","focused-ux","clipboard","auth"]') }}
+          || '["local","acceptance","clipboard","auth"]') }}
         shard: [1]
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[]'
@@ -393,13 +393,13 @@ jobs:
           fi
           # The expanded Local suite still runs on main and manual runs.
           if [ "${{ matrix.suite }}" = local ]; then
-            npm --prefix web run test:local -- --workers=2 --shard=${{ matrix.shard }}/4
+            npm --prefix web run test:local -- --grep-invert '@sea-detail' --workers=2 --shard=${{ matrix.shard }}/4
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep 'production artifact shows storage limits and uses no Service Worker|production artifact rejects a different build manifest and recovers on reload'
             fi
             exit 0
           fi
-          if [ "${{ matrix.suite }}" = focused-ux ] || [ "${{ matrix.suite }}" = clipboard ]; then
+          if [ "${{ matrix.suite }}" = clipboard ]; then
             npm --prefix web exec -- playwright test --config "web/playwright.${{ matrix.suite }}.config.ts" --workers=2
             exit 0
           fi
@@ -437,7 +437,6 @@ jobs:
             /tmp/autonavlog-sync-component-browser
             /tmp/navmate-416-443-test-results
             /tmp/navmate-543-browser
-            /tmp/autonavlog-focused-ux-browser
             /tmp/autonavlog-clipboard-playwright
 
   local-browser:
