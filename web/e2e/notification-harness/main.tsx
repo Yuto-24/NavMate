@@ -66,13 +66,26 @@ startApplication(browserPlatform, ({ application, platform }) => {
   }
   if (new URLSearchParams(location.search).has("pending-sea") && application.seaPlan) {
     const plan = application.seaPlan.bind(application);
-    const control = { hold: false, releases: [] as (() => void)[], completed: 0 };
-    (window as any).seaTest = control;
+    function gate() {
+      let release!: () => void;
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      return { wait, release, pending: 0, completed: 0 };
+    }
+    const control = { active: null as "previous" | "retry" | null, previous: gate(), retry: gate() };
+    (window as any).seaTest = Object.assign(control, {
+      async settled() {
+        const intervals = (await plan()).intervals.filter(interval => interval.geometry_valid);
+        return intervals.length > 0 && intervals.every(({ terrain }) =>
+          terrain.evaluated && terrain.required > 0 && !terrain.not_acquired && !terrain.invalid);
+      },
+    });
     application.seaPlan = async () => {
+      const held = control.active && control[control.active];
       const result = await plan();
-      if (control.hold) {
-        await new Promise<void>(resolve => control.releases.push(resolve));
-        control.completed++;
+      if (held) {
+        held.pending++;
+        await held.wait;
+        held.completed++;
       }
       return result;
     };

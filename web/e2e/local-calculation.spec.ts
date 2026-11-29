@@ -27,20 +27,29 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const root = window as any;
     root.localStates = [];
+    root.calculationReplies = [];
     root.localCalculationCount = 0;
     const Original = window.Worker;
     root.Worker = class extends Original {
+      private calculationIds = new Set<string>();
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener("error", () => { root.localWorkerFailed = true; });
         this.addEventListener("message", (event) => {
+          if (this.calculationIds.delete(event.data.id)) {
+            const payload = event.data.value;
+            root.calculationReplies.push(typeof payload === "string" ? JSON.parse(payload) : payload);
+          }
           if (typeof event.data.value === "string") {
             try { const value = JSON.parse(event.data.value); if (value.workingRecovery || value.error) root.localStates.push(value); } catch { /* not a state */ }
           }
         });
       }
       postMessage(message: any, options?: any) {
-        if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") root.localCalculationCount += 1;
+        if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
+          root.localCalculationCount += 1;
+          this.calculationIds.add(message.id);
+        }
         if (root.failLocalCalculation && message.type === "APPLY" &&
             message.argumentList?.[0]?.value === "calculate") {
           // Inject a Python validation exception through the real Comlink/Python path.
@@ -523,11 +532,16 @@ for (const width of [1100, 1440]) {
     }
     if (explicit) await page.getByRole("radio", { name: "1000 fpm", exact: true }).check();
     const calculate = page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ });
-    await calculate.click();
-    // #408: CI trace shows completion at the old 30s boundary. Allow this
-    // ARITA calculation 60s; retain the 120s test budget and all result checks.
-    await expect(page.locator(".nav-log-table")).toBeVisible({ timeout: 60_000 });
-    const state = await page.evaluate(() => (window as any).localStates.at(-1));
+    const calculateAndRead = async () => {
+      const count = await page.evaluate(() => (window as any).calculationReplies.length);
+      await calculate.click();
+      await page.waitForFunction(count => (window as any).calculationReplies.length > count, count, { timeout: 60_000 });
+      const reply = await page.evaluate(count => (window as any).calculationReplies[count], count);
+      expect(reply.error).toBeUndefined();
+      await expect(page.locator(".nav-log-table")).toBeVisible();
+      return reply;
+    };
+    const state = await calculateAndRead();
     expect(state.readiness.calculationIsCurrent).toBe(true);
     expect(state.project.sections.map((s: any) => s.phase)).toEqual([
       "CLIMB", "CRUISE", "CRUISE", "DESCENT", "VISUAL_ARRIVAL",
@@ -552,11 +566,12 @@ for (const width of [1100, 1440]) {
     await page.getByLabel("保存済み", { exact: true }).selectOption(state.project.id);
     await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
     await expect(fixed).toBeVisible();
-    await calculate.click();
-    await expect(page.locator(".nav-log-table")).toBeVisible();
-    const restored = await page.evaluate(() => (window as any).localStates.at(-1));
+    const restored = await calculateAndRead();
     expect(restored.readiness.calculationIsCurrent).toBe(true);
     expect(restored.project.sections).toEqual(state.project.sections);
+    const restoredDescent = restored.outcome.sections.find((s: any) => s.performance_metadata.type === "rjfm_inbound_operational_descent");
+    expect(restoredDescent.performance_metadata.planned_duration_seconds).toEqual(descent.performance_metadata.planned_duration_seconds);
+    expect(restoredDescent.section_fuel_gal.automatic_value).toBeCloseTo(explicit ? 0.6 : 1.2);
     expect(apiRequests).toEqual([]);
   });
 }
