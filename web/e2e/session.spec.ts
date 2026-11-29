@@ -630,6 +630,8 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
     if (draftKind === "map") {
+      // This test checks draft persistence, not the temporary startup map.
+      await expect(page.locator("#route-map-frame .route-map")).toBeVisible();
       await selectAirport(page, "RJFM");
       await selectAirport(page, "RJFO");
     } else if (draftKind === "import") {
@@ -675,6 +677,7 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
       expect((await snapshot(page))[field]).toEqual(before[field]);
     }
     await page.reload();
+    await enterImportWorkflow(page);
     await expect(strip.locator("li")).toHaveText(points);
     expect((await snapshot(page)).working.project).toBeNull();
     expect((await snapshot(page)).mapRouteDraft).toEqual(before.mapRouteDraft);
