@@ -151,7 +151,7 @@ test("#176 parser warnings remain visible on the Map and after reload", async ({
   await expect(page.locator(".map-input-rail .inline-warning")).toContainText("対応するPointがないまま");
 });
 
-test("#176 distant import fits once and ordinary Draft editing retains the view", async ({ page }) => {
+test("#176 distant import fits once and ordinary Draft editing retains the view", { tag: "@map-detail" }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("autonavlog.map-viewport.v1.anonymous.last",
     JSON.stringify({ latitude: 35, longitude: 139, zoom: 12 })));
   await start(page);

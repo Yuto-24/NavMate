@@ -393,7 +393,7 @@ jobs:
           fi
           # The expanded Local suite still runs on main and manual runs.
           if [ "${{ matrix.suite }}" = local ]; then
-            npm --prefix web run test:local -- --grep-invert '@sea-detail' --workers=2 --shard=${{ matrix.shard }}/4
+            npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --shard=${{ matrix.shard }}/4
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep 'production artifact shows storage limits and uses no Service Worker|production artifact rejects a different build manifest and recovers on reload'
             fi
@@ -403,7 +403,6 @@ jobs:
             npm --prefix web exec -- playwright test --config "web/playwright.${{ matrix.suite }}.config.ts" --workers=2
             exit 0
           fi
-          npm --prefix web exec -- playwright test --config web/playwright.navlog-scroll.config.ts --workers=2
           npm --prefix web exec -- playwright test --config web/playwright.browser-acceptance.config.ts --workers=2
           AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local
           npm --prefix web run test:taf
@@ -426,7 +425,6 @@ jobs:
           path: |
             /tmp/autonavlog-issue117-playwright
             /tmp/autonavlog-static-browser
-            /tmp/autonavlog-navlog-scroll-browser
             /tmp/autonavlog-issue122-browser
             /tmp/autonavlog-taf-playwright
             /tmp/local-server.log

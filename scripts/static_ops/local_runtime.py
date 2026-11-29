@@ -245,7 +245,7 @@ class Updater:
         client = source_ci.GitHub(os.getenv("LOCAL_SOURCE_CI_TOKEN", ""))
         started = time.monotonic()
         try:
-            receipt = source_ci.require_success(client, sha)
+            receipt = source_ci.require_success(client, sha, main_only=kind == "main")
         except source_ci.Unavailable:
             event("source_ci", kind=kind, sha=sha, result="WAIT" if kind == "main" else "RERUN",
                   seconds=round(time.monotonic() - started, 3))

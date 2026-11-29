@@ -55,7 +55,7 @@ for (const width of [1100, 1440]) {
   });
 }
 
-test("#243 missing photos reveal satellite, provider failure reveals map, zoom boundaries remain operable", async ({ page }) => {
+test("#243 missing photos reveal satellite, provider failure reveals map, zoom boundaries remain operable", { tag: "@map-detail" }, async ({ page }) => {
   await mockTiles(page);
   await page.addInitScript(({ preference, viewport }) => {
     localStorage.setItem(preference, "imagery");

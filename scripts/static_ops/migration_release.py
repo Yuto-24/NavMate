@@ -144,7 +144,7 @@ class MigrationOperator(app.Operator):
             and self.git("rev-parse", "HEAD") == self.binding["tooling_sha"],
             "Approved migration source or tooling changed",
         )
-        source_ci.require_success(self.gh, sha)
+        source_ci.require_success(self.gh, sha, main_only=self.source_branch(sha) == "main")
         return super().snapshot(sha, current, paused=paused)
 
     def build(self, sha, snapshot, destination):
