@@ -158,7 +158,7 @@ def test_direct_airports_and_repeated_airport_occurrences(local):
     assert nodes[1]["id"] != nodes[3]["id"]
 
 
-@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked"])
+@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked", "fuel_blocked"])
 def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry, monkeypatch):
     points = [
         point("FROM", airport="RJFO"),
@@ -203,7 +203,7 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
             "flight_date", "departure_time_jst", "weather_mode", "ftd_weather",
             "default_variation_deg_east",
         )},
-        "total_usable_fuel_gal": 90,
+        "total_usable_fuel_gal": 1 if entry == "fuel_blocked" else 90,
         "selected_pattern_altitude_ft_msl": 1000,
         "visual_reporting_point_node_id": project["route_nodes"][1]["id"],
         "sections": [dict(section_id=section["id"], phase=section["phase"],
@@ -213,6 +213,30 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     local.dispatch("updateProject", update)
     calculated = json.loads(local.dispatch("calculate"))
     assert calculated["readiness"]["calculationIsCurrent"]
+    if entry == "fuel_blocked":
+        assert any(issue["code"] == "INSUFFICIENT_FUEL" for issue in calculated["outcome"]["issues"])
+        assert local.session.last_calculation is None
+        plan = json.loads(local.dispatch("seaPlan"))
+        assert len(plan["intervals"]) == 1
+        cropped = plan["intervals"][0]
+        assert (cropped["from_name"], cropped["to_name"]) == ("RCA", "EOC")
+        key = cropped["key"]
+        evaluated = json.loads(local.dispatch("updateSea", {
+            "project_id": project["id"],
+            "geometry_key": plan["geometry_key"],
+            "terrain": {key: {
+                "complete": True, "evaluated": True, "maximum_m": 610,
+                "required": 1, "valid": 1,
+            }},
+        }))
+        assert key in evaluated["project"]["metadata"]["sea"]["records"]
+        blocked_again = json.loads(local.dispatch("calculate"))
+        assert key in blocked_again["project"]["metadata"]["sea"]["records"]
+        restored = json.loads(local.dispatch("bootstrap", blocked_again["workingRecovery"]))
+        assert key in restored["project"]["metadata"]["sea"]["records"]
+        assert restored["sea"]["intervals"] == evaluated["sea"]["intervals"]
+        assert local.session.last_calculation is None
+        return
     assert [zone["phase"] for zone in calculated["outcome"]["sections"]] == [
         "CLIMB", "CRUISE", "DESCENT", "VISUAL_ARRIVAL",
     ]

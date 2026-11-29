@@ -1562,9 +1562,20 @@ class AutoNavLogWebApplication:
     def _current_storage_cruise_results(
         self, session: WebSession,
     ) -> list[SectionResult] | None:
-        if session.outcome is None or session.outcome.blockers:
+        current = session.readiness is not None and session.readiness.calculation_is_current
+        return self._storage_cruise_results(session.outcome, current=current)
+
+    @staticmethod
+    def _storage_cruise_results(
+        outcome: CalculationOutcome | None, *, current: bool,
+    ) -> list[SectionResult] | None:
+        if not current or outcome is None:
             return None
-        return self._sea_cruise_results(session)
+        # A blocker may prevent NAV LOG export without invalidating the calculated
+        # geometry. Only a failed attempt with no geometry needs the last-good fallback.
+        if outcome.blockers and not outcome.sections:
+            return None
+        return outcome.sections
 
     @staticmethod
     def _last_storage_cruise_results(
@@ -1613,12 +1624,8 @@ class AutoNavLogWebApplication:
     ) -> None:
         # Prune against the outcome for the draft being saved, not the prior
         # session state, which can still describe a different route.
-        outcome = materialized.outcome
-        cruise = (
-            outcome.sections
-            if (outcome is not None and materialized.evaluation.calculation_is_current
-                and not outcome.blockers)
-            else None
+        cruise = self._storage_cruise_results(
+            materialized.outcome, current=materialized.evaluation.calculation_is_current,
         )
         self._persist_draft(session, materialized.project, sea_cruise_results=cruise)
 
