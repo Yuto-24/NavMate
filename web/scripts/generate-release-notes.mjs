@@ -10,10 +10,6 @@ const legacyReleaseInformationIds = {
   "1.10.0": "information:sha256:1aaa6d69025442f35549a1ea36157c30112fd54ff0ec7611ee40c8409e827ca0",
 };
 
-function fail(line, message) {
-  throw new Error(`CHANGELOG.md:${line}: ${message}`);
-}
-
 function compareVersions(left, right) {
   const a = left.split(".").map(BigInt);
   const b = right.split(".").map(BigInt);
@@ -24,7 +20,9 @@ function compareVersions(left, right) {
 }
 
 /** Validate the complete CHANGELOG and expose only user content to Information. */
-export function parseChangelog(source) {
+export function parseChangelog(source, { noticeOnly = false } = {}) {
+  const filename = noticeOnly ? "app-notice-corrections.md" : "CHANGELOG.md";
+  const fail = (line, message) => { throw new Error(`${filename}:${line}: ${message}`); };
   const releases = [];
   let current = null;
   let audience = null;
@@ -52,7 +50,7 @@ export function parseChangelog(source) {
       if (audience) fail(number, "duplicate audience");
       audience = "user";
     } else if (line === "### 開発者向け") {
-      if (audience !== "user") fail(number, "開発者向け must follow 利用者向け");
+      if (noticeOnly || audience !== "user") fail(number, "unexpected 開発者向け section");
       audience = "developer";
       section = null;
     } else if (line.startsWith("#### ")) {
@@ -83,8 +81,8 @@ export function parseChangelog(source) {
   if (!releases.length) fail(1, "no release entries found");
   for (const release of releases) {
     if (!release.sections.length || release.sections.some((item) => !item.items.length)
-      || !release.developer.length) {
-      throw new Error(`CHANGELOG.md: release ${release.version} requires nonempty 利用者向け and 開発者向け`);
+      || (!noticeOnly && !release.developer.length)) {
+      throw new Error(`${filename}: release ${release.version} is missing required sections`);
     }
   }
   return releases.map(({ version, sections }) => ({
@@ -172,17 +170,38 @@ export function buildInformation(releases, knownIssues) {
   return { ...visible, id: informationId(visible), knownIssues: issues, knownIssuesId: informationId(visibleIssues) };
 }
 
-export async function generateReleaseNotes({ changelogPath, knownIssuesPath, versionPath, outputPath }) {
-  const [changelog, knownSource, versionSource] = await Promise.all([
+function applyAppNoticeCorrections(releases, source) {
+  if (!source) return releases;
+  const corrections = parseChangelog(source, { noticeOnly: true });
+  for (const correction of corrections) {
+    const release = releases.find(({ version }) => version === correction.version);
+    if (!release || release === releases[0]) {
+      throw new Error(`App notice correction must target a historical release: ${correction.version}`);
+    }
+    const sections = new Map(release.sections.map((section) => [section.title, section]));
+    for (const section of correction.sections) sections.set(section.title, section);
+    release.sections = allowedSections.filter((title) => sections.has(title))
+      .map((title) => sections.get(title));
+  }
+  return releases;
+}
+
+export async function generateReleaseNotes({
+  changelogPath, knownIssuesPath, versionPath, outputPath, correctionsPath,
+}) {
+  const [changelog, knownSource, versionSource, corrections] = await Promise.all([
     readFile(changelogPath, "utf8"),
     readFile(knownIssuesPath, "utf8"),
     readFile(versionPath, "utf8"),
+    correctionsPath ? readFile(correctionsPath, "utf8") : "",
   ]);
   const version = versionSource.replace(/\r?\n$/, "");
   if (!versionPattern.test(version)) throw new Error("VERSION must be X.Y.Z");
   const releases = parseChangelog(changelog);
   if (releases[0].version !== version) throw new Error("VERSION does not match latest release");
-  const information = { ...buildInformation(releases, parseKnownIssues(knownSource)), version };
+  const information = { ...buildInformation(
+    applyAppNoticeCorrections(releases, corrections), parseKnownIssues(knownSource),
+  ), version };
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, `${JSON.stringify({
     information,
@@ -198,6 +217,7 @@ if (process.argv[1] && resolve(process.argv[1]) === ownFile) {
     changelogPath: resolve(repositoryRoot, "CHANGELOG.md"),
     knownIssuesPath: resolve(repositoryRoot, "KNOWN_ISSUES.md"),
     versionPath: resolve(repositoryRoot, "VERSION"),
+    correctionsPath: resolve(webRoot, "scripts/app-notice-corrections.md"),
     outputPath: resolve(webRoot, "src/generated/releaseNotes.json"),
   }).catch((error) => {
     console.error(error.message);

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from autonavlog.domain.calculation import Issue
+from autonavlog.domain.enums import IssueSeverity
 from autonavlog.local import LocalApplication
 from autonavlog.web.models import ConfirmRouteRequest
 
@@ -156,8 +158,8 @@ def test_direct_airports_and_repeated_airport_occurrences(local):
     assert nodes[1]["id"] != nodes[3]["id"]
 
 
-@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz"])
-def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry):
+@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked", "fuel_blocked"])
+def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry, monkeypatch):
     points = [
         point("FROM", airport="RJFO"),
         point("VREP", 33.029605, 130.444088),
@@ -196,27 +198,60 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert [section["phase"] for section in project["sections"]] == [
         "CLIMB", "VISUAL_ARRIVAL",
     ]
-    local.dispatch("updateProject", {
+    update = {
         **{key: INPUT["confirm"][key] for key in (
             "flight_date", "departure_time_jst", "weather_mode", "ftd_weather",
             "default_variation_deg_east",
         )},
-        "total_usable_fuel_gal": 90,
+        "total_usable_fuel_gal": 1 if entry == "fuel_blocked" else 90,
         "selected_pattern_altitude_ft_msl": 1000,
         "visual_reporting_point_node_id": project["route_nodes"][1]["id"],
         "sections": [dict(section_id=section["id"], phase=section["phase"],
                           planned_altitude_ft_msl=6500 if index == 0 else 2500)
                      for index, section in enumerate(project["sections"])],
-    })
+    }
+    local.dispatch("updateProject", update)
     calculated = json.loads(local.dispatch("calculate"))
     assert calculated["readiness"]["calculationIsCurrent"]
+    if entry == "fuel_blocked":
+        assert any(
+            issue["code"] == "INSUFFICIENT_FUEL" for issue in calculated["outcome"]["issues"]
+        )
+        assert local.session.last_calculation is None
+        plan = json.loads(local.dispatch("seaPlan"))
+        assert len(plan["intervals"]) == 1
+        cropped = plan["intervals"][0]
+        assert (cropped["from_name"], cropped["to_name"]) == ("RCA", "EOC")
+        key = cropped["key"]
+        evaluated = json.loads(local.dispatch("updateSea", {
+            "project_id": project["id"],
+            "geometry_key": plan["geometry_key"],
+            "terrain": {key: {
+                "complete": True, "evaluated": True, "maximum_m": 610,
+                "required": 1, "valid": 1,
+            }},
+        }))
+        assert key in evaluated["project"]["metadata"]["sea"]["records"]
+        blocked_again = json.loads(local.dispatch("calculate"))
+        assert key in blocked_again["project"]["metadata"]["sea"]["records"]
+        restored = json.loads(local.dispatch("bootstrap", blocked_again["workingRecovery"]))
+        assert key in restored["project"]["metadata"]["sea"]["records"]
+        assert restored["sea"]["intervals"] == evaluated["sea"]["intervals"]
+        assert local.session.last_calculation is None
+        return
     assert [zone["phase"] for zone in calculated["outcome"]["sections"]] == [
         "CLIMB", "CRUISE", "DESCENT", "VISUAL_ARRIVAL",
     ]
     assert calculated["verticalProfile"] is not None
     assert len(calculated["project"]["route_nodes"]) == 3
     assert len(calculated["project"]["sections"]) == 2
-    assert len(calculated["sea"]["intervals"]) == 2
+    sea_intervals = calculated["sea"]["intervals"]
+    assert [(item["from_name"], item["to_name"]) for item in sea_intervals] == [("RCA", "EOC")]
+    cruise = calculated["outcome"]["sections"][1]
+    assert sea_intervals[0]["coordinates"] == [
+        [cruise["from_longitude_deg"], cruise["from_latitude_deg"]],
+        [cruise["to_longitude_deg"], cruise["to_latitude_deg"]],
+    ]
     assert [row["row_type"] for row in calculated["outcome"]["display_rows"]].count(
         "PHYSICAL_LEG_SUMMARY",
     ) == 2
@@ -224,11 +259,81 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert restored["project"] == calculated["project"]
     assert restored["outcome"] == calculated["outcome"]
     assert restored["verticalProfile"] == calculated["verticalProfile"]
+    assert restored["sea"] == calculated["sea"]
     assert restored["readiness"]["calculationIsCurrent"]
     recalculated = json.loads(local.dispatch("calculate"))
     assert recalculated["outcome"]["summary"] == calculated["outcome"]["summary"]
     assert recalculated["outcome"]["fuel_plan"] == calculated["outcome"]["fuel_plan"]
     assert recalculated["verticalProfile"] == calculated["verticalProfile"]
+
+
+    # A rename, unchanged autosave and explicit recalculation must retain the
+    # cropped terrain rather than silently replacing it with unevaluated data.
+    interval = recalculated["sea"]["intervals"][0]
+    evaluated = json.loads(local.dispatch("updateSea", {
+        "project_id": project["id"],
+        "geometry_key": recalculated["sea"]["geometry_key"],
+        "terrain": {interval["key"]: {
+            "complete": True, "evaluated": True, "maximum_m": 610,
+            "required": 1, "valid": 1,
+        }},
+    }))
+    expected = evaluated["sea"]["intervals"][0]
+    assert expected["terrain"]["evaluated"]
+    for action, request in [
+        ("renameRouteNode", {"node_id": project["route_nodes"][1]["id"], "name": "訓練地点"}),
+        ("updateProject", update),
+        ("updateAndRecalculate", update),
+    ]:
+        result = json.loads(local.dispatch(action, request))
+        assert result["readiness"]["calculationIsCurrent"], action
+        assert result["sea"]["intervals"] == [expected], action
+
+    def stored_terrain():
+        assert local.session.project is not None
+        return local.session.project.metadata["sea"]["records"]
+
+    key = interval["key"]
+    if entry == "stale":
+        stale = json.loads(local.dispatch("updateProject", {**update, "total_usable_fuel_gal": 87}))
+        assert not stale["readiness"]["calculationIsCurrent"]
+        assert key not in {item["key"] for item in stale["sea"]["intervals"]}
+        assert key in stored_terrain(), "fuel-only autosave removed cropped terrain"
+        local.dispatch("bootstrap", stale["workingRecovery"])
+        assert key in stored_terrain(), "reload removed cropped terrain"
+        acquired = json.loads(local.dispatch("seaPlan"))
+        local.dispatch("updateSea", {
+            "project_id": project["id"], "geometry_key": acquired["geometry_key"],
+            "terrain": {acquired["intervals"][0]["key"]: {
+                "complete": True, "evaluated": True, "maximum_m": 950,
+                "required": 1, "valid": 1,
+            }},
+        })
+        assert key in stored_terrain(), "full-route preflight update removed cropped terrain"
+    elif entry == "blocked":
+        assert local.session.outcome is not None
+        blocked = local.session.outcome.model_copy(update={
+            "sections": [],
+            "issues": [Issue(code="FORECAST_PREPARE_FAILED", severity=IssueSeverity.BLOCKER,
+                             message="Forecast unavailable")],
+        })
+        with monkeypatch.context() as patch:
+            patch.setattr(local.app, "_calculate_outcome", lambda *args, **kwargs: (blocked, None))
+            failed = json.loads(local.dispatch("calculate"))
+        assert failed["readiness"]["calculationIsCurrent"]
+        assert local.session.outcome is not None and not local.session.outcome.sections
+        assert key in stored_terrain(), "blocked recalculation removed cropped terrain"
+        local.dispatch("bootstrap", failed["workingRecovery"])
+        assert key in stored_terrain(), "reload after blocked recalculation removed cropped terrain"
+
+    if entry in {"stale", "blocked"}:
+        retried = json.loads(local.dispatch("updateAndRecalculate", update))
+        assert retried["readiness"]["calculationIsCurrent"]
+        assert retried["sea"]["intervals"] == [expected]
+        edited = edit_payload(retried["project"])
+        edited["map_points"][1]["longitude_deg"] += 0.08
+        local.dispatch("confirmRoute", edited)
+        assert key not in stored_terrain(), "changed leg retained its old terrain record"
 
 
 @pytest.mark.parametrize(

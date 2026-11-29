@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -104,4 +104,28 @@ test("Known Issues validate fixed structure and preserve order, hiding all manag
   assert.notEqual(forward.id, reversed.id);
   assert.notEqual(forward.knownIssuesId, reversed.knownIssuesId);
   assert.equal(forward.knownIssues[0].bodyHash, reversed.knownIssues[1].bodyHash);
+});
+test("app notice corrections leave the published changelog and other sections unchanged", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "autonavlog-app-notices-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = Object.fromEntries(
+    ["changelog", "knownIssues", "version", "output", "corrections"]
+      .map((name) => [name + "Path", join(dir, name)]),
+  );
+  const original = release() + release("1.1.0")
+    + release("1.0.0", "旧文").replace("### 開発者向け", "#### 修正\n- 維持\n\n### 開発者向け");
+  const correction = (version) => "## " + version + "\n### 利用者向け\n#### 追加\n- 訂正\n";
+  await writeFile(options.changelogPath, original);
+  await writeFile(options.knownIssuesPath, "# 既知の不具合\n");
+  await writeFile(options.versionPath, "2.0.0\n");
+  await writeFile(options.correctionsPath, correction("1.0.0"));
+  await generateReleaseNotes(options);
+  const generated = JSON.parse(await readFile(options.outputPath, "utf8"));
+  assert.deepEqual(generated.information.releases,
+    informationPayload(parseChangelog(original.replace("- 旧文", "- 訂正"))).releases);
+  assert.equal(await readFile(options.changelogPath, "utf8"), original);
+  for (const version of ["2.0.0", "0.9.0"]) {
+    await writeFile(options.correctionsPath, correction(version));
+    await assert.rejects(generateReleaseNotes(options), /historical release/);
+  }
 });

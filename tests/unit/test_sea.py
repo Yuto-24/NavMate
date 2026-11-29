@@ -448,3 +448,73 @@ def test_old_policy_re_evaluates_preserving_manual_kml_and_diagnostics():
     assert project.metadata["sea"]["kml"] == old["kml"]
     item = sea_plan(Project.model_validate_json(project.model_dump_json()))["intervals"][0]
     assert item["automatic_ft"] == 1100 and item["manual_ft"] == 5000
+
+
+def test_cruise_boundaries_limit_terrain_and_invalidate_uncut_values():
+    from autonavlog.domain.calculation import SectionResult
+    from autonavlog.domain.enums import FlightPhase
+
+    project = _project(_cp(latitude=0, longitude=0.4))
+    base = sea_plan(project)
+    apply_sea(project, patch(project, terrain={
+        item["key"]: complete(914.4) for item in base["intervals"]
+    }))
+
+    def zone(left, right, phase, start, end):
+        return SectionResult.model_construct(
+            section_id=project.sections[0].id,
+            phase=phase,
+            from_longitude_deg=left,
+            from_latitude_deg=0,
+            to_longitude_deg=right,
+            to_latitude_deg=0,
+            from_node_id=None,
+            to_node_id=None,
+            from_name=start,
+            to_name=end,
+        )
+
+    results = [
+        zone(0, 0.2, FlightPhase.CLIMB, "A", "RCA"),
+        zone(0.2, 0.4, FlightPhase.CRUISE, "RCA", "CP"),
+        zone(0.4, 0.7, FlightPhase.CRUISE, "CP", "EOC"),
+        zone(0.7, 1, FlightPhase.DESCENT, "EOC", "B"),
+    ]
+    cropped = sea_plan(project, cruise_results=results, regions=True)
+    items = cropped["intervals"]
+    assert [(v["from_name"], v["to_name"]) for v in items] == [("RCA", "CP"), ("CP", "EOC")]
+    assert items[-1]["coordinates"][-1] == [0.7, 0]
+    assert items[-1]["regions"]
+    assert all(v["automatic_ft"] is None for v in items)
+    with pytest.raises(ValueError, match="stale-sea-geometry"):
+        apply_sea(project, patch(project), cruise_results=results)
+
+    update = SeaUpdate(
+        project_id=project.id, geometry_key=cropped["geometry_key"],
+        terrain={item["key"]: complete(0) for item in items},
+        kml={"status": "available", "provenance": {
+            "meaning": "terrain", "verticalReference": "TP", "source": "fixture",
+            "demCompatibilityEvidence": "test",
+        }, "points": [
+            {"coordinate": [0.1, 0], "elevationM": 5000},
+            {"coordinate": [0.5, 0], "elevationM": 304.8},
+            {"coordinate": [0.8, 0], "elevationM": 5000},
+        ]},
+    )
+    apply_sea(project, update, cruise_results=results)
+    assert [v["automatic_ft"] for v in sea_plan(project, cruise_results=results)["intervals"]] == [
+        1000, 2000,
+    ]
+
+    prune_sea(project, cruise_results=results)
+    moved_eoc = [
+        results[1], zone(0.4, 0.6, FlightPhase.CRUISE, "CP", "EOC"),
+    ]
+    moved = sea_plan(project, cruise_results=moved_eoc)["intervals"]
+    assert [item["automatic_ft"] for item in moved] == [1000, None]
+    assert moved[1]["coordinates"][-1] == [0.6, 0]
+
+    end_at_cp = [zone(0.2, 0.4, FlightPhase.CRUISE, "RCA", "CP")]
+    at_cp = sea_plan(project, cruise_results=end_at_cp)["intervals"]
+    assert [item["to_name"] for item in at_cp] == ["CP"]
+    assert sea_plan(project, cruise_results=[])["intervals"] == []

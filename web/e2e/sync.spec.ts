@@ -57,6 +57,17 @@ async function open(page: Page, name: string) {
   await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
 }
+async function isolateConflictEditsFromSea(page: Page) {
+  // A FUEL edit can invalidate the NAV LOG and switch SEA back to the
+  // pre-calculation geometry. Do not create extra writes in tests that arrange
+  // exactly one conflicting edit per device. Initial SEA and sync stay real.
+  await page.evaluate(() => {
+    const app = (window as any).authTest.contexts.at(-1);
+    const seaPlan = app.seaPlan.bind(app);
+    app.seaPlan = async () => ({ ...(await seaPlan()), intervals: [] });
+  });
+}
+
 async function blockLocalDeletion(page: Page, accountId: string) {
   await page.evaluate(oldId => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open(`autonavlog.projects.${oldId}`);
@@ -80,6 +91,8 @@ test("real SDK: fresh device Last Calculation, offline edit, blocking conflict b
     // #465: another device restores straight-hold seconds through the real SDK.
     await expect(ipad.locator(".nav-leg-heading-row .nav-log-cut-cell")).toHaveText(cutValues);
     await expect(ipad.getByLabel("FUEL gal", { exact: true })).toHaveValue("90");
+    await isolateConflictEditsFromSea(page);
+    await isolateConflictEditsFromSea(ipad);
     await other.setOffline(true);
     await ipad.getByLabel("FUEL gal", { exact: true }).fill("78");
     await expect.poll(async () => ipad.evaluate(async () => {
@@ -271,6 +284,8 @@ test("New rejects a delayed sync-resolution continuation in the retained runtime
   const second = await other.newPage();
   try {
     await start(second, subject); await open(second, "Reset race");
+    await isolateConflictEditsFromSea(page);
+    await isolateConflictEditsFromSea(second);
     await other.setOffline(true);
     await second.getByLabel("FUEL gal", { exact: true }).fill("78");
     await expect.poll(() => second.evaluate(async () =>

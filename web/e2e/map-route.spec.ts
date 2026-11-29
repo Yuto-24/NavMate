@@ -274,9 +274,13 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.outcome.fuel_plan.bof_gal).toBeCloseTo(baseline.outcome.fuel_plan.bof_gal, 8);
   expect(calculated.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value)
     .toBeCloseTo(baseline.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value, 6);
-  // Both CP intervals overlap cruise; VISUAL ARRIVAL has no SEA display.
-  // RCA/EOC do not add SEA intervals.
+  // Both CP intervals overlap cruise, but only the cruise part is evaluated.
+  // The second interval ends at EOC rather than the following route point.
   await expect(table.locator('.nav-log-sea-cell[data-display-text="未確定"]')).toHaveCount(2);
+  const eocRow = table.getByRole("row").filter({
+    has: page.locator(".route-to-cell").filter({ hasText: /^EOC$/ }),
+  });
+  await expect(eocRow.locator(".nav-log-sea-cell")).toHaveText("未確定");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
   await page.reload();

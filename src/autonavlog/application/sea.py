@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
+from collections.abc import Sequence
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 from uuid import UUID
@@ -10,6 +12,8 @@ from uuid import UUID
 from geographiclib.geodesic import Geodesic
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from autonavlog.domain.calculation import SectionResult
+from autonavlog.domain.enums import FlightPhase
 from autonavlog.domain.project import Project
 from autonavlog.nav.geodesy import METERS_PER_NM
 
@@ -130,6 +134,92 @@ def _intervals(project: Project, *, legacy: bool = False) -> list[dict[str, Any]
                 }
             )
     return intervals
+
+
+# Match positive-length overlap, ignoring sub-millimetre geodesic noise.
+_CRUISE_EPS_M = 1e-3
+_CruiseEndpoint = tuple[float, list[float], str, str]
+
+
+def _cruise_intervals(
+    intervals: list[dict[str, Any]], results: Sequence[SectionResult],
+) -> list[dict[str, Any]]:
+    zones: dict[str, list[SectionResult]] = defaultdict(list)
+    for zone in results:
+        if zone.phase == FlightPhase.CRUISE:
+            zones[str(zone.section_id)].append(zone)
+
+    def station(leg: list[list[float]], point: list[float]) -> float:
+        return float(Geodesic.WGS84.Inverse(leg[0][1], leg[0][0], point[1], point[0])["s12"])
+
+    # Join adjoining cruise zones so a computational subdivision is not
+    # mistaken for a new SEA endpoint.
+    spans: dict[str, list[tuple[_CruiseEndpoint, _CruiseEndpoint]]] = defaultdict(list)
+    leg_by_section = {item["section_id"]: item["leg_coordinates"] for item in intervals}
+    for section, section_zones in zones.items():
+        leg = leg_by_section.get(section)
+        if leg is None:
+            continue
+        limits = []
+        for zone in section_zones:
+            flon, flat = zone.from_longitude_deg, zone.from_latitude_deg
+            tlon, tlat = zone.to_longitude_deg, zone.to_latitude_deg
+            if flon is None or flat is None or tlon is None or tlat is None:
+                continue
+            a, b = [flon, flat], [tlon, tlat]
+            left, right = station(leg, a), station(leg, b)
+            if right - left > _CRUISE_EPS_M:
+                limits.append(((left, a, str(zone.from_node_id or ""), zone.from_name),
+                               (right, b, str(zone.to_node_id or ""), zone.to_name)))
+        for lower, upper in sorted(limits, key=lambda span: span[0][0]):
+            current = spans[section]
+            if current and lower[0] <= current[-1][1][0] + _CRUISE_EPS_M:
+                if upper[0] > current[-1][1][0]:
+                    current[-1] = (current[-1][0], upper)
+            else:
+                current.append((lower, upper))
+
+    # A turn is part of the cruise corridor only when cruise reaches and
+    # leaves that physical node. Do not retain a climb/descent turn sector.
+    cruise_starts: set[str] = set()
+    cruise_ends: set[str] = set()
+    for item in intervals:
+        a, b = item["coordinates"]
+        for start, end in spans[item["section_id"]]:
+            if start[1] == a:
+                cruise_starts.add(item["from_id"])
+            if end[1] == b:
+                cruise_ends.add(item["to_id"])
+    cruise_turns = cruise_starts & cruise_ends
+
+    clipped = []
+    for item in intervals:
+        leg = item["leg_coordinates"]
+        a, b = item["coordinates"]
+        left, right = station(leg, a), station(leg, b)
+        for start, end in spans[item["section_id"]]:
+            if min(right, end[0]) - max(left, start[0]) <= _CRUISE_EPS_M:
+                continue
+            use_start = start[0] > left + _CRUISE_EPS_M
+            use_end = end[0] < right - _CRUISE_EPS_M
+            from_id = (start[2] or "cruise-start") if use_start else item["from_id"]
+            to_id = (end[2] or "cruise-end") if use_end else item["to_id"]
+            coordinates = [start[1] if use_start else a, end[1] if use_end else b]
+            turns = [turn for turn in item["turns"]
+                     if turn["center"] in coordinates
+                     and (from_id in cruise_turns if turn["center"] == coordinates[0]
+                          else to_id in cruise_turns)]
+            if not use_start and not use_end and turns == item["turns"]:
+                clipped.append(item)
+                continue
+            fields = {"section_id": item["section_id"], "from_id": from_id, "to_id": to_id,
+                      "coordinates": coordinates, "leg": leg, "turns": turns}
+            clipped.append({**item, "from_id": from_id, "to_id": to_id,
+                            "coordinates": coordinates, "turns": turns,
+                            "key": make_fingerprint(kind=POLICY, fields=fields),
+                            "from_name": start[3] if use_start else item["from_name"],
+                            "to_name": end[3] if use_end else item["to_name"]})
+    return clipped
 
 
 def _supported_inverse(
@@ -312,8 +402,13 @@ def legacy_interval_keys(project: Project) -> dict[str, str]:
     )}
 
 
-def sea_plan(project: Project, *, regions: bool = False) -> dict[str, Any]:
+def sea_plan(
+    project: Project, *, regions: bool = False,
+    cruise_results: Sequence[SectionResult] | None = None,
+) -> dict[str, Any]:
     intervals = _intervals(project)
+    if cruise_results is not None:
+        intervals = _cruise_intervals(intervals, cruise_results)
     records = _records(project)
     for item in intervals:
         record = records.get(item["key"], SeaRecord()) if item["geometry_valid"] else SeaRecord()
@@ -355,10 +450,13 @@ def sea_plan(project: Project, *, regions: bool = False) -> dict[str, Any]:
     }
 
 
-def apply_sea(project: Project, update: SeaUpdate) -> None:
+def apply_sea(
+    project: Project, update: SeaUpdate, *, cruise_results: Sequence[SectionResult] | None = None,
+    retained_cruise_results: Sequence[SectionResult] | None = None,
+) -> None:
     if update.manual:
         raise ValueError("manual-sea-retired")
-    plan = sea_plan(project)
+    plan = sea_plan(project, cruise_results=cruise_results)
     if project.id != update.project_id or plan["geometry_key"] != update.geometry_key:
         raise ValueError("stale-sea-geometry")
     records = _records(project)
@@ -369,7 +467,17 @@ def apply_sea(project: Project, update: SeaUpdate) -> None:
     previous = project.metadata.get("sea", {})
     if isinstance(previous, dict) and previous.get("policy") == LEGACY_POLICY:
         previous_keys.clear()
-    records = {key: records.get(key, SeaRecord()) for key in current}
+    intervals = _intervals(project) if (
+        cruise_results is not None or retained_cruise_results is not None
+    ) else []
+    storage_items = {item["key"]: item for item in intervals} | current
+    if retained_cruise_results is not None:
+        # Old keys are eligible for storage only, not for incoming updates or display.
+        storage_items.update(
+            (item["key"], item) for item in _cruise_intervals(intervals, retained_cruise_results)
+        )
+    records = {key: records.get(key, SeaRecord()) for key in storage_items
+               if key in current or key in records}
     for key, terrain in (update.terrain or {}).items():
         records[key].terrain = terrain
     kml = (
@@ -409,7 +517,7 @@ def apply_sea(project: Project, update: SeaUpdate) -> None:
     for key, record in records.items():
         if update.kml is None and key in previous_keys:
             continue
-        vertices = [point for region in _item_regions(current[key]) for point in region]
+        vertices = [point for region in _item_regions(storage_items[key]) for point in region]
         if not vertices or not candidates:
             record.kml_maximum_m = None
             continue
@@ -423,8 +531,9 @@ def apply_sea(project: Project, update: SeaUpdate) -> None:
                 for elevation, coordinate in candidates
                 if west <= coordinate[0] <= east
                 and south <= coordinate[1] <= north
-                and (contains_point(current[key]["coordinates"], coordinate)
-                     or any(_sector_contains(turn, coordinate) for turn in current[key]["turns"]))
+                and (contains_point(storage_items[key]["coordinates"], coordinate)
+                     or any(_sector_contains(turn, coordinate)
+                            for turn in storage_items[key]["turns"]))
             ),
             None,
         )
@@ -440,11 +549,16 @@ def apply_sea(project: Project, update: SeaUpdate) -> None:
             project.metadata["sea"]["legacy"] = legacy
 
 
-def prune_sea(project: Project) -> None:
+def prune_sea(
+    project: Project, *, cruise_results: Sequence[SectionResult] | None = None,
+) -> None:
     raw = project.metadata.get("sea")
     if not isinstance(raw, dict) or raw.get("policy") != POLICY:
         return
-    keys = {item["key"] for item in _intervals(project)}
+    intervals = _intervals(project)
+    keys = {item["key"] for item in intervals}
+    if cruise_results is not None:
+        keys.update(item["key"] for item in _cruise_intervals(intervals, cruise_results))
     raw["records"] = {
         key: value.model_dump(mode="json")
         for key, value in _records(project).items()

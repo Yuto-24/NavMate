@@ -51,7 +51,7 @@ from autonavlog.application.rjfm_inbound_service import build_rjfm_inbound_guida
 from autonavlog.application.sea import SeaUpdate, apply_sea, prune_sea, sea_plan
 from autonavlog.application.vertical_profile import project_vertical_profile
 from autonavlog.domain.airport_vor import AIRPORT_VORS
-from autonavlog.domain.calculation import CalculationOutcome, Issue
+from autonavlog.domain.calculation import CalculationOutcome, Issue, SectionResult
 from autonavlog.domain.enums import (
     AdoptedSource,
     FlightPhase,
@@ -796,7 +796,7 @@ class AutoNavLogWebApplication:
         self._apply_departure_origin(working, request.departure_origin)
         self._normalize_rjfm_departure(working)
         materialized = session.readiness_service.evaluate(working, session.outcome)
-        self._persist_draft(session, materialized.project)
+        self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
         session.outcome = materialized.outcome
         if materialized.outcome is None:
@@ -814,7 +814,7 @@ class AutoNavLogWebApplication:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
             working = self._updated_project(session, request)
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             if materialized.outcome is None:
@@ -826,22 +826,35 @@ class AutoNavLogWebApplication:
         with self.owner_operation(session.owner_id), session.lock:
             if session.project is None:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
+            cruise = self._sea_cruise_results(session)
             working = session.project.model_copy(deep=True)
+            storage_cruise = self._current_storage_cruise_results(session)
+            retained = (self._last_storage_cruise_results(session, working)
+                        if storage_cruise is None else None)
             try:
-                apply_sea(working, request)
+                apply_sea(working, request, cruise_results=cruise,
+                          retained_cruise_results=retained)
             except ValueError as error:
                 raise WebApplicationError(
                     "SEA_INPUT_INVALID",
                     "地形データを保存できませんでした。現在の経路を確認し、「地形を再取得」を押してください。"
                 ) from error
-            self._persist_draft(session, working)
+            self._persist_draft(session, working, sea_cruise_results=storage_cruise)
             session.project = working
             return self.present(session)
+
+    @staticmethod
+    def _sea_cruise_results(session: WebSession) -> list[SectionResult] | None:
+        if (session.readiness is not None and session.readiness.calculation_is_current
+                and session.outcome is not None):
+            return session.outcome.sections
+        return None  # Pre-calculate reusable terrain regions; do not display an SEA value.
 
     def sea_plan(self, session: WebSession) -> dict[str, Any]:
         with self.owner_operation(session.owner_id), session.lock:
             return ({"geometry_key": "", "intervals": []} if session.project is None
-                    else sea_plan(session.project, regions=True))
+                    else sea_plan(session.project, regions=True,
+                                  cruise_results=self._sea_cruise_results(session)))
 
     def replace_check_points(
         self,
@@ -899,7 +912,7 @@ class AutoNavLogWebApplication:
             ]
             working = working.model_copy(update={"visual_references": [*preserved, *replacements]})
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -944,7 +957,7 @@ class AutoNavLogWebApplication:
                     previous_name=previous_name,
                 )
             materialized = session.readiness_service.evaluate(working, outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -961,7 +974,7 @@ class AutoNavLogWebApplication:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
             working = self._updated_project(session, request)
             draft = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, draft.project)
+            self._persist_materialized_draft(session, draft)
             session.project = draft.project
             session.outcome = draft.outcome
             session.readiness = draft.evaluation
@@ -1465,7 +1478,7 @@ class AutoNavLogWebApplication:
             else:
                 working.acknowledged_warning_codes.discard(ack_key)
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -1481,7 +1494,8 @@ class AutoNavLogWebApplication:
                 project_to_save.name = self._normalize_project_name(request.name)
                 if project_to_save.name != session.project.name:
                     project_to_save.metadata["project_name_auto"] = False
-            self._persist_draft(session, project_to_save)
+            self._persist_draft(session, project_to_save,
+                                sea_cruise_results=self._current_storage_cruise_results(session))
             try:
                 saved = self.project_service.save(project_to_save)
             except RevisionConflictError as error:
@@ -1545,14 +1559,46 @@ class AutoNavLogWebApplication:
             self._projects_changed(session)
             return self.present(session)
 
+    def _current_storage_cruise_results(
+        self, session: WebSession,
+    ) -> list[SectionResult] | None:
+        current = session.readiness is not None and session.readiness.calculation_is_current
+        return self._storage_cruise_results(session.outcome, current=current)
+
+    @staticmethod
+    def _storage_cruise_results(
+        outcome: CalculationOutcome | None, *, current: bool,
+    ) -> list[SectionResult] | None:
+        if not current or outcome is None:
+            return None
+        # A blocker may prevent NAV LOG export without invalidating the calculated
+        # geometry. Only a failed attempt with no geometry needs the last-good fallback.
+        if outcome.blockers and not outcome.sections:
+            return None
+        return outcome.sections
+
+    @staticmethod
+    def _last_storage_cruise_results(
+        session: WebSession, project: Project,
+    ) -> list[SectionResult] | None:
+        last = session.last_calculation
+        if last is None or last.project.id != project.id or last.outcome.blockers:
+            return None
+        return last.outcome.sections
+
     def _persist_draft(
         self,
         session: WebSession,
         project: Project,
         *,
         set_last_opened: bool = False,
+        sea_cruise_results: list[SectionResult] | None = None,
     ) -> None:
-        prune_sea(project)
+        # The last successful geometry may keep matching cache keys while a
+        # draft is dirty or a calculation is blocked. It does not drive display.
+        if sea_cruise_results is None:
+            sea_cruise_results = self._last_storage_cruise_results(session, project)
+        prune_sea(project, cruise_results=sea_cruise_results)
         refresh_automatic_name(
             project,
             {summary.name for summary in self._owned_project_summaries(session)
@@ -1570,6 +1616,18 @@ class AutoNavLogWebApplication:
                 status_code=500,
             ) from error
         self._projects_changed(session)
+
+    def _persist_materialized_draft(
+        self,
+        session: WebSession,
+        materialized: MaterializedReadiness,
+    ) -> None:
+        # Prune against the outcome for the draft being saved, not the prior
+        # session state, which can still describe a different route.
+        cruise = self._storage_cruise_results(
+            materialized.outcome, current=materialized.evaluation.calculation_is_current,
+        )
+        self._persist_draft(session, materialized.project, sea_cruise_results=cruise)
 
     def _set_last_opened(self, session: WebSession, project_id: UUID) -> None:
         if not session.persist_working:
@@ -1590,7 +1648,7 @@ class AutoNavLogWebApplication:
         materialized: MaterializedReadiness,
         destination_wind: DestinationWindForecast | None,
     ) -> None:
-        self._persist_draft(session, materialized.project)
+        self._persist_materialized_draft(session, materialized)
         has_effective_blocker = any(
             item.effective_severity == IssueSeverity.BLOCKER
             for item in materialized.evaluation.effective_issues
@@ -1666,8 +1724,6 @@ class AutoNavLogWebApplication:
         self._assert_project_owner(project, session.owner_id)
         project_before_normalization = project.model_dump(mode="python")
         self._normalize_rjfm_departure(project)
-        if project.model_dump(mode="python") != project_before_normalization:
-            self._persist_draft(session, project)
         record = None
         restore_warning = (
             "最新の自動保存を読み込めず、直前の保存内容を復元しました。"
@@ -1689,6 +1745,8 @@ class AutoNavLogWebApplication:
                 calculation_fingerprint=record.calculation_fingerprint,
             )
         )
+        if project.model_dump(mode="python") != project_before_normalization:
+            self._persist_draft(session, project)
         materialized = session.readiness_service.evaluate(
             project,
             None if record is None else record.outcome,
@@ -1885,7 +1943,8 @@ class AutoNavLogWebApplication:
                 == [(node.id, node.name) for node in last.project.ordered_nodes()]
             )
         return {
-            "sea": None if session.project is None else sea_plan(session.project),
+            "sea": (None if session.project is None else
+                    sea_plan(session.project, cruise_results=self._sea_cruise_results(session))),
             "verticalProfile": vertical_profile,
             "verticalProfileStale": vertical_profile_stale,
             "roundingMode": session.rounding_mode,
