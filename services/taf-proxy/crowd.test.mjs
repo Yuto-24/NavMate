@@ -58,7 +58,7 @@ test("100 school-IP warm-cache readers succeed even when all miss bindings are u
   for (const [i, response] of responses.entries()) {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), origins[i % 2]);
-    assert.equal(response.headers.get("Cache-Control"), "public, max-age=290");
+    assert.equal(response.headers.get("Cache-Control"), "public, max-age=3590");
     assert.equal((await response.json())[0].icaoId, "RJFM");
   }
   assert.equal(h.calls(), 1);
@@ -93,8 +93,8 @@ test("coalescing survives asynchronous cache publication without extending expir
   assert.equal(h.entries.size, 0);
   h.clock.time += 20000;
   const readers = await Promise.all(Array.from({ length: 100 }, () => h.run()));
-  assert.ok(readers.every(r => r.status === 200 && r.headers.get("Cache-Control") === "public, max-age=280"));
-  h.clock.time += 280000;
+  assert.ok(readers.every(r => r.status === 200 && r.headers.get("Cache-Control") === "public, max-age=3580"));
+  h.clock.time += 3580000;
   assert.equal((await h.run()).status, 503); // The in-flight cache write cannot serve stale success.
   assert.equal(h.calls(), 1);
   writing.resolve();
@@ -137,14 +137,16 @@ for (const sharedLocationLimiter of [true, false]) test(`100 readers in 4 isolat
   await Promise.all(isolates.map(h => h.drain()));
 });
 
-for (const emptyStatus of [200, 204]) test(`normal 5-minute / empty 1-minute TTL switching, AMD refresh, empty HTTP ${emptyStatus}`, async () => {
+for (const emptyStatus of [200, 204]) test(`normal 1-hour / empty 1-minute TTL switching, AMD refresh, empty HTTP ${emptyStatus}`, async () => {
   const values = [() => Response.json([{ icaoId: "RJFM", rawTAF: "original" }]),
     () => emptyStatus === 204 ? new Response(null, { status: 204 }) : Response.json([]),
     () => Response.json([{ icaoId: "RJFM", rawTAF: "TAF AMD" }])];
-  const h = isolate({ upstream: async () => values.shift()() });
-  assert.equal((await h.run()).headers.get("Cache-Control"), "public, max-age=300");
+  const h = isolate({ clock: { time: Date.UTC(2026, 0, 1) }, upstream: async () => values.shift()() });
+  assert.equal((await h.run()).headers.get("Cache-Control"), "public, max-age=3600");
   await h.drain();
-  h.clock.time += 299000;
+  h.clock.time += 360000;
+  assert.equal((await (await h.run()).json())[0].rawTAF, "original");
+  h.clock.time += 3239000;
   assert.equal((await h.run()).headers.get("Cache-Control"), "public, max-age=1");
   h.clock.time += 1000;
   const empty = await h.run();
@@ -156,7 +158,7 @@ for (const emptyStatus of [200, 204]) test(`normal 5-minute / empty 1-minute TTL
   h.clock.time += 1000;
   const amended = await h.run();
   assert.equal((await amended.json())[0].rawTAF, "TAF AMD");
-  assert.equal(amended.headers.get("Cache-Control"), "public, max-age=300");
+  assert.equal(amended.headers.get("Cache-Control"), "public, max-age=3600");
   assert.equal(h.calls(), 3);
   await h.drain();
 });
@@ -171,7 +173,7 @@ for (const [name, upstream, status] of [
   const h = isolate({ timeoutMs: 20, upstream: async (...args) => fail ? upstream(...args) : Response.json([{ icaoId: "RJFM" }]) });
   assert.equal((await h.run()).status, 200);
   await h.drain();
-  h.clock.time += 300000;
+  h.clock.time += 3600000;
   fail = true;
   const responses = await Promise.all(Array.from({ length: 100 }, () => h.run()));
   for (const response of responses) {
@@ -191,4 +193,30 @@ test("miss abuse limits remain effective across distinct ICAOs", async () => {
     await h.drain();
   }
   assert.equal(h.calls(), 20);
+});
+
+test("the first reader in the 23:05 UTC issuance window refreshes before midnight validity", async () => {
+  const h = isolate({ clock: { time: Date.UTC(2026, 0, 1, 22, 55) } });
+  assert.equal((await h.run()).headers.get("Cache-Control"), "public, max-age=600");
+  await h.drain();
+  h.clock.time += 600000;
+  assert.equal((await h.run()).status, 200);
+  assert.equal(h.calls(), 2);
+  await h.drain();
+});
+
+test("a successful fetch spanning the cutover is delivered without carrying it into the new window", async () => {
+  const clock = { time: Date.UTC(2026, 0, 1, 23, 4, 59) };
+  const h = isolate({ clock, upstream: async () => {
+    clock.time += 2000;
+    return Response.json([{ icaoId: "RJFM" }]);
+  } });
+  const fresh = await h.run();
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.headers.get("Cache-Control"), "public, max-age=0");
+  await h.drain();
+  assert.equal(h.entries.size, 0);
+  assert.equal((await h.run()).status, 200);
+  assert.equal(h.calls(), 2);
+  await h.drain();
 });
