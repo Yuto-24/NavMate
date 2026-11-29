@@ -796,7 +796,7 @@ class AutoNavLogWebApplication:
         self._apply_departure_origin(working, request.departure_origin)
         self._normalize_rjfm_departure(working)
         materialized = session.readiness_service.evaluate(working, session.outcome)
-        self._persist_draft(session, materialized.project)
+        self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
         session.outcome = materialized.outcome
         if materialized.outcome is None:
@@ -814,7 +814,7 @@ class AutoNavLogWebApplication:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
             working = self._updated_project(session, request)
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             if materialized.outcome is None:
@@ -908,7 +908,7 @@ class AutoNavLogWebApplication:
             ]
             working = working.model_copy(update={"visual_references": [*preserved, *replacements]})
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -953,7 +953,7 @@ class AutoNavLogWebApplication:
                     previous_name=previous_name,
                 )
             materialized = session.readiness_service.evaluate(working, outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -970,7 +970,7 @@ class AutoNavLogWebApplication:
                 raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
             working = self._updated_project(session, request)
             draft = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, draft.project)
+            self._persist_materialized_draft(session, draft)
             session.project = draft.project
             session.outcome = draft.outcome
             session.readiness = draft.evaluation
@@ -1474,7 +1474,7 @@ class AutoNavLogWebApplication:
             else:
                 working.acknowledged_warning_codes.discard(ack_key)
             materialized = session.readiness_service.evaluate(working, session.outcome)
-            self._persist_draft(session, materialized.project)
+            self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
             session.readiness = materialized.evaluation
@@ -1582,6 +1582,19 @@ class AutoNavLogWebApplication:
             ) from error
         self._projects_changed(session)
 
+    def _persist_materialized_draft(
+        self,
+        session: WebSession,
+        materialized: MaterializedReadiness,
+    ) -> None:
+        # Prune against the outcome for the draft being saved, not the prior
+        # session state, which can still describe a different route.
+        outcome = materialized.outcome
+        cruise = (outcome.sections
+                  if outcome is not None and materialized.evaluation.calculation_is_current
+                  else None)
+        self._persist_draft(session, materialized.project, sea_cruise_results=cruise)
+
     def _set_last_opened(self, session: WebSession, project_id: UUID) -> None:
         if not session.persist_working:
             return
@@ -1601,12 +1614,7 @@ class AutoNavLogWebApplication:
         materialized: MaterializedReadiness,
         destination_wind: DestinationWindForecast | None,
     ) -> None:
-        self._persist_draft(
-            session, materialized.project,
-            sea_cruise_results=(materialized.outcome.sections
-                                if materialized.evaluation.calculation_is_current
-                                and materialized.outcome is not None else None),
-        )
+        self._persist_materialized_draft(session, materialized)
         has_effective_blocker = any(
             item.effective_severity == IssueSeverity.BLOCKER
             for item in materialized.evaluation.effective_issues

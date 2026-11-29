@@ -196,7 +196,7 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert [section["phase"] for section in project["sections"]] == [
         "CLIMB", "VISUAL_ARRIVAL",
     ]
-    local.dispatch("updateProject", {
+    update = {
         **{key: INPUT["confirm"][key] for key in (
             "flight_date", "departure_time_jst", "weather_mode", "ftd_weather",
             "default_variation_deg_east",
@@ -207,7 +207,8 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
         "sections": [dict(section_id=section["id"], phase=section["phase"],
                           planned_altitude_ft_msl=6500 if index == 0 else 2500)
                      for index, section in enumerate(project["sections"])],
-    })
+    }
+    local.dispatch("updateProject", update)
     calculated = json.loads(local.dispatch("calculate"))
     assert calculated["readiness"]["calculationIsCurrent"]
     assert [zone["phase"] for zone in calculated["outcome"]["sections"]] == [
@@ -236,6 +237,29 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     assert recalculated["outcome"]["summary"] == calculated["outcome"]["summary"]
     assert recalculated["outcome"]["fuel_plan"] == calculated["outcome"]["fuel_plan"]
     assert recalculated["verticalProfile"] == calculated["verticalProfile"]
+
+
+    # A rename, unchanged autosave and explicit recalculation must retain the
+    # cropped terrain rather than silently replacing it with unevaluated data.
+    interval = recalculated["sea"]["intervals"][0]
+    evaluated = json.loads(local.dispatch("updateSea", {
+        "project_id": project["id"],
+        "geometry_key": recalculated["sea"]["geometry_key"],
+        "terrain": {interval["key"]: {
+            "complete": True, "evaluated": True, "maximum_m": 610,
+            "required": 1, "valid": 1,
+        }},
+    }))
+    expected = evaluated["sea"]["intervals"][0]
+    assert expected["terrain"]["evaluated"]
+    for action, request in [
+        ("renameRouteNode", {"node_id": project["route_nodes"][1]["id"], "name": "訓練地点"}),
+        ("updateProject", update),
+        ("updateAndRecalculate", update),
+    ]:
+        result = json.loads(local.dispatch(action, request))
+        assert result["readiness"]["calculationIsCurrent"], action
+        assert result["sea"]["intervals"] == [expected], action
 
 
 @pytest.mark.parametrize(
