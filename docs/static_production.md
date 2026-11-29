@@ -1,6 +1,6 @@
 # Static production (#121)
 
-NavMate の正式本番配信経路は **`https://navmate.yuto24.com`**（Cloudflare Pages / Direct Upload、Local Static Web）です。アプリ実行や保存・計算に FastAPI / Docker / Cloudflare Functions は不要であり、Docker Compose は移行中の Legacy runtime および Python Reference のサポート構成として継続します。
+NavMate の正式本番配信経路は **`https://navmate.yuto24.com`**（Cloudflare Pages / Direct Upload、Local Static Web）です。アプリ実行や保存・計算に FastAPI / Docker / Cloudflare Functions は不要であり、Docker Compose は Python Reference と旧環境の検証用です。旧本番サーバーは停止済みで、再開しません。移行 URL の整理とデータ救済は[旧サーバ廃止の手順](server_retirement.md)を参照してください。
 
 - **関連正本**: 定期運用・アプリ手動更新・クオータ監視は [Static operations](static_operations.md)、ドメイン切替手順は [Custom-domain cutover](custom_domain_cutover.md)、安定版 Release 自動公開は [Automatic app releases](automatic_app_releases.md)、定常ブラウザ受入は [Static browser acceptance](static_web_browser_acceptance.md) を参照してください。
 - **操作承認境界**: この文書の `build:static` / `check:static` / `pages dev` はローカル検証のみを行います。remote deploy、preview 公開、DNS・Firebase Rules・TAF Worker の変更は個別の承認後に行います。
