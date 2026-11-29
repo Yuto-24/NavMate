@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
@@ -122,9 +122,12 @@ class MsmWeatherProvider:
         altitude_exclusions: list[str] = []
         queries: list[WeatherRequest] = []
         for request in requirement.coverage_requests:
-            if request.kind == WeatherRequestKind.ALOFT:
+            if request.kind in (WeatherRequestKind.ALOFT, WeatherRequestKind.ALOFT_TEMPERATURE):
                 result = prepared.check_altitude_coverage(self._to_query(request))
                 if result.reason_code == "ALTITUDE_OUTSIDE_HGT_RANGE":
+                    if self._use_surface_temperature(request, result):
+                        queries.append(request)
+                        continue
                     altitude_exclusions.append(result.reason_code)
                     continue
                 if result.availability != self._msm.Availability.AVAILABLE:
@@ -255,14 +258,45 @@ class MsmWeatherProvider:
         if forecast_run_id not in self._prepared:
             raise RuntimeError("MSM forecast run must be prepared before querying")
         prepared = self._prepared[forecast_run_id]
-        results = prepared.query_many([self._to_query(request) for request in requests])
+        effective_requests = []
+        for request in requests:
+            if self.model == "MSM" and request.kind == WeatherRequestKind.ALOFT_TEMPERATURE:
+                coverage = prepared.check_altitude_coverage(self._to_query(request))
+                if self._use_surface_temperature(request, coverage):
+                    request = request.model_copy(update={
+                        "kind": WeatherRequestKind.SURFACE_TEMPERATURE, "altitude_ft_msl": None,
+                    })
+                elif coverage.availability != self._msm.Availability.AVAILABLE:
+                    raise ForecastDataError(coverage.reason_code or "WEATHER_PROCESSING_FAILED")
+            effective_requests.append(request)
+        results = prepared.query_many([self._to_query(request) for request in effective_requests])
         if len(results) != len(requests):
             raise RuntimeError("MSM batch result count does not match request count")
         projected = tuple(
             self._from_result(request, result)
-            for request, result in zip(requests, results, strict=True)
+            for request, result in zip(effective_requests, results, strict=True)
         )
         for request, result in zip(requests, projected, strict=True):
+            if (request.kind == WeatherRequestKind.ALOFT_TEMPERATURE
+                    and result.kind == WeatherRequestKind.SURFACE_TEMPERATURE):
+                if result.availability != Availability.AVAILABLE:
+                    raise ForecastDataError(
+                        f"最終区間のMSM地上気温を取得できません（{result.reason_code}）。"
+                    )
+                # An absent hourly field must not widen the interpolation interval.
+                valid = request.valid_time_utc
+                lower = valid.replace(minute=0, second=0, microsecond=0)
+                expected = {lower} if valid == lower else {lower, lower + timedelta(hours=1)}
+                samples = result.metadata["provenance"]["trace"]["temperature"]
+                if {datetime.fromisoformat(sample["valid_time"]) for sample in samples} != expected:
+                    raise ForecastDataError("SURFACE_TEMPERATURE_TIME_ENDPOINT_UNAVAILABLE")
+                result.metadata.update({
+                    "temperature_substitution": "MSM_SURFACE_BELOW_HGT_RANGE",
+                    "forecast_run_id": forecast_run_id,
+                    "latitude_deg": request.latitude_deg,
+                    "longitude_deg": request.longitude_deg,
+                    "requested_altitude_ft_msl": request.altitude_ft_msl,
+                })
             if (
                 request.kind == WeatherRequestKind.ALOFT
                 and result.availability == Availability.UNAVAILABLE
@@ -274,6 +308,17 @@ class MsmWeatherProvider:
                 }
         return projected
 
+    def _use_surface_temperature(self, request: WeatherRequest, coverage: Any) -> bool:
+        if (self.model != "MSM" or request.kind != WeatherRequestKind.ALOFT_TEMPERATURE
+                or coverage.reason_code != "ALTITUDE_OUTSIDE_HGT_RANGE"
+                or request.altitude_ft_msl is None):
+            return False
+        altitude = request.altitude_ft_msl * FT_TO_M
+        columns = coverage.provenance.trace["columns"]
+        return any(altitude < c["lowest_height_m"] for c in columns) and all(
+            altitude <= c["highest_height_m"] for c in columns
+        )
+
     def _to_query(self, request: WeatherRequest) -> Any:
         if request.kind == WeatherRequestKind.SURFACE_TEMPERATURE:
             return self._msm.SurfaceTemperatureQuery(
@@ -281,10 +326,13 @@ class MsmWeatherProvider:
                 request.longitude_deg,
                 request.valid_time_utc,
             )
-        if request.kind == WeatherRequestKind.ALOFT:
+        if request.kind in (WeatherRequestKind.ALOFT, WeatherRequestKind.ALOFT_TEMPERATURE):
             if request.altitude_ft_msl is None:
                 raise ValueError("aloft weather request requires altitude")
-            return self._msm.AloftQuery(
+            query_type = (self._msm.AloftTemperatureQuery
+                          if request.kind == WeatherRequestKind.ALOFT_TEMPERATURE
+                          else self._msm.AloftQuery)
+            return query_type(
                 request.latitude_deg,
                 request.longitude_deg,
                 request.valid_time_utc,

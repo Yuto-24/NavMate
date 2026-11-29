@@ -23,7 +23,6 @@ from autonavlog.domain.enums import IssueSeverity
 from autonavlog.domain.project_naming import refresh_automatic_name
 from autonavlog.domain.weather import ForecastModel, coverage_exclusion_reasons
 from autonavlog.forecast_backup import (
-    WEATHER_FAILURES,
     BackupInput,
     BackupRequest,
     BackupResult,
@@ -542,9 +541,7 @@ class LocalApplication:
                 for field, value in before.items():
                     setattr(self.session, field, value)
                 if isinstance(error, LocalWeatherError):
-                    message = (MESSAGES["backup_progress"] if error.code in WEATHER_FAILURES
-                               else str(error))
-                    raise WebApplicationError(error.code, message) from error
+                    raise WebApplicationError(error.code, str(error)) from error
                 raise
         elif path == "seaPlan":
             return json.dumps(self.app.sea_plan(self.session), ensure_ascii=False, allow_nan=False)

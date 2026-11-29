@@ -3,6 +3,7 @@
     "WeatherRequestKind": {
       "enum": [
         "ALOFT",
+        "ALOFT_TEMPERATURE",
         "SURFACE_TEMPERATURE"
       ],
       "title": "WeatherRequestKind",

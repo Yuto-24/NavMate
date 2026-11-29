@@ -181,6 +181,8 @@ export class LocalApplication implements AutoNavLogApplication {
             }
           } catch (backupError) {
             if (controller.signal.aborted) throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
+            if (backupError instanceof ApplicationError && backupError.code === "FORECAST_BACKUP_NOT_CONFIGURED")
+              throw new ApplicationError(`${error.message}（${error.code}） ${backupError.message}`, backupError.code);
             if (backupError instanceof ApplicationError) throw backupError;
             throw new ApplicationError(backupMessages.backup_unavailable, "FORECAST_BACKUP_FAILED");
           } finally { if (this.pendingBackup === controller) this.pendingBackup = undefined; }

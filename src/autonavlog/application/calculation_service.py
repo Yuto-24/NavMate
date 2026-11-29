@@ -752,6 +752,17 @@ class CalculationService:
                 )
         report(80, "計算結果を検証しています。")
         issues.extend(final.issues)
+        for section in final.sections:
+            temperature = section.temperature_c
+            if (temperature.adopted_source == AdoptedSource.AUTOMATIC
+                    and temperature.automatic_metadata.get("temperature_substitution")
+                    == "MSM_SURFACE_BELOW_HGT_RANGE"):
+                issues.append(Issue(
+                    code="VISUAL_ARRIVAL_SURFACE_TEMPERATURE",
+                    severity=IssueSeverity.WARNING,
+                    message=f"最終VREPから到着空港までのTAS計算は地上気温で代用"
+                            f"（MSM Run {selected_run_id}、地上2 m）。",
+                ))
         if not converged:
             issues.append(
                 Issue(
@@ -1147,7 +1158,13 @@ class CalculationService:
                 requests.append(
                     WeatherRequest(
                         request_id=self._weather_request_id(geometry.section, phase),
-                        kind=WeatherRequestKind.ALOFT,
+                        kind=(
+                            WeatherRequestKind.ALOFT_TEMPERATURE
+                            if project.weather_mode == "FORECAST"
+                            and index == len(geometries) - 1
+                            and phase == FlightPhase.VISUAL_ARRIVAL
+                            else WeatherRequestKind.ALOFT
+                        ),
                         latitude_deg=geometry.geodesic.midpoint_latitude_deg,
                         longitude_deg=geometry.geodesic.midpoint_longitude_deg,
                         valid_time_utc=valid_time,
@@ -1291,7 +1308,8 @@ class CalculationService:
                     coverage_requests=tuple(requests),
                     require_aloft_wind=any(r.kind == WeatherRequestKind.ALOFT for r in requests),
                     require_aloft_temperature=any(
-                        r.kind == WeatherRequestKind.ALOFT for r in requests
+                        r.kind in (WeatherRequestKind.ALOFT, WeatherRequestKind.ALOFT_TEMPERATURE)
+                        for r in requests
                     ),
                     require_surface_temperature=any(
                         r.kind == WeatherRequestKind.SURFACE_TEMPERATURE for r in requests
