@@ -276,9 +276,14 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.locator('.nav-log-table .nav-log-sea-cell[data-display-text="未確定"]').first()).toBeVisible();
   };
-  await calculate();
   const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
-  await expect(acquire).toBeEnabled({ timeout: 90_000 });
+  const waitForTerrain = async () => {
+    await expect.poll(() => page.evaluate(() => (window as any).seaTest.settled()), { timeout: 90_000 }).toBe(true);
+    await expect(acquire).toBeEnabled();
+    await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
+  };
+  await calculate();
+  await waitForTerrain();
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Evaluated SEA");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -286,24 +291,22 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   const savedId = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.id, artifactSessionKey);
   await page.getByRole("button", { name: "新規", exact: true }).click();
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
   await calculate();
-  await expect.poll(() => page.evaluate(() => (window as any).seaTest.previous.pending)).toBeGreaterThan(0);
+  await waitForTerrain();
+  await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
+  await acquire.click();
+  await expect.poll(() => page.evaluate(() => (window as any).seaTest.previous.pending)).toBe(1);
   await expect(acquire).toBeDisabled();
   await page.evaluate(() => { (window as any).seaTest.active = null; });
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
-  await expect(acquire).toBeEnabled();
-  await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
+  await waitForTerrain();
   await page.evaluate(() => { (window as any).seaTest.active = "retry"; });
   await acquire.click();
   await expect.poll(() => page.evaluate(() => (window as any).seaTest.retry.pending)).toBe(1);
   await page.evaluate(() => (window as any).seaTest.previous.release());
-  await expect.poll(() => page.evaluate(() => {
-    const { previous } = (window as any).seaTest;
-    return previous.completed > 0 && previous.completed === previous.pending;
-  })).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as any).seaTest.previous.completed)).toBe(1);
   await expect(acquire).toBeDisabled();
   await expect(page.locator(".nav-log-table .sea-loading-icon").first()).toBeVisible();
   await page.evaluate(() => { (window as any).seaTest.active = null; (window as any).seaTest.retry.release(); });

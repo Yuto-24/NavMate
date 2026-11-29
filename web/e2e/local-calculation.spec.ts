@@ -36,7 +36,10 @@ test.beforeEach(async ({ page }) => {
         super(url, options);
         this.addEventListener("error", () => { root.localWorkerFailed = true; });
         this.addEventListener("message", (event) => {
-          if (this.calculationIds.delete(event.data.id)) root.calculationReplies.push(JSON.parse(event.data.value));
+          if (this.calculationIds.delete(event.data.id)) {
+            const payload = event.data.value;
+            root.calculationReplies.push(typeof payload === "string" ? JSON.parse(payload) : payload);
+          }
           if (typeof event.data.value === "string") {
             try { const value = JSON.parse(event.data.value); if (value.workingRecovery || value.error) root.localStates.push(value); } catch { /* not a state */ }
           }
@@ -566,6 +569,9 @@ for (const width of [1100, 1440]) {
     const restored = await calculateAndRead();
     expect(restored.readiness.calculationIsCurrent).toBe(true);
     expect(restored.project.sections).toEqual(state.project.sections);
+    const restoredDescent = restored.outcome.sections.find((s: any) => s.performance_metadata.type === "rjfm_inbound_operational_descent");
+    expect(restoredDescent.performance_metadata.planned_duration_seconds).toEqual(descent.performance_metadata.planned_duration_seconds);
+    expect(restoredDescent.section_fuel_gal.automatic_value).toBeCloseTo(explicit ? 0.6 : 1.2);
     expect(apiRequests).toEqual([]);
   });
 }

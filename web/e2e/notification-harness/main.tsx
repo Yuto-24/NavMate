@@ -72,7 +72,13 @@ startApplication(browserPlatform, ({ application, platform }) => {
       return { wait, release, pending: 0, completed: 0 };
     }
     const control = { active: null as "previous" | "retry" | null, previous: gate(), retry: gate() };
-    (window as any).seaTest = control;
+    (window as any).seaTest = Object.assign(control, {
+      async settled() {
+        const intervals = (await plan()).intervals.filter(interval => interval.geometry_valid);
+        return intervals.length > 0 && intervals.every(({ terrain }) =>
+          terrain.evaluated && terrain.required > 0 && !terrain.not_acquired && !terrain.invalid);
+      },
+    });
     application.seaPlan = async () => {
       const held = control.active && control[control.active];
       const result = await plan();
