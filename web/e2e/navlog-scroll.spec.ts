@@ -328,7 +328,7 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   }))).toBe(true);
   await wind.fill("");
   await direction.fill("");
-  await wind.blur();
+  await direction.blur();
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
 
   const rename = async (old: string, name: string) => {
