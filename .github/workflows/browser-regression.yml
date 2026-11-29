@@ -1,0 +1,76 @@
+name: browser-regression
+
+on:
+  schedule:
+    - cron: '41 20 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-regression:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+      options: --ipc=host
+    env:
+      PIP_CACHE_DIR: /tmp/navmate-pip-cache
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [focused-ux, sea-detail]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+      # setup-python's Linux pip cache requires lsb_release, absent from the browser image.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PIP_CACHE_DIR }}
+          key: pip-${{ runner.os }}-${{ runner.arch }}-playwright-1.62.1-python-${{ steps.python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'vendor/*.whl', '.github/workflows/test.yml') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: python -m pip install "setuptools>=69" wheel vendor/jma_gpv_weather-0.6.0-py3-none-any.whl ".[test]"
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build:local
+        env:
+          AUTONAVLOG_TEST_FIXTURES: "1"
+          VITE_FORECAST_BACKUP_URL: ""
+      - name: Run browser regression on the Local artifact
+        env:
+          AUTONAVLOG_REFERENCE_PYTHON: python3
+          SUITE: ${{ matrix.suite }}
+        run: |
+          python -m http.server 4174 --bind 127.0.0.1 --directory web/dist-local > /tmp/local-server.log 2>&1 &
+          local_server_pid=$!
+          trap 'kill "$local_server_pid"' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/ > /dev/null
+          case "$SUITE" in
+            focused-ux)
+              npm --prefix web exec -- playwright test --config web/playwright.focused-ux.config.ts --workers=2
+              ;;
+            sea-detail)
+              npm --prefix web run test:local:full -- --grep '@sea-detail' --workers=2
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-regression-${{ matrix.suite }}-failure
+          path: |
+            /tmp/local-server.log
+            /tmp/autonavlog-issue117-playwright
+            /tmp/autonavlog-focused-ux-browser

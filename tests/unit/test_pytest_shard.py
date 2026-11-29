@@ -80,7 +80,7 @@ def test_workflow_preserves_aggregate_gates_and_all_browser_suites():
     assert "fail-fast: false" in workflow
     for command in (
         "npm --prefix web run test:auth",
-        "npm --prefix web run test:local -- --workers=2",
+        "npm --prefix web run test:local -- --grep-invert '@sea-detail' --workers=2",
         "playwright.navlog-scroll.config.ts --workers=2",
         "playwright.browser-acceptance.config.ts --workers=2",
         "npm --prefix web run test:taf",
@@ -88,7 +88,7 @@ def test_workflow_preserves_aggregate_gates_and_all_browser_suites():
         assert workflow.count(command) == 1
     package = (ROOT / "web/package.json").read_text()
     assert "saved Run refreshes once when unchanged and stays fixed after input changes" in package
-    assert '["local","acceptance","focused-ux","clipboard","auth"]' in workflow
+    assert '["local","acceptance","clipboard","auth"]' in workflow
     assert '"web/playwright.${{ matrix.suite }}.config.ts" --workers=2' in workflow
     assert "python scripts/check_pytest_shards.py coverage-shards 2" in workflow
     assert "python -m coverage combine coverage-shards/*/.coverage" in workflow
