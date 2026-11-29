@@ -66,7 +66,7 @@ KML はファイル選択、ドラッグ＆ドロップ、クリップボード�
 
 ## Legacy 版（Docker / FastAPI）
 
-従来の FastAPI / Docker Compose 版は、移行・検証用の Legacy 環境として残っています。FastAPI / Dockerは本番配信に不要です。Legacy 版の Project 保存、Cloudflare Access identity、Server storage、Docker volume と接続・更新方法は Static Web とは別の仕様です。
+旧本番サーバーは2026年11月29日の停電で停止し、再開しません。従来の FastAPI / Docker Compose 版の構成は、検証・データ救済用として参照できます。FastAPI / Dockerは本番配信に不要です。Legacy 版の Project 保存、Cloudflare Access identity、Server storage、Docker volume と接続・更新方法は Static Web とは別の仕様です。
 
 Legacy serverのサポート対象runtimeは Docker / Docker Compose です。host上での直接実行はサポート対象ではありません。
 
