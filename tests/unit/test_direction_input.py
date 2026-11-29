@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from autonavlog.application.navlog_display import _bearing
 from autonavlog.domain.enums import FlightPhase
-from autonavlog.domain.project import ManualWind
+from autonavlog.domain.project import ManualWind, ManualWindOverride
 from autonavlog.web.models import SectionUpdate
 
 
@@ -49,3 +49,10 @@ def test_section_update_uses_same_direction_contract() -> None:
 )
 def test_bearing_display_uses_001_through_360(value: float, text: str) -> None:
     assert _bearing(value) == text
+
+
+@pytest.mark.parametrize("direction,speed", [(360, None), (None, 17.0)])
+def test_manual_wind_override_round_trips_one_component(direction, speed):
+    override = ManualWindOverride(direction_deg_from=direction, speed_kt=speed)
+    assert override.model_dump(mode="json") == {"direction_deg_from": direction, "speed_kt": speed}
+    assert ManualWindOverride.model_validate_json(override.model_dump_json()) == override

@@ -115,6 +115,41 @@
       "title": "ManualWind",
       "type": "object"
     },
+    "ManualWindOverride": {
+      "additionalProperties": false,
+      "properties": {
+        "direction_deg_from": {
+          "anyOf": [
+            {
+              "maximum": 360,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Direction Deg From"
+        },
+        "speed_kt": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Kt"
+        }
+      },
+      "title": "ManualWindOverride",
+      "type": "object"
+    },
     "NavSection": {
       "additionalProperties": false,
       "properties": {
@@ -178,7 +213,7 @@
         },
         "manual_wind_by_phase": {
           "additionalProperties": {
-            "$ref": "#/$defs/ManualWind"
+            "$ref": "#/$defs/ManualWindOverride"
           },
           "propertyNames": {
             "$ref": "#/$defs/FlightPhase"

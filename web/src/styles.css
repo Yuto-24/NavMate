@@ -995,6 +995,7 @@ tbody tr:last-child td { border-bottom: 0; }
   line-height: 1.45;
 }
 .checkpoint-add-button { min-height: 34px; padding: 0 12px; }
+button.checkpoint-add-button:not(:disabled) { background: #fff; border-color: #ad4d13; color: #ad4d13; }
 .checkpoint-form {
   margin-top: 12px;
   min-width: 0;

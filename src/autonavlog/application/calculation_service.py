@@ -752,17 +752,6 @@ class CalculationService:
                 )
         report(80, "計算結果を検証しています。")
         issues.extend(final.issues)
-        for section in final.sections:
-            temperature = section.temperature_c
-            if (temperature.adopted_source == AdoptedSource.AUTOMATIC
-                    and temperature.automatic_metadata.get("temperature_substitution")
-                    == "MSM_SURFACE_BELOW_HGT_RANGE"):
-                issues.append(Issue(
-                    code="VISUAL_ARRIVAL_SURFACE_TEMPERATURE",
-                    severity=IssueSeverity.WARNING,
-                    message=f"最終VREPから到着空港までのTAS計算は地上気温で代用"
-                            f"（MSM Run {selected_run_id}、地上2 m）。",
-                ))
         if not converged:
             issues.append(
                 Issue(

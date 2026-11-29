@@ -1,5 +1,5 @@
 import { resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
-import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import type { VorColumn } from "../applicationSession";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -95,6 +95,39 @@ function numberValue(
   };
 }
 
+function BufferedNumberInput({
+  committed, startValue, onCommit, ...props
+}: Omit<ComponentPropsWithoutRef<"input">, "value" | "onChange" | "type"> & {
+  committed: string;
+  startValue: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const initial = useRef("");
+  return <input
+    {...props}
+    type="number"
+    value={draft ?? committed}
+    onFocus={event => {
+      initial.current = /^-?\d+(?:\.\d+)?$/.test(startValue) ? startValue : "";
+      flushSync(() => setDraft(initial.current));
+      event.currentTarget.select();
+    }}
+    onChange={event => setDraft(event.currentTarget.value)}
+    onBlur={event => {
+      const value = event.currentTarget.value;
+      if (value !== initial.current) onCommit(value);
+      setDraft(null);
+    }}
+    onKeyDown={event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+    }}
+  />;
+}
+
 function EditableNumberCell({
   value,
   draftValue,
@@ -125,15 +158,13 @@ function EditableNumberCell({
   required?: boolean;
 }) {
   const formatted = numberValue(value, formatter);
-  const [editing, setEditing] = useState(false);
   return (
     <td
       className={`nav-log-editable-cell ${error ? "nav-log-invalid-cell" : ""}`}
       data-display-text={displayPlaceholder ?? formatted.text}
     >
-      <input
+      <BufferedNumberInput
         className="nav-log-number-input"
-        type="number"
         min={min}
         max={max}
         step={step}
@@ -141,17 +172,10 @@ function EditableNumberCell({
         aria-label={label}
         aria-invalid={Boolean(error)}
         title={error ?? (required ? "この値は必須です。" : "空欄にすると自動値へ戻ります。")}
-        value={!editing && draftValue && projectedValue !== undefined ? projectedValue : draftValue}
-        onFocus={(event) => {
-          if (projectedValue !== undefined) {
-            // Changing the shown value invalidates the browser's prior selection.
-            flushSync(() => setEditing(true));
-            event.currentTarget.select();
-          } else setEditing(true);
-        }}
-        onBlur={() => setEditing(false)}
+        committed={draftValue && projectedValue !== undefined ? projectedValue : draftValue}
+        startValue={projectedValue ?? (draftValue || displayPlaceholder || formatted.text)}
         placeholder={displayPlaceholder ?? formatted.text}
-        onChange={(event) => onChange(field, event.target.value)}
+        onCommit={value => onChange(field, value)}
       />
       {error && <small className="nav-log-field-error">要確認</small>}
       {!error && !required && draftValue.trim() && <small>手入力</small>}
@@ -181,7 +205,6 @@ function EditableWindCell({
   onChange: (field: NavLogEditableField, value: string) => void;
 }) {
   const invalid = Boolean(errors.windDirection || errors.windSpeed);
-  const [editingDirection, setEditingDirection] = useState(false);
   const automaticDirection = adopted(direction);
   const automaticSpeed = adopted(speed);
   const [displayDirection, displaySpeed] = displayText?.includes("/")
@@ -202,39 +225,34 @@ function EditableWindCell({
     >
       <div className="nav-log-wind-editor">
         <div className="nav-log-wind-inputs">
-          <input
+          <BufferedNumberInput
             className="nav-log-number-input"
-            type="number"
             min="1"
             max="360"
             step="1"
             aria-label={`${label} 手動風向`}
             aria-invalid={Boolean(errors.windDirection)}
             title={errors.windDirection ?? "空欄にすると自動値へ戻ります。"}
-            value={roundingMode && !editingDirection && directionValue && displayDirection !== undefined ? displayDirection : directionValue}
-            onFocus={(event) => {
-              if (roundingMode) {
-                flushSync(() => setEditingDirection(true));
-                event.currentTarget.select();
-              } else setEditingDirection(true);
-            }}
-            onBlur={() => setEditingDirection(false)}
+            committed={roundingMode && directionValue ? directionPlaceholder : directionValue}
+            startValue={roundingMode || !directionValue
+              ? directionPlaceholder === "000" ? "360" : directionPlaceholder : directionValue}
             placeholder={directionPlaceholder}
-            onChange={(event) => onChange("windDirection", event.target.value)}
+            onCommit={value => onChange("windDirection", value)}
           />
           <span>/</span>
-          <input
+          <BufferedNumberInput
             className="nav-log-number-input"
-            type="number"
             min="0"
             max="200"
             step="1"
             aria-label={`${label} 手動風速`}
             aria-invalid={Boolean(errors.windSpeed)}
             title={errors.windSpeed ?? "空欄にすると自動値へ戻ります。"}
-            value={speedValue}
+            committed={roundingMode && speedValue ? speedPlaceholder : speedValue}
+            startValue={roundingMode ? (Number.isFinite(Number(speedPlaceholder))
+              ? integer(Number(speedPlaceholder)) : "") : speedValue || speedPlaceholder}
             placeholder={speedPlaceholder}
-            onChange={(event) => onChange("windSpeed", event.target.value)}
+            onCommit={value => onChange("windSpeed", value)}
           />
         </div>
       </div>
@@ -466,7 +484,7 @@ function DisplayResultCells({
           error={errors.temperature}
           min={-80}
           max={60}
-          step={0.1}
+          step={roundingMode ? 1 : 0.1}
           displayPlaceholder={row.toat.text ?? undefined}
           projectedValue={roundingMode ? row.toat.text ?? undefined : undefined}
           onChange={change}

@@ -272,11 +272,11 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     assert error.value.code not in WEATHER_FAILURES
 
 
-@pytest.mark.parametrize("surface_available", [True, False])
-def test_final_temperature_below_msm_floor_uses_only_matching_surface(
-    project, requirement, catalog, surface_available,
+@pytest.mark.parametrize("case", ["near", "far", "missing"])
+def test_final_temperature_below_msm_floor_uses_aloft_lapse_rate(
+    project, requirement, catalog, case,
 ):
-    from autonavlog.domain.weather import ForecastDataError
+    from autonavlog.domain.weather import ForecastCoverageError, ForecastDataError
 
     weather, asset = setup_weather(project, requirement, catalog)
     run = asset["run"]
@@ -287,17 +287,23 @@ def test_final_temperature_below_msm_floor_uses_only_matching_surface(
         valid_time_utc=requirement.valid_times_utc[0], altitude_ft_msl=-100,
     )
     prepared = weather.provider._prepared[run]
-    if not surface_available:
-        prepared.surface.clear()
-        with pytest.raises(ForecastDataError, match="SURFACE_TEMPERATURE_UNAVAILABLE"):
+    prepared.surface.clear()  # Surface fields cannot affect this correction.
+    if case == "far":
+        with pytest.raises(ForecastCoverageError):
+            request = request.model_copy(update={"altitude_ft_msl": -5000})
+            weather.provider.query_batch(run, [request])
+        return
+    if case == "missing":
+        prepared.pressure.pop(next(key for key in prepared.pressure if key[2] == "tmp"))
+        with pytest.raises(ForecastDataError):
             weather.provider.query_batch(run, [request])
         return
     actual, = weather.provider.query_batch(run, [request])
-    expected = prepared.query(SurfaceTemperatureQuery(
-        request.latitude_deg, request.longitude_deg, request.valid_time_utc,
-    ))
-    assert actual.kind == WeatherRequestKind.SURFACE_TEMPERATURE
-    assert actual.values == expected.values
+    assert actual.kind == WeatherRequestKind.ALOFT_TEMPERATURE
     assert actual.metadata["forecast_run_id"] == run
     assert actual.metadata["requested_altitude_ft_msl"] == -100
-    assert actual.metadata["source_variable"] == "tmp_surface"
+    assert actual.metadata["temperature_substitution"] == "MSM_LOWEST_HGT_LAPSE_RATE"
+    assert actual.values["temperature_c"] == pytest.approx(
+        actual.metadata["reference_temperature_c"] +
+        (actual.metadata["reference_altitude_ft_msl"] + 100) * 2.0 / 1000,
+    )
