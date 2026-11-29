@@ -227,6 +227,9 @@ def prepare(operator, evidence, reviewer, store, evidence_directory, journal):
         )
     finally:
         operator.pause_allowed = False
+    before = initial["variables"]
+    operator.confirm_variables({**before, "STATIC_AUTOMATION_ENABLED": "false"}, before,
+                               "Recurring publication not paused")
     app.unchanged(
         initial,
         operator.snapshot(record["sha"], record["current_sha"]),
@@ -300,7 +303,8 @@ def publish(operator, approved, store, journal, release_token):
     journal.save()
     expected = {**plan["snapshot"]["variables"], "STATIC_APPROVED_SHA": plan["sha"]}
     app.require(
-        operator.variables() == expected and operator.workflow()["state"] == "active",
+        operator.observe_control(operator.variables) == expected
+        and operator.observe_control(operator.workflow)["state"] == "active",
         "Publication state changed before weather resume",
     )
     operator.verify(store / "fresh", plan["sha"], plan["snapshot"])
@@ -309,10 +313,11 @@ def publish(operator, approved, store, journal, release_token):
         == plan["snapshot"]["rules_digest"],
         "Rules or evidence changed before resume",
     )
-    operator.idle()
+    operator.observe_control(operator.idle)
     operator.approval_check()
     app.require(handoff["automation_before"] in ("true", "false"), "Unknown prior weather state")
     if handoff["automation_before"] == "true":
+        previous = expected.copy()
         operator.resume_allowed = True
         try:
             journal.mutation(
@@ -321,7 +326,12 @@ def publish(operator, approved, store, journal, release_token):
         finally:
             operator.resume_allowed = False
         expected["STATIC_AUTOMATION_ENABLED"] = "true"
-    app.require(operator.variables() == expected, "Final approved source or weather state mismatch")
+        operator.confirm_variables(
+            expected, previous, "Final approved source or weather state mismatch",
+        )
+    else:
+        app.require(operator.observe_control(operator.variables) == expected,
+                    "Final approved source or weather state mismatch")
     journal.value["final_automation"] = expected["STATIC_AUTOMATION_ENABLED"]
     journal.save()
 

@@ -135,19 +135,27 @@ same canonical version/SHA and skips. Index migrations remain blocked. A separat
 transition is documented in [schema_transition.md](schema_transition.md); the automatic
 route has no schema-transition input.
 
-On pause/upload/verification/approved-SHA failure, keep the existing journal's
-UNKNOWN/CONFIRMED distinctions. There is no unconditional resume or automatic
-rollback. A new run uses a new private runner-temp store and prepares again; it
-never resumes an old partial upload. If upload succeeded but approved SHA did not
-advance, canonical/approved mismatch blocks replay until separately authorized
-reconciliation. If the scheduler was paused or its workflow disabled, inspect and
-recover under the existing runbook before retrying. Do not simply re-enable it.
-Intentional rollback uses the separate reviewed rollback procedure, never this
-monotonic automatic route.
+After a scheduler or approved-SHA write, release tooling retries the read-back
+only. It does not replay the write. If the variables listing still exactly
+matches the previous state after the write, it waits briefly for propagation.
+Temporary GitHub read failures can also be retried. Unexpected settings, invalid
+inventories and rejected writes still stop the run. If the attempt fails before the
+first upload, it restores only the scheduler settings it tried to change, and
+only if it still holds the publication lease and the previous deployment and
+configuration match. The run still fails; a successful restoration leaves the
+scheduler ready for a separate replay.
+
+At or after the first upload attempt, keep the journal's UNKNOWN/CONFIRMED
+distinction. Do not automatically resume the scheduler, roll back production,
+or retry an uncertain write. A new run uses a new private runner-temp store and
+prepares again. A canonical/approved mismatch blocks replay until separately
+authorized reconciliation. Intentional rollback uses the separate reviewed
+rollback procedure.
 
 Each prepare/publish step has a 50-minute timeout and a fresh one-hour read token.
-Token expiry, cancellation or timeout fails closed; inspect remote state before
-any retry. The safe stage/status/mutation summary goes to the Actions summary.
+If the runner is forcibly terminated or the restoration cannot be verified,
+inspect remote state before retrying. The Actions summary records the failed
+stage and whether the scheduler was restored or needs reconciliation.
 Detailed plan and journals are private runner-temp files, not uploaded as public
 artifacts; they may be unavailable after runner teardown, so use read-only provider
 state for recovery when necessary. `Journal.finish()` keeps the full journal private

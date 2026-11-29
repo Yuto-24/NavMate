@@ -165,17 +165,74 @@ def test_policy_uses_existing_plan_and_fresh_build_only(tmp_path):
     assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
 
 
-@pytest.mark.parametrize("stage", ["snapshot", "prepare-build", "fresh-build", "upload", "verify",
+class RecoveryOperator(SimulatedOperator):
+    def target(self, variables):
+        return copy.deepcopy(self.state["target"])
+
+    def set_variable(self, name, value):
+        if name == "STATIC_AUTOMATION_ENABLED" and value == "false" and self.fail == "lost-pause":
+            self.calls.append("pause")
+            self.state["variables"][name] = value
+            raise app.Blocked("Pause response lost")
+        return super().set_variable(name, value)
+
+    def set_workflow(self, enabled):
+        if not enabled and self.fail == "unconfirmed-disable":
+            self.calls.append("disable")
+            self.workflow_state = "disabled_manually"
+            raise app.Blocked("Workflow state change could not be confirmed")
+        return super().set_workflow(enabled)
+
+
+@pytest.mark.parametrize("stage", ["paused-snapshot", "fresh-build", "pre-upload",
+                                    "unconfirmed-disable", "lost-pause"])
+def test_pre_upload_failure_restores_scheduler_and_keeps_the_failure(tmp_path, stage):
+    op = RecoveryOperator(tmp_path)
+    op.fail = stage
+    with pytest.raises(app.Blocked):
+        auto.execute(op, NEW, OLD, tmp_path)
+    assert "upload" not in op.calls
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
+    assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
+    assert op.workflow_state == "active"
+    assert op.calls[-3:].count("resume") == 1
+    status = json.loads((tmp_path / "publish-status.json").read_text())
+    assert status["status"] == "BLOCKED"
+    assert status["pause_recovery"] == "RESTORED"
+    op.fail = None
+    replay = tmp_path / "replay"
+    replay.mkdir()
+    auto.execute(op, NEW, OLD, replay)
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == NEW
+
+
+@pytest.mark.parametrize("stage", ["snapshot", "prepare-build", "upload", "verify",
                                     "approve", "enable", "resume"])
-def test_every_failure_stops_and_never_automatically_rolls_back(tmp_path, stage):
-    op = SimulatedOperator(tmp_path)
+def test_no_automatic_resume_before_pause_or_after_upload_attempt(tmp_path, stage):
+    op = RecoveryOperator(tmp_path)
     op.fail = stage
     with pytest.raises(app.Blocked):
         auto.execute(op, NEW, OLD, tmp_path)
     assert op.calls.count("upload") <= 1
     assert "rollback" not in op.calls
-    if stage in ("fresh-build", "upload", "verify", "approve", "enable", "resume"):
+    if stage in ("upload", "verify", "approve", "enable", "resume"):
         assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "false"
+
+
+def test_pre_upload_recovery_refuses_to_overwrite_a_different_release(tmp_path):
+    op = RecoveryOperator(tmp_path)
+    def drift(operator, paused):
+        if paused:
+            operator.state["target"]["id"] = "different-deployment"
+            raise app.Blocked("Production changed externally")
+    op.snapshot_hook = drift
+    with pytest.raises(app.Blocked):
+        auto.execute(op, NEW, OLD, tmp_path)
+    assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "false"
+    assert op.workflow_state == "disabled_manually"
+    assert "enable" not in op.calls and "resume" not in op.calls
+    status = json.loads((tmp_path / "publish-status.json").read_text())
+    assert status["pause_recovery"] == "RECONCILE"
 
 
 @pytest.mark.parametrize("event", ["release", "workflow_run", "workflow_dispatch"])
@@ -429,3 +486,163 @@ def test_every_normal_entry_checks_selected_tag_database_version(monkeypatch, tr
     else:
         assert op.snapshot(NEW, OLD)["github_release"] == selected
         assert reached == [True]
+
+
+@pytest.mark.parametrize("kind", ["workflow", "variable"])
+@pytest.mark.parametrize("converges", [True, False])
+def test_control_write_is_not_replayed_while_waiting_for_readback(
+    tmp_path, monkeypatch, kind, converges,
+):
+    op = auto.ActionsOperator(RELEASE, tmp_path)
+    calls, delays = [], []
+    expected = "disabled_manually" if kind == "workflow" else "false"
+    old = "active" if kind == "workflow" else "true"
+
+    def gh(path, method="GET", body=None, **_):
+        calls.append(method)
+        if method != "GET":
+            return None
+        state = expected if converges and calls.count("GET") >= 3 else old
+        return {"state" if kind == "workflow" else "value": state}
+
+    monkeypatch.setattr(op, "gh", gh)
+    monkeypatch.setattr(app.time, "sleep", delays.append)
+    action = (lambda: op.set_workflow(False)) if kind == "workflow" else (
+        lambda: op.set_variable("STATIC_AUTOMATION_ENABLED", "false")
+    )
+    if converges:
+        action()
+        assert calls.count("GET") == 3
+    else:
+        with pytest.raises(app.Blocked, match="could not be confirmed"):
+            action()
+        assert 2 < calls.count("GET") <= 6
+    assert len(delays) == calls.count("GET") - 1
+    assert len(calls) - calls.count("GET") == 1
+
+
+def test_control_read_can_recover_from_a_transient_read_error(tmp_path, monkeypatch):
+    op = auto.ActionsOperator(RELEASE, tmp_path)
+    delays, writes = [], []
+    observations = iter([app.TransientObservation("Temporary read error"), {"state": "active"},
+                         {"state": "disabled_manually"}])
+
+    def gh(_path, method="GET", body=None, *, timeout=180):
+        if method != "GET":
+            writes.append(method)
+            return None
+        assert timeout == auto.CONTROL_READ_TIMEOUT
+        value = next(observations)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    monkeypatch.setattr(op, "gh", gh)
+    monkeypatch.setattr(app.time, "sleep", delays.append)
+    op.set_workflow(False)
+    assert writes == ["PUT"]
+    assert delays == [1, 2]
+
+
+def test_interruption_while_recording_upload_stage_restores_scheduler(tmp_path, monkeypatch):
+    original = app.Journal.stage
+    def stage(self, name):
+        if name == "upload":
+            raise KeyboardInterrupt
+        original(self, name)
+    monkeypatch.setattr(app.Journal, "stage", stage)
+    op = RecoveryOperator(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        auto.execute(op, NEW, OLD, tmp_path)
+    assert "upload" not in op.calls
+    assert op.workflow_state == "active"
+    assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
+
+
+@pytest.mark.parametrize("first_read", ["stale", "temporary-error", "drift", "invalid-inventory"])
+def test_approved_sha_inventory_may_be_delayed_but_other_drift_stops(
+    tmp_path, monkeypatch, first_read,
+):
+    class LaggedInventory(RecoveryOperator):
+        stale = False
+        def set_variable(self, name, value):
+            super().set_variable(name, value)
+            if name == "STATIC_APPROVED_SHA":
+                self.stale = True
+
+        def variables(self):
+            live = super().variables()
+            if self.stale:
+                self.stale = False
+                if first_read == "temporary-error":
+                    raise app.TransientObservation("GitHub read timed out")
+                if first_read == "invalid-inventory":
+                    raise app.Blocked("Environment shadows publication variables")
+                if first_read == "drift":
+                    live["STATIC_ORIGIN"] = "other"
+                return {**live, "STATIC_APPROVED_SHA": OLD}
+            return live
+
+    delays = []
+    monkeypatch.setattr(app.time, "sleep", delays.append)
+    op = LaggedInventory(tmp_path)
+    if first_read in ("drift", "invalid-inventory"):
+        with pytest.raises(app.Blocked, match="Approved/configuration update mismatch|shadows"):
+            auto.execute(op, NEW, OLD, tmp_path)
+        assert not delays
+        assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "false"
+    else:
+        auto.execute(op, NEW, OLD, tmp_path)
+        assert delays == [1]
+        assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
+    assert op.calls.count("approve") == op.calls.count("upload") == 1
+
+
+@pytest.mark.parametrize("method,code,transient", [
+    ("GET", 502, True), ("GET", 403, False), ("PATCH", 502, False),
+])
+def test_only_transient_github_reads_are_classified_for_retry(monkeypatch, method, code, transient):
+    monkeypatch.setattr(
+        app.subprocess, "run",
+        lambda args, **kwargs: app.subprocess.CompletedProcess(args, 1, "", f"gh: (HTTP {code})"),
+    )
+    with pytest.raises(app.Blocked) as error:
+        app.command(["gh", "api", "--hostname", "github.com", "--method", method, "test"])
+    assert isinstance(error.value, app.TransientObservation) == transient
+
+
+@pytest.mark.parametrize("when", ["before-restore", "after-upload", "before-approve"])
+def test_safety_gate_retries_only_transient_observations(tmp_path, monkeypatch, when):
+    class TemporaryInventoryFailure(RecoveryOperator):
+        injected = False
+
+        def variables(self):
+            if not self.injected and (
+                when == "after-upload" and self.uploaded is not None
+                or when == "before-restore" and "fresh-build" in self.calls
+            ):
+                self.injected = True
+                raise app.TransientObservation("Temporary control inventory error")
+            return super().variables()
+
+        def idle(self):
+            if when == "before-approve" and self.uploaded is not None and not self.injected:
+                self.injected = True
+                raise app.TransientObservation("Temporary lease read error")
+            return super().idle()
+
+    delays = []
+    monkeypatch.setattr(app.time, "sleep", delays.append)
+    operator = TemporaryInventoryFailure(tmp_path)
+    if when == "before-restore":
+        operator.fail = "fresh-build"
+        with pytest.raises(app.Blocked, match="Simulated failure"):
+            auto.execute(operator, NEW, OLD, tmp_path)
+        assert operator.uploaded is None
+        assert operator.state["variables"]["STATIC_APPROVED_SHA"] == OLD
+    else:
+        auto.execute(operator, NEW, OLD, tmp_path)
+        assert operator.calls.count("upload") == 1
+    assert operator.injected and delays == [1]
+    assert operator.workflow_state == "active"
+    assert operator.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"

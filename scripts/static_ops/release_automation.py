@@ -1,7 +1,7 @@
 """Stable GitHub Release -> existing pinned prepare/plan/publish protocol.
 
 Run only under the workflow's shared static-production concurrency lease. Never
-deploy Rules, infer compatibility for changed contracts, or recover partial writes.
+deploy Rules, infer compatibility for changed contracts, or recover partial uploads.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from signal import SIGTERM, signal
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
@@ -21,6 +22,7 @@ from scripts.static_ops import release_preflight, source_ci  # noqa: E402
 
 PUBLISHER = ".github/workflows/publish-github-release.yml"
 DEPLOYER = ".github/workflows/" + app.APP_WORKFLOW
+CONTROL_READ_TIMEOUT = 10
 
 
 def stable(value: dict) -> dict:
@@ -139,6 +141,9 @@ class ActionsOperator(app.Operator):
             "Trusted app workflow concurrency lease required",
         )
 
+    def _read_control(self, endpoint: str, key: str):
+        return self.gh(endpoint, timeout=CONTROL_READ_TIMEOUT)
+
     def snapshot(self, sha: str, current: str, *, paused: bool = False) -> dict:
         with self.measure("source-ci"):
             try:
@@ -168,7 +173,7 @@ class ActionsOperator(app.Operator):
 
 def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
             *, phases: tuple[str, ...] = ("prepare", "publish")) -> None:
-    """A new plan per attempt; no cached build reuse or partial-write recovery."""
+    """A new plan per attempt; no cached build reuse or partial-upload recovery."""
     for mode in phases:
         journal = app.Journal(store / (mode + "-status.json"), mode, sha)
         journal.value["authorization"] = "stable-release policy; unchanged Rules/indexes/schema"
@@ -179,7 +184,8 @@ def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
                 journal.value["plan_sha256"] = app.digest((store / "plan.json").read_bytes())
             else:
                 app.publish(operator, sha, current, store,
-                            app.digest((store / "plan.json").read_bytes()), journal)
+                            app.digest((store / "plan.json").read_bytes()), journal,
+                            restore_before_upload=True)
         except BaseException as error:
             journal.finish(False, interrupted=isinstance(error, (KeyboardInterrupt, SystemExit)))
             raise
@@ -195,7 +201,7 @@ def main() -> int:
             if path.exists():
                 value = json.loads(path.read_text())
                 summary = {key: value.get(key) for key in
-                           ("mode", "sha", "status", "stage", "changes")}
+                           ("mode", "sha", "status", "stage", "changes", "pause_recovery")}
                 review = store / (mode + "-review.json")
                 summary['review_sha256'] = (app.release_review.file_hash(review)
                                             if review.is_file() else None)
@@ -242,7 +248,12 @@ def release_store() -> Path:
                                               + "-" + os.environ["GITHUB_RUN_ATTEMPT"])
 
 
+def interrupt_publish(_signum: int, _frame: object) -> None:
+    raise SystemExit("App Release interrupted")
+
+
 if __name__ == "__main__":
+    signal(SIGTERM, interrupt_publish)
     try:
         raise SystemExit(main())
     except app.Blocked as error:
