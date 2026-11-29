@@ -214,7 +214,9 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     calculated = json.loads(local.dispatch("calculate"))
     assert calculated["readiness"]["calculationIsCurrent"]
     if entry == "fuel_blocked":
-        assert any(issue["code"] == "INSUFFICIENT_FUEL" for issue in calculated["outcome"]["issues"])
+        assert any(
+            issue["code"] == "INSUFFICIENT_FUEL" for issue in calculated["outcome"]["issues"]
+        )
         assert local.session.last_calculation is None
         plan = json.loads(local.dispatch("seaPlan"))
         assert len(plan["intervals"]) == 1
