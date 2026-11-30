@@ -1,3 +1,5 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { seaNeedsEvaluation, type SeaTerrain } from "../src/sea";
 import { expect } from "@playwright/test";
 import { resolve } from "node:path";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -356,59 +358,23 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
 
 test("#314 #485 #526 final visual CP intervals leave SEA blank outside cruise", async ({ page }) => {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
-  await confirmImportedDraft(page);
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByLabel("地上風向 ° FROM").fill("360");
-  await page.getByLabel("地上風速 kt").fill("15");
-  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-  await page.getByLabel("5,000 ft風速 kt").fill("30");
-  for (const input of await page.locator('input[aria-label$="出発Legの計画高度"]').all()) {
-    await input.fill("2500"); await input.blur();
-  }
-
-  // Background terrain saves must finish before the fixture edits the recovery snapshot.
-  await expect.poll(() => page.evaluate(key => {
-    const project = JSON.parse(sessionStorage.getItem(key)!).working.project;
-    const records = Object.values(project.metadata.sea?.records ?? {}) as any[];
-    return records.length === project.sections.length && records.every(item => item.terrain.evaluated);
-  }, artifactSessionKey)).toBe(true);
-  await page.evaluate(key => {
-    const session = JSON.parse(sessionStorage.getItem(key)!);
-    const project = session.working.project;
-    const section = project.sections.at(-1);
-    if (section.phase !== "VISUAL_ARRIVAL") throw new Error("Expected final visual leg");
-    const start = project.route_nodes.find((node: any) => node.id === section.from_node_id);
-    const end = project.route_nodes.find((node: any) => node.id === section.to_node_id);
-    for (const [index, fraction] of [0.3, 0.7].entries()) project.visual_references.push({
-      id: crypto.randomUUID(), name: `VISUAL CP ${index + 1}`, role: "CHECK_POINT", source: "WEB_MANUAL",
-      linked_section_id: section.id,
-      latitude_deg: start.latitude_deg + fraction * (end.latitude_deg - start.latitude_deg),
-      longitude_deg: start.longitude_deg + fraction * (end.longitude_deg - start.longitude_deg),
-    });
-    sessionStorage.setItem(key, JSON.stringify(session));
-  }, artifactSessionKey);
-  await page.reload();
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await openCalculatedProject(page, calculatedRecord("visual-cp"));
   const rows = page.locator(".nav-log-table tr[data-sea-only]");
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   const last = page.locator('.nav-log-table tr[data-row-type="PHYSICAL_LEG_SUMMARY"]').last();
   await expect(last.locator(".nav-log-sea-cell")).toHaveText("");
   await expect(page.locator(".sea-warning").filter({ hasText: /VISUAL CP/ })).toHaveCount(0);
-  // Preflight may be interrupted when calculation establishes the cruise bounds.
-  // Verify the evidence that finished is retained, not a fixed number of preflight records.
-  const records = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!)
-    .working.project.metadata.sea.records, artifactSessionKey);
-  expect(Object.keys(records).length).toBeGreaterThan(0);
+  // Only settled evidence must survive unchanged. Restore can still evaluate other intervals.
+  const records: Record<string, { terrain: SeaTerrain }> = await page.evaluate(key =>
+    JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea.records, artifactSessionKey);
+  const settled = Object.fromEntries(Object.entries(records).filter(([, record]) => !seaNeedsEvaluation(record.terrain)));
+  expect(Object.keys(settled).length).toBeGreaterThan(0);
   await page.reload();
   await expect(last.locator(".nav-log-sea-cell")).toHaveText("");
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   const restored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
   expect(restored.outcome.check_point_projections).toHaveLength(2);
-  // Reload may finish additional preflight work; already-saved evidence must survive.
-  expect(restored.project.metadata.sea.records).toEqual(expect.objectContaining(records));
+  expect(restored.project.metadata.sea.records).toEqual(expect.objectContaining(settled));
 });

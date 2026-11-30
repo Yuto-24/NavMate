@@ -245,9 +245,13 @@ def test_matching_server_calculation_and_local_adoption(
     try:
         with TestClient(app) as client:
             url = "/api/forecast-backup/jobs/" + str(backup_request.request_id)
-            response = client.put(url, json=backup_request.model_dump(mode="json"), headers=headers)
-            assert response.status_code == 202, response.text
-            state = wait(jobs, guest, backup_request)
+            # This client submits one real calculation. Join its executor before reading the result.
+            with jobs.executor:
+                response = client.put(
+                    url, json=backup_request.model_dump(mode="json"), headers=headers
+                )
+                assert response.status_code == 202, response.text
+            state = jobs.get(guest, str(backup_request.request_id))
             assert state["status"] == "succeeded", state
             result = local.adopt_forecast_backup(
                 {"request": backup_request.model_dump(mode="json"), "result": state["result"]}

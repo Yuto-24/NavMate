@@ -1,3 +1,4 @@
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -520,16 +521,7 @@ test("delayed replacement import retains planning edits before route confirmatio
 });
 
 test("#312 #502 layer preferences preserve Project and Last Calculation", async ({ page }) => {
-  await open(page);
-  await drop(page, "route.kml", kml);
-  await confirmImportedDraft(page);
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
-  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(name + "出発Legの計画高度", { exact: true }).fill(altitude);
-  }
-  await page.getByRole("button", { name: /^NAV LOGを作る$/ }).click();
-  await expect.poll(async () => (await snapshot(page)).working.outcome).not.toBeNull();
+  await openCalculatedProject(page);
   const before = (await snapshot(page)).working;
   await page.getByText("空域表示", { exact: true }).click();
   await page.getByLabel("民間訓練・試験空域", { exact: true }).uncheck();

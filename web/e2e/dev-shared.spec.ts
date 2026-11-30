@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, expect, type Page } from "@playwright/test";
@@ -7,26 +8,23 @@ import { connectFirestoreEmulator, doc, getFirestore, setDoc, terminate } from "
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 
 async function create(page: Page, name: string, calculate = false) {
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
   if (calculate) {
-    await page.getByLabel("地上風向 ° FROM").fill("360");
-    await page.getByLabel("地上風速 kt").fill("15");
-    await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-    await page.getByLabel("5,000 ft風速 kt").fill("30");
-    for (const [point, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-      await page.getByLabel(`${point}出発Legの計画高度`, { exact: true }).fill(altitude!);
-    }
-    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-    await expect(page.locator(".nav-log-table")).toBeVisible();
-    // Allow the 60s full-range SEA budget and persistence before saving the cross-device snapshot.
-    // Evaluation starts at route confirmation, before this calculation. Wait for all interval saves.
-    await expect(page.getByRole("button", { name: "地形を再取得", exact: true }))
-      .toBeEnabled({ timeout: 90_000 });
+    const database = await page.evaluate(async shared => {
+      if (!(window as any).devSharedTest.personalUser()) return shared;
+      const databases = await indexedDB.databases();
+      const account = databases.find(db => db.name?.startsWith("autonavlog.projects.dev_navmate-6b281.account_"));
+      if (!account?.name) throw new Error("Expected the active test account database");
+      return account.name;
+    }, localDatabase);
+    await openCalculatedProject(page, calculatedRecord(), "/e2e/dev-shared-harness/index.html", database);
+    await expect(page.getByRole("button", { name: "地形を再取得", exact: true })).toBeEnabled();
+  } else {
+    await enterImportWorkflow(page);
+    await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+    await confirmImportedDraft(page);
+    await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
+    await page.getByLabel("気象モード").selectOption("FTD");
+    await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
   }
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill(name);

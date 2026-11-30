@@ -1,3 +1,4 @@
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -218,13 +219,7 @@ for (const width of [390, 1100, 1440]) {
     await editablePoint.locator(".route-name-save").click();
     await expect(editablePoint.locator("strong")).toHaveText(originalName);
 
-    for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-      const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
-      if (!(await input.count())) await page.locator(".timeline-stop").filter({ has: page.locator(".route-name-display strong", { hasText: new RegExp(`^${name}$`) }) }).locator(".altitude-candidate-select").selectOption("custom");
-      await input.fill(altitude);
-    }
-    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-    await expect(page.locator(".nav-log-table")).toBeVisible();
+    await openCalculatedProject(page);
     await expect(page.locator(".descent-rate-result")).toBeVisible();
     await assertIntervalRows(page);
     await assertWorkflowOrder(page, width);

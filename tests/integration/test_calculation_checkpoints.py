@@ -96,6 +96,7 @@ def test_checkpoint_abeam_splits_calculation_without_changing_route_totals(
         baseline.sections[-1].cumulative_distance_nm.adopted(),
         abs=1e-9,
     )
+    assert outcome.fuel_plan.bof_gal == pytest.approx(baseline.fuel_plan.bof_gal, abs=1e-8)
     assert outcome.sections[-1].cumulative_ete_seconds.adopted() == pytest.approx(
         baseline.sections[-1].cumulative_ete_seconds.adopted(),
         abs=1e-6,

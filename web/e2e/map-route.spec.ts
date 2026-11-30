@@ -249,16 +249,8 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.locator('input[aria-label$="出発Legの計画高度"]').first().fill("6500");
   await page.getByRole("radio", { name: "1000 fpm", exact: true }).check();
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   const table = page.locator(".nav-log-table");
-  await expect(table).toBeVisible();
   const savedState = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  const baseline = await savedState();
-  expect(baseline.project.sections.map((section: any) => section.phase)).toEqual(["CLIMB", "VISUAL_ARRIVAL"]);
-  expect(baseline.outcome.sections.map((section: any) => section.phase)).toEqual(["CLIMB", "CRUISE", "DESCENT", "VISUAL_ARRIVAL"]);
-  await expect(table).toContainText("RCA");
-  await expect(table).toContainText("EOC");
-
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
   await clickMapCoordinate(page, 33.28, 131.1);
   const cp = page.locator(".checkpoint-form");
@@ -271,9 +263,8 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.project.route_nodes).toHaveLength(3);
   expect(calculated.project.sections).toHaveLength(2);
   expect(calculated.outcome.check_point_projections).toHaveLength(1);
-  expect(calculated.outcome.fuel_plan.bof_gal).toBeCloseTo(baseline.outcome.fuel_plan.bof_gal, 8);
-  expect(calculated.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value)
-    .toBeCloseTo(baseline.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value, 6);
+  await expect(table).toContainText("RCA");
+  await expect(table).toContainText("EOC");
   // Both CP intervals overlap cruise, but only the cruise part is evaluated.
   // The second interval ends at EOC rather than the following route point.
   await expect(table.locator('.nav-log-sea-cell[data-display-text="未確定"]')).toHaveCount(2);
@@ -478,7 +469,7 @@ test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM
 });
 
 for (const width of [390, 1100, 1440]) {
-  test(`MAP to Planning and NAV LOG: VOR Tracking Mode survives reload at ${width}px`, async ({ page }, info) => {
+  test(`MAP to Planning and NAV LOG: VOR Tracking Mode ${width === 1100 ? "survives reload" : "label and placement"} at ${width}px`, async ({ page }, info) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
@@ -524,6 +515,9 @@ for (const width of [390, 1100, 1440]) {
     await expect(vor).toBeChecked();
     await page.getByText("VOR Tracking Mode", { exact: true }).click();
     await expect(vor).not.toBeChecked();
+    await expectPlanningLayout(page, width);
+    // The checkbox geometry changes with width. One viewport exercises the Worker handoff.
+    if (width !== 1100) return;
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
     await page.getByLabel("気象モード").selectOption("FTD");
     for (const [name, altitude] of [["RJFM", "6500"], ["WP1", "7500"], ["WP2", "6500"]]) {
