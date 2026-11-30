@@ -12,6 +12,7 @@ export class AccountSyncController implements AccountSyncControl {
   private initialized = false;
   private remoteInitialized = false;
   private remoteChanged = true;
+  private unreadable = new Set<string>();
   private subscriptionFailed = false;
   private imported: LocalProjectRecord[] = [];
   private failures = 0;
@@ -82,6 +83,7 @@ export class AccountSyncController implements AccountSyncControl {
       // Publish local outbox first: a previous remote success with a lost ACK is
       // safely replayed before interpreting newer snapshots as conflicts.
       for (const mutations of await this.local.pending()) {
+        if (mutations.some(mutation => this.unreadable.has(mutation.value.id))) continue;
         if (!await this.local.markSending(mutations)) { this.again = true; continue; }
         const result = await this.remote.commit(mutations);
         this.context.assertActive();
@@ -90,10 +92,12 @@ export class AccountSyncController implements AccountSyncControl {
       }
       if (this.remoteChanged) {
         this.remoteChanged = false;
-        try { await this.local.receive(await this.remote.list()); }
-        catch (error) { this.remoteChanged = true; throw error; }
+        try {
+          const received = await this.remote.list();
+          this.unreadable = await this.local.receive(received, { allowInvalidActive: true });
+        } catch (error) { this.remoteChanged = true; throw error; }
       }
-      if (!this.remoteInitialized) {
+      if (!this.remoteInitialized && !this.unreadable.size) {
         // A returning device may have an existing Latest only in the cloud.
         // Keep the claimed anonymous originals durable until this union is known.
         await this.local.confirmImports();
@@ -101,7 +105,9 @@ export class AccountSyncController implements AccountSyncControl {
         this.again = true;
       }
       this.failures = 0;
-      await this.publish("", true);
+      await this.publish(this.unreadable.size
+        ? `読み込めなかったプロジェクトが${this.unreadable.size}件あります。他のプロジェクトは利用できます。`
+        : "", true);
     } catch (error) { this.failed(error); }
     finally {
       this.running = false;
