@@ -2,6 +2,20 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.7.3
+
+### 利用者向け
+
+#### 修正
+- 一部の保存済みプロジェクトを読み込めない場合も、ほかのプロジェクトは同期できます。
+
+### 開発者向け
+
+- [#588](https://github.com/Yuto-24/NavMate/pull/588)：不正なプロジェクトを上書きせず、正常なデータだけ同期
+- [#576](https://github.com/Yuto-24/NavMate/pull/576)：公開前に失敗したリリースCIの復旧を改善
+- [#579](https://github.com/Yuto-24/NavMate/pull/579)・[#577](https://github.com/Yuto-24/NavMate/pull/577)・[#581](https://github.com/Yuto-24/NavMate/pull/581)・[#582](https://github.com/Yuto-24/NavMate/pull/582)・[#583](https://github.com/Yuto-24/NavMate/pull/583)・[#585](https://github.com/Yuto-24/NavMate/pull/585)・[#586](https://github.com/Yuto-24/NavMate/pull/586)：詳細なブラウザ回帰を分離し、保存・参考SEAなどの検証を安定化
+- [#580](https://github.com/Yuto-24/NavMate/pull/580)：旧サーバーを再開しない方針を文書化
+
 ## 2.7.2
 
 ### 利用者向け
