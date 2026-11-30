@@ -94,6 +94,14 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
   tests/unit/test_version.py::test_version_is_the_only_release_version_source
 ```
 
+## 必須ブラウザテストを追加するとき
+
+まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。
+
+実ブラウザでは、配布版の経路作成から計算・保存・再読込までの操作や、実 IndexedDB の更新競合を確認します。端末を追加する際は、その端末で変わり得る挙動を明らかにします。地形 API と同期の準備待ちは Chromium・WebKit で各1回、同期ダイアログの操作は iPad・iPhone の両方で検証します。
+
+非同期の結果を照合するときは、観測する状態に合わせて待ちます。例えば保存済みデータの完全一致を確認するテストでは、固定した地形タイルの評価が画面に反映されてから保存します。
+
 ## Issue #458: 現行保証の担当とLegacy専用テストの廃止
 
 [#458 現行テストの責任整理](https://github.com/Yuto-24/NavMate/issues/458)では、

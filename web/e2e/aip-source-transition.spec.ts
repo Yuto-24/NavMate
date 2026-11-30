@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 const root = resolve("..");
@@ -24,14 +23,6 @@ async function start(page: Page, options: any) {
 }
 const call = (page: Page, operation: string, ...args: any[]): Promise<any> =>
   page.evaluate(({ operation, args }) => (window as any).upgrade[operation](...args), { operation, args });
-
-test("pre-AIP adapters retain the exact reviewed DB2 source", () => {
-  const provenance = JSON.parse(readFileSync(resolve("e2e/fixtures/pre-aip/provenance.json"), "utf8"));
-  expect(provenance.commit).toBe("c95e30a0b4ee0e42804fab832747601a172da4db");
-  for (const [name, hash] of Object.entries(provenance.files)) {
-    expect(createHash("sha256").update(readFileSync(resolve("e2e/fixtures/pre-aip", name))).digest("hex")).toBe(hash);
-  }
-});
 
 for (const accountMode of [false, true]) test(`DB2 readers stop before AIP writes and DB3 retains Saved, Draft, Latest and calculations (${accountMode ? "account" : "anonymous"})`, async ({ page: old, context, browser }) => {
   const account = accountMode ? "aip-" + randomUUID() : null, subject = account ?? "";

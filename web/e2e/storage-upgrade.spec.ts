@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 const python = process.env.AUTONAVLOG_REFERENCE_PYTHON ?? "python3";
@@ -31,14 +31,6 @@ async function start(page: Page, options: any) {
 }
 const call = (page: Page, operation: string, ...args: any[]): Promise<any> =>
   page.evaluate(({ operation, args }) => (window as any).upgrade[operation](...args), { operation, args });
-
-test("historical adapters are unchanged pinned 1.20.1 source", () => {
-  const provenance = JSON.parse(readFileSync(resolve("e2e/fixtures/v1.20.1/provenance.json"), "utf8"));
-  expect(provenance.commit).toBe("a4de2a226dfa205b8be42fb62a710a1b06271ed8");
-  for (const [name, hash] of Object.entries(provenance.files)) {
-    expect(createHash("sha256").update(readFileSync(resolve("e2e/fixtures/v1.20.1", name))).digest("hex")).toBe(hash);
-  }
-});
 
 test("same-profile old tab cannot delete new Latest; reload and fresh SDK device retain Saved, Latest and calculation", async ({ page: old, context, browser }) => {
   const account = "upgrade-" + randomUUID(), subject = "upgrade-" + randomUUID();
