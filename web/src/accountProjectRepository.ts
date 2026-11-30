@@ -263,12 +263,21 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       return true;
     });
   }
-  async receive(remote: SyncProject[]) {
+  async receive(remote: SyncProject[], { allowInvalidActive = false } = {}) {
     const validated: SyncProject[] = [];
+    const unreadable = new Set<string>();
     for (const value of remote) {
-      const record = await this.validate(value.record);
-      if (value.id !== record.id) throw unavailable();
-      validated.push({ ...value, record });
+      try {
+        const record = await this.validate(value.record);
+        if (value.id !== record.id) throw unavailable();
+        validated.push({ ...value, record });
+      } catch (error) {
+        // A malformed active record must not hide other Projects. A tombstone
+        // or infrastructure failure is not safe to ignore.
+        if (!allowInvalidActive || value.deletion !== "ACTIVE" ||
+          !(error instanceof ApplicationError) || error.code !== "LOCAL_PROJECT_RECORD_INVALID") throw error;
+        unreadable.add(value.id);
+      }
     }
     await this.change((store, rows) => {
       for (const value of validated) {
@@ -293,6 +302,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
         }
       }
     });
+    return unreadable;
   }
   async acknowledge(mutations: SyncMutation[]) {
     await this.change((store, rows) => {

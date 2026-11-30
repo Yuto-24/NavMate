@@ -422,7 +422,14 @@ class LocalApplication:
                     "PROJECT_JSON_INVALID", f"Project JSONを処理できません: {error}"
                 ) from error
         if path == "validateRecord":
-            return migrate_record(payload).model_dump_json()
+            try:
+                return migrate_record(payload).model_dump_json()
+            except ValidationError as error:
+                # Sync can isolate bad data, but must not treat worker or storage
+                # failures as a malformed record. Never expose stored values.
+                raise WebApplicationError(
+                    "LOCAL_PROJECT_RECORD_INVALID", "保存データの内容が不正です。"
+                ) from error
         if path == "prepareReferenceUpdate":
             return refresh_legacy_references(
                 migrate_record(payload), self._data_root / "reference"

@@ -45,6 +45,12 @@ def test_old_schema_migration_is_pure_and_validated():
     assert original == before
 
 
+@pytest.mark.parametrize("draft", [None, [], {}, {"id": "invalid"}])
+def test_malformed_v1_draft_fails_model_validation(draft):
+    with pytest.raises(ValidationError):
+        migrate_record({**record(), "schemaVersion": 1, "draft": draft})
+
+
 def test_run_only_project_migrates_to_msm_without_mutating_source():
     original = record()
     original["draft"]["schema_version"] = 4
