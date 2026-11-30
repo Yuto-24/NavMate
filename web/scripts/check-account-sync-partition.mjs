@@ -51,7 +51,7 @@ export function check() {
   ]);
   const full = collect('sync');
   verify(full, projects.flatMap(project => [1, 2].map(shard => collect('sync', project, shard))));
-  // Moved helper/dialog cases retain the same three browser/device profiles.
+  // Verify the configured helper and dialog selections across all three profiles.
   const components = collect('sync-component');
   verify(components, projects.map(project => collect('sync-component', project)));
   const notifications = collect('notification');

@@ -1,3 +1,4 @@
+import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
@@ -113,9 +114,11 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", async
 
 test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", async ({ page, context }) => {
   test.setTimeout(240_000);
+  await useFixtureTerrain(context);
   await start(page);
   await confirm(page, "FTD");
   await calculate(page);
+  await expectCalculatedSea(page);
   await save(page, "Startup recovery");
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();

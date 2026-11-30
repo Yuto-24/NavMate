@@ -314,3 +314,41 @@ test("#526 region cache has finite byte and entry budgets and eviction only lose
   expect(cache.get("0")).toBeUndefined();
   expect(cache.get("99")?.summary).toEqual(summary);
 });
+
+test("#526 terrain cache goes cold after eviction and keeps results in memory when storage is denied", async () => {
+  const { IDBFactory } = await import("fake-indexeddb");
+  const { SeaEvaluationCache } = await import("../src/seaCache");
+  const database = new IDBFactory();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: database });
+  try {
+    const value = { summary: { complete: false, evaluated: true, maximum_m: 100,
+      required: 2, valid: 1, missing: 1, not_acquired: 0, invalid: 0, provenance: [] } };
+    const cache = new SeaEvaluationCache(true);
+    await cache.ready();
+    cache.set("region", value);
+    await cache.flush();
+    const persisted = new SeaEvaluationCache(true);
+    await persisted.ready();
+    expect(persisted.get("region")).toEqual(value);
+
+    await new Promise<void>((resolve, reject) => {
+      const request = database.deleteDatabase("navmate.terrain.strips-turns.v2");
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+    const evicted = new SeaEvaluationCache(true);
+    await evicted.ready();
+    expect(evicted.get("region")).toBeUndefined();
+
+    database.open = () => { throw new DOMException("fixture denied", "QuotaExceededError"); };
+    const denied = new SeaEvaluationCache(true);
+    await denied.ready();
+    denied.set("region", value);
+    await denied.flush();
+    expect(denied.get("region")).toEqual(value);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "indexedDB", previous);
+    else Reflect.deleteProperty(globalThis, "indexedDB");
+  }
+});

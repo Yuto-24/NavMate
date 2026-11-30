@@ -121,7 +121,7 @@ test("default GSI source calls native fetch with its browser receiver", async ({
   expect(requests).toBe(1);
 });
 
-test("#526 intermediate evaluation survives reload outside Project storage and tolerates eviction/denial", async ({ page }) => {
+test("#526 intermediate evaluation survives a real reload outside Project storage", async ({ page }) => {
   await page.evaluate(async () => {
     const { SeaEvaluationCache } = await import("/src/seaCache.ts");
     const cache = new SeaEvaluationCache(true);
@@ -138,29 +138,11 @@ test("#526 intermediate evaluation survives reload outside Project storage and t
     await restored.ready();
     const value = restored.get("fixture-region");
     const bytes = restored.retainedBytes;
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase("navmate.terrain.strips-turns.v2");
-      request.onsuccess = () => resolve(); request.onerror = () => reject(request.error);
-    });
-    const evicted = new SeaEvaluationCache(true);
-    await evicted.ready();
-    const original = indexedDB.open;
-    indexedDB.open = () => { throw new DOMException("fixture denied", "QuotaExceededError"); };
-    let fallback;
-    try {
-      const denied = new SeaEvaluationCache(true);
-      await denied.ready();
-      denied.set("fixture-region", value!);
-      await denied.flush();
-      fallback = denied.get("fixture-region");
-    } finally { indexedDB.open = original; }
-    return { value, fallback, evicted: evicted.get("fixture-region") ?? null,
+    return { value,
       bounded: bytes <= SEA_CACHE_BYTES, existing: localStorage.getItem("terrain-test-existing-project"),
       databases: (await indexedDB.databases()).map(item => item.name) };
   });
   expect(result.value?.summary).toMatchObject({ complete: false, evaluated: true, maximum_m: 100, missing: 1 });
-  expect(result.fallback).toEqual(result.value);
-  expect(result.evicted).toBeNull();
   expect(result.bounded).toBe(true);
   expect(result.existing).toBe("keep");
   expect(result.databases.some(name => name?.startsWith("autonavlog.projects"))).toBe(false);
