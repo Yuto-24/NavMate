@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { artifactDatabase } from "./localArtifact";
 import { openProjectMenu } from "./header";
@@ -9,7 +10,8 @@ type Sample = "ftd" | "msm" | "msm-latest" | "visual-cp" | "inbound";
 
 export function calculatedRecord(mode: Sample = "ftd") {
   const script = fileURLToPath(new URL("../../../tests/integration/recorded_calculation.py", import.meta.url));
-  const python = process.env.AUTONAVLOG_REFERENCE_PYTHON ?? "python3";
+  const venv = fileURLToPath(new URL("../../../.venv/bin/python", import.meta.url));
+  const python = process.env.AUTONAVLOG_REFERENCE_PYTHON ?? (existsSync(venv) ? venv : "python3");
   return JSON.parse(execFileSync(python, [script, mode], { encoding: "utf8" }));
 }
 

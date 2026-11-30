@@ -1,4 +1,5 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { seaNeedsEvaluation, type SeaTerrain } from "../src/sea";
 import { expect } from "@playwright/test";
 import { resolve } from "node:path";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -364,17 +365,16 @@ test("#314 #485 #526 final visual CP intervals leave SEA blank outside cruise", 
   const last = page.locator('.nav-log-table tr[data-row-type="PHYSICAL_LEG_SUMMARY"]').last();
   await expect(last.locator(".nav-log-sea-cell")).toHaveText("");
   await expect(page.locator(".sea-warning").filter({ hasText: /VISUAL CP/ })).toHaveCount(0);
-  // Preflight may be interrupted when calculation establishes the cruise bounds.
-  // Verify the evidence that finished is retained, not a fixed number of preflight records.
-  const records = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!)
-    .working.project.metadata.sea.records, artifactSessionKey);
-  expect(Object.keys(records).length).toBeGreaterThan(0);
+  // Only settled evidence must survive unchanged. Restore can still evaluate other intervals.
+  const records: Record<string, { terrain: SeaTerrain }> = await page.evaluate(key =>
+    JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea.records, artifactSessionKey);
+  const settled = Object.fromEntries(Object.entries(records).filter(([, record]) => !seaNeedsEvaluation(record.terrain)));
+  expect(Object.keys(settled).length).toBeGreaterThan(0);
   await page.reload();
   await expect(last.locator(".nav-log-sea-cell")).toHaveText("");
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   const restored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
   expect(restored.outcome.check_point_projections).toHaveLength(2);
-  // Reload may finish additional preflight work; already-saved evidence must survive.
-  expect(restored.project.metadata.sea.records).toEqual(expect.objectContaining(records));
+  expect(restored.project.metadata.sea.records).toEqual(expect.objectContaining(settled));
 });
