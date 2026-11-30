@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
@@ -12,9 +13,9 @@ import { backupMessages } from "../src/forecastBackupMessages";
 
 const fixture = resolve("../tests/fixtures/msm-portable");
 const frozen = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
-const reference = (pinned = false) => JSON.parse(execFileSync(
+const reference = () => JSON.parse(execFileSync(
   process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
-  [resolve("../scripts/local_reference.py"), "--feed", fixture, ...(pinned ? ["--pinned"] : [])],
+  [resolve("../scripts/local_reference.py"), "--feed", fixture],
   { encoding: "utf8" },
 ));
 const calculationState = (page: Page) => page.evaluate(() => (window as any).weatherCalculations.at(-1));
@@ -189,37 +190,9 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   expect((await record(page)).lastCalculation.outcome.selected_forecast_model).toBe("MSM");
 });
 
-async function openSaved(page: Page, recovery: any) {
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await page.evaluate(recovery => new Promise<void>((resolve, reject) => {
-    const opening = indexedDB.open("autonavlog.projects");
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const db = opening.result;
-      const tx = db.transaction("projects", "readwrite");
-      tx.objectStore("projects").put({ schemaVersion: 2, id: recovery.project.id,
-        token: crypto.randomUUID(), updatedAt: new Date().toISOString(),
-        checkpoint: recovery.project, draft: recovery.project, lastCalculation: recovery.last_calculation });
-      tx.oncomplete = () => { db.close(); resolve(); };
-      tx.onabort = () => reject(tx.error);
-    };
-  }), recovery);
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(recovery.project.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
-}
-
 for (const switchRounding of [false, true]) {
 test(`saved Run refreshes once when unchanged and stays fixed after input changes${switchRounding ? " after rounding change" : ""}`, async ({ page }) => {
-  const native = reference(true);
-  const recovery = native.workingRecovery;
-  for (const project of [recovery.project, recovery.last_calculation.project]) delete project.metadata.web_owner_id;
-  await openSaved(page, recovery);
+  await openCalculatedProject(page, calculatedRecord("msm"));
   if (switchRounding) {
     const mode = page.getByRole("radio", { name: "通常", exact: true });
     await mode.click();
@@ -356,7 +329,7 @@ test("expired MSM continues locally with cached data and a missing new Run", asy
 });
 
 test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 1440px", async ({ page }) => {
-  const recovery = reference(true).workingRecovery;
+  const saved = calculatedRecord("msm");
   // Rendering fixture only; Python tests establish the comparison and persistence contract.
   const issue = {
     code: "FORECAST_STALE_RUN", severity: "WARNING", acknowledgement_required: false,
@@ -364,10 +337,8 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
     metadata: { selected_run_id: "20260915180000", latest_complete_msm_run_id: "20260916030000",
       checked_at: "2026-09-16T06:00:00Z", run_steps_behind: 3 },
   };
-  recovery.outcome.issues.push(issue);
-  recovery.last_calculation.outcome.issues.push(issue);
-  for (const project of [recovery.project, recovery.last_calculation.project]) delete project.metadata.web_owner_id;
-  await openSaved(page, recovery);
+  saved.lastCalculation.outcome.issues.push(issue);
+  await openCalculatedProject(page, saved);
   for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const advisory = page.locator(".forecast-advisory");
@@ -458,7 +429,7 @@ test("portable selection uses older MSM after affirmative newest HGT exclusion w
 });
 
 test("portable source-value failure checks both MSM Runs and preserves saved NAV LOG without GSM", async ({ page, context }) => {
-  await setup(page); await calculate(page);
+  await openCalculatedProject(page, calculatedRecord("msm-latest"));
   const previous = (await record(page)).lastCalculation;
   await policyFeed(context, "msm", policyFixture("msm-source-unavailable"));
   await page.evaluate(() => caches.delete("autonavlog.weather.msm.v1"));
@@ -466,9 +437,9 @@ test("portable source-value failure checks both MSM Runs and preserves saved NAV
   context.on("request", r => { if (r.url().includes("/weather/") && r.url().endsWith(".npz")) payloads.push(r.url()); });
   await context.route("**/weather/gsm/**", route => { throw new Error(`Error-driven GSM fallback: ${route.request().url()}`); });
   await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
-  await expect.poll(async () => (await state(page))?.readiness.issues.map((i: any) => i.code))
+  await expect.poll(async () => (await calculationState(page))?.readiness?.issues.map((i: any) => i.code))
     .toContain("FORECAST_PREPARE_FAILED");
-  const failed = await state(page);
+  const failed = await calculationState(page);
   expect(failed.workingRecovery.outcome.issues.map((i: any) => i.code)).toContain("FORECAST_PREPARE_FAILED");
   expect(failed.outcome.sections).toEqual(previous.outcome.sections);
   expect(failed.verticalProfileStale).toBe(true);

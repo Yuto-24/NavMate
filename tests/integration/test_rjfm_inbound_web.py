@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
-from typing import Any, cast
 
 import httpx
 import pytest
+from calculation_job import calculated_state
 
 from autonavlog.domain.calculation import RjfmInboundGuidance
 from autonavlog.storage.rjfm_inbound_reference import (
@@ -68,24 +67,6 @@ INBOUND_KML = """<?xml version="1.0" encoding="UTF-8"?>
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
-
-
-async def _wait_for_calculation(
-    client: httpx.AsyncClient, *, timeout_seconds: float = 90.0,
-) -> dict[str, Any]:
-    created = await client.post("/api/calculation-jobs")
-    assert created.status_code == 202, created.text
-    job = created.json()
-    deadline = asyncio.get_running_loop().time() + timeout_seconds
-    while asyncio.get_running_loop().time() < deadline:
-        response = await client.get(f"/api/calculation-jobs/{job['job_id']}")
-        assert response.status_code == 200, response.text
-        job = response.json()
-        if job["status"] in {"succeeded", "failed"}:
-            break
-        await asyncio.sleep(0.2)
-    assert job["status"] == "succeeded", job
-    return cast(dict[str, Any], job["state"])
 
 
 @pytest.mark.anyio
@@ -179,7 +160,7 @@ async def test_real_inbound_route_calculation_and_project_roundtrip(
             "wind_at_5000_ft": {"direction_deg_from": 270, "speed_kt": 30},
         }
 
-        calculated = await _wait_for_calculation(client)
+        calculated = await calculated_state(app, client)
         current_reference = app.state.web_application.rjfm_inbound_guidance_reference
         assert current_reference is not None
         calculated_project = calculated["project"]
@@ -308,7 +289,7 @@ async def test_production_available_reference_returns_numeric_v2_guidance(
         # the validated real-reference solver can provide an extension candidate.
         confirmed_project = confirmed.json()["project"]
         assert confirmed_project["sections"][-1]["planned_altitude_ft_msl"] == 1500
-        automatic_state = await _wait_for_calculation(client)
+        automatic_state = await calculated_state(app, client)
         automatic_outcome = automatic_state["outcome"]
         for issues in (automatic_outcome["issues"], automatic_state["readiness"]["issues"]):
             assert "RJFM_INBOUND_DIRECT_DISTANCE_SHORTFALL" not in {
@@ -334,10 +315,7 @@ async def test_production_available_reference_returns_numeric_v2_guidance(
         )
         assert manual.status_code == 200, manual.text
         assert manual.json()["project"]["sections"][-1]["planned_altitude_ft_msl"] == 2500
-        # The production avoidance search exceeds 90 seconds under coverage,
-        # including on the unchanged baseline. Keep its numeric assertions below
-        # and a finite deadline without turning this into a performance test.
-        calculated = await _wait_for_calculation(client, timeout_seconds=180.0)
+        calculated = await calculated_state(app, client)
         outcome = calculated["outcome"]
         assert outcome["arrival_altitude"]["adopted_altitude_ft_msl"] == 1500
         assert all(
@@ -421,7 +399,7 @@ async def test_corrupt_production_reference_is_nonblocking_and_suppresses_numeri
             },
         )
         assert confirmed.status_code == 200, confirmed.text
-        calculated = await _wait_for_calculation(client)
+        calculated = await calculated_state(app, client)
         outcome = calculated["outcome"]
         for issues in (outcome["issues"], calculated["readiness"]["issues"]):
             assert "RJFM_INBOUND_DIRECT_DISTANCE_SHORTFALL" not in {

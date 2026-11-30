@@ -1,3 +1,4 @@
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openInformation } from "./helpers/header";
 import { expectNavLogPaperGrid } from "./helpers/navLogGrid";
@@ -217,21 +218,7 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
 test("#412 rows align, names size independently, and sticky columns follow edits", async ({ page }, info) => {
   // Keep numeric snapshots independent of live DEM responses.
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(fileURLToPath(new URL("../../tests/fixtures/issue_43_golden.kml", import.meta.url)));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByLabel("地上風向 ° FROM").fill("360");
-  await page.getByLabel("地上風速 kt").fill("15");
-  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-  await page.getByLabel("5,000 ft風速 kt").fill("30");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
-  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await openCalculatedProject(page);
   const table = page.locator(".nav-log-table");
   await expect(table).toBeVisible();
   // Evaluation starts at route confirmation, before this calculation. Wait for all interval saves.

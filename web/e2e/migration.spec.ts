@@ -1,8 +1,9 @@
+import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
+import { openAccountCalculation } from "./helpers/accountCalculation";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
-import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
+import { enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect } from "@playwright/test";
-import { resolve } from "node:path";
 import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 
 const path = "/e2e/auth-harness/index.html?sync&migration";
@@ -67,6 +68,7 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
 });
 
 test("Legacy offline on first login allows account work and recovery preserves saved Projects", async ({ page, context, request }) => {
+  await useFixtureTerrain(context);
   const subject = `migration-${crypto.randomUUID()}`;
   const seed = await request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}`);
   expect(seed.ok()).toBeTruthy();
@@ -88,14 +90,8 @@ test("Legacy offline on first login allows account work and recovery preserves s
   const marker = () => page.evaluate(() => localStorage.getItem(
     `autonavlog.migration.active.${(window as any).authTest.state().account.account_id}`));
   expect(await marker()).toBeNull();
-  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-  await confirmImportedDraft(page);
-  await page.getByLabel("気象モード").selectOption("FTD");
-  for (const [node, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${node}出発Legの計画高度`, { exact: true }).fill(altitude!);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await openAccountCalculation(page);
+  await expectCalculatedSea(page);
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Offline project");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -107,6 +103,10 @@ test("Legacy offline on first login allows account work and recovery preserves s
     const row = rows.find((r: any) => r.id === id);
     return row && { draft: row.draft, checkpoint: row.checkpoint, calculation: row.lastCalculation };
   }, id);
+  await expect.poll(() => page.evaluate(async id => {
+    const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+    return rows.find((row: any) => row.id === id)?.sync?.dirty;
+  }, id)).toBe(false);
   const original = await readSaved();
   expect(original.calculation).toBeTruthy();
   await page.reload();

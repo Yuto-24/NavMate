@@ -1,11 +1,10 @@
 import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createInflate } from "node:zlib";
 import { Readable } from "node:stream";
 import { test } from "./helpers/localArtifact";
-import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 
 // Decode the actual PNG stream, retaining only sampled scanlines for large images.
@@ -34,25 +33,6 @@ async function readPixels(bytes: Buffer, rows: number[]) {
   expect(y).toBe(height);
   expect(pending.length).toBe(0);
   return (x: number, y: number) => Array.from(selected.get(y)!.subarray(x * 4, x * 4 + 3));
-}
-
-async function calculate(page: Page) {
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(fileURLToPath(new URL("../../tests/fixtures/issue_43_golden.kml", import.meta.url)));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByLabel("地上風向 ° FROM").fill("360");
-  await page.getByLabel("地上風速 kt").fill("15");
-  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-  await page.getByLabel("5,000 ft風速 kt").fill("30");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
-  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude!);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
 }
 
 test("#477 clean PNG includes both tables, selected VORs and current modes without controls", async ({ page }, info) => {
@@ -116,7 +96,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
     };
   });
   await useFixtureTerrain(page.context());
-  await calculate(page);
+  await openCalculatedProject(page);
   await expectCalculatedSea(page);
   const boundaries = page.locator(".nav-leg-detail-row").filter({ has: page.locator('.route-to-cell').filter({ hasText: /^(RCA|EOC)$/ }) });
   await expect(boundaries).toHaveCount(2);

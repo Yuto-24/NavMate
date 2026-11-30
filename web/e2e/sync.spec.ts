@@ -1,7 +1,7 @@
 import { openProjectMenu } from "./helpers/header";
-import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
+import { enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect, type Page } from "@playwright/test";
-import { resolve } from "node:path";
+import { openAccountCalculation } from "./helpers/accountCalculation";
 import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 async function start(page: Page, subject: string) {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
@@ -16,23 +16,7 @@ async function start(page: Page, subject: string) {
 
 async function state(page: Page) { return page.evaluate(() => (window as any).authTest.contexts.at(-1).sync.getState()); }
 async function create(page: Page, name: string) {
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await expect(page.getByLabel("RJFM出発Legの計画高度", { exact: true })).toBeVisible();
-  for (const [node, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    const input = page.getByLabel(`${node}出発Legの計画高度`, { exact: true });
-    // Unlike fill(), click scrolls into view and waits for a stable target.
-    await input.click();
-    await input.fill(altitude!);
-    await expect(input).toHaveValue(altitude!);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
-  await expect(page.getByLabel("計算済みNAV LOG", { exact: true })).toBeFocused();
+  await openAccountCalculation(page);
   // Each interval is saved separately; wait for all fixture terrain records,
   // including cache hits, before capturing the cross-device Saved checkpoint.
   await expect.poll(() => page.evaluate(async () => {

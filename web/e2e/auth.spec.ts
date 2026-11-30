@@ -1,3 +1,4 @@
+import { openAccountCalculation } from "./helpers/accountCalculation";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { observeStartupProgress } from "./helpers/startupProgress";
@@ -25,7 +26,7 @@ const signIn = async (page: Page, subject: string) => {
 };
 const start = async (page: Page) => {
   await page.goto(path);
-  await expect.poll(() => page.evaluate(() => Boolean((window as any).authTest))).toBe(true);
+  await (await page.waitForFunction(() => Boolean((window as any).authTest))).dispose();
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
 };
@@ -71,12 +72,7 @@ async function planRoute(page: Page) {
   await expect(page.getByLabel("RJFM出発Legの計画高度", { exact: true })).toBeVisible();
 }
 async function saveRoute(page: Page, name: string) {
-  await planRoute(page);
-  for (const [node, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${node}出発Legの計画高度`, { exact: true }).fill(altitude);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await openAccountCalculation(page);
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill(name);
   await page.getByRole("button", { name: "保存", exact: true }).click();

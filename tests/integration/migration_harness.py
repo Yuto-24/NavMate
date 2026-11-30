@@ -12,7 +12,8 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from fastapi import Request as FastAPIRequest
-from test_issue_94_facade_persistence import OWNER, _new_project
+from recorded_calculation import recorded_calculation
+from test_issue_94_facade_persistence import OWNER
 
 import autonavlog.web.migration_remote as transport
 from autonavlog.web.app import _owner_identity, create_app
@@ -103,21 +104,31 @@ def seed(request: FastAPIRequest, subject: str, count: int = 1, large: bool = Fa
     if request.client.host not in {"127.0.0.1", "testclient"}:
         raise ValueError("loopback fixture only")
     owner = subject + "@example.com"
-    session, _ = _new_project(web, owner=owner)
+    session = web.create_session(owner, restore_persisted=False, persist_working=False)
+    try:
+        sample = recorded_calculation("ftd", session.readiness_service)
+    finally:
+        web.invalidate_session(session.token, owner)
+    project = sample.project
+    project.metadata["web_owner_id"] = owner
     if large:
-        session.project.metadata["retained_test_data"] = "完全な記録 🌤️" * 100_000
-    web.calculate(session)
-    assert session.last_calculation is not None
+        project.metadata["retained_test_data"] = "完全な記録 🌤️" * 100_000
+    web.project_service.autosave(project, set_last_opened=True)
+    web.project_service.replace_last_calculation(
+        owner_id=owner, project=project, outcome=sample.outcome,
+        destination_wind=sample.destination_wind, forecast_metadata=sample.forecast_metadata,
+        calculation_fingerprint=sample.calculation_fingerprint,
+    )
     if not 1 <= count <= 200:
         raise ValueError("fixture count")
     for index in range(count - 1):
-        saved = session.project.model_copy(deep=True)
+        saved = project.model_copy(deep=True)
         saved.id = uuid4()
         saved.revision = 0
         saved.name = f"Legacy saved {index + 1}"
         web.project_service.repository.save(saved, 0)
     result = service.link(owner, identity(subject))
-    return {**result, "projectId": str(session.project.id)}
+    return {**result, "projectId": str(project.id)}
 
 
 app.router.routes.append(frontend)

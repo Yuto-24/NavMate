@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { resolve } from "node:path";
 import { artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -261,30 +262,14 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   test.setTimeout(180_000);
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   page.on("dialog", dialog => dialog.accept());
-  await page.goto("/e2e/notification-harness/index.html?pending-sea=1");
-  const calculate = async () => {
-    await enterImportWorkflow(page);
-    await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-    await confirmImportedDraft(page);
-    await page.getByLabel("気象モード").selectOption("FTD");
-    await page.getByLabel("地上風向 ° FROM").fill("360");
-    await page.getByLabel("地上風速 kt").fill("15");
-    await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-    await page.getByLabel("5,000 ft風速 kt").fill("30");
-    for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-      const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
-      await input.fill(altitude!); await input.blur();
-    }
-    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-    await expect(page.locator('.nav-log-table .nav-log-sea-cell[data-display-text="未確定"]').first()).toBeVisible();
-  };
+  const harness = "/e2e/notification-harness/index.html?pending-sea=1";
   const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
   const waitForTerrain = async () => {
     await expect.poll(() => page.evaluate(() => (window as any).seaTest.settled()), { timeout: 90_000 }).toBe(true);
     await expect(acquire).toBeEnabled();
     await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
   };
-  await calculate();
+  await openCalculatedProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Evaluated SEA");
@@ -293,7 +278,7 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   const savedId = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.id, artifactSessionKey);
   await page.getByRole("button", { name: "新規", exact: true }).click();
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await calculate();
+  await openCalculatedProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
   await acquire.click();
@@ -318,15 +303,17 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
 
 async function prepareSeaReview(page: Page, mode: "delay" | "failure") {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await page.goto(`/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`);
+  const harness = `/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`;
+  if (mode === "failure") {
+    await openCalculatedProject(page, calculatedRecord(), harness);
+    await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
+    return;
+  }
+  await page.goto(harness);
   await enterImportWorkflow(page);
   await page.locator("#route-file").setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
   await confirmImportedDraft(page);
-  if (mode === "delay") {
-    await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
-  } else {
-    await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
-  }
+  await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
   await page.getByLabel("気象モード").selectOption("FTD");
   for (const [label, value] of [["地上風向 ° FROM", "360"], ["地上風速 kt", "15"],
     ["5,000 ft風向 ° FROM", "270"], ["5,000 ft風速 kt", "30"]]) {

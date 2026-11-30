@@ -102,6 +102,26 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
 
 非同期の結果を照合するときは、観測する状態に合わせて待ちます。例えば保存済みデータの完全一致を確認するテストでは、固定した地形タイルの評価が画面に反映されてから保存します。
 
+必須 E2E を追加するとき、または既存ケースを CI の grep・project・端末指定で新たに必須にするときは、次の問いに答え、この節の担当表にケース名と記録を追記してください。PR の検証結果から、その記録を参照してください。
+
+**下位テストがすべて通っても、このブラウザ操作で初めて見つかる故障は何か**
+
+操作、壊れた場合にユーザーが観測する結果、関連する下位テストを具体的に書いてください。実計算を起動する場合は、その応答がどのブラウザ境界を通る必要があるかも記録します。例えば有田の降下時間・燃料は Python Integration で検証できます。ブラウザで確かめるのは、KML を確定すると固定高度の行に編集入力が出ず、保存後にも選択した降下率が復元されることです。
+
+### 計算に関係する既存ケースの担当表
+
+| ケース・操作 | ブラウザで検出する故障 | 計算結果の準備・下位テスト |
+| --- | --- | --- |
+| #350 有田、#418 VOR 列、#312 地図レイヤー、保存済み MSM Advisory | 固定高度を編集できてしまう、列を追加すると基準局選択が戻る、表示切替が保存内容を変える、警告が画面から消える | 経路確定または固定した Saved。降下は `test_issue_235_return_policy.py`、実データの帰路案内は `test_rjfm_inbound_web.py` |
+| #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。計算と旧応答の競合ケースは地形応答を保留して明示的に解放 |
+| #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
+| #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
+| MAP 作成・#523、再計算、Run 更新、予報フォールバック、TAF | MAP で確定した経路と CP が出力 KML から欠落する、更新後も古い結果を保存する、キャッシュ消去後に端末内 Worker が予報を選択できない | 入力変更から実際の結果の反映・保存までを確認。CP の燃料・ETE は `test_calculation_checkpoints.py`。保存済み Run の初期状態には固定結果を使用 |
+
+棚卸しでは `.github/workflows/test.yml` のコマンドと同じ grep・project を指定して Playwright の `--list` を取り、共通 helper と fixture の中の計算もたどります。2026-11-30 の main の収集は16スイート291件（端末展開を含む）でした。対象は local、auth、notification、unreleased、sync-component、storage-upgrade、firestore、migration、terrain、taf、static、forecast-backup、dev-shared、sync、clipboard、browser-acceptance です。
+
+表示・保存テスト用の `web/e2e/fixtures/calculated-*.json` は採取済みの WorkingCalculation です。FTD は `issue_43_golden.kml`、MSM は `msm-portable` の固定 Run と最新 Run、inbound は帰路案内のある `issue_125_inbound.kml`、visual-cp は `sea-route.kml` の最終進入区間に2点を置いた状態です。テスト時は現在の保存形式・入力 fingerprint に合わせ、復元経路を通して開きます。数値の正しさの判定には元入力と下位テストの期待値を使います。VOR の方位・距離は `vor-unit.spec.ts` で通常表示と丸めを検証します。HTTP 計算や予報バックアップの結果を検証する Python テストでは、ジョブの完了を待って結果を読みます。性能要件を持つテストでは、その要件の制限時間を個別に検証します。
+
 ## Issue #458: 現行保証の担当とLegacy専用テストの廃止
 
 [#458 現行テストの責任整理](https://github.com/Yuto-24/NavMate/issues/458)では、
