@@ -80,16 +80,8 @@ export class AccountSyncController implements AccountSyncControl {
         this.context.assertActive();
         this.unsubscribe = this.remote.subscribe(() => { this.remoteChanged = true; this.wake(); }, error => { this.remoteChanged = true; this.subscriptionFailed = true; this.failed(error); this.wake(); });
       }
-      // Publish local outbox first: a previous remote success with a lost ACK is
-      // safely replayed before interpreting newer snapshots as conflicts.
-      for (const mutations of await this.local.pending()) {
-        if (mutations.some(mutation => this.unreadable.has(mutation.value.id))) continue;
-        if (!await this.local.markSending(mutations)) { this.again = true; continue; }
-        const result = await this.remote.commit(mutations);
-        this.context.assertActive();
-        if (result.committed) await this.local.acknowledge(mutations);
-        else { await this.local.receive(result.conflicts); this.remoteChanged = true; }
-      }
+      // Check invalidated remote records before sending durable local changes.
+      // receive recognizes an already committed mutation by its version.
       if (this.remoteChanged) {
         this.remoteChanged = false;
         try {
@@ -97,7 +89,20 @@ export class AccountSyncController implements AccountSyncControl {
           this.unreadable = await this.local.receive(received, { allowInvalidActive: true });
         } catch (error) { this.remoteChanged = true; throw error; }
       }
-      if (!this.remoteInitialized && !this.unreadable.size) {
+      for (const mutations of await this.local.pending()) {
+        if (mutations.some(mutation => this.unreadable.has(mutation.value.id))) continue;
+        if (!await this.local.markSending(mutations)) { this.again = true; continue; }
+        const result = await this.remote.commit(mutations);
+        this.context.assertActive();
+        if (result.committed) await this.local.acknowledge(mutations);
+        else {
+          this.remoteChanged = true;
+          const invalid = await this.local.receive(result.conflicts, { allowInvalidActive: true });
+          for (const id of invalid) this.unreadable.add(id);
+          this.again = true;
+        }
+      }
+      if (!this.remoteInitialized && !this.remoteChanged && !this.unreadable.size) {
         // A returning device may have an existing Latest only in the cloud.
         // Keep the claimed anonymous originals durable until this union is known.
         await this.local.confirmImports();

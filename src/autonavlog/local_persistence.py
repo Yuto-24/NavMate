@@ -66,5 +66,6 @@ def migrate_record(payload: dict[str, Any]) -> LocalProjectRecord:
     candidate = dict(payload)
     if candidate.get("schemaVersion") == 1:
         candidate["schemaVersion"] = 2
-        candidate["updatedAt"] = candidate["draft"]["updated_at"]
+        draft = candidate.get("draft")
+        candidate["updatedAt"] = draft.get("updated_at") if isinstance(draft, dict) else None
     return LocalProjectRecord.model_validate(candidate)
