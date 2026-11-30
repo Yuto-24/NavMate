@@ -63,7 +63,7 @@ async function blockLocalDeletion(page: Page, accountId: string) {
     request.onerror = () => reject(request.error);
   }), accountId);
 }
-test("real SDK: fresh device Last Calculation, offline edit, blocking conflict both, delete Undo and account separation", async ({ browser, page, context }) => {
+test("real SDK: fresh device Last Calculation, offline edit, blocking conflict both, delete Undo and account separation", { tag: "@webkit-sync" }, async ({ browser, page, context }) => {
   await backend(context);
   const subject = `sync-${crypto.randomUUID()}`;
   await start(page, subject); await create(page, "Sync route");

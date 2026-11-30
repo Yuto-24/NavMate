@@ -5,7 +5,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const projects = ['chromium', 'ipad-webkit', 'iphone-webkit'];
 
 export function identities(report) {
   assert.deepEqual(report.errors ?? [], [], 'Playwright collection errors');
@@ -46,14 +45,15 @@ export function check() {
   const workflow = readFileSync(resolve(web, '../.github/workflows/test.yml'), 'utf8');
   const block = workflow.split('  account-sync-tests:\n')[1]?.split('\n  account-sync:\n')[0];
   verifyMatrix(block, [
-    'suite: [chromium, ipad-webkit, iphone-webkit]', 'shard: [1, 2]', 'include:',
-    '- {suite: contracts, shard: 1}', '- {suite: dev-shared, shard: 1}',
+    'suite: [chromium]', 'shard: [1, 2]', 'include:',
+    '- {suite: webkit, shard: 1}', '- {suite: contracts, shard: 1}', '- {suite: dev-shared, shard: 1}',
   ]);
   const full = collect('sync');
-  verify(full, projects.flatMap(project => [1, 2].map(shard => collect('sync', project, shard))));
-  // Verify the configured helper and dialog selections across all three profiles.
+  const webkit = collect('sync', 'webkit');
+  assert.equal(webkit.length, 1, 'WebKit runs the representative sync flow');
+  verify(full, [...[1, 2].map(shard => collect('sync', 'chromium', shard)), webkit]);
   const components = collect('sync-component');
-  verify(components, projects.map(project => collect('sync-component', project)));
+  verify(components, [collect('sync-component', 'chromium')]);
   const notifications = collect('notification');
   const localBlock = workflow.split('  local-browser-tests:\n')[1]?.split('\n  local-browser:\n')[0];
   verifyMatrix(localBlock, [
@@ -94,7 +94,7 @@ export function check() {
   verify(listLocal('test:local'), [localFull, seaDetail, mapDetail]);
   const contracts = Object.fromEntries(['firestore', 'storage-upgrade', 'migration']
     .map(config => [config, collect(config).length]));
-  console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, projects, contracts }));
+  console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, contracts }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) check();

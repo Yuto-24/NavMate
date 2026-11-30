@@ -3,7 +3,7 @@
 set -eu
 
 case "${1:-}" in
-  chromium|ipad-webkit|iphone-webkit)
+  chromium|webkit)
     if [ "$#" = 1 ]; then
       npm --prefix web run test:sync -- --project="$1" --workers=2
     else

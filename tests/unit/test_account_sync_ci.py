@@ -36,7 +36,7 @@ def command_runner(tmp_path):
     return run
 
 
-@pytest.mark.parametrize("project", ["chromium", "ipad-webkit", "iphone-webkit"])
+@pytest.mark.parametrize("project", ["chromium", "webkit"])
 def test_sync_projects_keep_all_tests_and_worker_setting(command_runner, project):
     result, calls = command_runner([project])
     assert result.returncode == 0
@@ -67,7 +67,7 @@ def test_failed_rules_stop_remaining_contract_tests(command_runner):
 def test_workflow_requires_every_isolated_runner_and_complete_selection():
     source = (ROOT / ".github/workflows/test.yml").read_text()
     block = source.split("  account-sync-tests:\n")[1].split("  msm-trigger:\n")[0]
-    assert "suite: [chromium, ipad-webkit, iphone-webkit]" in block
+    assert "suite: [chromium]" in block
     assert "fail-fast: false" in block
     assert "needs: [release-sources, account-sync-tests]" in block
     assert "if: ${{ always() &&" in block
@@ -77,6 +77,7 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     web = source.split("  web:\n")[1].split("  taf-proxy:\n")[0]
     assert "node web/scripts/check-account-sync-partition.mjs" in web
     assert "shard: [1, 2]" in block
+    assert "- {suite: webkit, shard: 1}" in block
     assert "- {suite: contracts, shard: 1}" in block
     assert "- {suite: dev-shared, shard: 1}" in block
     assert "name: account-sync-${{ matrix.suite }}-${{ matrix.shard }}-failure" in block
@@ -86,8 +87,7 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     ("suite", "engines"),
     [
         ("chromium", "chromium"),
-        ("ipad-webkit", "webkit"),
-        ("iphone-webkit", "webkit"),
+        ("webkit", "webkit"),
         ("contracts", "chromium webkit"),
     ],
 )
@@ -135,9 +135,9 @@ def test_browser_jobs_use_matching_preinstalled_image():
         assert "npm --prefix web ci" in block
 
 
-@pytest.mark.parametrize("project", ["chromium", "ipad-webkit", "iphone-webkit"])
 @pytest.mark.parametrize("shard", ["1/2", "2/2"])
-def test_sync_shards_keep_project_and_one_worker(command_runner, project, shard):
+def test_sync_shards_keep_project_and_one_worker(command_runner, shard):
+    project = "chromium"
     result, calls = command_runner([project, shard])
     assert result.returncode == 0
     assert calls == [

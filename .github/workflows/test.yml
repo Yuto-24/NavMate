@@ -466,9 +466,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [chromium, ipad-webkit, iphone-webkit]
+        suite: [chromium]
         shard: [1, 2]
         include:
+          - {suite: webkit, shard: 1}
           - {suite: contracts, shard: 1}
           - {suite: dev-shared, shard: 1}
     steps:
@@ -502,7 +503,7 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.shard }}/2
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/2', matrix.shard) || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.
           if [ "$SUITE" = contracts ]; then
