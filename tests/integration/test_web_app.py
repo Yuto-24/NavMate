@@ -7,6 +7,7 @@ from threading import Event
 
 import httpx
 import pytest
+from calculation_job import calculated_state as completed_calculation
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -125,22 +126,6 @@ class StubAccessVerifier:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
-
-
-async def _calculate(client: httpx.AsyncClient) -> dict[str, object]:
-    created = await client.post("/api/calculation-jobs")
-    assert created.status_code == 202, created.text
-    job = created.json()
-    deadline = asyncio.get_running_loop().time() + 90.0
-    while asyncio.get_running_loop().time() < deadline:
-        response = await client.get(f"/api/calculation-jobs/{job['job_id']}")
-        assert response.status_code == 200, response.text
-        job = response.json()
-        if job["status"] in {"succeeded", "failed"}:
-            break
-        await asyncio.sleep(0.1)
-    assert job["status"] == "succeeded", job
-    return job["state"]
 
 
 @pytest.mark.anyio
@@ -426,24 +411,7 @@ async def test_web_route_calculation_save_and_fail_closed_state(
             for issue in destination_state["readiness"]["issues"]
         )
 
-        created_job = await client.post("/api/calculation-jobs")
-        assert created_job.status_code == 202, created_job.text
-        job = created_job.json()
-        assert job["status"] in {"queued", "preparing_weather", "calculating", "succeeded"}
-        assert 0 <= job["progress_percent"] <= 100
-        assert job["progress_message"]
-        for _ in range(100):
-            job_response = await client.get(f"/api/calculation-jobs/{job['job_id']}")
-            assert job_response.status_code == 200, job_response.text
-            job = job_response.json()
-            assert 0 <= job["progress_percent"] <= 100
-            assert job["progress_message"]
-            if job["status"] in {"succeeded", "failed"}:
-                break
-            await asyncio.sleep(0.01)
-        assert job["status"] == "succeeded", job
-        assert job["progress_percent"] == 100
-        calculated_state = job["state"]
+        calculated_state = await completed_calculation(app, client)
         assert calculated_state["outcome"] is not None
         assert calculated_state["destinationWind"]["availability"] == "AVAILABLE"
         assert calculated_state["destinationWind"]["wind_direction_deg_from"] == 200
@@ -660,7 +628,7 @@ async def test_rjfm_special_vrep_preview_manual_reload_and_auto_recovery(
         assert preview_project["destination_airport_id"] == "RJFM"
         assert preview_project["sections"][-1]["planned_altitude_ft_msl"] == 1500
 
-        automatic_state = await _calculate(client)
+        automatic_state = await completed_calculation(app, client)
         automatic_arrival = automatic_state["outcome"]["arrival_altitude"]
         assert automatic_arrival["automatic_altitude_rule"] == "RJFM_ARITA_SHIRAHAMA_1500FT"
         assert automatic_arrival["adopted_altitude_ft_msl"] == 1500
@@ -689,7 +657,7 @@ async def test_rjfm_special_vrep_preview_manual_reload_and_auto_recovery(
             json={"project_id": saved.json()["project"]["id"]},
         )
         assert loaded.status_code == 200, loaded.text
-        manual_state = await _calculate(client)
+        manual_state = await completed_calculation(app, client)
         assert manual_state["outcome"]["arrival_altitude"]["adopted_altitude_ft_msl"] == 2100
 
         reloaded_project = manual_state["project"]
@@ -709,7 +677,7 @@ async def test_rjfm_special_vrep_preview_manual_reload_and_auto_recovery(
         )
         assert automatic.status_code == 200, automatic.text
         assert automatic.json()["project"]["sections"][-1]["planned_altitude_ft_msl"] == 1500
-        recovered_state = await _calculate(client)
+        recovered_state = await completed_calculation(app, client)
         assert recovered_state["outcome"]["arrival_altitude"]["adopted_altitude_ft_msl"] == 1500
         assert recovered_state["outcome"]["arrival_altitude"]["adopted_source"] == "AUTOMATIC"
 
@@ -743,7 +711,7 @@ async def test_route_vrep_altitude_edit_drives_calculation_and_survives_reload(
         )
         assert confirmed.status_code == 200, confirmed.text
 
-        automatic_state = await _calculate(client)
+        automatic_state = await completed_calculation(app, client)
         automatic_plan = automatic_state["project"]["metadata"]["ui_state"]["arrival_plan"]
         assert automatic_plan["altitude_mode"] == "STANDARD_DISTANCE_RULE"
         assert automatic_plan["manual_vrep_altitude_ft_msl"] is None
@@ -789,7 +757,7 @@ async def test_route_vrep_altitude_edit_drives_calculation_and_survives_reload(
         assert edited_plan["manual_override_reason"] == "経路画面で指定したVREP計画高度"
         assert edited.json()["project"]["sections"][-1]["planned_altitude_ft_msl"] == 2100
 
-        manual_state = await _calculate(client)
+        manual_state = await completed_calculation(app, client)
         manual_arrival = manual_state["outcome"]["arrival_altitude"]
         assert manual_arrival["adopted_altitude_ft_msl"] == 2100
         assert manual_arrival["adopted_source"] == "MANUAL"
@@ -826,7 +794,7 @@ async def test_route_vrep_altitude_edit_drives_calculation_and_survives_reload(
         assert loaded.status_code == 200, loaded.text
         loaded_plan = loaded.json()["project"]["metadata"]["ui_state"]["arrival_plan"]
         assert loaded_plan["manual_vrep_altitude_ft_msl"] == 2100
-        reloaded_state = await _calculate(client)
+        reloaded_state = await completed_calculation(app, client)
         assert reloaded_state["outcome"]["arrival_altitude"]["adopted_altitude_ft_msl"] == 2100
 
 
@@ -1240,7 +1208,7 @@ async def test_ftd_calculation_and_last_good_restore_without_cookie_or_server_se
         assert state["project"]["ftd_weather"]["wind_at_5000_ft"]["speed_kt"] == 20
         assert state["verticalProfile"] is None
 
-        calculated = await _calculate(client)
+        calculated = await completed_calculation(app, client)
         assert calculated["project"]["selected_forecast_run_id"] == "ftd-fixed-v1"
         assert calculated["destinationWind"]["reason_code"] == "FTD_MODE_NO_TAF"
         assert calculated["destinationWind"]["source_label"] == "FTD固定気象"
@@ -1436,7 +1404,7 @@ async def test_route_node_rename_preserves_current_calculation_and_persists(
         confirmed = await client.post("/api/route/confirm", json=_route_payload())
         assert confirmed.status_code == 200, confirmed.text
         project = confirmed.json()["project"]
-        calculated = await _calculate(client)
+        calculated = await completed_calculation(app, client)
         before_outcome = calculated["outcome"]
         assert before_outcome is not None
         before_destination_wind = calculated["destinationWind"]
@@ -1974,7 +1942,7 @@ async def test_intermediate_line_names_preserve_every_original_coordinate(
             "CRUISE",
         ]
 
-        calculated_state = await _calculate(client)
+        calculated_state = await completed_calculation(app, client)
         assert not any(
             issue["code"] == "RJFM_DEPARTURE_PLAN_STALE"
             for issue in calculated_state["outcome"]["issues"]
@@ -2090,7 +2058,7 @@ async def test_real_old_job_cannot_overwrite_restored_or_other_tab_work(tmp_path
                 "wind_at_5000_ft": {"direction_deg_from": 270, "speed_kt": 20},
             },
         })).status_code == 200
-        initial = await _calculate(client)
+        initial = await completed_calculation(app, client)
         saved = await client.post("/api/projects/save", json={"name": "Shared"})
         assert saved.status_code == 200, saved.text
         recovery = saved.json()["workingRecovery"]
@@ -2114,7 +2082,7 @@ async def test_real_old_job_cannot_overwrite_restored_or_other_tab_work(tmp_path
                 restored["state"]["project"], fuel_gal=75,
             ))
             assert update.status_code == 200, update.text
-            newer = await _calculate(client)
+            newer = await completed_calculation(app, client)
             # Explicitly commit newer draft and last-good before the old job completes.
             saved_new = await client.post("/api/projects/save", json={"name": "Newer"})
             assert saved_new.status_code == 200, saved_new.text
@@ -2141,7 +2109,7 @@ async def test_real_old_job_cannot_overwrite_restored_or_other_tab_work(tmp_path
         assert (await client.put("/api/project", json=_update_payload(
             other["state"]["project"], fuel_gal=65,
         ))).status_code == 200
-        other_result = await _calculate(client)
+        other_result = await completed_calculation(app, client)
         assert other_result["project"]["total_usable_fuel_gal"] == 65
         assert {str(p): p.read_bytes() for p in (tmp_path / "storage").rglob("*.json")} == before
         fresh_state = (await client.get("/api/state", headers={
@@ -2176,7 +2144,7 @@ async def test_explicit_save_after_reload_keeps_calculation_time_inputs(tmp_path
                 "wind_at_5000_ft": {"direction_deg_from": 270, "speed_kt": 20},
             },
         })
-        calculated = await _calculate(client)
+        calculated = await completed_calculation(app, client)
         updated = (await client.put("/api/project", json=_update_payload(
             calculated["project"], fuel_gal=75,
         ))).json()

@@ -46,7 +46,62 @@ async function pick(page: Page, latitude: number, longitude: number) {
   await page.mouse.click(frame.x + frame.width / 2 + target[0]! - center[0]!, frame.y + frame.height / 2 + target[1]! - center[1]!);
 }
 
-test("Leaflet zoom controls contain long-press styling without blocking map interaction", async ({ page }) => {
+for (const width of [390, 1100, 1440]) {
+  test(`#545 fit the displayed route after navigating the map at ${width}px`, { tag: "@map-detail" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await start(page);
+    const fit = page.getByRole("button", { name: "経路全体を表示", exact: true });
+    const map = page.locator(".route-map");
+    await selectAirport(page, "RJFM");
+    await selectAirport(page, "RJFK");
+    await expect(fit).toHaveCount(0);
+    await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+    const background = page.getByRole("combobox", { name: "背景地図" });
+    await expect(fit).toBeVisible();
+    await expect(fit).toHaveText("");
+    await expect(page.locator(".map-route-edit")).toHaveText("経路を編集");
+    const button = (await fit.boundingBox())!;
+    const picker = (await background.boundingBox())!;
+    const editBox = (await edit.boundingBox())!;
+    expect([picker.y, editBox.y]).toEqual([button.y, button.y]);
+    expect([button.height, picker.height, editBox.height]).toEqual([44, 44, 44]);
+    expect(editBox.x + editBox.width).toBeLessThan(picker.x);
+    expect(picker.x + picker.width).toBeLessThan(button.x);
+
+    const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
+    if (width === 390) await legend.getByRole("button").click();
+    await zoomMapTo(page, 6);
+    const frame = (await map.boundingBox())!;
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width / 4, frame.y + frame.height / 4, { steps: 5 });
+    await page.mouse.up();
+    const activate = width === 390 ? () => fit.click() : () => fit.press("Enter");
+    await activate();
+    const line = (await page.locator(".planning-route-line").first().boundingBox())!;
+    const key = (await legend.boundingBox())!;
+    const zoom = (await map.locator(".leaflet-control-zoom").boundingBox())!;
+    const credit = (await map.locator(".leaflet-control-attribution").boundingBox())!;
+    const availableLeft = zoom.x + zoom.width + 8;
+    const availableTop = button.y + button.height + 12;
+    const availableRight = frame.x + frame.width - 28;
+    const availableBottom = Math.min(key.y, credit.y) - 12;
+    // Leaflet rounds projected coordinates to the nearest pixel.
+    expect(line.x).toBeGreaterThanOrEqual(availableLeft - 1);
+    expect(line.y).toBeGreaterThanOrEqual(availableTop - 1);
+    expect(line.x + line.width).toBeLessThanOrEqual(availableRight + 1);
+    expect(line.y + line.height).toBeLessThanOrEqual(availableBottom + 1);
+    expect(2 * line.width > availableRight - availableLeft ||
+      2 * line.height > availableBottom - availableTop).toBe(true);
+
+    await edit.click();
+    await expect(strip(page).locator("li")).toHaveCount(2);
+    await expect(fit).toHaveCount(0);
+  });
+}
+
+test("Leaflet zoom controls contain long-press styling without blocking map interaction", { tag: "@map-detail" }, async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await start(page);
   const zoomButtons = page.locator("#route-map-frame .leaflet-control-zoom a");
@@ -249,16 +304,8 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.locator('input[aria-label$="出発Legの計画高度"]').first().fill("6500");
   await page.getByRole("radio", { name: "1000 fpm", exact: true }).check();
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   const table = page.locator(".nav-log-table");
-  await expect(table).toBeVisible();
   const savedState = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  const baseline = await savedState();
-  expect(baseline.project.sections.map((section: any) => section.phase)).toEqual(["CLIMB", "VISUAL_ARRIVAL"]);
-  expect(baseline.outcome.sections.map((section: any) => section.phase)).toEqual(["CLIMB", "CRUISE", "DESCENT", "VISUAL_ARRIVAL"]);
-  await expect(table).toContainText("RCA");
-  await expect(table).toContainText("EOC");
-
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
   await clickMapCoordinate(page, 33.28, 131.1);
   const cp = page.locator(".checkpoint-form");
@@ -271,9 +318,28 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.project.route_nodes).toHaveLength(3);
   expect(calculated.project.sections).toHaveLength(2);
   expect(calculated.outcome.check_point_projections).toHaveLength(1);
-  expect(calculated.outcome.fuel_plan.bof_gal).toBeCloseTo(baseline.outcome.fuel_plan.bof_gal, 8);
-  expect(calculated.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value)
-    .toBeCloseTo(baseline.outcome.sections.at(-1).cumulative_ete_seconds.automatic_value, 6);
+  await expect(table).toContainText("RCA");
+  await expect(table).toContainText("EOC");
+  expect(calculated.outcome.check_point_projections[0].section_id).toBe(calculated.project.sections[0].id);
+  // The CP pick can leave the MAP zoomed in on a single Leg. Zoom out so
+  // the path is not clipped at the edge while checking both phase markers.
+  await zoomMapTo(page, (await mapZoom(page)) - 2);
+  const routeLine = page.locator(".planning-route-line");
+  await expect(routeLine).toBeVisible();
+  const markerAlignment = await routeLine.evaluate((line: SVGPathElement) => {
+    const positions = Array.from(line.parentElement!.querySelectorAll<SVGPathElement>(
+      'path[stroke="#9b5b13"][fill="#9b5b13"], path[stroke="#0c7c78"][fill="#ffffff"], path[stroke="#b42318"][fill="#ffffff"]',
+    ));
+    return positions.map(marker => {
+      const box = marker.getBBox();
+      return { stroke: marker.getAttribute("stroke"), d: marker.getAttribute("d"),
+        onRoute: line.isPointInStroke(new DOMPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    });
+  });
+  expect(markerAlignment).toHaveLength(3);
+  expect(markerAlignment).toEqual(expect.arrayContaining(
+    ["#0c7c78", "#b42318", "#9b5b13"].map(stroke => expect.objectContaining({ stroke, onRoute: true })),
+  ));
   // Both CP intervals overlap cruise, but only the cruise part is evaluated.
   // The second interval ends at EOC rather than the following route point.
   await expect(table.locator('.nav-log-sea-cell[data-display-text="未確定"]')).toHaveCount(2);
@@ -478,7 +544,7 @@ test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM
 });
 
 for (const width of [390, 1100, 1440]) {
-  test(`MAP to Planning and NAV LOG: VOR Tracking Mode survives reload at ${width}px`, async ({ page }, info) => {
+  test(`MAP to Planning and NAV LOG: VOR Tracking Mode ${width === 1100 ? "survives reload" : "label and placement"} at ${width}px`, async ({ page }, info) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
@@ -524,6 +590,9 @@ for (const width of [390, 1100, 1440]) {
     await expect(vor).toBeChecked();
     await page.getByText("VOR Tracking Mode", { exact: true }).click();
     await expect(vor).not.toBeChecked();
+    await expectPlanningLayout(page, width);
+    // The checkbox geometry changes with width. One viewport exercises the Worker handoff.
+    if (width !== 1100) return;
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
     await page.getByLabel("気象モード").selectOption("FTD");
     for (const [name, altitude] of [["RJFM", "6500"], ["WP1", "7500"], ["WP2", "6500"]]) {

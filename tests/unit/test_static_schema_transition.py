@@ -96,6 +96,8 @@ def reviewed(tmp_path, request):
     operator = app.Operator(tmp_path, schema_transition=path)
 
     def git(*args):
+        if args[0] == "ls-tree":
+            return args[-1] if (args[2], args[-1]) in sources else ""
         if args == ("rev-parse", "HEAD"):
             return TOOL
         sha, name = args[-1].split(":", 1)
@@ -494,3 +496,37 @@ def test_aip_transition_rejects_unreviewed_contracts(reviewed, change):
     with pytest.raises(app.Blocked):
         operator.compatibility(NEW, OLD, variables)
     assert not calls
+
+
+def test_default_publication_binds_verified_no_conversion_receipt(reviewed, monkeypatch):
+    from scripts.static_ops import release_preflight as route
+
+    fixture, _, _, sources, variables, calls = reviewed
+    # An unrelated schema change with identical storage and access contracts.
+    after = json.loads(sources[OLD, SCHEMA])
+    after["title"] = "Project inputs"
+    sources[NEW, SCHEMA] = json.dumps(after)
+    sources[NEW, WRITER] = sources[OLD, WRITER]
+    sources[NEW, route.DECLARATION] = json.dumps({
+        "conversion": "none", "before_blob": blob(sources[OLD, SCHEMA]),
+        "after_blob": blob(sources[NEW, SCHEMA]),
+    })
+    receipt = {"sha": NEW, "run_id": 123, "run_attempt": 1}
+
+    def ci(get, sha, *, main_only, records_from):
+        assert sha == NEW and records_from == OLD and main_only
+        return receipt
+
+    monkeypatch.setattr(route.source_ci, "require_success", ci)
+    for operator in (app.Operator(fixture.root), ActionsOperator({})):
+        operator.git = fixture.git
+        operator.rules_get, operator.rules_source = fixture.rules_get, fixture.rules_source
+        operator.source_branch = lambda sha: "main"
+        operator.source_digest = lambda sha, name: (
+            fixture.source_digest(sha, name) if (sha, name) in sources else TOOL
+        )
+        operator.compatibility(NEW, OLD, variables)
+        assert operator.schema_receipt == {
+            "kind": "no-conversion", "current_sha": OLD, "source_ci": receipt,
+        }
+    assert len(calls) == 6

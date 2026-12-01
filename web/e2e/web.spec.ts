@@ -636,6 +636,40 @@ test.beforeEach(async ({ page, request }) => {
   await installGsiAirspaceRoute(page);
 });
 
+test("#529 Legacy reload preserves the explicit save as the New comparison baseline", async ({ page }) => {
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles("e2e/fixtures/terrain/sea-route.kml");
+  await confirmImportedDraft(page);
+  for (const input of await page.locator('input[aria-label$="出発Legの計画高度"]').all()) {
+    await input.fill("2500");
+  }
+  const save = async () => {
+    await openProjectMenu(page);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  };
+  await save();
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("74");
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("autonavlog.working-session.v1")!).working.project.total_usable_fuel_gal)).toBe(74);
+  await page.reload();
+  await expect(fuel).toHaveValue("74");
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
+  const newWork = page.getByRole("button", { name: "新規", exact: true });
+  await newWork.click();
+  await expect(fuel).toHaveValue("74");
+  expect(dialogs).toHaveLength(1);
+  await save();
+  await page.reload();
+  await expect(fuel).toHaveValue("74");
+  await newWork.click();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+  expect(dialogs).toHaveLength(1);
+});
+
 test("desktop workflow renders without the removed A4 output", async ({ page }, testInfo) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -2347,11 +2381,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
   await page.locator(".rjfm-pca-boundary").dispatchEvent("mouseout");
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveAttribute(
-    "stroke-dasharray",
-    "7 6",
-  );
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
   const trainingPolygonStyles = await page.locator(".rjfm-training-airspace").evaluateAll(
@@ -2426,7 +2456,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.locator(".rjfm-center-route")).toHaveCount(0);
   await expect(page.locator(".rjfm-center-marker")).toHaveCount(0);
   await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
 
@@ -2451,7 +2481,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.locator(".rjfm-center-route")).toHaveCount(0);
   await expect(page.locator(".rjfm-center-marker")).toHaveCount(0);
   await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
 
@@ -2516,7 +2546,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
     await expect(airspaceCredit).toHaveCount(0);
     await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true })).toBeVisible();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   }
 
   await reloadWithGsiFixtureMode(
@@ -2730,20 +2760,20 @@ test("changed ALT appears in PA with lesson display precision", async ({ page })
   const altitudeInput = page.locator(".nav-log-table").getByLabel(/計画高度$/).first();
   await expect(altitudeInput).toHaveValue("5500");
   const firstParent = page.locator(".nav-log-table .nav-leg-heading-row").first();
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await expect(page.locator(".vor-reference-header")).toHaveText([/MZE/, /TFE/]);
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const vorSelect = page.getByLabel("VOR基準局");
-  await expect(vorSelect.locator("option")).toHaveCount(35);
+  await expect(vorSelect.locator("option")).toHaveCount(33);
   const orderedVorIdentifiers = await vorSelect.locator("option").evaluateAll((options) => (
     options.slice(2).map((option) => (option as HTMLOptionElement).value)
   ));
-  expect(orderedVorIdentifiers.slice(0, 7)).toEqual([
-    "MZE", "TFE", "KGE", "HKC", "KUE", "SWE", "UBE",
-  ]);
-  expect(orderedVorIdentifiers.slice(7)).toEqual(
-    [...orderedVorIdentifiers.slice(7)].sort((left, right) => left.localeCompare(right)),
+  expect(orderedVorIdentifiers.slice(0, 5)).toEqual(["KGE", "HKC", "KUE", "SWE", "UBE"]);
+  expect(orderedVorIdentifiers.slice(5)).toEqual(
+    [...orderedVorIdentifiers.slice(5)].sort((left, right) => left.localeCompare(right)),
   );
-  await expect(vorSelect).toHaveValue("__AUTO__");
-  await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
-  await expect(vorSelect).toHaveAttribute("title", /局からTOへのradial・距離/);
+  await vorSelect.selectOption("__AUTO__");
+  await expect(vorSelect.locator("option:checked")).toHaveText("自動 KGE");
   const vorState = await page.evaluate(async () => {
     const response = await fetch("/api/state");
     if (!response.ok) throw new Error(`state request failed: ${response.status}`);
@@ -2755,7 +2785,7 @@ test("changed ALT appears in PA with lesson display precision", async ({ page })
   if (firstParentProjection === undefined) throw new Error("parent NAV LOG row is missing");
   expect(firstParentProjection.to_latitude_deg).toBeCloseTo(32.4, 6);
   expect(firstParentProjection.to_longitude_deg).toBeCloseTo(131.5, 6);
-  const automaticVorText = await firstParent.locator("td").nth(0).textContent();
+  const automaticVorText = await firstParent.locator("td").nth(1).textContent();
   expect(automaticVorText).toBe("012 / 31.4");
   expect(automaticVorText).not.toBe("105 / 0.6");
   expect(automaticVorText).not.toMatch(/°|NM/);
@@ -2764,9 +2794,9 @@ test("changed ALT appears in PA with lesson display precision", async ({ page })
   const manualVorText = await firstParent.locator("td").nth(0).textContent();
   expect(manualVorText).toBe("055 / 62.9");
   expect(manualVorText).not.toBe(automaticVorText);
-  await expect(firstParent.locator(".vor-reference-cell")).toHaveAttribute(
+  await expect(firstParent.locator(".vor-reference-cell").first()).toHaveAttribute(
     "title",
-    "HKCからTOへのradial / 距離（表示専用セル）",
+    "HKC 局からTOへのRAD / 距離（表示専用セル）",
   );
   const destinationProjection = vorState.outcome?.display_rows.find(
     (row) => row.row_type === "DESTINATION_INFO",
@@ -2774,45 +2804,45 @@ test("changed ALT appears in PA with lesson display precision", async ({ page })
   if (destinationProjection === undefined) throw new Error("destination NAV LOG row is missing");
   expect(destinationProjection.to_latitude_deg).toBeCloseTo(33.4794444444, 6);
   expect(destinationProjection.to_longitude_deg).toBeCloseTo(131.7372222222, 6);
-  await expect(page.locator(".nav-destination-info-row .vor-reference-cell")).toHaveText(
+  await expect(page.locator(".nav-destination-info-row .vor-reference-cell").first()).toHaveText(
     "035 / 121.7",
   );
   await vorSelect.selectOption("AKE");
   await expect(vorSelect).toHaveValue("AKE");
-  await expect(firstParent.locator(".vor-reference-cell")).toHaveText("101 / 68.2");
-  await expect(firstParent.locator(".vor-reference-cell")).toHaveAttribute(
-    "title", "AKEからTOへのradial / 距離（表示専用セル）",
+  await expect(firstParent.locator(".vor-reference-cell").first()).toHaveText("101 / 68.2");
+  await expect(firstParent.locator(".vor-reference-cell").first()).toHaveAttribute(
+    "title", "AKE 局からTOへのRAD / 距離（表示専用セル）",
   );
-  await expect(page.locator(".nav-destination-info-row .vor-reference-cell")).toHaveText("060 / 99.5");
+  await expect(page.locator(".nav-destination-info-row .vor-reference-cell").first()).toHaveText("060 / 99.5");
   await vorSelect.selectOption("SUC");
   await expect(vorSelect.locator("option:checked")).toHaveText("SUC — SHIMIZU (VORTAC)");
-  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-10-01 / 局からTOへのradial・距離");
-  await expect(firstParent.locator(".vor-reference-cell")).toHaveText("262 / 78.8");
-  await expect(page.locator(".nav-destination-info-row .vor-reference-cell")).toHaveText("312 / 76.8");
+  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-10-01 / 局からTOへのRAD・距離");
+  await expect(firstParent.locator(".vor-reference-cell").first()).toHaveText("262 / 78.8");
+  await expect(page.locator(".nav-destination-info-row .vor-reference-cell").first()).toHaveText("312 / 76.8");
   await vorSelect.selectOption("AKE");
-  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのradial・距離");
-  await expect(firstParent.locator(".vor-reference-cell")).toHaveText("101 / 68.2");
-  await expect(firstParent.locator("td").nth(7)).toHaveText(/^\d{3}$/);
-  await expect(firstParent.locator("td").nth(8)).toHaveText("+7");
-  await expect(firstParent.locator("td").nth(9)).toHaveText(/^\d{3}$/);
-  const course = await firstParent.locator("td").nth(7).textContent();
-  const variation = await firstParent.locator("td").nth(8).textContent();
-  const magneticCourse = await firstParent.locator("td").nth(9).textContent();
+  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのRAD・距離");
+  await expect(firstParent.locator(".vor-reference-cell").first()).toHaveText("101 / 68.2");
+  await expect(firstParent.locator("td:nth-last-child(14)")).toHaveText(/^\d{3}$/);
+  await expect(firstParent.locator("td:nth-last-child(13)")).toHaveText("+7");
+  await expect(firstParent.locator("td:nth-last-child(12)")).toHaveText(/^\d{3}$/);
+  const course = await firstParent.locator("td:nth-last-child(14)").textContent();
+  const variation = await firstParent.locator("td:nth-last-child(13)").textContent();
+  const magneticCourse = await firstParent.locator("td:nth-last-child(12)").textContent();
   expect((Number(course) + Number(variation) + 360) % 360).toBe(Number(magneticCourse));
-  await expect(firstParent.locator("td").nth(13)).toHaveText(
+  await expect(firstParent.locator("td:nth-last-child(8)")).toHaveText(
     /^\d+\.[05] \/ \d+\.[05]$/,
   );
-  await expect(firstParent.locator("td").nth(15)).toHaveText(
+  await expect(firstParent.locator("td:nth-last-child(6)")).toHaveText(
     /^\d+\.[05] \/ \d+\.[05]$/,
   );
-  await expect(firstParent.locator("td").nth(19)).toHaveText(
+  await expect(firstParent.locator("td:nth-last-child(2)")).toHaveText(
     /^\d+\.\d \/ \d+\.\d$/,
   );
   const firstDetail = page.locator(".nav-log-table .nav-leg-detail-row").first();
-  await expect(firstDetail.locator("td").nth(13)).toHaveText(/^\d+\.[05]$/);
-  await expect(firstDetail.locator("td").nth(15)).toHaveText(/^\d+\.[05]$/);
-  const displayedWca = await firstDetail.locator("td").nth(11).textContent();
-  const displayedHeading = await firstDetail.locator("td").nth(12).textContent();
+  await expect(firstDetail.locator("td:nth-last-child(8)")).toHaveText(/^\d+\.[05]$/);
+  await expect(firstDetail.locator("td:nth-last-child(6)")).toHaveText(/^\d+\.[05]$/);
+  const displayedWca = await firstDetail.locator("td:nth-last-child(10)").textContent();
+  const displayedHeading = await firstDetail.locator("td:nth-last-child(9)").textContent();
   expect((Number(magneticCourse) + Number(displayedWca) + 360) % 360).toBe(
     Number(displayedHeading),
   );
@@ -3006,18 +3036,20 @@ test("VOR/DME reference columns can be added, configured independently, and remo
   expect(firstRowProjection.to_latitude_deg).toBeCloseTo(32.4, 6);
   expect(firstRowProjection.to_longitude_deg).toBeCloseTo(131.5, 6);
 
-  await expect(page.getByLabel("VOR基準局")).toHaveCount(1);
-  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(1);
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await expect(page.getByLabel("VOR基準局")).toHaveCount(0);
+  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(2);
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
 
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await expect(page.getByLabel(/^VOR基準局/)).toHaveCount(2);
-  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(2);
+  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(4);
   const addedVor = page.getByLabel("VOR基準局", { exact: true });
   const originalVor = page.getByLabel("VOR基準局 2");
   await expect(addedVor).toHaveValue("");
-  await expect(originalVor).toHaveValue("__AUTO__");
+  await originalVor.selectOption("__AUTO__");
   await expect(firstRow.locator(".vor-reference-cell").nth(0)).toHaveText("—");
-  await expect(firstRow.locator(".vor-reference-cell").nth(1)).toHaveText(
+  await expect(firstRow.locator(".vor-reference-cell").nth(2)).toHaveText(
     "012 / 31.4",
   );
 
@@ -3035,14 +3067,14 @@ test("VOR/DME reference columns can be added, configured independently, and remo
     await firstRow.locator(".vor-reference-cell").nth(1).textContent(),
   );
   await expect(firstRow.locator(".route-from-cell")).toHaveText("RJFM");
-  expect((await table.boundingBox())?.width ?? 0).toBe(initialWidth + 90);
+  expect((await table.boundingBox())?.width ?? 0).toBe(initialWidth + 180);
   expect(await scroll.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(2);
+  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(4);
   await expect(firstRow.locator(".route-from-cell")).toHaveText("RJFM");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
@@ -3051,7 +3083,9 @@ test("VOR/DME reference columns can be added, configured independently, and remo
   await page.getByRole("button", { name: "VOR/DME 1列目を削除" }).click();
   await expect(page.getByLabel(/^VOR基準局/)).toHaveCount(1);
   await expect(page.getByLabel("VOR基準局", { exact: true })).toHaveValue("__AUTO__");
-  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(1);
+  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(3);
+  await page.getByRole("button", { name: "VOR/DME 1列目を削除" }).click();
+  await expect(firstRow.locator(".vor-reference-cell")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /VOR\/DME .*列目を削除/ })).toHaveCount(0);
 });
 

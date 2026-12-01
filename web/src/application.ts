@@ -49,13 +49,14 @@ export interface CalculationOptions { roundingMode: boolean }
 export interface LoadProjectOptions {
   // Sync resolution opens the chosen working branch, not its older checkpoint.
   restoreDraft?: boolean;
-  confirmDiscard?: (project: Project, storedChanges: boolean) => boolean;
+  confirmDiscard?: (project: Project, storedChanges: boolean, storedDraft: Project) => boolean;
 }
 
 // Operation boundaries intentionally preserve draft commits and atomic update/recalculate.
 export interface AutoNavLogApplication {
   readonly startup?: import("./startupProgress").StartupProgressSource;
   readonly checkpointLoads?: boolean;
+  readonly workingCheckpoint?: Project | null;
   readonly auth?: AuthProvider;
   readonly sync?: import("./accountSync").AccountSyncControl;
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;

@@ -94,12 +94,43 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
   tests/unit/test_version.py::test_version_is_the_only_release_version_source
 ```
 
+## 必須ブラウザテストを追加するとき
+
+まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。
+
+実ブラウザでは、配布版の経路作成から計算・保存・再読込までの操作や、実 IndexedDB の更新競合を確認します。同期の仕様分岐（削除、再接続、競合解決など）は Chromium で一通り確認します。WebKit は別端末で保存済みの計算を開き、オフライン編集から再接続して競合を解決する代表フローを担当します。同期ダイアログの失敗分岐は emulator を使わない Chromium の DOM テストで確認します。
+
+同じケースにエンジンや端末幅を追加する場合は、追加先で初めて見つかる故障と、それを検出する操作・期待結果を担当表に記録してください。例えば狭い画面で NAV LOG の右側の列に到達できるかは、390 px の画面で計算済みの表を開いて横スクロールすれば確認できます。経路入力から保存・復元までの一連の操作は Chromium と WebKit で各1回とします。実機のジェスチャーや OS によるバックグラウンド復帰は[実機受入](static_web_browser_acceptance.md)で確認します。
+
+非同期の結果を照合するときは、観測する状態に合わせて待ちます。例えば保存済みデータの完全一致を確認するテストでは、固定した地形タイルの評価が画面に反映されてから保存します。
+
+必須 E2E を追加するとき、または既存ケースを CI の grep・project・端末指定で新たに必須にするときは、次の問いに答え、この節の担当表にケース名と記録を追記してください。PR の検証結果から、その記録を参照してください。
+
+**下位テストがすべて通っても、このブラウザ操作で初めて見つかる故障は何か**
+
+操作、壊れた場合にユーザーが観測する結果、関連する下位テストを具体的に書いてください。実計算を起動する場合は、その応答がどのブラウザ境界を通る必要があるかも記録します。例えば有田の降下時間・燃料は Python Integration で検証できます。ブラウザで確かめるのは、KML を確定すると固定高度の行に編集入力が出ず、保存後にも選択した降下率が復元されることです。
+
+### 計算に関係する既存ケースの担当表
+
+| ケース・操作 | ブラウザで検出する故障 | 計算結果の準備・下位テスト |
+| --- | --- | --- |
+| NAV LOG の横スクロール | 狭幅で表を横に動かせず、画面外の列を読めない | 390 px の Chromium で計算済みの Saved を開く |
+| #350 有田、#418 VOR 列、#312 地図レイヤー、保存済み MSM Advisory | 固定高度を編集できてしまう、列を追加すると基準局選択が戻る、表示切替が保存内容を変える、警告が画面から消える | 経路確定または固定した Saved。降下は `test_issue_235_return_policy.py`、実データの帰路案内は `test_rjfm_inbound_web.py` |
+| #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。計算と旧応答の競合ケースは地形応答を保留して明示的に解放 |
+| #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
+| #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
+| MAP 作成・#523、再計算、Run 更新、予報フォールバック、TAF | MAP で確定した経路と CP が出力 KML から欠落する、更新後も古い結果を保存する、キャッシュ消去後に端末内 Worker が予報を選択できない | 入力変更から実際の結果の反映・保存までを確認。CP の燃料・ETE は `test_calculation_checkpoints.py`。保存済み Run の初期状態には固定結果を使用 |
+
+棚卸しでは `.github/workflows/test.yml` のコマンドと同じ grep・project を指定して Playwright の `--list` を取り、共通 helper と fixture の中の計算もたどります。2026-11-30 の main の収集は16スイート291件（端末展開を含む）でした。対象は local、auth、notification、unreleased、sync-component、storage-upgrade、firestore、migration、terrain、taf、static、forecast-backup、dev-shared、sync、clipboard、browser-acceptance です。
+
+表示・保存テスト用の `web/e2e/fixtures/calculated-*.json` は採取済みの WorkingCalculation です。FTD は `issue_43_golden.kml`、MSM は `msm-portable` の固定 Run と最新 Run、inbound は帰路案内のある `issue_125_inbound.kml`、visual-cp は `sea-route.kml` の最終進入区間に2点を置いた状態です。テスト時は現在の保存形式・入力 fingerprint に合わせ、復元経路を通して開きます。数値の正しさの判定には元入力と下位テストの期待値を使います。VOR の方位・距離は `vor-unit.spec.ts` で通常表示と丸めを検証します。HTTP 計算や予報バックアップの結果を検証する Python テストでは、ジョブの完了を待って結果を読みます。性能要件を持つテストでは、その要件の制限時間を個別に検証します。
+
 ## Issue #458: 現行保証の担当とLegacy専用テストの廃止
 
 [#458 現行テストの責任整理](https://github.com/Yuto-24/NavMate/issues/458)では、
 旧通常利用のためだけの検証を廃止し、現行の保証を小さい境界へ移す。
 ブラウザの実Worker/Pyodide、保存・reload、同期SDK/Rules、配布候補の検証は担当を維持する。
-以下は2026-11-18時点の対応で、件数はパラメーター展開後の収集結果。
+以下は2026-11-18時点の対応で、件数はパラメーター展開後の収集結果。同期の現在の実行対象は[必須ブラウザテストを追加するとき](#必須ブラウザテストを追加するとき)を参照。
 
 | 保証・対象 | 担当する層とsuite | 実行イベント・維持する境界 |
 | --- | --- | --- |
@@ -151,14 +182,14 @@ CI jobの共通準備やPython分配は[#459 PR/mainの重複・分配改善](ht
 
 ### Browser検証の実行入口
 
-`test:e2e`は`test:local`の別名。main の必須 CI と同じ選択にするには `--grep-invert '@sea-detail'` を加える。既定のPlaywright configもLocal向けとし、
+`test:e2e`は`test:local`の別名。main の必須 CI と同じ選択にするには `--grep-invert '@sea-detail|@map-detail'` を加える。既定のPlaywright configもLocal向けとし、
 Composeの自動起動を廃止する。Local suiteは配信済みbuildを使い、harness suiteは既存Viteを起動する。
 
 ```bash
 AUTONAVLOG_TEST_FIXTURES=1 VITE_FORECAST_BACKUP_URL= npm --prefix web run build:local
 python -m http.server 4174 --bind 127.0.0.1 --directory web/dist-local
 # 別terminalで実行。reference用Pythonはアプリの依存を導入した3.12を指定する。
-AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 AUTONAVLOG_REFERENCE_PYTHON=python3 npm --prefix web run test:e2e -- --grep-invert '@sea-detail'
+AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 AUTONAVLOG_REFERENCE_PYTHON=python3 npm --prefix web run test:e2e -- --grep-invert '@sea-detail|@map-detail'
 npm --prefix web run test:sync-component
 npm --prefix web run test:notification
 ```
@@ -466,11 +497,11 @@ Playwrightの依存導入が急に変わらないようにする。`local-browse
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
 Local regression、NAV LOG scroll、browser acceptance、focused UX、ClipboardはCI引数で
 `--workers=2`を指定し、ファイル内順序を保つ。認証・同期component・通知は同じauth runner、acceptanceは
-NAV LOG scroll→browser acceptance→TAFの順序で実行する。
+browser acceptance→TAFの順序で実行する。NAV LOG scroll と focused UX は browser-regression で実行する。
 認証、TAF、Firestore Rules、storage-upgrade、migrationは従来のworker設定を保つ。
 
-同期の各deviceは2分割し、CIでは`--fully-parallel --workers=1 --shard=N/2`を使用する。
-各runnerのemulatorは独立し、ランダムsubjectとcontextによる分離も維持する。
+同期の Chromium は2分割し、CIでは`--fully-parallel --workers=1 --shard=N/2`を使用する。
+WebKit の代表フローは分割しない。各runnerのemulatorは独立し、ランダムsubjectとcontextによる分離も維持する。
 Firestore Rules→storage-upgrade→migrationはcontracts runnerで全対象を順番に実行する。
 共有開発は別runnerで、起動前にrelease notesを生成する。
 `sync`・`dev-shared`で計算済みProjectを別端末から開く場合、NAV LOG表示だけでなく全区間のSEA保存完了を待ってから明示保存する。
@@ -580,29 +611,33 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 
 On main pushes and manual runs, `local-browser-tests` runs the existing Local regression selection on four runners using
 Playwright's file-level `--shard=N/4`. Tests within a file remain ordered, and each runner
-keeps `--workers=2`. Selected tests except `@sea-detail` are assigned by Playwright, without a file allowlist.
+keeps `--workers=2`. Selected tests except `@sea-detail` and `@map-detail` are assigned by Playwright, without a file allowlist.
 Terrain, static storage notice, manifest mismatch/reload and forecast-backup tests run once, on Local shard 1.
-The auth runner also runs sync component and notification suites; `acceptance` retains scroll, all browser/device acceptance projects
+The auth runner also runs sync component and notification suites; `acceptance` runs the desktop lifecycle flows and the narrow scroll case
 and TAF. `clipboard` keeps its existing configuration and two workers.
 
 [#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
-`@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移します。
+`@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移しました。
 毎週月曜 05:41 JST と手動実行で検証し、失敗時は該当ジョブのログと成果物を確認できます。
 `@sea-detail` は2画面幅の参考 SEA 取得・再計算、および完全／部分 DEM の再利用・詳細診断です。
 巡航区間外の SEA を空欄にする代表ケースと、地形データの専用検証は `test.yml` に残します。
+NAV LOG の PNG、計算後のスクロール、固定列と行の配置は、3端末とも同じケースを別枠の `navlog` で実行します。
+地図では、遠距離の取込直後と編集時の表示範囲、長押しズーム、写真欠損時の背景切替とズーム限界を `map-detail` へ移します。
+クリップボードの実際のユーザー操作権限、失敗後の入力保護、二重操作の防止、経路確定後の上書き防止は必須に残します。
+main 系の新アプリ公開では同一 SHA の `test.yml` の main push と最新 attempt の必須成功を照合します。保守リリースは既存の信頼済み push 条件を使います。
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
 Each runner owns its build directory, including the TAF-specific rebuild. The auth runner uses
 its suite-owned Vite harnesses and does not start the unused port 4174 static server.
 Local asset preparation remains necessary for notification tests using the real Worker.
 
-Account Sync retains Chromium, iPad WebKit and iPhone WebKit. Each project uses two isolated
-runners with `--fully-parallel --workers=1 --shard=N/2`: individual tests are distributed,
-but each runner executes sequentially with its own Firestore emulator. The existing tests
-use fresh browser contexts and unique account IDs, with no shared before/after-all state.
+Account Sync runs the full Chromium suite on two isolated runners with
+`--fully-parallel --workers=1 --shard=N/2`. One unsharded WebKit runner
+executes the representative cross-device flow tagged `@webkit-sync`.
+Each runner has its own Firestore emulator.
 Only `contracts` starts the migration HTTP harness. Device sync uses Local/Pyodide and Firestore,
 so it does not start that server. Rules, storage upgrade and migration stay together in `contracts`; shared development runs
 once in its own Auth/Firestore emulator runner. Sync helper/dialog assertions run separately in
-`test:sync-component` with the same three device projects, without an emulator.
+`test:sync-component` on Chromium, without an emulator.
 Local developer commands without a shard keep their previous behavior.
 
 The `web` job compares real Playwright collection before and after sharding: Local's existing

@@ -80,20 +80,24 @@ def successful(value: dict) -> bool:
     return value.get("status") == "completed" and value.get("conclusion") == "success"
 
 
-def require_success(get, sha: str) -> dict:
+def require_success(get, sha: str, *, main_only: bool = False,
+                    records_from: str | None = None) -> dict:
     """Use the latest push attempt, never a PR merge SHA or older successful retry."""
     try:
         if not re.fullmatch(r"[a-f0-9]{40}", sha):
             raise Unavailable("Invalid application SHA")
-        runs = get(f"actions/workflows/test.yml/runs?head_sha={sha}&event=push&per_page=100")
+        branch = "&branch=main" if main_only else ""
+        query = f"head_sha={sha}&event=push{branch}&per_page=100"
+        runs = get(f"actions/workflows/test.yml/runs?{query}")
         candidates = [run for run in runs["workflow_runs"] if run.get("head_sha") == sha
                       and run.get("event") == "push"]
         if not candidates:
             raise Unavailable("Source CI push run missing")
         run = max(candidates, key=lambda item: item["id"])
+        branches = ("main",) if main_only else ("main", "release/1.x", "release/2.x")
         if (not successful(run) or run.get("path") != WORKFLOW
                 or run.get("head_repository", {}).get("full_name") != REPO
-                or run.get("head_branch") not in ("main", "release/1.x", "release/2.x")
+                or run.get("head_branch") not in branches
                 or type(run.get("id")) is not int or run["id"] < 1
                 or type(run.get("run_attempt")) is not int or run["run_attempt"] < 1):
             raise Unavailable("Source CI is not a successful trusted push run")
@@ -110,6 +114,12 @@ def require_success(get, sha: str) -> dict:
             selected = [job for job in jobs if job.get("name") == name]
             if len(selected) != 1 or not successful(selected[0]):
                 raise Unavailable("Required source CI suite missing or unsuccessful: " + name)
+        if records_from is not None:
+            sources = next(job for job in jobs if job["name"] == "release-sources")
+            steps = [step for step in sources["steps"]
+                     if step["name"] == f"Verify Project records from {records_from}"]
+            if len(steps) != 1 or not successful(steps[0]):
+                raise Unavailable("Exact approved-to-candidate Project readback was not successful")
         web = next(job for job in jobs if job["name"] == "web")
         completed = {step["name"] for step in web["steps"] if successful(step)}
         if not WEB_STEPS <= completed:

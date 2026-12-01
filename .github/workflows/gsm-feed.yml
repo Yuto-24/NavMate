@@ -1,0 +1,41 @@
+name: gsm-feed
+on:
+  schedule:
+    - cron: '47 3,9,15,21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gsm-feed
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main' && vars.GSM_FEED_ENABLED == 'true' && toJSON(github.event.repository.private) == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: gsm-feed
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate and decode every time window
+        run: |
+          python -m pip install vendor/jma_gpv_weather-0.6.0-py3-none-any.whl .
+          python -m scripts.prepare_gsm_feed --output "$RUNNER_TEMP/gsm" --cache "$RUNNER_TEMP/gpv"
+      - name: Upload immutable payloads before replacing the catalog
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.GSM_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.GSM_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          R2_ENDPOINT: ${{ vars.GSM_R2_ENDPOINT }}
+        run: |
+          set -eu
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp "$RUNNER_TEMP/gsm/" s3://navmate-gsm/ --recursive --exclude '*' --include '*.npz' --cache-control 'public,max-age=604800,immutable' --only-show-errors
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp "$RUNNER_TEMP/gsm/catalog.json" s3://navmate-gsm/catalog.json --content-type application/json --cache-control 'no-store' --only-show-errors

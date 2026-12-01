@@ -4,6 +4,7 @@ import fcntl
 import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -27,6 +28,11 @@ from scripts.static_ops.local_runtime import (
     healthy,
     load,
 )
+
+
+def records(runtime, prefix="*"):
+    return [json.loads(line) for path in (runtime.s.state / "logs").glob(prefix + ".jsonl")
+            for line in path.read_text().splitlines()]
 
 
 def git(repo, *args):
@@ -95,7 +101,7 @@ def runtime(tmp_path):
 
 
 @pytest.mark.parametrize("failure", ["missing", "unavailable", "cancelled"])
-def test_ci_wait_keeps_publication_and_active_sha_weather(runtime, monkeypatch, failure):
+def test_ci_wait_keeps_publication_and_active_sha_weather(runtime, monkeypatch, failure, capsys):
     from scripts.static_ops import source_ci
 
     now = time.time()
@@ -122,6 +128,49 @@ def test_ci_wait_keeps_publication_and_active_sha_weather(runtime, monkeypatch, 
     assert runtime.s.active("previous") == old
     assert runtime.status["failed_main_sha"] == new_sha
     assert ("main", new_sha) not in runtime.calls
+
+    output = capsys.readouterr().out
+    held, = [line for line in output.splitlines() if "main更新保留" in line]
+    reason = "CI証跡を取得できず" if failure == "unavailable" else "CIの成功をまだ確認できない"
+    assert reason in held and "失敗" not in output
+    short = re.search(r"\[job:([0-9a-f]{8})\]$", held)[1]
+    detail = records(runtime, f"job-{short}*")
+    assert {row["id"] for row in detail} == {detail[0]["id"]}
+    assert detail[0]["id"].startswith(short)
+    assert any(row["event"] == "source_ci" and row["result"] == "WAIT" for row in detail)
+    assert any(row["event"] == "update_held" and row["sha"] == new_sha for row in detail)
+    assert "気象をLocalに反映  MSM 11/03 09:00 JST初期値" in output
+
+
+def test_weather_preflight_unchanged_is_one_jst_line(runtime, capsys, monkeypatch):
+    runtime.tick(time.time())
+    capsys.readouterr()
+    monkeypatch.setattr("scripts.static_ops.local_runtime.utc", lambda: "2026-12-01T15:04:05+00:00")
+    runtime.build = Updater.build.__get__(runtime)
+    runtime.run = lambda *args, **kwargs: '{"proceed":false}'
+    runtime.tick(time.time())
+    assert capsys.readouterr().out.splitlines() == ["00:04:05  気象を確認  変更なし"]
+    assert any(row["event"] == "msm_cache_collected" and row["deleted_files"] == 0
+               for row in records(runtime))
+
+
+def test_failed_validation_keeps_detail_and_job_log(runtime, capsys, monkeypatch):
+    monkeypatch.setenv("LOCAL_SOURCE_CI_TOKEN", "private-test-value")
+
+    def fail(*args):
+        raise RuntimeError("validation error: private-test-value")
+
+    runtime.run = fail
+    runtime.build = lambda *args: runtime.checked("static-build", [], runtime.s.source)
+    runtime.tick(time.time())
+    line, = capsys.readouterr().out.splitlines()
+    assert "main更新失敗" in line and "static-build" in line
+    short = re.search(r"\[job:([0-9a-f]{8})\]$", line)[1]
+    detail = records(runtime, f"job-{short}*")
+    assert any(row["event"] == "validation_phase" and row["status"] == "BLOCKED" for row in detail)
+    failed, = [row for row in detail if row["event"] == "update_failed"]
+    assert failed["error"] == "validation error: [redacted]"
+    assert (runtime.s.state / "logs" / failed["log"]).exists()
 
 
 def test_ci_revoked_before_main_pointer_switch_retains_current(runtime, monkeypatch):
@@ -398,7 +447,8 @@ def test_cache_retention_applies_age_then_one_combined_payload_budget(runtime, c
     assert not oldest.exists()
     assert normalized.exists() and listing.exists()
     assert lock.exists() and unrelated.exists()
-    event = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert "キャッシュ整理  2ファイル削除" in capsys.readouterr().out
+    event, = records(runtime)
     assert event["event"] == "msm_cache_collected"
     assert event["deleted_files"] == 2
     assert event["remaining_bytes"] == 9
@@ -511,10 +561,27 @@ def test_cache_delete_failure_is_reported_without_failing_publication(runtime, m
     assert runtime.status["last_error"] is None
     assert runtime.status["running"] is None
     assert expired.exists()
-    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "キャッシュ整理失敗" in capsys.readouterr().out
+    events = records(runtime)
     assert any(item["event"] == "msm_cache_cleanup_failed" for item in events)
     runtime.collect_msm_cache()
     assert not expired.exists()
+
+
+def test_unwritable_detail_file_does_not_block_publication(runtime, capsys, monkeypatch):
+    original = Path.open
+
+    def deny_detail(path, *args, **kwargs):
+        if path.suffix == ".jsonl":
+            raise PermissionError("private filesystem detail")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny_detail)
+    runtime.collect()
+    runtime.tick(time.time())
+    output = capsys.readouterr().out
+    assert "詳細ログの保存・整理に失敗" in output and "private filesystem detail" not in output
+    assert runtime.s.active() is not None and runtime.status["last_error"] is None
 
 
 def test_cache_retention_defaults_and_environment_overrides(monkeypatch):

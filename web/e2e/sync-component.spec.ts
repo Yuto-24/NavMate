@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 
-test("sync sign-in waits for initial UI across a reload", async ({ page }) => {
+test("sync sign-in waits for initial UI across a reload", { tag: "@readiness" }, async ({ page }) => {
   const calls: { subject: string; ready: boolean }[] = [];
   await page.exposeFunction("recordSignIn", (subject: string, ready: boolean) => { calls.push({ subject, ready }); });
   let ready = false;
@@ -22,7 +22,7 @@ test("sync sign-in waits for initial UI across a reload", async ({ page }) => {
   expect(calls).toEqual([{ subject: "expected", ready: true }]);
 });
 
-test("sync sign-in propagates auth errors without retry", async ({ page }) => {
+test("sync sign-in propagates auth errors without retry", { tag: "@readiness" }, async ({ page }) => {
   await page.setContent(`<button aria-label="アカウント">Account</button><script>
     window.signInCalls = 0;
     window.authTest = { signIn() {
@@ -34,7 +34,7 @@ test("sync sign-in propagates auth errors without retry", async ({ page }) => {
   expect(await page.evaluate(() => (window as any).signInCalls)).toBe(1);
 });
 
-test("sync account readiness survives a reload while the account is pending", async ({ page }) => {
+test("sync account readiness survives a reload while the account is pending", { tag: "@readiness" }, async ({ page }) => {
   let restored = false;
   await page.route("https://readiness.example/", route => route.fulfill({
     contentType: "text/html",
@@ -52,10 +52,11 @@ test("sync account readiness survives a reload while the account is pending", as
   expect(await page.evaluate(() => (window as any).authTest.state().account.displayName)).toBe("expected");
 });
 
-test("sync account readiness rejects a different account", async ({ page }) => {
+test("sync account readiness rejects a different account", { tag: "@readiness" }, async ({ page }) => {
   await page.setContent("<script>window.authTest = { state: () => ({ account: { displayName: 'other' } }) };</script>");
   await expect(waitForSyncAccount(page, "expected", 250)).rejects.toThrow(/Timeout/);
 });
+
 for (const operation of ["resolve", "import"] as const) test("post-" + operation + " refresh failure remains visible without Undo", async ({ page }) => {
   await page.goto(`/e2e/auth-harness/sync-control.html?operation=${operation}`);
   if (operation === "resolve") await page.getByRole("button", { name: "同期先の内容を採用", exact: true }).click();

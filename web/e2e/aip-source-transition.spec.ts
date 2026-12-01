@@ -1,22 +1,18 @@
 import { test, expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { calculatedRecord } from "./helpers/calculatedProject";
 import { readFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
 
-const root = resolve("..");
-const fixture = () => JSON.parse(execFileSync(process.env.AUTONAVLOG_REFERENCE_PYTHON ?? "python3", ["-c", `
-import json
-from test_vrep_refresh import LocalApplication, ROOT, calculate, record_from, install_snapshot, LEGACY
-app=LocalApplication(ROOT/'data',forecast_fixture=ROOT/'tests/fixtures/msm')
-try:
- r=record_from(calculate(app))
- for key in ('draft','checkpoint'): install_snapshot(r[key],LEGACY[0])
- r['draft']['pilot_name']='retained distinct draft'
- print(json.dumps(r))
-finally: app.close()
-`], { cwd: root, encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1",
-  PYTHONPATH: `${root}/src:${root}/tests/integration` } }));
+function fixture() {
+  const record = calculatedRecord();
+  const snapshot = JSON.parse(readFileSync(new URL("../../tests/fixtures/vrep_legacy_hitotsuba.json", import.meta.url), "utf8"));
+  for (const project of [record.draft, record.checkpoint]) {
+    Object.assign(project.route_nodes[1], { reference_snapshot: snapshot, latitude_deg: snapshot.latitude_deg,
+      longitude_deg: snapshot.longitude_deg, source: `REFERENCE:${snapshot.reference_id}` });
+  }
+  record.draft.pilot_name = "retained distinct draft";
+  return record;
+}
 async function start(page: Page, options: any) {
   await page.goto("/e2e/storage-upgrade-harness/index.html");
   await expect(page.locator("#ready")).toHaveText("Ready");
@@ -24,14 +20,6 @@ async function start(page: Page, options: any) {
 }
 const call = (page: Page, operation: string, ...args: any[]): Promise<any> =>
   page.evaluate(({ operation, args }) => (window as any).upgrade[operation](...args), { operation, args });
-
-test("pre-AIP adapters retain the exact reviewed DB2 source", () => {
-  const provenance = JSON.parse(readFileSync(resolve("e2e/fixtures/pre-aip/provenance.json"), "utf8"));
-  expect(provenance.commit).toBe("c95e30a0b4ee0e42804fab832747601a172da4db");
-  for (const [name, hash] of Object.entries(provenance.files)) {
-    expect(createHash("sha256").update(readFileSync(resolve("e2e/fixtures/pre-aip", name))).digest("hex")).toBe(hash);
-  }
-});
 
 for (const accountMode of [false, true]) test(`DB2 readers stop before AIP writes and DB3 retains Saved, Draft, Latest and calculations (${accountMode ? "account" : "anonymous"})`, async ({ page: old, context, browser }) => {
   const account = accountMode ? "aip-" + randomUUID() : null, subject = account ?? "";

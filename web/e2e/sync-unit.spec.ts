@@ -4,11 +4,14 @@ import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository, type LocalProjectRecord } from "../src/localProjectRepository";
 import { deletionState, type SyncMutation, type SyncProject } from "../src/accountSync";
 import { AccountSyncController } from "../src/accountSyncController";
+import { ApplicationError } from "../src/application";
 import type { Project } from "../src/types";
 
 const validate = async (raw: unknown) => {
   const value = structuredClone(raw) as LocalProjectRecord;
-  if (!value.draft || value.draft.id !== value.id || (value.checkpoint && value.checkpoint.revision !== value.draft.revision)) throw Error("invalid");
+  if (!value.draft || value.draft.id !== value.id || (value.checkpoint && value.checkpoint.revision !== value.draft.revision)) {
+    throw new ApplicationError("invalid record", "LOCAL_PROJECT_RECORD_INVALID");
+  }
   return value;
 };
 function record(id = crypto.randomUUID(), saved = true): LocalProjectRecord {
@@ -456,4 +459,95 @@ test("#358 cancelled preview keeps the loaded account recovery baseline and stal
   await a.delete(saved.id, newer.token); await remote.sync(a); await remote.sync(b);
   await expect(b.open({ ...newer, token: crypto.randomUUID(), draft: newer.checkpoint! }, newer.token))
     .rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
+});
+
+test("one invalid active record does not block downloads and is not overwritten", async () => {
+  const local = repo("A").repository;
+  const healthy = record(), invalid = record(), anonymous = record(undefined, false);
+  const bad = { ...invalid, draft: { ...invalid.draft, id: crypto.randomUUID() } };
+  let rows: SyncProject[] = [
+    { id: invalid.id, version: "bad", revision: 2, latestDeviceId: null, record: bad, deletion: "ACTIVE", undoUntil: null },
+    { id: healthy.id, version: "good", revision: 1, latestDeviceId: null, record: healthy, deletion: "ACTIVE", undoUntil: null },
+  ];
+  let writes = 0, changed = () => {};
+  const controller = new AccountSyncController(local,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({ list: async () => rows, commit: async () => { writes++; return { committed: true }; },
+      subscribe: fn => { changed = fn; return () => {}; }, dispose() {} }), async () => [anonymous]);
+  try {
+    await controller.run();
+    expect((await local.list()).projects.map(project => project.id)).toContain(healthy.id);
+    expect((await local.list()).projects.map(project => project.id)).not.toContain(invalid.id);
+    expect(controller.getState().notice).toContain("1件");
+    expect(writes).toBe(0); // Initial import stays pending until a complete read.
+    await local.write(invalid, null, false);
+    await controller.run();
+    expect(writes).toBe(0);
+    rows = rows.map(row => row.id === invalid.id ? { ...row, record: invalid } : row);
+    changed();
+    await controller.run();
+    expect(controller.getState().notice).toBe("");
+  } finally { controller.dispose(); }
+});
+
+test("an invalid tombstone does not allow a partial snapshot", async () => {
+  const local = repo("A").repository, healthy = record(), deleted = record();
+  const make = (raw: LocalProjectRecord, deletion: "ACTIVE" | "DELETED"): SyncProject => ({
+    id: raw.id, version: crypto.randomUUID(), revision: 1, latestDeviceId: null, record: raw, deletion, undoUntil: null,
+  });
+  await expect(local.receive([make(healthy, "ACTIVE"), make({
+    ...deleted, draft: { ...deleted.draft, id: crypto.randomUUID() },
+  }, "DELETED")], { allowInvalidActive: true })).rejects.toMatchObject({ code: "LOCAL_PROJECT_RECORD_INVALID" });
+  expect((await local.list()).projects).toHaveLength(0);
+});
+
+test("restart preserves a malformed cloud record even when the pending edit matches its base", async () => {
+  const factory = new IDBFactory(), local = repo("A", factory).repository, remote = new Remote();
+  const original = record(), healthy = record();
+  await local.write(original, null, false);
+  await remote.sync(local);
+  await local.write(edit(original, "offline edit"), original.token, false);
+  const cloud = remote.rows.get(original.id)!;
+  const damaged = { ...cloud, record: { ...original, draft: { ...original.draft, id: healthy.id } } };
+  remote.rows.set(original.id, damaged);
+  remote.rows.set(healthy.id, { ...cloud, id: healthy.id, record: healthy });
+  const reopened = repo("A", factory).repository;
+  const controller = new AccountSyncController(reopened,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({ list: async () => [...remote.rows.values()], commit: m => remote.commit(m),
+      subscribe: () => () => {}, dispose() {} }), async () => []);
+  try {
+    await controller.run();
+    expect(remote.rows.get(original.id)).toEqual(damaged);
+    expect((await reopened.read(original.id)).draft.name).toBe("offline edit");
+    expect((await reopened.read(healthy.id)).id).toBe(healthy.id);
+    expect(controller.getState().notice).toContain("1件");
+  } finally { controller.dispose(); }
+});
+
+test("a malformed active conflict arriving after list does not block an unrelated upload", async () => {
+  const local = repo("A").repository, remote = new Remote();
+  const pending = record(), other = record();
+  await local.write(pending, null, false);
+  await local.write(other, null, false);
+  let attempts = 0;
+  const controller = new AccountSyncController(local,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({ list: async () => [...remote.rows.values()], commit: async mutations => {
+      const target = mutations.find(m => m.value.id === pending.id);
+      if (target) {
+        attempts++;
+        remote.rows.set(pending.id, { ...target.value, version: "concurrent",
+          record: { ...pending, draft: { ...pending.draft, id: other.id } } });
+      }
+      return remote.commit(mutations);
+    }, subscribe: () => () => {}, dispose() {} }), async () => []);
+  try {
+    await controller.run();
+    await controller.run();
+    expect(remote.rows.get(other.id)?.record).toEqual(other);
+    expect(remote.rows.get(pending.id)?.version).toBe("concurrent");
+    expect(attempts).toBe(1);
+    expect(controller.getState().notice).toContain("1件");
+  } finally { controller.dispose(); }
 });

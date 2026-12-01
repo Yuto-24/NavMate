@@ -1,8 +1,11 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect } from "@playwright/test";
+import { airportVorStations } from "../src/vorSelection";
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -27,19 +30,13 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const root = window as any;
     root.localStates = [];
-    root.calculationReplies = [];
     root.localCalculationCount = 0;
     const Original = window.Worker;
     root.Worker = class extends Original {
-      private calculationIds = new Set<string>();
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener("error", () => { root.localWorkerFailed = true; });
         this.addEventListener("message", (event) => {
-          if (this.calculationIds.delete(event.data.id)) {
-            const payload = event.data.value;
-            root.calculationReplies.push(typeof payload === "string" ? JSON.parse(payload) : payload);
-          }
           if (typeof event.data.value === "string") {
             try { const value = JSON.parse(event.data.value); if (value.workingRecovery || value.error) root.localStates.push(value); } catch { /* not a state */ }
           }
@@ -48,7 +45,6 @@ test.beforeEach(async ({ page }) => {
       postMessage(message: any, options?: any) {
         if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
           root.localCalculationCount += 1;
-          this.calculationIds.add(message.id);
         }
         if (root.failLocalCalculation && message.type === "APPLY" &&
             message.argumentList?.[0]?.value === "calculate") {
@@ -115,23 +111,6 @@ for (const width of [390, 1100, 1440]) {
     await page.getByRole("radio", { name: "通常", exact: true }).click();
     await expect(page.getByRole("radio", { name: "通常", exact: true })).toBeEnabled();
     await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
-    if (width === 1100) {
-      const displayed = await page.locator(".nav-log-table").innerText();
-      const calculations = await page.evaluate(() => (window as any).localCalculationCount);
-      await page.getByLabel("背景地図").selectOption("imagery");
-      expect(await page.locator(".nav-log-table").innerText()).toBe(displayed);
-      expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
-      await page.getByLabel("背景地図").selectOption("map");
-    }
-    const scrollFrame = page.locator(".nav-log-scroll");
-    for (const edge of ["top", "right", "bottom", "left"]) {
-      await expect(scrollFrame).toHaveCSS(`border-${edge}-width`, "0px");
-    }
-    await expect(scrollFrame).toHaveCSS("border-radius", "0px");
-    // Removing the scroll container's decorative frame must retain the table grid.
-    await expect(page.locator(".nav-log-table")).toHaveCSS("border-top-width", "2px");
-    await expect(page.locator(".nav-log-table thead th").first()).toHaveCSS("border-bottom-width", "2px");
-    await expect(page.locator(".nav-log-table tbody td").first()).toHaveCSS("border-right-width", "1px");
     const state = await page.evaluate(() => (window as any).localStates.at(-1));
     compare(localGolden(state), reference);
     const native = JSON.parse(execFileSync(
@@ -150,42 +129,7 @@ for (const width of [390, 1100, 1440]) {
       expect(cell).toBe("");
     }
     await expect(page.locator(".nav-log-cut-cell input")).toHaveCount(0);
-    // Establish vertical visibility before testing horizontal scrolling.
-    await page.locator(".nav-log-table thead th").first().scrollIntoViewIfNeeded();
-    // FROM/TO become sticky only after the preceding VOR column has scrolled away.
-    await scrollFrame.evaluate(element => { element.scrollLeft = 120; });
-    const stickyBefore = await page.locator(".nav-leg-heading-row").first()
-      .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
-    await scrollFrame.evaluate(element => { element.scrollLeft = element.scrollWidth; });
-    const stickyAfter = await page.locator(".nav-leg-heading-row").first()
-      .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
-    expect(stickyBefore).toHaveLength(2);
-    for (let index = 0; index < 2; index++) {
-      expect(Math.abs(stickyBefore[index] - stickyAfter[index])).toBeLessThanOrEqual(1);
-    }
-    await expect(page.locator(".nav-log-table thead th").last()).toBeInViewport();
-    await scrollFrame.evaluate(element => { element.scrollLeft = 0; });
     expect(state.readiness.calculationIsCurrent).toBe(true);
-    const vorSelect = page.getByLabel("VOR基準局", { exact: true });
-    await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
-    await vorSelect.selectOption("AKE");
-    await expect(vorSelect).toHaveValue("AKE");
-    // AKE -> 米ノ津 TO point: GeographicLib WGS84 157.5778915705 deg true,
-    // 23.6085683845 NM, plus the AIP station declination of 7 deg west.
-    await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("165 / 23.6");
-    await vorSelect.selectOption("SUC");
-    await expect(vorSelect.locator("option:checked")).toHaveText("SUC — SHIMIZU (VORTAC)");
-    await expect(vorSelect).toHaveAttribute("title", "AIP 2026-10-01 / 局からTOへのRAD・距離");
-    // Independent GeographicLib: 254.8629333750 deg true / 140.3544999448 NM.
-    await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("262 / 140.4");
-    await vorSelect.selectOption("__AUTO__");
-    await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
-    await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのRAD・距離");
-    const boxes = await Promise.all([".map-frame", ".planning-pane", ".nav-log-scroll"].map(selector => page.locator(selector).boundingBox()));
-    expect(boxes.every(Boolean)).toBe(true);
-    if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
-    else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
-    expect(boxes[2]!.y).toBeGreaterThanOrEqual(Math.max(...boxes.slice(0,2).map(box=>box!.y+box!.height))-1);
     expect(apiRequests).toEqual([]);
     expect(errors).toEqual([]);
     await expect(page.locator("vite-error-overlay")).toHaveCount(0);
@@ -248,23 +192,6 @@ for (const width of [390, 1100, 1440]) {
       const distance = Number(cell.split(" / ")[1]);
       if (Number.isFinite(distance)) expect(distance * 2).toBe(Math.round(distance * 2));
     }
-    // Input -> route -> readiness -> NAV LOG placement is already asserted above.
-    // Read the total distance/time first, then the selected calculation mode.
-    // Sample one frame: calculation may still be scrolling the page smoothly.
-    const [summaryBox, modeBox, tableBox, controlBox, addColumnBox, navLogBox] = await mode.evaluate(input => [
-      document.querySelector(".nav-log-summary")!, input,
-      document.querySelector(".nav-log-scroll")!, document.querySelector(".nav-log-rounding-control")!,
-      document.querySelector(".nav-log-add-column-button")!, document.querySelector(".nav-log-section")!,
-    ].map(element => element.getBoundingClientRect().toJSON()));
-    expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
-    expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
-    expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);
-    if (width >= 1100) {
-      expect(Math.abs(controlBox!.y + controlBox!.height / 2 - addColumnBox!.y - addColumnBox!.height / 2)).toBeLessThan(1);
-      expect(controlBox!.x).toBeGreaterThanOrEqual(addColumnBox!.x + addColumnBox!.width);
-    } else {
-      expect(controlBox!.y).toBeGreaterThanOrEqual(addColumnBox!.y + addColumnBox!.height);
-    }
     await expect(page.locator(".app-notification-region .app-notification")).toHaveCount(0, { timeout: 7000 });
     await page.locator(".nav-log-section").screenshot({ path: `/tmp/issue234-on-${width}.png` });
     await page.locator(".nav-log-rounding-control").screenshot({ path: `/tmp/issue234-control-${width}.png` });
@@ -306,7 +233,7 @@ for (const width of [390, 1100, 1440]) {
       await expect(normal).toBeChecked();
       await expect(normal).toBeEnabled();
     }
-    const previousTable = await page.locator(".nav-log-table").innerText();
+    const previousTable = await readNavLogWithoutSea(page);
     const readFailedProgress = await observeCalculationProgress(page);
     await page.evaluate(() => { (window as any).failLocalCalculation = true; });
     await mode.click();
@@ -314,7 +241,7 @@ for (const width of [390, 1100, 1440]) {
     const failedProgress = await readFailedProgress();
     expect(failedProgress[0]).toBe(0);
     expect(Math.max(...failedProgress)).toBeLessThan(90);
-    expect(await page.locator(".nav-log-table").innerText()).toBe(previousTable);
+    expect(await readNavLogWithoutSea(page)).toEqual(previousTable);
     await expect(mode).not.toBeChecked();
     await expect(normal).toBeChecked();
     await page.evaluate(() => { (window as any).failLocalCalculation = false; });
@@ -325,7 +252,7 @@ for (const width of [390, 1100, 1440]) {
     await page.waitForFunction(() => (window as any).localWorkerFailed);
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.getByRole("alert").filter({ hasText: "処理を実行できませんでした。画面を再読み込みしてください。" })).toBeVisible();
-    expect(await page.locator(".nav-log-table").innerText()).toBe(previousTable);
+    expect(await readNavLogWithoutSea(page)).toEqual(previousTable);
     expect(apiRequests).toEqual([]);
     await page.screenshot({ path: `/tmp/issue117-local-error-${width}.png`, fullPage: true });
   });
@@ -534,56 +461,38 @@ for (const width of [1100, 1440]) {
     const descentRow = page.locator(".timeline-leg").filter({ has: fixed });
     await expect(descentRow).toContainText("降下（固定）");
     await expect(descentRow.locator("input, select")).toHaveCount(0);
-    await page.getByLabel("気象モード").selectOption("FTD");
-    for (const input of await page.locator(".timeline-leg .table-number-input").all()) {
-      await input.fill("4500");
-      await input.blur();
+    if (explicit) {
+      const rate = page.getByRole("radio", { name: "1000 fpm", exact: true });
+      await rate.check();
+      await expect(rate).toBeChecked();
     }
-    if (explicit) await page.getByRole("radio", { name: "1000 fpm", exact: true }).check();
-    const calculate = page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ });
-    const calculateAndRead = async () => {
-      const count = await page.evaluate(() => (window as any).calculationReplies.length);
-      await calculate.click();
-      await page.waitForFunction(count => (window as any).calculationReplies.length > count, count, { timeout: 60_000 });
-      const reply = await page.evaluate(count => (window as any).calculationReplies[count], count);
-      expect(reply.error).toBeUndefined();
-      await expect(page.locator(".nav-log-table")).toBeVisible();
-      return reply;
-    };
-    const state = await calculateAndRead();
-    expect(state.readiness.calculationIsCurrent).toBe(true);
-    expect(state.project.sections.map((s: any) => s.phase)).toEqual([
-      "CLIMB", "CRUISE", "CRUISE", "DESCENT", "VISUAL_ARRIVAL",
-    ]);
-    expect(state.outcome.issues.map((i: any) => i.code)).not.toContain("FLIGHT_PHASE_SEQUENCE_INVALID");
-    for (const issues of [state.outcome.issues, state.readiness.issues]) {
-      expect(issues.map((i: any) => i.code)).not.toContain("RJFM_INBOUND_DIRECT_DISTANCE_SHORTFALL");
-    }
-    expect(state.outcome.rjfm_inbound_guidance).not.toBeNull();
-    const guidance = page.getByRole("complementary", { name: "RJFM帰路の経路延長案内" });
-    await expect(guidance).toBeVisible();
-    await expect(guidance.locator(".rjfm-guidance-intro")).toHaveText(state.outcome.rjfm_inbound_guidance.message);
-    const descent = state.outcome.sections.find((s: any) => s.performance_metadata.type === "rjfm_inbound_operational_descent");
-    expect(descent.performance_metadata.planned_duration_seconds).toBe(explicit ? 180 : 360);
-    expect(descent.section_fuel_gal.automatic_value).toBeCloseTo(explicit ? 0.6 : 1.2);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     await page.reload();
     await expect(fixed).toContainText("4,500 - 1,500 ft 固定");
     await expect(descentRow.locator("input, select")).toHaveCount(0);
-    await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption(state.project.id);
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
-    await expect(fixed).toBeVisible();
-    const restored = await calculateAndRead();
-    expect(restored.readiness.calculationIsCurrent).toBe(true);
-    expect(restored.project.sections).toEqual(state.project.sections);
-    const restoredDescent = restored.outcome.sections.find((s: any) => s.performance_metadata.type === "rjfm_inbound_operational_descent");
-    expect(restoredDescent.performance_metadata.planned_duration_seconds).toEqual(descent.performance_metadata.planned_duration_seconds);
-    expect(restoredDescent.section_fuel_gal.automatic_value).toBeCloseTo(explicit ? 0.6 : 1.2);
+    if (explicit) {
+      await expect(page.getByRole("radio", { name: "1000 fpm", exact: true })).toBeChecked();
+      const inbound = calculatedRecord("inbound");
+      await openCalculatedProject(page, inbound);
+      const panel = page.getByRole("complementary", { name: "RJFM帰路の経路延長案内" });
+      await expect(panel.locator(".rjfm-guidance-intro")).toHaveText(inbound.lastCalculation.outcome.rjfm_inbound_guidance.message);
+    }
     expect(apiRequests).toEqual([]);
   });
 }
+
+test("#418 / #521 airport columns follow endpoint order, merge shared stations and omit missing associations", () => {
+  const airports = [
+    { id: "RJFM", vorIdentifier: "MZE" }, { id: "RJFO", vorIdentifier: "TFE" }, { id: "unmapped" },
+  ];
+  const stations = (from: string, to: string) =>
+    airportVorStations(airports, from, to).map(station => station.identifier);
+  expect(stations("RJFM", "RJFM")).toEqual(["MZE"]);
+  expect(stations("RJFO", "RJFM")).toEqual(["TFE", "MZE"]);
+  expect(stations("unmapped", "RJFO")).toEqual(["TFE"]);
+  expect(stations("unmapped", "unmapped")).toEqual([]);
+});
 
 test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", async ({ page }) => {
   await page.goto("/");
@@ -618,9 +527,13 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
   const before = await row.innerText();
   const count = await page.evaluate(() => (window as any).localCalculationCount);
-  await page.getByLabel("VOR基準局", { exact: true }).selectOption("OLE");
-  await expect(row.locator(".vor-reference-cell")).toHaveText("094 / 50.0");
-  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OYE"]'))
+  await expect(table.locator("thead .vor-reference-header")).toHaveText([/OLE/, /TFE/]);
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("274 / 50.0");
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("094 / 50.0");
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OLE"]')).toHaveCount(0);
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="TFE"]'))
     .toHaveCount(0);
   const source = await page.evaluate(() => {
     const states = (window as any).localStates;
@@ -629,44 +542,115 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   });
   expect(source).toBe("AIP AD 2.19 VOR declination; RJFU__20260709.pdf p.11");
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("MZE");
-  await expect(row.locator(".vor-reference-cell")).not.toHaveText("094 / 50.0");
-  await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
+  await expect(row.locator(".vor-reference-cell").first()).not.toHaveText("094 / 50.0");
+  await expect(row.locator("td").nth(mcIndex + 1)).toHaveText("094");
   expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(count);
   expect(before).toContain("094");
 });
 
 
 test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
-  await page.goto("/");
-  await enterImportWorkflow(page);
-  await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await openCalculatedProject(page);
+  const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
+  await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
+  await expect(fixedHeaders.locator("select, button")).toHaveCount(0);
+  const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
+  for (const width of [390, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    if (width === 1100) {
+      const displayed = await readNavLogWithoutSea(page);
+      const calculations = await page.evaluate(() => (window as any).localCalculationCount);
+      await page.getByLabel("背景地図").selectOption("imagery");
+      expect(await readNavLogWithoutSea(page)).toEqual(displayed);
+      expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
+      await page.getByLabel("背景地図").selectOption("map");
+    }
+    const scrollFrame = page.locator(".nav-log-scroll");
+    for (const edge of ["top", "right", "bottom", "left"]) {
+      await expect(scrollFrame).toHaveCSS(`border-${edge}-width`, "0px");
+    }
+    await expect(scrollFrame).toHaveCSS("border-radius", "0px");
+    // Removing the scroll container's decorative frame must retain the table grid.
+    await expect(page.locator(".nav-log-table")).toHaveCSS("border-top-width", "2px");
+    await expect(page.locator(".nav-log-table thead th").first()).toHaveCSS("border-bottom-width", "2px");
+    await expect(page.locator(".nav-log-table tbody td").first()).toHaveCSS("border-right-width", "1px");
+    // Establish vertical visibility before testing horizontal scrolling.
+    await page.locator(".nav-log-table thead th").first().scrollIntoViewIfNeeded();
+    // FROM/TO become sticky only after the preceding VOR column has scrolled away.
+    await scrollFrame.evaluate(element => { element.scrollLeft = 200; });
+    const stickyBefore = await page.locator(".nav-leg-heading-row").first()
+      .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
+    await scrollFrame.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    const stickyAfter = await page.locator(".nav-leg-heading-row").first()
+      .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
+    expect(stickyBefore).toHaveLength(2);
+    for (let index = 0; index < 2; index++) {
+      expect(Math.abs(stickyBefore[index] - stickyAfter[index])).toBeLessThanOrEqual(1);
+    }
+    await expect(page.locator(".nav-log-table thead th").last()).toBeInViewport();
+    await scrollFrame.evaluate(element => { element.scrollLeft = 0; });
+    const boxes = await Promise.all([".map-frame", ".planning-pane", ".nav-log-scroll"].map(selector => page.locator(selector).boundingBox()));
+    expect(boxes.every(Boolean)).toBe(true);
+    if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
+    else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
+    expect(boxes[2]!.y).toBeGreaterThanOrEqual(Math.max(...boxes.slice(0,2).map(box=>box!.y+box!.height))-1);
+    const [summaryBox, modeBox, tableBox, controlBox, addColumnBox, navLogBox] = await mode.evaluate(input => [
+      document.querySelector(".nav-log-summary")!, input,
+      document.querySelector(".nav-log-scroll")!, document.querySelector(".nav-log-rounding-control")!,
+      document.querySelector(".nav-log-add-column-button")!, document.querySelector(".nav-log-section")!,
+    ].map(element => element.getBoundingClientRect().toJSON()));
+    expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
+    expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
+    expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);
+    if (width >= 1100) {
+      expect(Math.abs(controlBox!.y + controlBox!.height / 2 - addColumnBox!.y - addColumnBox!.height / 2)).toBeLessThan(1);
+      expect(controlBox!.x).toBeGreaterThanOrEqual(addColumnBox!.x + addColumnBox!.width);
+    } else {
+      expect(controlBox!.y).toBeGreaterThanOrEqual(addColumnBox!.y + addColumnBox!.height);
+    }
+  }
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
+  const vorSelect = page.getByLabel("VOR基準局", { exact: true });
+  await vorSelect.selectOption("__AUTO__");
+  const autoText = await vorSelect.locator("option:checked").innerText();
+  expect(autoText).toMatch(/^自動 [A-Z]{3}$/);
+  expect(autoText).not.toMatch(/MZE|SGE/);
+  await vorSelect.selectOption("AKE");
+  await expect(vorSelect).toHaveValue("AKE");
+  // AKE -> 米ノ津 TO point: GeographicLib WGS84 157.5778915705 deg true,
+  // 23.6085683845 NM, plus the AIP station declination of 7 deg west.
+  await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("165 / 23.5");
+  await vorSelect.selectOption("SUC");
+  await expect(vorSelect.locator("option:checked")).toHaveText("SUC — SHIMIZU (VORTAC)");
+  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-10-01 / 局からTOへのRAD・距離");
+  // Independent GeographicLib: 254.8629333750 deg true / 140.3544999448 NM.
+  await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("262 / 140.5");
+  await vorSelect.selectOption("__AUTO__");
+  await expect(vorSelect.locator("option:checked")).toHaveText(autoText);
+  await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのRAD・距離");
   const original = page.locator('#nav-log-vor-station-0');
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const first = page.locator('#nav-log-vor-station-2');
   const second = page.locator('#nav-log-vor-station-1');
   const auto = first.locator('option[value="__AUTO__"]');
-  await expect(auto).not.toHaveText("自動 MZE");
+  await expect(auto).not.toHaveText(autoText);
   await expect(first.locator('option[value="MZE"]')).toHaveCount(0);
   const offered = await auto.textContent();
   await first.selectOption("__AUTO__");
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
-  await expect(original.locator('option[value="MZE"]')).toHaveCount(1);
+  await expect(original.locator('option:checked')).toHaveText(autoText);
+  await expect(original.locator('option[value="MZE"]')).toHaveCount(0);
   await second.selectOption("__AUTO__");
   const secondAuto = await second.locator('option:checked').textContent();
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.reload();
   await expect(first.locator('option:checked')).toHaveText(offered!);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await first.selectOption("");
   const freed = offered!.replace("自動 ", "");
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
@@ -675,6 +659,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   await page.getByRole("button", { name: "VOR/DME 1列目を削除" }).click();
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
+  await original.selectOption("");
   await second.selectOption("");
   await expect(second.locator('option[value="KGE"]')).toHaveText("KGE — KAJIKI (VOR/DME)");
   await expect(second.locator('option[value="HKC"]')).toHaveText("HKC — KAGOSHIMA (VORTAC)");

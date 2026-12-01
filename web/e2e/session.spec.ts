@@ -1,3 +1,4 @@
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
@@ -50,6 +51,7 @@ async function confirmed(page: Page) {
   await expect(page.getByLabel("RJFM出発Legの計画高度", { exact: true })).toBeVisible();
 }
 async function calculated(page: Page) {
+  if (isLocal()) return openCalculatedProject(page);
   await confirmed(page);
   for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
     await page.getByLabel(name + "出発Legの計画高度", { exact: true }).fill(altitude);
@@ -455,6 +457,7 @@ test("KMZ document choice resumes after reload with modal closed", async ({ page
 
 test("restored Check Point and VOR input remains editable; workflow positions are preserved", async ({ page }) => {
   await calculated(page);
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption({ index: 2 });
   const vor = await page.getByLabel("VOR基準局", { exact: true }).inputValue();
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();

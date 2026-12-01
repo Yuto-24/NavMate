@@ -6,7 +6,7 @@ case "${1:-}" in
   chromium)
     npm --prefix web exec -- playwright install --with-deps chromium
     ;;
-  ipad-webkit|iphone-webkit)
+  webkit)
     npm --prefix web exec -- playwright install --with-deps webkit
     ;;
   contracts)

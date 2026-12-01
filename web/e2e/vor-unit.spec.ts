@@ -50,6 +50,7 @@ test("AKE radial and distance use station declination and TO coordinates", () =>
   expect(station).toBeDefined();
   // Independent GeographicLib WGS84 inverse: true bearing 93.6825310448 deg,
   // distance 68.1611544251 NM. Add the AIP station declination of 7 deg west.
+  expect(formatVorRadialDistance(station!, 32.1156353433264, 130.3376784271216)).toBe("165 / 23.6");
   expect(formatVorRadialDistance(station!, 32.4, 131.5)).toBe("101 / 68.2");
   expect(formatVorRadialDistance(station!, amakusa.latitude_deg, amakusa.longitude_deg)).toBe("— / 0.0");
   expect(formatVorRadialDistance(station!, null, null)).toBe("— / —");
@@ -98,6 +99,7 @@ test("SUC participates in nearest and route-priority selection within the catalo
 test("SUC radial and distance match independent WGS84 inverses to TO", () => {
   const station = VOR_STATIONS.find(candidate => candidate.identifier === "SUC")!;
   // GeographicLib: 254.7132192393 deg true / 78.8154874550 NM; add 7 deg west.
+  expect(formatVorRadialDistance(station, 32.1156353433264, 130.3376784271216)).toBe("262 / 140.4");
   expect(formatVorRadialDistance(station, 32.4, 131.5)).toBe("262 / 78.8");
   // Destination: 304.6618516297 deg true / 76.8436658445 NM.
   expect(formatVorRadialDistance(station, 33.4794444444, 131.7372222222)).toBe("312 / 76.8");

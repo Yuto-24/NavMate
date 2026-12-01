@@ -1,6 +1,6 @@
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
-import { Maximize, Minimize, Pencil } from "lucide-react";
+import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
 import { MapBackground } from "./MapBackground";
@@ -9,7 +9,6 @@ import type { Dispatch, SetStateAction, ReactNode } from "react";
 import type { CheckPointDraft, NodeNameDraft } from "../applicationSession";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Circle,
   CircleMarker,
   MapContainer,
   Polygon,
@@ -18,8 +17,11 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import type { LatLngBoundsExpression } from "leaflet";
+import { latLngBounds, type Map as LeafletMap, type LatLngBoundsExpression } from "leaflet";
+import { checkPointRuler } from "../checkPointRuler";
+import { planningMapMaxZoom, planningRoutePaths } from "../planningRouteGeometry";
 import { patternAltitudeFtMsl } from "../forms";
+import { rjfmPcaMapPositions } from "../rjfmPcaMapGeometry";
 import {
   fetchRjfmTrainingAirspace,
   isApprovedRjfmAirspaceReference,
@@ -82,6 +84,7 @@ interface RouteWorkspaceProps {
   project: Project | null;
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
+  showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   altitudeInputs: Record<string, string>;
@@ -220,6 +223,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
+  showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
   altitudeInputs,
@@ -283,6 +287,7 @@ export function RouteWorkspace({
   const [fullscreen, setFullscreen] = useState(false);
   const routeBuilding = Boolean(mapBuilder);
   useEffect(() => { if (!routeBuilding) setFullscreen(false); }, [routeBuilding]);
+  const mapRef = useRef<LeafletMap>(null);
   const mapFrameRef = useRef<HTMLDivElement>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
   const [checkpointSlots, setCheckpointSlots] = useState<Record<string, HTMLElement>>({});
@@ -346,9 +351,10 @@ export function RouteWorkspace({
   const validPatternAltitude = patternAltitudeBelowAirport
     ? null
     : parsedPatternAltitude;
+  const routeNodes = project?.route_nodes;
   const nodes = useMemo(
-    () => [...(project?.route_nodes ?? [])].sort((a, b) => a.sequence - b.sequence),
-    [project],
+    () => [...(routeNodes ?? [])].sort((a, b) => a.sequence - b.sequence),
+    [routeNodes],
   );
   const sections = useMemo(
     () => [...(project?.sections ?? [])].sort((a, b) => a.sequence - b.sequence),
@@ -522,26 +528,9 @@ export function RouteWorkspace({
       controller.abort();
     };
   }, [civilAirspaceRequestKey]);
-  const pcaCoordinates = useMemo<[number, number][]>(
-    () => (rjfmMapReference?.pca.polygonVertices ?? []).map((point) => [
-      point.latitudeDeg,
-      point.longitudeDeg,
-    ]),
-    [rjfmMapReference],
-  );
-  const pcaFitCoordinates = useMemo<[number, number][]>(
-    () => rjfmMapReference === null
-      ? []
-      : [
-          ...pcaCoordinates,
-          [
-            rjfmMapReference.pca.exclusionCenter.latitudeDeg,
-            rjfmMapReference.pca.exclusionCenter.longitudeDeg,
-          ],
-        ],
-    [pcaCoordinates, rjfmMapReference],
-  );
-
+  const pca = rjfmMapReference?.pca;
+  const pcaPositions = useMemo(() => pca ? rjfmPcaMapPositions(pca) : [], [pca]);
+  const pcaCoordinates = useMemo(() => pcaPositions.flat(2), [pcaPositions]);
   const coordinates = useMemo<[number, number][]>(
     () =>
       nodes.length
@@ -549,6 +538,30 @@ export function RouteWorkspace({
         : candidate?.coordinates ?? [],
     [candidate, nodes],
   );
+  const showPlanningRoute = !mapBuilder && nodes.length >= 2;
+  const planningPaths = useMemo(
+    () => showPlanningRoute ? planningRoutePaths(coordinates) : [],
+    [coordinates, showPlanningRoute],
+  );
+  function fitPlanningRoute() {
+    const map = mapRef.current;
+    const frame = mapFrameRef.current;
+    if (!map || !frame) return;
+    const bounds = latLngBounds(planningPaths.flat());
+    if (!bounds.isValid()) return;
+    const view = map.getContainer().getBoundingClientRect();
+    const toolbar = frame.querySelector(".map-toolbar")!.getBoundingClientRect();
+    const legend = frame.querySelector(".rjfm-map-legend")?.getBoundingClientRect();
+    const credit = map.attributionControl?.getContainer()?.getBoundingClientRect();
+    const zoom = map.zoomControl?.getContainer()?.getBoundingClientRect();
+    const bottom = Math.min(legend?.top ?? view.bottom, credit?.top ?? view.bottom);
+    map.fitBounds(bounds, {
+      animate: false,
+      paddingTopLeft: [Math.max(28, (zoom?.right ?? view.left) - view.left + 8), toolbar.bottom - view.top + 12],
+      paddingBottomRight: [28, Math.max(28, view.bottom - bottom + 12)],
+      maxZoom: bounds.getSouthWest().equals(bounds.getNorthEast(), 0) ? 10 : map.getMaxZoom(),
+    });
+  }
   const coordinateSignature = useMemo(
     () =>
       [
@@ -568,13 +581,13 @@ export function RouteWorkspace({
             point.longitude_deg,
           ]),
         ),
-        ...pcaFitCoordinates,
+        ...pcaCoordinates,
       ].map(([latitude, longitude]) => `${latitude},${longitude}`).join(";"),
     [
       checkPointPlanning.projections,
       checkPoints,
       coordinates,
-      pcaFitCoordinates,
+      pcaCoordinates,
       rjfmGuidance,
       visibleRjfmCandidates,
     ],
@@ -597,21 +610,42 @@ export function RouteWorkspace({
           point.longitude_deg,
         ]),
       ),
-      ...pcaFitCoordinates,
+      ...pcaCoordinates,
     ],
     [
       checkPointPlanning.projections,
       checkPoints,
       coordinates,
-      pcaFitCoordinates,
+      pcaCoordinates,
       rjfmGuidance,
       visibleRjfmCandidates,
     ],
   );
+  const projections = checkPointPlanning.projections;
   const projectionById = useMemo(
-    () => new Map(checkPointPlanning.projections.map((item) => [item.checkpoint_id, item])),
-    [checkPointPlanning.projections],
+    () => new Map(projections.map((item) => [item.checkpoint_id, item])),
+    [projections],
   );
+  const checkPointRulers = useMemo(() => {
+    if (!showPlanningRoute || projections.length === 0) return [];
+    const sectionById = new Map(sections.map(section => [section.id, section]));
+    return projections.flatMap(projection => {
+      const section = sectionById.get(projection.section_id);
+      if (!section) return [];
+      const start = nodeById.get(section.from_node_id);
+      const end = nodeById.get(section.to_node_id);
+      if (!start || !end) return [];
+      const ruler = checkPointRuler(
+        [start.latitude_deg, start.longitude_deg],
+        [end.latitude_deg, end.longitude_deg],
+        projection.along_track_fraction,
+      );
+      return ruler ? [{
+        id: projection.checkpoint_id,
+        paths: [ruler.axis, ...ruler.ticks].flatMap(planningRoutePaths),
+      }] : [];
+    });
+  }, [nodeById, projections, sections, showPlanningRoute]);
   const handleMapPick = useCallback((latitude: number, longitude: number) => {
     setPickedCoordinate((current) => ({
       latitude,
@@ -674,19 +708,28 @@ export function RouteWorkspace({
           <option value="imagery">衛星・空中写真</option>
         </select>
       </label>}
+        {project && showPlanningRoute && <button type="button" className="secondary-button map-fit-route"
+          aria-label="経路全体を表示" title="経路全体を表示" onClick={fitPlanningRoute}>
+          <Scan aria-hidden="true" size={22}>
+            <path d="m7 15 4-5 6 2" />
+            <circle cx="7" cy="15" r="1.5" fill="currentColor" />
+            <circle cx="17" cy="12" r="1.5" fill="currentColor" />
+          </Scan>
+        </button>}
         {mapBuilder && <button ref={fullscreenButtonRef} type="button" className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
           {fullscreen ? <Minimize aria-hidden="true" size={18} /> : <Maximize aria-hidden="true" size={18} />}
         </button>}
         </div>
-        {!mapBuilder && onEditRoute && <div className="map-route-edit"><button className="secondary-button" disabled={busy} onClick={onEditRoute}>経路を編集</button><span>{nodes.length}点 / {sections.length} Leg</span></div>}
+        {!mapBuilder && onEditRoute && <div className="map-route-edit"><button className="secondary-button" disabled={busy} onClick={onEditRoute}>経路を編集</button></div>}
         <MapContainer
+          ref={mapRef}
           trackResize={false}
           // Local Account changes may unmount immediately; Leaflet zoom timers outlive remove().
           zoomAnimation={!localMode}
           center={[31.8772, 131.4486]}
           zoom={9}
           minZoom={0}
-          maxZoom={localMode ? 19 : 18}
+          maxZoom={localMode ? planningMapMaxZoom : 18}
           scrollWheelZoom
           className="route-map"
           aria-label="飛行経路地図"
@@ -694,48 +737,31 @@ export function RouteWorkspace({
           <MapBackground imagery={localMode && mapBackground === "imagery"} />
           <MapAttributionLayout />
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
-          {(!localMode || pcaVisible) && rjfmMapReference && pcaCoordinates.length >= 3 && (
-            <>
-              <Polygon
-                className="rjfm-pca-boundary"
-                positions={pcaCoordinates}
-                pathOptions={{
-                  color: pcaColor,
-                  fillColor: "#f2a43a",
-                  fillOpacity: 0.12,
-                  opacity: 0.95,
-                  weight: 3,
-                }}
-              >
-                <Tooltip sticky>
-                  <span>
-                    宮崎特別管制区（PCA）水平境界 / 原告示高度
-                    {" "}約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
-                    –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
-                    –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
-                    <br />
-                    運用判定 {rjfmMapReference.pca.operationalAltitudeLowerFtMsl.toLocaleString("ja-JP")}
-                    –{rjfmMapReference.pca.operationalAltitudeUpperFtMsl.toLocaleString("ja-JP")} ft MSL（利用者承認値）
-                  </span>
-                </Tooltip>
-              </Polygon>
-              <Circle
-                className="rjfm-pca-exclusion"
-                center={[
-                  rjfmMapReference.pca.exclusionCenter.latitudeDeg,
-                  rjfmMapReference.pca.exclusionCenter.longitudeDeg,
-                ]}
-                radius={rjfmMapReference.pca.exclusionRadiusKm * 1000}
-                pathOptions={{
-                  color: localMode ? pcaColor : "#087b78",
-                  dashArray: "7 6",
-                  fillColor: "#ffffff",
-                  fillOpacity: 0.68,
-                  opacity: 0.95,
-                  weight: 3,
-                }}
-              />
-            </>
+          {(!localMode || pcaVisible) && rjfmMapReference && pcaPositions.length > 0 && (
+            <Polygon
+              className="rjfm-pca-boundary"
+              positions={pcaPositions}
+              smoothFactor={0}
+              pathOptions={{
+                color: pcaColor,
+                fillColor: "#f2a43a",
+                fillOpacity: 0.12,
+                opacity: 0.95,
+                weight: 3,
+              }}
+            >
+              <Tooltip sticky>
+                <span>
+                  宮崎特別管制区（PCA）水平境界 / 原告示高度
+                  {" "}約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
+                  –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
+                  –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
+                  <br />
+                  運用判定 {rjfmMapReference.pca.operationalAltitudeLowerFtMsl.toLocaleString("ja-JP")}
+                  –{rjfmMapReference.pca.operationalAltitudeUpperFtMsl.toLocaleString("ja-JP")} ft MSL（利用者承認値）
+                </span>
+              </Tooltip>
+            </Polygon>
           )}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon
@@ -766,7 +792,12 @@ export function RouteWorkspace({
             />
           ))}
           {!mapBuilder && coordinates.length >= 2 && (
-            <Polyline positions={coordinates} pathOptions={{ color: "#173b5e", weight: 4 }} />
+            <Polyline
+              className="planning-route-line"
+              positions={showPlanningRoute ? planningPaths : coordinates}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#173b5e", weight: 4 }}
+            />
           )}
           {rjfmGuidance && rjfmGuidance.center_route.length >= 2 && (
             <Polyline
@@ -840,7 +871,7 @@ export function RouteWorkspace({
               </CircleMarker>
             );
           })}
-          {outcome?.derived_points.map((point) => (
+          {showCalculatedRoutePoints && outcome?.derived_points.map((point) => (
             <CircleMarker
               key={`${point.type}-${point.along_route_distance_nm}`}
               center={[point.latitude_deg, point.longitude_deg]}
@@ -856,6 +887,16 @@ export function RouteWorkspace({
                 {point.type}
               </Tooltip>
             </CircleMarker>
+          ))}
+          {checkPointRulers.map(({ id, paths }) => (
+            <Polyline
+              key={id}
+              className="checkpoint-distance-ruler"
+              positions={paths}
+              interactive={false}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#415666", weight: 1.5, opacity: 0.8 }}
+            />
           ))}
           {checkPoints.map((checkPoint) => {
             const projection = projectionById.get(checkPoint.id);

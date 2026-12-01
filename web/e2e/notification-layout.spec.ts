@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { resolve } from "node:path";
 import { artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -227,7 +228,9 @@ test('committed route failure focuses planning once; unrelated failure does not 
  expect(await page.evaluate(()=>scrollY)).toBe(before);
 });
 
-for (const width of [390, 1440]) for (const fail of [true, false]) test(`closed pending login keeps failure toast, retry and cancellation semantics: ${fail} at ${width}px`, async ({page}, info) => {
+// Only stacked errors exercise responsive layout. A cancelled login has no toast.
+for (const { width, fail } of [{ width: 390, fail: true }, { width: 1440, fail: true }, { width: 390, fail: false }]) test(`closed pending login keeps failure toast, retry and cancellation semantics: ${fail} at ${width}px`, async ({page}) => {
+ await page.clock.install();
  await page.setViewportSize({width,height:950});
  await page.goto('/e2e/notification-harness/account.html?pending-login');
  await page.getByRole('button',{name:'アカウント（未ログイン）',exact:true}).click();
@@ -246,9 +249,9 @@ for (const width of [390, 1440]) for (const fail of [true, false]) test(`closed 
   await expect(alerts).toHaveCount(2);
   const boxes=await alerts.evaluateAll(nodes=>nodes.map(n=>({y:n.getBoundingClientRect().y,bottom:n.getBoundingClientRect().bottom})));
   expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.bottom);
-  await page.screenshot({path:info.outputPath(`login-failure-${width}.png`),fullPage:true});
   await page.getByRole('button',{name:'アカウント（未ログイン）',exact:true}).click();
-  await expect(toast).toHaveCount(0,{timeout:7000});
+  await page.clock.fastForward(5100);
+  await expect(toast).toHaveCount(0);
   await page.getByRole('button',{name:'Googleでログイン',exact:true}).click();
   await page.evaluate(()=>(window as any).completeLogin(false));
   await expect(page.getByRole('dialog').getByText('Test: login failed',{exact:true})).toHaveCount(0);
@@ -259,30 +262,14 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   test.setTimeout(180_000);
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   page.on("dialog", dialog => dialog.accept());
-  await page.goto("/e2e/notification-harness/index.html?pending-sea=1");
-  const calculate = async () => {
-    await enterImportWorkflow(page);
-    await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
-    await confirmImportedDraft(page);
-    await page.getByLabel("気象モード").selectOption("FTD");
-    await page.getByLabel("地上風向 ° FROM").fill("360");
-    await page.getByLabel("地上風速 kt").fill("15");
-    await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-    await page.getByLabel("5,000 ft風速 kt").fill("30");
-    for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-      const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
-      await input.fill(altitude!); await input.blur();
-    }
-    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-    await expect(page.locator('.nav-log-table .nav-log-sea-cell[data-display-text="未確定"]').first()).toBeVisible();
-  };
+  const harness = "/e2e/notification-harness/index.html?pending-sea=1";
   const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
   const waitForTerrain = async () => {
     await expect.poll(() => page.evaluate(() => (window as any).seaTest.settled()), { timeout: 90_000 }).toBe(true);
     await expect(acquire).toBeEnabled();
     await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
   };
-  await calculate();
+  await openCalculatedProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Evaluated SEA");
@@ -291,7 +278,7 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   const savedId = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.id, artifactSessionKey);
   await page.getByRole("button", { name: "新規", exact: true }).click();
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await calculate();
+  await openCalculatedProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
   await acquire.click();
@@ -316,15 +303,17 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
 
 async function prepareSeaReview(page: Page, mode: "delay" | "failure") {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await page.goto(`/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`);
+  const harness = `/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`;
+  if (mode === "failure") {
+    await openCalculatedProject(page, calculatedRecord(), harness);
+    await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
+    return;
+  }
+  await page.goto(harness);
   await enterImportWorkflow(page);
   await page.locator("#route-file").setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
   await confirmImportedDraft(page);
-  if (mode === "delay") {
-    await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
-  } else {
-    await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
-  }
+  await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
   await page.getByLabel("気象モード").selectOption("FTD");
   for (const [label, value] of [["地上風向 ° FROM", "360"], ["地上風速 kt", "15"],
     ["5,000 ft風向 ° FROM", "270"], ["5,000 ft風速 kt", "30"]]) {
@@ -364,41 +353,45 @@ test("#526 delayed SEA response preserves calculation recovery and current plann
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
 });
 
-for (const recovery of ["reacquire", "save", "unrelated-error"] as const) {
-  test(`#526 successful ${recovery} clears only the SEA save failure`, async ({ page }) => {
-    await prepareSeaReview(page, "failure");
-    const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
-    await expect(acquire).toBeEnabled({ timeout: 90_000 });
-    await page.evaluate(() => { (window as any).seaReview.failNext = true; });
-    await acquire.click();
-    await expect(page.locator(".app-notification")).toContainText("Test: SEA save failed");
-    await expect(acquire).toBeEnabled();
-    await page.getByRole("button", { name: /^その他/ }).click();
-    await expect(page.locator("#operation-messages")).toContainText("Test: SEA save failed");
-    await page.getByRole("button", { name: /^その他/ }).click();
-    if (recovery === "save") {
-      await page.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
-    } else {
-      await page.evaluate(() => { (window as any).seaReview.hold = true; });
-      await acquire.click();
-      await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
-      if (recovery === "unrelated-error") {
-        await page.getByRole("button", { name: /^その他/ }).click();
-        await page.locator(".map-source-details summary").click();
-        await page.locator(".map-source-details").getByRole("link", { name: "OpenStreetMap contributors", exact: true }).click();
-        await expect(page.locator(".app-notification")).toContainText("Test: source link failed");
-        await page.getByRole("button", { name: /^その他/ }).click();
-      }
-      const unrelated = recovery === "unrelated-error"
-        ? await page.locator(".app-notification").innerText() : null;
-      await page.evaluate(() => { (window as any).seaReview.hold = false; (window as any).seaReview.releases[0](); });
+test("#526 reacquiring terrain and saving clear only the SEA save failure", async ({ page }) => {
+  await prepareSeaReview(page, "failure");
+  const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
+  const errorToast = page.locator('.app-notification[role="alert"]');
+  for (const recovery of ["reacquire", "save", "unrelated-error"] as const) {
+    await test.step(recovery, async () => {
       await expect(acquire).toBeEnabled({ timeout: 90_000 });
-      if (unrelated) await expect(page.locator(".app-notification")).toHaveText(unrelated);
-      else await expect(page.locator(".app-notification").filter({ hasText: "Test: SEA save failed" })).toHaveCount(0);
-    }
-    await page.getByRole("button", { name: /^その他/ }).click();
-    await expect(page.locator("#operation-messages")).not.toContainText("Test: SEA save failed");
-    if (recovery === "unrelated-error") await expect(page.locator("#operation-messages")).toContainText("Test: source link failed");
-  });
-}
+      await page.evaluate(() => { (window as any).seaReview.failNext = true; });
+      await acquire.click();
+      await expect(errorToast).toContainText("Test: SEA save failed");
+      await expect(acquire).toBeEnabled();
+      await page.getByRole("button", { name: /^その他/ }).click();
+      await expect(page.locator("#operation-messages")).toContainText("Test: SEA save failed");
+      await page.getByRole("button", { name: /^その他/ }).click();
+      if (recovery === "save") {
+        await page.getByRole("button", { name: "保存", exact: true }).click();
+        await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+      } else {
+        await page.evaluate(() => { (window as any).seaReview.hold = true; });
+        await acquire.click();
+        await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
+        if (recovery === "unrelated-error") {
+          await page.getByRole("button", { name: /^その他/ }).click();
+          await page.locator(".map-source-details summary").click();
+          await page.locator(".map-source-details").getByRole("link", { name: "OpenStreetMap contributors", exact: true }).click();
+          await expect(errorToast).toContainText("Test: source link failed");
+          await page.getByRole("button", { name: /^その他/ }).click();
+        }
+        const unrelated = recovery === "unrelated-error"
+          ? await errorToast.innerText() : null;
+        await page.evaluate(() => { (window as any).seaReview.hold = false; (window as any).seaReview.releases.shift()(); });
+        await expect(acquire).toBeEnabled({ timeout: 90_000 });
+        if (unrelated) await expect(errorToast).toHaveText(unrelated);
+        else await expect(errorToast.filter({ hasText: "Test: SEA save failed" })).toHaveCount(0);
+      }
+      await page.getByRole("button", { name: /^その他/ }).click();
+      await expect(page.locator("#operation-messages")).not.toContainText("Test: SEA save failed");
+      if (recovery === "unrelated-error") await expect(page.locator("#operation-messages")).toContainText("Test: source link failed");
+      await page.getByRole("button", { name: /^その他/ }).click();
+    });
+  }
+});

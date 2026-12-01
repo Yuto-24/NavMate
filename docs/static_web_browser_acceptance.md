@@ -17,9 +17,9 @@ and viewport geometry; it does not establish physical Safari/Chrome behavior.
 
 | Issue #122 criterion or cross-cutting check | Class | Existing evidence / automated check | Physical acceptance requirement |
 | --- | --- | --- | --- |
-| Input → route/map → readiness → NAV LOG → Save → reload → Project open | Engine | `web/e2e/local-calculation.spec.ts` FTD Golden at 1100/1440 px; `web/e2e/static-production.spec.ts` production artifact; `web/e2e/browser-acceptance.spec.ts` Chromium/WebKit desktop, phone and tablet emulation | One short end-to-end run on each formally supported OS/browser pair; reuse a run for checks below |
+| Input → route/map → readiness → NAV LOG → Save → reload → Project open | Engine | `web/e2e/local-calculation.spec.ts` FTD Golden at 1100/1440 px; `web/e2e/static-production.spec.ts` production artifact; `web/e2e/browser-acceptance.spec.ts` desktop Chromium/WebKit | One short end-to-end run on each formally supported OS/browser pair; reuse a run for checks below |
 | Browser process restart; IndexedDB Project/Last Calculation | Engine + physical storage | `web/e2e/persistence.spec.ts` launches a new Chromium process with the same profile; #121 [same-origin Pages rollback record](evidence/issue-121/remote-production-2026-09-24.md) verifies a restarted profile and saved data hashes | Restart each supported physical browser once, reopening the same normal profile and origin |
-| Session draft reload / background → foreground / orientation | Engine + physical | `web/e2e/session.spec.ts` covers committed input recovery; browser acceptance test covers new tab and return; WebKit/Chromium emulation exercises the application state | Mobile devices: rotate and switch away/back before Save, then confirm draft and NAV LOG are unchanged |
+| Session draft reload / background → foreground / orientation | Engine + physical | `web/e2e/session.spec.ts` covers committed input recovery; browser acceptance test covers new tab and return; desktop WebKit/Chromium exercise the application state | Mobile devices: rotate and switch away/back before Save, then confirm draft and NAV LOG are unchanged |
 | Local Storage / IndexedDB / OPFS | Engine | Session state uses `sessionStorage`; Information preference uses `localStorage`; Project and Last Calculation use IndexedDB; Weather uses disposable Cache Storage. `docs/local_persistence.md`, `web/e2e/persistence.spec.ts`, and the browser acceptance test cover these contracts. | Project restart is the durable-storage proof. OPFS is not an application data store in the current implementation; no OPFS persistence claim is made. |
 | 1,240 px workflow order; desktop three columns; NAV LOG horizontal scroll | OS/viewport + engine | `web/e2e/web.spec.ts` and `web/e2e/platform.spec.ts` assert positions at mobile, 1100 and 1440 px; browser acceptance test scrolls the result table | Check that every action remains reachable at native viewport and with browser zoom/text scaling |
 | Safe area / software keyboard / focus / touch target / long press | Physical | CSS/layout and modal focus are covered by `web/e2e/web.spec.ts`, `information.spec.ts`, `platform.spec.ts`; emulation cannot raise the native keyboard or prove notch/selection behavior | iPhone, iPad and Android native checks below |
@@ -71,8 +71,9 @@ AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npx playwright test --config playwrig
 AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npx playwright test --config playwright.navlog-scroll.config.ts
 ```
 
-The browser acceptance suite exercises the same application path in desktop
-Chromium/WebKit, iPhone/iPad WebKit emulation and Android phone/tablet Chromium emulation.
+The browser acceptance suite exercises the calculation and persistence flow once per engine
+(desktop Chromium and WebKit). A 390 px Chromium case opens a recorded result to check
+horizontal NAV LOG scrolling.
 The existing persistence, platform, session and static production suites remain
 the source for their deeper contracts. A green emulated run is engine evidence,
 not a physical-device pass. The `local-browser` CI job runs this suite against

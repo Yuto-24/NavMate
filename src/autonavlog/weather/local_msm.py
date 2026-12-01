@@ -6,7 +6,7 @@ Only the upstream library selects Runs and interprets their meteorological cover
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -64,7 +64,7 @@ class WeatherCatalog(BaseModel):
     generated_at: datetime
     expires_at: datetime
     listings: dict[str, str]
-    assets: list[PreparedAsset]
+    assets: Sequence[PreparedAsset]
 
     @field_validator("generated_at", "expires_at")
     @classmethod

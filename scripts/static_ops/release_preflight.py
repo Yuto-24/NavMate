@@ -1,7 +1,7 @@
 """Read-only release routing against the actual approved production application.
 
 A recognized migration is a request for evidence, never publication approval.
-Candidate source is read as data; only trusted main tooling is executed.
+Publication reads exact push CI evidence. Read-only probe jobs run isolated app images.
 """
 
 from __future__ import annotations
@@ -11,12 +11,14 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from scripts.static_ops import app_release as app  # noqa: E402
+from scripts.static_ops import source_ci  # noqa: E402
 
 KINDS = (
     "reference-snapshot-writer-fence",
@@ -25,6 +27,7 @@ KINDS = (
 )
 SCHEMA = "data/schemas/project.schema.json"
 WRITER = "web/src/localProjectRepository.ts"
+DECLARATION = "data/schemas/project-compatibility.json"
 
 
 def database_version(operator, sha: str) -> int:
@@ -81,7 +84,44 @@ def database_version(operator, sha: str) -> int:
     return int(versions[0])
 
 
-def classify(operator, sha: str, current: str) -> dict:
+def declared(operator, sha, current):
+    if not operator.git("ls-tree", "--name-only", sha, "--", DECLARATION):
+        return False
+    try:
+        value = json.loads(operator.git("show", f"{sha}:{DECLARATION}"))
+    except ValueError:
+        return False
+    return value == {
+        "conversion": "none",
+        "before_blob": operator.source_digest(current, SCHEMA),
+        "after_blob": operator.source_digest(sha, SCHEMA),
+    }
+
+
+def actual_records(operator, sha, current):
+    from scripts.static_ops.migration_evidence import actual_versions
+
+    with tempfile.TemporaryDirectory() as name:
+        result = actual_versions(operator, sha, current, Path(name), no_conversion=True)
+    return {"sha": sha, "current_sha": current, "sample_sha256": result["sample_sha256"]}
+
+
+def source_records(operator, sha, current):
+    tooling = operator.git("rev-parse", "HEAD")
+    for path in (
+        source_ci.WORKFLOW, "scripts/static_ops/release_preflight.py",
+        "scripts/static_ops/migration_evidence.py", "scripts/static_ops/migration_probe.py",
+        "scripts/static_ops/app_release.py", "Dockerfile",
+        "tests/integration/test_local_calculation.py",
+    ):
+        app.require(operator.source_digest(sha, path) == operator.source_digest(tooling, path),
+                    "Project compatibility CI recipe differs from trusted tooling")
+    return source_ci.require_success(
+        operator.gh, sha, main_only=operator.source_branch(sha) == "main", records_from=current
+    )
+
+
+def classify(operator, sha: str, current: str, *, verify=source_records) -> dict:
     changed = [
         path
         for path in app.COMPATIBILITY
@@ -113,6 +153,20 @@ def classify(operator, sha: str, current: str) -> dict:
         except app.Blocked:
             continue
         matches.append(kind)
+    if declared(operator, sha, current):
+        if matches or database_version(operator, sha) != database_version(operator, current):
+            return {**result,
+                    "reason": "No-conversion declaration conflicts with detected migration"}
+        try:
+            evidence = verify(operator, sha, current)
+        except (app.Blocked, source_ci.Unavailable) as error:
+            return {**result,
+                    "reason": f"Existing Project readback check failed or missing: {error}"}
+        return {**result, "route": "AUTOMATIC", "kind": "no-conversion", "evidence": evidence,
+                "reason": "Old Project readback verified for normal routing"}
+    if not matches:
+        return {**result,
+                "reason": "Matching no-conversion declaration or migration procedure required"}
     if len(matches) != 1:
         return {**result, "reason": "Unknown or ambiguous schema migration"}
     kind = matches[0]
@@ -139,7 +193,7 @@ def classify(operator, sha: str, current: str) -> dict:
     }
 
 
-def inspect(operator, sha: str, current: str) -> dict:
+def inspect(operator, sha: str, current: str, *, verify=source_records) -> dict:
     app.require(re.fullmatch(r"[0-9a-f]{40}", sha), "Full candidate commit required")
     app.require(re.fullmatch(r"[0-9a-f]{40}", current), "Full approved commit required")
     canonical = app.release(app.gate.ORIGIN, current)
@@ -154,7 +208,7 @@ def inspect(operator, sha: str, current: str) -> dict:
         app.require(
             operator.git("rev-parse", commit + "^{commit}") == commit, "Source identity mismatch"
         )
-    result = classify(operator, sha, current)
+    result = classify(operator, sha, current, verify=verify)
     again = app.release(app.gate.ORIGIN, current)
     app.require(
         all(again.get(key) == canonical.get(key) for key in ("commit", "dirty", "configuration")),
@@ -172,9 +226,12 @@ def inspect(operator, sha: str, current: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--probe", action="store_true",
+                        help="Run exact-version readback in a credential-free job")
     args = parser.parse_args()
     try:
-        result = inspect(app.Operator(), args.sha, os.environ.get("STATIC_APPROVED_SHA", ""))
+        result = inspect(app.Operator(), args.sha, os.environ.get("STATIC_APPROVED_SHA", ""),
+                         verify=actual_records if args.probe else source_records)
     except Exception:
         # Provider details and full configuration inventories are private.
         result = {

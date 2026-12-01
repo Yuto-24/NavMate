@@ -297,7 +297,8 @@ def create_app(
         try:
             state = (
                 web.present(session) if recovery is None else web.restore_working(
-                    session, recovery, reset_rounding=rounding_mode is None,
+                    session, recovery, include_checkpoint=True,
+                    reset_rounding=rounding_mode is None,
                     rounding_mode=bool(rounding_mode),
                 )
             )

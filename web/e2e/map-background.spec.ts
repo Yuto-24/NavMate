@@ -55,7 +55,7 @@ for (const width of [1100, 1440]) {
   });
 }
 
-test("#243 missing photos reveal satellite, provider failure reveals map, zoom boundaries remain operable", async ({ page }) => {
+test("#243 missing photos reveal satellite, provider failure reveals map, zoom boundaries remain operable", { tag: "@map-detail" }, async ({ page }) => {
   await mockTiles(page);
   await page.addInitScript(({ preference, viewport }) => {
     localStorage.setItem(preference, "imagery");
@@ -259,11 +259,11 @@ for (const width of [390, 1100, 1440]) {
     await summary.click();
     await expectAirspacePane(page, width);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
     await pca.uncheck();
-    await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
+    await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
-    await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(2);
+    await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     for (const background of ["map", "imagery"]) {
       await page.getByLabel("背景地図").selectOption(background);
       for (const [id, label] of aipCategories) {
@@ -280,10 +280,8 @@ for (const width of [390, 1100, 1440]) {
           await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
         });
       }
-      for (const selector of [".rjfm-pca-boundary", ".rjfm-pca-exclusion"]) {
-        const stroke = await page.locator(selector).evaluate(el => getComputedStyle(el).stroke);
-        await expect(pca).toHaveCSS("border-top-color", stroke);
-      }
+      const pcaStroke = await page.locator(".rjfm-pca-boundary").evaluate(el => getComputedStyle(el).stroke);
+      await expect(pca).toHaveCSS("border-top-color", pcaStroke);
     }
     await page.getByLabel("背景地図").selectOption("map");
     await pca.uncheck();
@@ -295,9 +293,9 @@ for (const width of [390, 1100, 1440]) {
     await summary.click();
     await expectAirspacePane(page, width);
     await expect(pca).not.toBeChecked();
-    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
+    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
-    await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(2);
+    await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await pca.uncheck();
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
@@ -310,7 +308,7 @@ for (const width of [390, 1100, 1440]) {
     await start(page);
     await summary.click();
     await expect(pca).not.toBeChecked();
-    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
+    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary")).toHaveCount(0);
     await expect(control.getByRole("checkbox", { checked: true })).toHaveCount(0);
     await expectAirspacePane(page, width);
     expect(requests.some(url => url.includes('/reference/aip/Civil_training_and_testing_areas-'))).toBe(true);

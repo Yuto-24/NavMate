@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 const root = resolve("..");
@@ -18,16 +18,6 @@ async function start(page: Page, options: any) {
 const call = (page: Page, operation: string, ...args: any[]): Promise<any> =>
   page.evaluate(({ operation, args }) => (window as any).upgrade[operation](...args), { operation, args });
 const row = async (page: Page, id: string) => (await call(page, "snapshot")).find((value: any) => value.id === id);
-
-// Pin the historical DB2 candidate adapters: the current app has a later AIP DB3 fence.
-// See docs/forecast_schema_transition.md for the accepted own-device Latest policy.
-test("schema4 adapters retain exact v2.2.2 source", () => {
-  const provenance = JSON.parse(readFileSync(resolve("e2e/fixtures/v2.2.2/provenance.json"), "utf8"));
-  expect(provenance.commit).toBe("03cc463cf09192e1403f839df4165410c5db8d7b");
-  for (const [name, hash] of Object.entries(provenance.files)) {
-    expect(createHash("sha256").update(readFileSync(resolve("e2e/fixtures/v2.2.2", name))).digest("hex")).toBe(hash);
-  }
-});
 
 test("schema4 anonymous Saved/Draft and Latest retain calculations across migration, reload and failed write", async ({ page: old, context }) => {
   await start(old, { schema4: true });
@@ -85,7 +75,7 @@ test("schema4 old open replaces own Latest only; Saved and another device Latest
     await call(device, "flush");
     expect((await call(device, "read", saved.id)).lastCalculation).toEqual(normalized(saved).lastCalculation);
     expect(await call(device, "read", otherId)).toEqual(other);
-  } finally { await call(old, "dispose"); await call(next, "dispose"); await call(device, "dispose"); await foreign.close(); }
+  } finally { await foreign.close(); }
 });
 
 for (const sameProfile of [true, false]) test(`schema4 stale writer preserves Saved and pending work (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {

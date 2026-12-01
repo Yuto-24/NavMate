@@ -28,5 +28,6 @@ finally: app.close()
       } catch { res.statusCode = 422; res.end("domain validation failed"); }
     });
   } }],
-  server: { host: "127.0.0.1", port: 5189, strictPort: true },
+  // A dev-server reconnect must not reload a fixture during an in-flight SDK write.
+  server: { ws: false, host: "127.0.0.1", port: 5189, strictPort: true },
 });

@@ -898,8 +898,20 @@ class Operator:
         return {"path": str(path), "sha256": digest(raw), "record": record, "evidence": evidence}
 
     def compatibility(self, sha: str, current: str, variables: dict) -> str:
+        from scripts.static_ops import release_preflight
+
         transition = self.transition(sha, current, variables["VITE_FIREBASE_PROJECT_ID"])
         schema_transition = self.reviewed_schema(sha, current, variables)
+
+        schema = release_preflight.SCHEMA
+        if (self.source_digest(sha, schema) != self.source_digest(current, schema)
+                and not transition and release_preflight.declared(self, sha, current)):
+            require(not schema_transition,
+                    "Conversion declaration conflicts with reviewed migration")
+            route = release_preflight.classify(self, sha, current)
+            require(route["route"] == "AUTOMATIC", route["reason"])
+            schema_transition = {"kind": route["kind"], "current_sha": current,
+                                 "source_ci": route["evidence"]}
         self.schema_receipt = schema_transition
         for path in COMPATIBILITY:
             if transition and path == "firebase/firestore.rules":
@@ -1525,7 +1537,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        from scripts.static_ops.app_release import main as run_release
+
+        raise SystemExit(run_release())
     except (Exception, KeyboardInterrupt):
         raise SystemExit(
             "App release blocked before execution; check inputs/store/lock locally"

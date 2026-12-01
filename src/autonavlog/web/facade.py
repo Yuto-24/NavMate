@@ -300,9 +300,11 @@ class AutoNavLogWebApplication:
         session: WebSession,
         recovery: WorkingRecovery,
         *,
+        include_checkpoint: bool = False,
         reset_rounding: bool = True,
         rounding_mode: bool = True,
     ) -> dict[str, Any]:
+        checkpoint = None
         # Validate before committing. No autosave, marker update, calculation or replay.
         with self.owner_operation(session.owner_id), session.lock:
             if recovery.project is not None:
@@ -316,6 +318,9 @@ class AutoNavLogWebApplication:
                     pass
                 else:
                     self._assert_project_owner(existing.project, session.owner_id)
+                    if include_checkpoint and existing.checkpoint is not None:
+                        self._assert_project_owner(existing.checkpoint, session.owner_id)
+                        checkpoint = existing.checkpoint
             if recovery.outcome is not None and recovery.project is None:
                 raise WebApplicationError("SESSION_RECOVERY_INVALID", "作業状態を復元できません。")
             if recovery.last_calculation is not None:
@@ -340,7 +345,10 @@ class AutoNavLogWebApplication:
             try:
                 if session.project is not None:
                     self._normalize_rjfm_departure(session.project)
-                return self.present(session)
+                state = self.present(session)
+                if checkpoint is not None:
+                    state["workingCheckpoint"] = checkpoint.model_dump(mode="json")
+                return state
             except Exception as error:
                 session.last_calculation = None
                 session.project = None
@@ -1974,6 +1982,9 @@ class AutoNavLogWebApplication:
                 {
                     "id": airport.id,
                     "icao": airport.icao,
+                    "vorIdentifier": (
+                        AIRPORT_VORS[airport.id].identifier if airport.id in AIRPORT_VORS else None
+                    ),
                     "name": airport.name,
                     "latitudeDeg": airport.latitude_deg,
                     "longitudeDeg": airport.longitude_deg,

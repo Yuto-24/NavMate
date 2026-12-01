@@ -16,6 +16,7 @@ export interface RuntimeState {
 }
 
 export interface AirportOption {
+  vorIdentifier?: string | null;
   id: string;
   icao: string;
   name: string;
@@ -623,6 +624,7 @@ export interface WorkingRecovery {
 }
 
 export interface WebState {
+  workingCheckpoint?: Project; // Explicit save returned by Legacy session recovery.
   sea?: import("./sea").SeaPlan | null;
   verticalProfile?: VerticalProfile | null;
   verticalProfileStale?: boolean;

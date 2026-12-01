@@ -22,11 +22,10 @@ docker build --target weather-feed -t autonavlog-weather-feed .
 ```
 
 - Default arguments produce 24 hours from the current UTC hour over library default bounds for the latest 2 compatible Runs (`--start`, `--hours`, `--bounds`, `--max-runs` override).
-- Production updates use `--full-run` (retaining the latest Run meeting the 25-hour admission window and generating up to each Run's available horizon; normally up to 3 Runs).
-  - **Code note**: `scripts/prepare_msm_feed.py`'s `full_run_requirements()` currently caps scanning at MSM's `MAX_FORECAST_HOURS` (`78` hours) and does not cover GSM's longer 132/264-hour horizons (see [wx_profile_feasibility.md](wx_profile_feasibility.md#現行コード文書の相違と後続)).
+- Production MSM updates use `--full-run` (retaining the latest Run meeting the 25-hour admission window and generating up to each Run's available horizon; normally up to 3 Runs).
 - If full-domain generation fails, preserve the existing catalog rather than publishing a shortened payload as complete.
 - To enable full GSM fallback evaluation when the normal 2-Run MSM feed is insufficient to prove all MSM candidates are out of altitude coverage, publish candidate Runs with e.g. `--max-runs 32` rather than hiding unevaluated older Runs.
-- **Manual GSM feed generation** (never added to the scheduled MSM workflow):
+- **Manual single-window GSM feed generation** (local builds):
 
   ```bash
   python scripts/prepare_msm_feed.py --model GSM --output /tmp/gsm-feed --cache /tmp/gsm-cache \
@@ -35,6 +34,16 @@ docker build --target weather-feed -t autonavlog-weather-feed .
   ```
 
 - `prepare_local.py` removes stale generated feeds when feed env vars are omitted.
+
+### 本番 GSM 配信の設定と受入
+
+GSM の配信領域は MSM と同じ既定範囲（北緯29.7–35.2度、東経128.5–134.8度）。独立した `gsm-feed` workflow が6時間ごとに、過去24時間以内に上流で全ファイルが揃った長期・短期の最新 Run を選ぶ。00・12 UTC 初期値は264時間、06・18 UTC 初期値は132時間を対象に、初期時刻から24時間単位に分割する。長期 Run が揃わない場合や生成・転送の失敗時は、配信中のカタログを保持する。有効期限は生成開始から12時間。
+
+1. Cloudflare R2 に専用バケット `navmate-gsm` を用意し、公開カスタムドメイン `navmate-gsm.yuto24.com` を接続する。CORS の許可元を `https://navmate.yuto24.com`、許可メソッドを GET・HEAD に設定する。古いファイルはバケットのライフサイクルで7日後に削除する。
+2. GitHub Environment `gsm-feed` に R2 の S3 API エンドポイントを変数 `GSM_R2_ENDPOINT` として登録し、このバケットに限定した書き込み資格情報を Secrets `GSM_ACCESS_KEY_ID`・`GSM_SECRET_ACCESS_KEY` に登録する。リポジトリ変数 `GSM_FEED_ENABLED=true` で定期更新を有効にする。
+3. 本番アプリの公開後、有効なカタログの長期 Run を確認する。MSM の最長78時間より先、かつその GSM Run の264時間以内に出発・到着する配信領域内の計画を FORECAST で計算し、選択モデル・Run・NAV LOG の生成を確認する。配信停止時は `GSM_FEED_ENABLED=false` とし、既存カタログの期限後に GSM の計算が停止することを確認する。
+
+ローカルで同じ配信ファイルを生成するには `python -m scripts.prepare_gsm_feed --output /tmp/gsm-feed-v2 --cache /tmp/gsm-cache` を使う。スキーマ2は本番の独立配信用で、上記のビルド同梱用スキーマ1とは配信経路が異なる。
 
 ## 2. Weather library wheel and installer contract
 

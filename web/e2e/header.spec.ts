@@ -1,3 +1,4 @@
+import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -56,16 +57,7 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "プロジェクトメニュー", exact: true })).toBeFocused();
 
-  await page.locator('#route-file').setInputFiles(fileURLToPath(new URL("../../tests/fixtures/issue_43_golden.kml", import.meta.url)));
-  await confirmImportedDraft(page);
-  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
-  await page.getByLabel("気象モード").selectOption("FTD");
-  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude);
-  }
-  await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await openCalculatedProject(page);
   // Full-range SEA evaluation has a 60s acquisition budget, followed by persistence.
   // Evaluation starts at route confirmation, before this calculation. Wait for all interval saves.
   await expect(page.getByRole("button", { name: "地形を再取得", exact: true }))

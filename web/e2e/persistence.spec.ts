@@ -1,10 +1,11 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect, chromium, type Page, type BrowserContext } from "@playwright/test";
 import { mkdtempSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -113,9 +114,9 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", async
 
 test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", async ({ page, context }) => {
   test.setTimeout(240_000);
-  await start(page);
-  await confirm(page, "FTD");
-  await calculate(page);
+  await useFixtureTerrain(context);
+  await openCalculatedProject(page);
+  await expectCalculatedSea(page);
   await save(page, "Startup recovery");
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
@@ -269,7 +270,7 @@ test("Latest replacement, promotion, opening another Project and explicit delete
 });
 
 test("quota evicts only Weather cache, preserves last good records, and notifies failure", async ({ page }) => {
-  await start(page); await confirm(page); await calculate(page); await save(page, "Safe");
+  await openCalculatedProject(page); await save(page, "Safe");
   const before = (await records(page))[0];
   await page.evaluate(async () => {
     for (const name of ["autonavlog.weather.fixture", "unrelated-cache"]) {
@@ -326,10 +327,7 @@ test("migration and corruption are isolated per Project, originals survive faile
 
 
 test("Forecast snapshot loads with its pinned Run and provenance without calculation or Weather cache", async ({ page }) => {
-  const native = JSON.parse(execFileSync(process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
-    [resolve("../scripts/local_reference.py"), "--forecast", "--pinned"], { encoding: "utf8" }));
-  const workingCopy = native.workingRecovery;
-  for (const project of [workingCopy.project, workingCopy.last_calculation.project]) delete project.metadata.web_owner_id;
+  const record = calculatedRecord("msm");
   await page.addInitScript(() => {
     (window as any).calculateRequests = 0;
     const original = Worker.prototype.postMessage;
@@ -341,9 +339,6 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   });
   await start(page);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  const record = { schemaVersion: 2, id: workingCopy.project.id, token: crypto.randomUUID(),
-    checkpoint: workingCopy.project, draft: workingCopy.project, lastCalculation: workingCopy.last_calculation,
-    updatedAt: new Date().toISOString() };
   await put(page, [record]);
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -352,7 +347,8 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   await expect(page.locator(".nav-log-table")).toBeVisible();
   const restored = await working(page);
   expect(restored.project.selected_forecast_run_id).toBe(record.draft.selected_forecast_run_id);
-  expect(restored.last_calculation).toEqual(record.lastCalculation);
+  expect(restored.last_calculation.forecast_metadata).toEqual(record.lastCalculation.forecast_metadata);
+  expect((await records(page))[0].lastCalculation).toEqual(record.lastCalculation);
   expect(await page.evaluate(() => (window as any).calculateRequests)).toBe(0);
   expect(await page.evaluate(() => caches.keys())).toEqual([]);
 });
@@ -397,7 +393,7 @@ def _fail_recalculation(*args, **kwargs):
 local_application.app._calculate_outcome = _fail_recalculation
 `) });
   });
-  await start(page); await confirm(page); await calculate(page); await save(page, "Failure recovery");
+  await openCalculatedProject(page); await save(page, "Failure recovery");
   const before = (await records(page))[0];
   const field = () => edit === "navlog"
     ? page.locator(".nav-log-table").getByLabel(/手動TAS$/).first()
@@ -427,6 +423,153 @@ local_application.app._calculate_outcome = _fail_recalculation
 });
 }
 
+
+async function observeProjectEdits(
+  page: Page,
+  operation: "updateProject" | "updateAndRecalculate",
+  holdFirst = false,
+) {
+  await page.evaluate(({ operation, holdFirst }) => {
+    // Hold only the edit debounce, leaving navigation timing and reload recovery native.
+    const delay = operation === "updateProject" ? 300 : 700;
+    const browser: Window = window;
+    const schedule = browser.setTimeout;
+    const cancel = browser.clearTimeout;
+    const pending = new Map<number, () => void>();
+    let timerId = 0;
+    browser.setTimeout = (handler, timeout, ...args) => {
+      if (timeout !== delay || typeof handler !== "function") return schedule(handler, timeout, ...args);
+      pending.set(--timerId, () => handler(...args));
+      return timerId;
+    };
+    browser.clearTimeout = (id) => {
+      if (id === undefined || !pending.delete(id)) cancel(id);
+    };
+    const original = Worker.prototype.postMessage;
+    const observer = {
+      count: 0,
+      release: undefined as (() => void) | undefined,
+      pending,
+      runTimers() {
+        for (const [id, callback] of [...pending]) {
+          if (pending.delete(id)) callback();
+        }
+      },
+      restore() {
+        browser.setTimeout = schedule;
+        browser.clearTimeout = cancel;
+        Worker.prototype.postMessage = original;
+      },
+    };
+    (window as any).projectEdits = observer;
+    Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
+      if (message.type === "APPLY" && message.argumentList?.[0]?.value === operation) {
+        observer.count++;
+        if (holdFirst && observer.count === 1) {
+          observer.release = () => (original as any).call(this, message, ...rest);
+          return;
+        }
+      }
+      (original as any).call(this, message, ...rest);
+    };
+  }, { operation, holdFirst });
+}
+
+test("#529 new and load compare live edits with the checkpoint after automatic terrain acquisition", async ({ page, context }) => {
+  let releaseTile!: () => void;
+  const gate = new Promise<void>(resolve => { releaseTile = resolve; });
+  const png = readFileSync(resolve("e2e/fixtures/terrain/dem-signed.png"));
+  await context.route("**/xyz/dem_png/**", async route => {
+    await gate;
+    await route.fulfill({ contentType: "image/png", body: png });
+  });
+  await start(page);
+  await page.locator("#route-file").setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("気象モード").selectOption("FTD");
+  for (const input of await page.locator('input[aria-label$="出発Legの計画高度"]').all()) {
+    await input.fill("2500"); await input.blur();
+  }
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await save(page, "Pending terrain");
+  const [saved] = await records(page);
+  releaseTile();
+  await expectCalculatedSea(page);
+  const terrain = (await records(page))[0].draft.metadata.sea;
+  expect(terrain).not.toEqual(saved.checkpoint.metadata.sea);
+
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
+  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  await openProjectMenu(page);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(0);
+  const reopened = (await records(page))[0];
+  expect(reopened.draft.metadata.sea).toEqual(terrain);
+  expect(reopened.checkpoint).toEqual(saved.checkpoint);
+  expect(reopened.lastCalculation).toEqual(saved.lastCalculation);
+
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  const original = await fuel.inputValue();
+  await fuel.fill("");
+  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await expect(fuel).toHaveValue("");
+  expect(dialogs).toHaveLength(1);
+  await fuel.fill("74");
+  await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
+  await observeProjectEdits(page, "updateProject");
+  await fuel.fill(original);
+  await openProjectMenu(page);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(1);
+  expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(Number(original));
+  await page.evaluate(() => (window as any).projectEdits.restore());
+  await page.getByRole("button", { name: "プロジェクトメニュー", exact: true }).click();
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+  expect(dialogs).toHaveLength(1);
+  expect((await records(page))[0].checkpoint).toEqual(saved.checkpoint);
+});
+
+test("#529 switching saved projects prompts only for the edits that the switch discards", async ({ page }) => {
+  await start(page);
+  const first = calculatedRecord();
+  const second = calculatedRecord();
+  await put(page, [first, second]);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await load(page, first.id);
+  let accept = false;
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
+  await load(page, second.id);
+  expect(dialogs).toHaveLength(0);
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("");
+  await openProjectMenu(page);
+  await page.getByLabel("保存済み", { exact: true }).selectOption(first.id);
+  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  await open.click();
+  await expect(open).toBeEnabled();
+  await expect(fuel).toHaveValue("");
+  expect(dialogs).toHaveLength(1);
+  expect((await working(page)).project.id).toBe(second.id);
+  await fuel.fill("74");
+  await expect.poll(async () => (await records(page)).find(row => row.id === second.id)?.draft.total_usable_fuel_gal).toBe(74);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(2);
+  await expect(fuel).toHaveValue("74");
+  accept = true;
+  await load(page, first.id);
+  expect(dialogs).toHaveLength(3);
+  await expect(fuel).toHaveValue(String(first.checkpoint.total_usable_fuel_gal));
+});
 
 test("#358 checkpoint load confirms only discarded edits and survives reload, pending input and explicit save", async ({ page }) => {
   await start(page); await confirm(page, "FTD");
@@ -469,14 +612,19 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
   await open.click();
   await expect(open).toBeEnabled();
   expect(dialogs).toHaveLength(count);
-  // Click in the same task as the input event, before the 300 ms autosave.
+  await observeProjectEdits(page, "updateProject");
+  // Keep the autosave debounce pending while the user discards the input.
   await fuel.fill("");
+  expect(await page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
   await openProjectMenu(page);
   await open.click();
   await expect(fuel).toHaveValue("90");
   expect(dialogs).toHaveLength(count + 1);
-  await page.waitForTimeout(800);
+  await expect(open).toBeEnabled();
+  await page.evaluate(() => (window as any).projectEdits.runTimers());
+  expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(0);
   expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(90);
+  await page.evaluate(() => (window as any).projectEdits.restore());
   await fuel.fill("82");
   await save(page, "New checkpoint");
   await fuel.fill("71");
@@ -491,39 +639,34 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
 
 for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
   test(`#358 load drains ${operation} and prevents delayed edits from returning`, async ({ page }) => {
-    await start(page); await confirm(page, "FTD");
-    if (operation === "updateAndRecalculate") await calculate(page);
+    if (operation === "updateAndRecalculate") await openCalculatedProject(page);
+    else { await start(page); await confirm(page, "FTD"); }
     await save(page, "Pending work");
     const saved = (await records(page))[0];
-    await page.evaluate(operation => {
-      const original = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
-        if (message.type === "APPLY" && message.argumentList?.[0]?.value === operation) {
-          Worker.prototype.postMessage = original;
-          (window as any).releaseEdit = () => (original as any).call(this, message, ...rest);
-          return;
-        }
-        return (original as any).call(this, message, ...rest);
-      };
-    }, operation);
+    await observeProjectEdits(page, operation, true);
     const field = operation === "updateProject"
       ? page.getByLabel("FUEL gal", { exact: true })
       : page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
     const originalValue = await field.inputValue();
     await field.fill(operation === "updateProject" ? "76" : "120");
-    await page.waitForFunction(() => Boolean((window as any).releaseEdit));
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    await expect.poll(() => page.evaluate(() => Boolean((window as any).projectEdits.release))).toBe(true);
     // A second input is still queued while the first worker request is held.
     await field.fill(operation === "updateProject" ? "72" : "125");
+    expect(await page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     page.once("dialog", dialog => dialog.accept());
     const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
     await openProjectMenu(page);
     await open.click();
     await expect(open).toBeDisabled();
-    await page.evaluate(() => (window as any).releaseEdit());
+    await page.evaluate(() => (window as any).projectEdits.release());
     await expect(open).toBeEnabled();
     await expect(field).toHaveValue(originalValue);
-    await page.waitForTimeout(900);
+    // Release any surviving edit timer and verify it did not call the Worker.
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
     expect((await records(page))[0].draft).toEqual(saved.checkpoint);
+    await page.evaluate(() => (window as any).projectEdits.restore());
     await page.reload();
     await expect(field).toHaveValue(originalValue);
     expect((await records(page))[0].draft).toEqual(saved.checkpoint);
@@ -531,9 +674,8 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
 }
 
 test("#293 automatic name migration preserves checkpoint, calculation and session input", async ({ page }) => {
-  await start(page);
-  await confirm(page, "FTD");
-  await calculate(page);
+  await openCalculatedProject(page);
+  await openProjectMenu(page);
   const field = page.getByLabel("プロジェクト", { exact: true });
   const automaticName = "FTD_RJFM-RJFS_米ノ津-玉名-大牟田";
   await expect(field).toHaveValue(automaticName);
@@ -590,12 +732,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
 
 
 test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without recalculation", async ({ page, browser }) => {
-  await start(page); await confirm(page, "FTD");
-  await page.getByLabel("地上風向 ° FROM").fill("360");
-  await page.getByLabel("地上風速 kt").fill("15");
-  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
-  await page.getByLabel("5,000 ft風速 kt").fill("30");
-  await calculate(page);
+  await openCalculatedProject(page);
   await save(page, "CUT compatibility");
   const saved = (await records(page))[0];
   const calculated = (await working(page)).last_calculation;
@@ -685,7 +822,7 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
   }
   await expect.poll(async () => (await working(page)).project?.weather_mode).toBe("FTD");
   await expect(page.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true })).toHaveCount(0);
-  await calculate(page);
+  await openCalculatedProject(page);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
   const download = await downloadPromise;
