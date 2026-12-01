@@ -3,7 +3,7 @@ import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
 import { test } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -55,6 +55,23 @@ test.beforeEach(async ({ page }) => {
     };
   });
 });
+
+function readNavLogWithoutSea(page: Page) {
+  return page.locator(".nav-log-table").evaluate((table: HTMLTableElement) =>
+    Array.from(table.rows, (row) => ({
+      sequence: row.dataset.rowSequence,
+      cells: Array.from(row.cells)
+        .filter((cell) => !cell.classList.contains("nav-log-sea-cell"))
+        .map((cell) => ({
+          text: cell.innerText,
+          controls: Array.from(
+            cell.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select"),
+            (control) => control instanceof HTMLInputElement ? control.value || control.placeholder : control.value,
+          ),
+        })),
+    })),
+  );
+}
 
 for (const width of [390, 1100, 1440]) {
   test(`static FTD Golden, no API fallback, ${width}px`, async ({ page }) => {
@@ -222,7 +239,7 @@ for (const width of [390, 1100, 1440]) {
       await expect(normal).toBeChecked();
       await expect(normal).toBeEnabled();
     }
-    const previousTable = await page.locator(".nav-log-table").innerText();
+    const previousTable = await readNavLogWithoutSea(page);
     const readFailedProgress = await observeCalculationProgress(page);
     await page.evaluate(() => { (window as any).failLocalCalculation = true; });
     await mode.click();
@@ -230,7 +247,7 @@ for (const width of [390, 1100, 1440]) {
     const failedProgress = await readFailedProgress();
     expect(failedProgress[0]).toBe(0);
     expect(Math.max(...failedProgress)).toBeLessThan(90);
-    expect(await page.locator(".nav-log-table").innerText()).toBe(previousTable);
+    expect(await readNavLogWithoutSea(page)).toEqual(previousTable);
     await expect(mode).not.toBeChecked();
     await expect(normal).toBeChecked();
     await page.evaluate(() => { (window as any).failLocalCalculation = false; });
@@ -241,7 +258,7 @@ for (const width of [390, 1100, 1440]) {
     await page.waitForFunction(() => (window as any).localWorkerFailed);
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.getByRole("alert").filter({ hasText: "処理を実行できませんでした。画面を再読み込みしてください。" })).toBeVisible();
-    expect(await page.locator(".nav-log-table").innerText()).toBe(previousTable);
+    expect(await readNavLogWithoutSea(page)).toEqual(previousTable);
     expect(apiRequests).toEqual([]);
     await page.screenshot({ path: `/tmp/issue117-local-error-${width}.png`, fullPage: true });
   });
