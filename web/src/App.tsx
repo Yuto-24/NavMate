@@ -118,7 +118,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     previous.pastedKml || previous.pendingKmz || previous.legacyRouteInput
   ));
   const [radReciprocal, setRadReciprocal] = useState(true);
-  const [vorColumns, setVorColumns] = useState<VorColumn[]>([{ id: 0, stationIdentifier: null }]);
+  const [vorColumns, setVorColumns] = useState<VorColumn[]>([]);
   const [checkPointDraft, setCheckPointDraft] = useState(emptyCheckPointDraft);
   const [nodeNameDraft, setNodeNameDraft] = useState<NodeNameDraft>({ id: null, name: "" });
   const [sessionReady, setSessionReady] = useState(false);
@@ -343,7 +343,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     }
     if (projectChanged) {
       cancelPendingRecalculation();
-      setVorColumns([{ id: 0, stationIdentifier: null }]);
+      setVorColumns([]);
       setRadReciprocal(true);
       setCheckPointDraft(emptyCheckPointDraft());
       setNodeNameDraft({ id: null, name: "" });
@@ -2397,6 +2397,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
             onRoundingChange={(enabled) => void handleCalculate(enabled)}
+            airports={state.airports}
             vorColumns={vorColumns}
             setVorColumns={setVorColumns}
             outcome={state.outcome}

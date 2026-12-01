@@ -1982,6 +1982,9 @@ class AutoNavLogWebApplication:
                 {
                     "id": airport.id,
                     "icao": airport.icao,
+                    "vorIdentifier": (
+                        AIRPORT_VORS[airport.id].identifier if airport.id in AIRPORT_VORS else None
+                    ),
                     "name": airport.name,
                     "latitudeDeg": airport.latitude_deg,
                     "longitudeDeg": airport.longitude_deg,

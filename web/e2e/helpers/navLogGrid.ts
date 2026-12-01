@@ -8,6 +8,7 @@ export async function expectNavLogPaperGrid(page: Page) {
       const style = getComputedStyle(cell);
       const box = cell.getBoundingClientRect();
       return {
+        left: style.borderLeftWidth,
         right: style.borderRightWidth,
         rightStyle: style.borderRightStyle,
         bottom: style.borderBottomWidth,
@@ -30,13 +31,16 @@ export async function expectNavLogPaperGrid(page: Page) {
   });
   expect(grid.top).toBe("2px");
   expect(grid.left).toBe("2px");
-  const groupEnds = new Set(["TO", "TASkt", "MC", "MH", "ZONE / CUMETE min", "ETO", "ATE", "SECT / REMFUEL gal"]);
+  const groupEnds = new Set(["SEAft MSL", "TASkt", "MC", "MH", "ZONE / CUMETE min", "ETO", "ATE", "SECT / REMFUEL gal"]);
   // BR separates rendered header lines but is not a textContent character.
   const strong = grid.labels.map((label, index) => groupEnds.has(label ?? "") || index === grid.labels.length - 1);
   expect(strong.filter(Boolean)).toHaveLength(9);
+  const from = grid.labels.indexOf("FROM");
+  const rightWidth = (index: number) => index === from - 1 ? "0px" : strong[index] ? "2px" : "1px";
   for (const [index, header] of grid.headers.entries()) {
-    expect(header.right).toBe(strong[index] ? "2px" : "1px");
-    expect(header.rightStyle).toBe("solid");
+    expect(header.right).toBe(rightWidth(index));
+    expect(header.left).toBe(index === from && from > 0 ? "2px" : "0px");
+    if (index !== from - 1) expect(header.rightStyle).toBe("solid");
     expect(header.bottom).toBe("2px");
     expect(header.bottomStyle).toBe("solid");
   }
@@ -47,8 +51,9 @@ export async function expectNavLogPaperGrid(page: Page) {
   for (const [rowIndex, row] of grid.rows.entries()) {
     expect(row.cells).toHaveLength(grid.headers.length);
     for (const [index, cell] of row.cells.entries()) {
-      expect(cell.right).toBe(strong[index] ? "2px" : "1px");
-      expect(cell.rightStyle).toBe("solid");
+      expect(cell.right).toBe(rightWidth(index));
+      expect(cell.left).toBe(index === from && from > 0 ? "2px" : "0px");
+      if (index !== from - 1) expect(cell.rightStyle).toBe("solid");
       const last = rowIndex === grid.rows.length - 1;
       expect(cell.bottom).toBe(last ? "2px" : "1px");
       expect(cell.bottomStyle).toBe(last ? "solid" : "dotted");
