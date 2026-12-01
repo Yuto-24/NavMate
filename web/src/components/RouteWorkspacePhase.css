@@ -193,7 +193,3 @@
   .aip-layer-options input[type="checkbox"] { appearance: auto; }
   .aip-layer-options input[type="checkbox"]::before { content: none; }
 }
-
-@media (max-width: 700px) {
-  .route-workspace:not(.is-route-building) .map-toolbar { top: 54px; }
-}

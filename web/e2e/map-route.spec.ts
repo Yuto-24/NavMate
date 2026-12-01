@@ -46,6 +46,61 @@ async function pick(page: Page, latitude: number, longitude: number) {
   await page.mouse.click(frame.x + frame.width / 2 + target[0]! - center[0]!, frame.y + frame.height / 2 + target[1]! - center[1]!);
 }
 
+for (const width of [390, 1100, 1440]) {
+  test(`#545 fit the displayed route after navigating the map at ${width}px`, { tag: "@map-detail" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await start(page);
+    const fit = page.getByRole("button", { name: "経路全体を表示", exact: true });
+    const map = page.locator(".route-map");
+    await selectAirport(page, "RJFM");
+    await selectAirport(page, "RJFK");
+    await expect(fit).toHaveCount(0);
+    await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+    const background = page.getByRole("combobox", { name: "背景地図" });
+    await expect(fit).toBeVisible();
+    await expect(fit).toHaveText("");
+    await expect(page.locator(".map-route-edit")).toHaveText("経路を編集");
+    const button = (await fit.boundingBox())!;
+    const picker = (await background.boundingBox())!;
+    const editBox = (await edit.boundingBox())!;
+    expect([picker.y, editBox.y]).toEqual([button.y, button.y]);
+    expect([button.height, picker.height, editBox.height]).toEqual([44, 44, 44]);
+    expect(editBox.x + editBox.width).toBeLessThan(picker.x);
+    expect(picker.x + picker.width).toBeLessThan(button.x);
+
+    const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
+    if (width === 390) await legend.getByRole("button").click();
+    await zoomMapTo(page, 6);
+    const frame = (await map.boundingBox())!;
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width / 4, frame.y + frame.height / 4, { steps: 5 });
+    await page.mouse.up();
+    const activate = width === 390 ? () => fit.click() : () => fit.press("Enter");
+    await activate();
+    const line = (await page.locator(".planning-route-line").first().boundingBox())!;
+    const key = (await legend.boundingBox())!;
+    const zoom = (await map.locator(".leaflet-control-zoom").boundingBox())!;
+    const credit = (await map.locator(".leaflet-control-attribution").boundingBox())!;
+    const availableLeft = zoom.x + zoom.width + 8;
+    const availableTop = button.y + button.height + 12;
+    const availableRight = frame.x + frame.width - 28;
+    const availableBottom = Math.min(key.y, credit.y) - 12;
+    // Leaflet rounds projected coordinates to the nearest pixel.
+    expect(line.x).toBeGreaterThanOrEqual(availableLeft - 1);
+    expect(line.y).toBeGreaterThanOrEqual(availableTop - 1);
+    expect(line.x + line.width).toBeLessThanOrEqual(availableRight + 1);
+    expect(line.y + line.height).toBeLessThanOrEqual(availableBottom + 1);
+    expect(2 * line.width > availableRight - availableLeft ||
+      2 * line.height > availableBottom - availableTop).toBe(true);
+
+    await edit.click();
+    await expect(strip(page).locator("li")).toHaveCount(2);
+    await expect(fit).toHaveCount(0);
+  });
+}
+
 test("Leaflet zoom controls contain long-press styling without blocking map interaction", { tag: "@map-detail" }, async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await start(page);
