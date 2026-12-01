@@ -3,7 +3,8 @@ import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
 import { test } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -55,23 +56,6 @@ test.beforeEach(async ({ page }) => {
     };
   });
 });
-
-function readNavLogWithoutSea(page: Page) {
-  return page.locator(".nav-log-table").evaluate((table: HTMLTableElement) =>
-    Array.from(table.rows, (row) => ({
-      sequence: row.dataset.rowSequence,
-      cells: Array.from(row.cells)
-        .filter((cell) => !cell.classList.contains("nav-log-sea-cell"))
-        .map((cell) => ({
-          text: cell.innerText,
-          controls: Array.from(
-            cell.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select"),
-            (control) => control instanceof HTMLInputElement ? control.value || control.placeholder : control.value,
-          ),
-        })),
-    })),
-  );
-}
 
 for (const width of [390, 1100, 1440]) {
   test(`static FTD Golden, no API fallback, ${width}px`, async ({ page }) => {
@@ -545,10 +529,10 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     if (width === 1100) {
-      const displayed = await page.locator(".nav-log-table").innerText();
+      const displayed = await readNavLogWithoutSea(page);
       const calculations = await page.evaluate(() => (window as any).localCalculationCount);
       await page.getByLabel("背景地図").selectOption("imagery");
-      expect(await page.locator(".nav-log-table").innerText()).toBe(displayed);
+      expect(await readNavLogWithoutSea(page)).toEqual(displayed);
       expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
       await page.getByLabel("背景地図").selectOption("map");
     }
