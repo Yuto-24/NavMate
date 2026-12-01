@@ -574,6 +574,17 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
 .map-background-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
 .map-background-picker select { width: auto; }
 .map-frame.is-imagery .leaflet-overlay-pane path { filter: drop-shadow(0 0 1px white) drop-shadow(0 0 1px white); }
+
+/* A light core and dark halo stay distinct over both forest and bright roofs. */
+.map-frame.is-imagery .leaflet-overlay-pane :is(.planning-route-line, .checkpoint-distance-ruler) {
+  filter: drop-shadow(0 0 1px #101c28) drop-shadow(0 0 1px #101c28);
+}
+.map-frame.is-imagery .planning-route-line { stroke: #e9f6ff; }
+.map-frame.is-imagery .checkpoint-distance-ruler {
+  stroke: #ffe295;
+  stroke-width: 2.5px;
+  stroke-opacity: 1;
+}
 .workspace-heading p, .nav-log-heading p { margin: 4px 0 0; color: var(--slate-500); font-size: 11px; }
 
 .map-frame {
