@@ -97,6 +97,44 @@ def test_local_ftd_golden_and_failed_calculation_preserves_last_good(local, monk
     assert local.session.outcome is previous
 
 
+def test_cp_rulers_keep_calculation_snapshot_after_cp_and_route_edits(local):
+    from geographiclib.geodesic import Geodesic
+
+    state = calculate(local)
+    nodes = {n["id"]: n for n in state["project"]["route_nodes"]}
+    points = []
+    for index, leg in enumerate(state["project"]["sections"][:2]):
+        start, end = nodes[leg["from_node_id"]], nodes[leg["to_node_id"]]
+        line = Geodesic.WGS84.InverseLine(
+            start["latitude_deg"], start["longitude_deg"],
+            end["latitude_deg"], end["longitude_deg"],
+        )
+        mid = line.Position(line.s13 * 0.5)
+        points.append({"name": f"saved CP {index}", "linked_section_id": leg["id"],
+                       "latitude_deg": mid["lat2"] + index * 0.01,
+                       "longitude_deg": mid["lon2"]})
+    local.dispatch("replaceCheckPoints", {"check_points": points})
+    calculated = json.loads(local.dispatch("calculate"))
+    profile = calculated["verticalProfile"]
+    markers = [m for m in profile["markers"] if m["kind"] == "CHECK_POINT"]
+    assert len(markers) == 2
+    assert all(m["ground_course_deg"] is not None for m in markers)
+    projections = calculated["outcome"]["check_point_projections"]
+    for marker, projection in zip(markers, projections, strict=True):
+        assert marker["point"]["latitude_deg"] == pytest.approx(projection["abeam_latitude_deg"])
+        assert marker["point"]["longitude_deg"] == pytest.approx(projection["abeam_longitude_deg"])
+    edited = json.loads(local.dispatch("replaceCheckPoints", {"check_points": []}))
+    assert edited["verticalProfileStale"] is True
+    assert edited["verticalProfile"] == profile
+    restored = json.loads(local.dispatch("bootstrap", edited["workingRecovery"]))
+    assert restored["verticalProfile"] == profile
+    assert restored["verticalProfileStale"] is True
+    local.session.project.route_nodes[0].longitude_deg += 0.5
+    route_edited = json.loads(local.dispatch("state"))
+    assert route_edited["verticalProfile"] == profile
+    assert route_edited["verticalProfileStale"] is True
+
+
 @pytest.mark.parametrize(
     "path,payload",
     [

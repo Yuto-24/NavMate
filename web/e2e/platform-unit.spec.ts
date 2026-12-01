@@ -9,6 +9,7 @@ import { IndexedDbProjectRepository } from "../src/localProjectRepository";
 import { exportVerticalProfileKml, kmlCopy } from "../src/verticalProfileKml";
 import type { VerticalProfile } from "../src/types";
 import { projectExportFilename } from "../src/projectExportFilename";
+import geographiclib from "geographiclib-geodesic";
 
 test("Project export names preserve Japanese names and use export time in JST across midnight", () => {
   const at = new Date("2026-11-23T15:04:59Z");
@@ -114,6 +115,42 @@ test("missing Browser file save / URL support is explicit, and script URLs are r
   await expect(browserPlatform.files.save({ name: "result.json", mediaType: "application/json", content: new Uint8Array() })).rejects.toMatchObject({ code: "UNSUPPORTED" });
   expect(() => browserPlatform.openExternalUrl("https://example.com")).toThrow(/外部リンク/);
   expect(() => browserPlatform.openExternalUrl("javascript:alert(1)")).toThrow(/リンク/);
+});
+
+test("KML ground rulers retain saved centers and WGS84 local perpendicular distances", () => {
+  const geodesic = geographiclib.Geodesic.WGS84;
+  const line = geodesic.InverseLine(34, 127, 36, 145);
+  const position = line.Position(line.s13 * 0.37);
+  const point = { latitude_deg: position.lat2!, longitude_deg: position.lon2!, altitude_ft_msl: 5000,
+    elapsed_seconds: 300, distance_nm: 37 };
+  const profile: VerticalProfile = { project_name: "saved", departure_time: "2026-09-11T09:00:00+09:00",
+    segments: [], markers: [{ name: "CP<&", kind: "CHECK_POINT", point,
+      reference_latitude_deg: 35.1, reference_longitude_deg: 133.55, ground_course_deg: position.azi2! }] };
+  const original = JSON.stringify(profile);
+  const text = new TextDecoder().decode(exportVerticalProfileKml(profile, true).content);
+  expect(text).toContain("133.55,35.1,0");
+  expect(text).toContain("CP&lt;&amp; 正横点（0 NM）");
+  expect(text).toContain("CP&lt;&amp; 左 3 NM");
+  expect(text).toContain("CP&lt;&amp; 右 3 NM");
+  const lines = [...text.matchAll(/<LineString>(.*?)<\/LineString>/g)].map(match => match[1]!);
+  expect(lines).toHaveLength(7);
+  expect(lines.every(line => line.includes("<tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode>"))).toBe(true);
+  const axis = lines[0]!.match(/<coordinates>(.*?)<\/coordinates>/)![1]!.split(" ")
+    .map(value => value.split(",").map(Number));
+  expect(axis).toHaveLength(7);
+  for (const [index, coordinate] of axis.entries()) {
+    const [lon, lat, altitude] = coordinate as [number, number, number];
+    expect(altitude).toBe(0);
+    if (index === 3) {
+      expect([lat, lon]).toEqual([point.latitude_deg, point.longitude_deg]);
+    } else {
+      const inverse = geodesic.Inverse(point.latitude_deg, point.longitude_deg, lat, lon);
+      expect(inverse.s12! / 1852).toBeCloseTo(Math.abs(index - 3), 8);
+      const relative = ((inverse.azi1! - position.azi2!) % 360 + 360) % 360;
+      expect(relative).toBeCloseTo(index < 3 ? 270 : 90, 8);
+    }
+  }
+  expect(JSON.stringify(profile)).toBe(original);
 });
 
 test("features have no Browser storage/clipboard or file API branches; core stays independent", () => {

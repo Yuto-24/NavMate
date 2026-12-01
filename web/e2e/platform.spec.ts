@@ -1,4 +1,4 @@
-import { openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -536,4 +536,43 @@ test("#312 #502 layer preferences preserve Project and Last Calculation", async 
   await expect(page.getByRole("button", { name: /^NAV LOGを再計算$/ })).toBeVisible();
   expect((await snapshot(page)).working.project).toEqual(before.project);
   expect((await snapshot(page)).working.outcome).toEqual(before.outcome);
+});
+
+test("#520 Google Earth download keeps saved CP rulers after editing and reload", async ({ page }) => {
+  await openCalculatedProject(page, calculatedRecord("visual-cp"));
+  const saved = (await snapshot(page)).working.last_calculation;
+  const cpCount = saved.outcome.check_point_projections.length;
+  expect(cpCount).toBeGreaterThan(0);
+  const download = async (name: string) => {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Google Earth", exact: true }).click();
+    const file = await pending;
+    await file.saveAs(test.info().outputPath(name));
+    return readFileSync((await file.path())!, "utf8");
+  };
+  const inspect = (text: string) => page.evaluate(text => {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    const folders = Array.from(doc.querySelectorAll("Document > Folder"));
+    return {
+      errors: doc.querySelectorAll("parsererror").length,
+      folders: folders.map(f => new XMLSerializer().serializeToString(f)),
+      rulerCount: folders[3]?.querySelectorAll(":scope > Folder").length ?? 0,
+      groundLines: folders[3]?.querySelectorAll("LineString").length ?? 0,
+      groundModes: Array.from(folders[3]?.querySelectorAll("altitudeMode") ?? []).map(m => m.textContent),
+    };
+  }, text);
+  const before = await inspect(await download("calculated.kml"));
+  expect(before.errors).toBe(0);
+  expect(before.rulerCount).toBe(cpCount);
+  expect(before.groundLines).toBe(cpCount * 7);
+  expect(before.groundModes.every(mode => mode === "clampToGround")).toBe(true);
+  await page.getByLabel("TGL", { exact: true }).fill("2");
+  await page.getByLabel("TGL", { exact: true }).blur();
+  await expect(page.locator("#kml-export-notice")).toContainText("再計算前の結果を出力します。");
+  const stale = await download("stale.kml");
+  expect(stale).toContain("再計算前の結果を出力します。");
+  expect(await inspect(stale)).toEqual(before);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Google Earth", exact: true })).toBeEnabled();
+  expect(await inspect(await download("reloaded.kml"))).toEqual(before);
 });

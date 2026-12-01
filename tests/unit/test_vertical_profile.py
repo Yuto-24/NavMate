@@ -3,6 +3,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from geographiclib.geodesic import Geodesic
 
 from autonavlog.application.vertical_profile import (
     DescentProfile,
@@ -159,7 +160,7 @@ def test_enroute_transition_starts_after_turn_and_levels_off_across_cp_splits(
     project, start, target, rate,
 ):
     project.descent_rate_fpm = 1000  # Enroute drawing still uses 500 fpm down.
-    section_id = uuid4()
+    section_id = project.sections[0].id
     zones = [_zone(0, "CRUISE", 0, 10, 100, 100, altitude=start),
              _zone(1, "CRUISE", 10, 15, 50, 150, section_id=section_id, altitude=target),
              _zone(2, "CRUISE", 15, 20, 250, 400, section_id=section_id, altitude=target)]
@@ -195,8 +196,51 @@ def test_enroute_transition_starts_after_turn_and_levels_off_across_cp_splits(
     assert marker.point.altitude_ft_msl == pytest.approx(at_cp)
     assert marker.point.latitude_deg == 32
     assert marker.reference_latitude_deg == 32.1
+    start, end = (next(n for n in project.route_nodes if n.id == node_id)
+                  for node_id in (project.sections[0].from_node_id, project.sections[0].to_node_id))
+    line = Geodesic.WGS84.InverseLine(
+        start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg,
+    )
+    assert marker.ground_course_deg == pytest.approx(line.Position(line.s13 * 0.5)["azi2"])
+    start.manual_distance_nm = 400
+    assert project_vertical_profile(project, outcome).markers == profile.markers
     zones[-1].from_latitude_deg = None
     with pytest.raises(ValueError, match="Incomplete"):
+        project_vertical_profile(project, outcome)
+
+
+def test_cp_ground_course_uses_saved_physical_leg_fraction_not_initial_course(project):
+    leg = project.sections[0]
+    start, end = (next(n for n in project.route_nodes if n.id == node_id)
+                  for node_id in (leg.from_node_id, leg.to_node_id))
+    start.latitude_deg, start.longitude_deg = 34, 127
+    end.latitude_deg, end.longitude_deg = 36, 145
+    line = Geodesic.WGS84.InverseLine(34, 127, 36, 145)
+    abeam = line.Position(line.s13 * 0.37)
+    reference = VisualReference(name="off-route", latitude_deg=35.1, longitude_deg=133.55,
+                                role="CHECK_POINT", linked_section_id=leg.id)
+    project.visual_references.append(reference)
+    projection = CheckPointProjection(
+        checkpoint_id=reference.id, section_id=leg.id,
+        abeam_latitude_deg=abeam["lat2"], abeam_longitude_deg=abeam["lon2"],
+        along_track_fraction=0.37, along_section_distance_nm=37,
+        cumulative_distance_nm=37, cross_track_distance_nm=3,
+    )
+    zones = [_zone(0, "CRUISE", 0, 37, 100, 100, section_id=leg.id),
+             _zone(1, "CRUISE", 37, 100, 200, 300, section_id=leg.id)]
+    zones[0].to_latitude_deg = zones[1].from_latitude_deg = abeam["lat2"]
+    zones[0].to_longitude_deg = zones[1].from_longitude_deg = abeam["lon2"]
+    outcome = CalculationOutcome.model_construct(
+        project_id=project.id, sections=zones, converged=True, check_point_projections=[projection],
+    )
+    marker = next(m for m in project_vertical_profile(project, outcome).markers
+                  if m.kind == "CHECK_POINT")
+    assert marker.ground_course_deg == pytest.approx(abeam["azi2"])
+    assert abs(marker.ground_course_deg - line.azi1) > 3
+    assert marker.point.latitude_deg == projection.abeam_latitude_deg
+    assert marker.point.longitude_deg == projection.abeam_longitude_deg
+    project.sections.remove(leg)
+    with pytest.raises(ValueError, match="Check Point Leg"):
         project_vertical_profile(project, outcome)
 
 

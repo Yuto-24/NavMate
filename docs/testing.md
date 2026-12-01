@@ -257,6 +257,8 @@ RJFM帰路は距離÷GSではなく保存運用時間を使うため、一般EOC
 
 [Google Earth受入資料](evidence/issue-173/README.md)に生成条件、元データ、期待値と未確認事項を記録します。
 構造・数値の自動検証はGoogle Earthの実表示受入を代替しません。
+CP正横±3 NMの保存snapshot・実KML比較と試用手順は
+[Issue #520の受入資料](evidence/issue-520/README.md)を参照してください。
 
 ## 同じ条件で比較する
 

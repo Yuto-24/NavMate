@@ -1,0 +1,37 @@
+{
+  "manual-dist": {
+    "cp_count": 4,
+    "ruler_count": 4,
+    "max_distance_error_m": 1.4724719221703708e-09,
+    "existing_folders": "unchanged",
+    "sha256": "6c17956dda262368f80e26091d1d79dd2ad01bf18d7b5249f7a342ff33a80624"
+  },
+  "multi-cp": {
+    "cp_count": 4,
+    "ruler_count": 4,
+    "max_distance_error_m": 1.4724719221703708e-09,
+    "existing_folders": "unchanged",
+    "sha256": "33ec17ffd7221422d3e1913d36f47b70e26891d428b1fe18fc142120d2dc7a85"
+  },
+  "rjfm-return-1000": {
+    "cp_count": 0,
+    "ruler_count": 0,
+    "max_distance_error_m": 0.0,
+    "existing_folders": "unchanged",
+    "sha256": "fe46203b697519f864b793bed259d37ed0b86e96b9f703fe82f67aeaa6c127ea"
+  },
+  "rjfm-return-500": {
+    "cp_count": 0,
+    "ruler_count": 0,
+    "max_distance_error_m": 0.0,
+    "existing_folders": "unchanged",
+    "sha256": "0280b2ea09c9a963a929415f501c4acf3cf3029103c3f8e4098d2df3584db997"
+  },
+  "stale": {
+    "cp_count": 4,
+    "ruler_count": 4,
+    "max_distance_error_m": 1.4724719221703708e-09,
+    "existing_folders": "unchanged",
+    "sha256": "879a1795583ea060e843051368da1bb3c2eda031387c6d2174a73c04fbc8d841"
+  }
+}

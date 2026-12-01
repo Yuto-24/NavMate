@@ -654,5 +654,6 @@ export interface VerticalProfile {
   departure_time: string;
   segments: { section_id: string; sequence: number; phase: string; points: ProfilePoint[] }[];
   markers: { name: string; kind: string; point: ProfilePoint;
-    reference_latitude_deg: number | null; reference_longitude_deg: number | null }[];
+    reference_latitude_deg: number | null; reference_longitude_deg: number | null;
+    ground_course_deg?: number | null }[];
 }
