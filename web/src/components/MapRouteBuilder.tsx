@@ -2,6 +2,7 @@ import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { type ReactNode, useMemo, useState } from "react";
 import { clusterCandidates, referencePoints, type ReferencePointSnapshot } from "../referencePoints";
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
+import { FitRouteControl } from "./FitRouteControl";
 import { divIcon } from "leaflet";
 import type { AirportOption } from "../types";
 import { canConfirmMapDraft, type MapRoutePoint } from "../mapRouteDraft";
@@ -83,8 +84,10 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
       <Tooltip>{routePoint ? "小丸" : airport ? `${airport.icao} ${airport.name}` : `${reference!.name} ${reference!.name_ja}`}</Tooltip>
     </Marker>;
   };
+  const coordinates = points.map<[number, number]>(point => [point.latitude_deg, point.longitude_deg]);
   return <>
-    {points.length > 1 && <Polyline positions={points.map<[number, number]>(point => [point.latitude_deg, point.longitude_deg])}
+    <FitRouteControl coordinates={coordinates} />
+    {points.length > 1 && <Polyline positions={coordinates}
       pathOptions={{ color: "#173b5e", weight: 4 }} interactive={false} />}
     {points.filter(point => !point.airport_id && !point.reference_snapshot).map(point => <CircleMarker key={point.id}
       center={[point.latitude_deg, point.longitude_deg]} radius={6} interactive={false}

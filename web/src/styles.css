@@ -653,10 +653,12 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
   user-select: none;
 }
 
+.map-fit-route { min-height: 44px; }
+
 .rjfm-map-legend {
   position: absolute;
   right: 10px;
-  bottom: calc(var(--map-attribution-height, 14px) + 8px);
+  bottom: calc(var(--map-controls-height, 14px) + 8px);
   z-index: 500;
   min-width: 190px;
   max-width: 310px;

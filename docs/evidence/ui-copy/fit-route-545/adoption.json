@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "fit-route",
+      "text": "経路全体を表示",
+      "reason": "表示する対象と操作が読み取れるため、Issue指定の候補1を採用。",
+      "response_quote": "### `id: fit-route`\n- **配置・文脈**: 起動時・作成・再編集・確定後の地図右下ボタン（経路を囲む倍率に戻す／1地点ならその位置を表示／空なら無効）\n\n#### 候補1：`経路全体を表示`（現行・Issue指定優先案 / 7文字）\n- **理由**: Issueで指定された文言そのものであり、地図をドラッグ・ズームした後に「押すとどうなるか」が利用者にとって最も明確で迷いが生じません。確定後や再編集時など、経路が引かれている場面での納得感が高い表現です。\n- **懸念**: 地図右下に重なるボタンとしては7文字はやや横幅を取り、スマートフォン等の狭い画面で地図上の道路やピンを隠す面積が増えます。また、1地点のみ選択中の状態ではまだ「経路（ルート）」になっていないため、実際の挙動（その1地点を表示）と文言にわずかなズレが生じます。",
+      "source": {
+        "path": "web/src/components/FitRouteControl.tsx",
+        "start": "    <button type=\"button\" className=\"secondary-button map-fit-route\" disabled={!coordinates.length} onClick={fitRoute}>",
+        "end": "    </button>",
+        "expected": "    <button type=\"button\" className=\"secondary-button map-fit-route\" disabled={!coordinates.length} onClick={fitRoute}>\n      経路全体を表示\n    </button>"
+      }
+    }
+  ]
+}

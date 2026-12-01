@@ -2,6 +2,7 @@ import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil } from "lucide-react";
 import { MapDraftLayers, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
+import { FitRouteControl } from "./FitRouteControl";
 import { MapViewport } from "./MapViewport";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
@@ -47,21 +48,21 @@ import { RouteConfirmation } from "./RouteConfirmation";
 import "./RouteWorkspacePhase.css";
 import { localMode } from "../executionMode";
 
-function MapAttributionLayout() {
+function MapControlLayout() {
   const map = useMap();
   useEffect(() => {
-    const attribution = map.attributionControl?.getContainer();
+    const corner = map.attributionControl?.getContainer()?.parentElement;
     const frame = map.getContainer().closest<HTMLElement>(".map-frame");
-    if (!attribution || !frame) return;
+    if (!corner || !frame) return;
     const updateHeight = () => frame.style.setProperty(
-      "--map-attribution-height", `${attribution.getBoundingClientRect().height}px`,
+      "--map-controls-height", `${corner.getBoundingClientRect().height}px`,
     );
     const observer = new ResizeObserver(updateHeight);
-    observer.observe(attribution);
+    observer.observe(corner);
     updateHeight();
     return () => {
       observer.disconnect();
-      frame.style.removeProperty("--map-attribution-height");
+      frame.style.removeProperty("--map-controls-height");
     };
   }, [map]);
   return null;
@@ -706,7 +707,7 @@ export function RouteWorkspace({
           aria-label="飛行経路地図"
         >
           <MapBackground imagery={localMode && mapBackground === "imagery"} />
-          <MapAttributionLayout />
+          <MapControlLayout />
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && rjfmMapReference && pcaPositions.length > 0 && (
             <Polygon
@@ -932,7 +933,8 @@ export function RouteWorkspace({
               </Tooltip>
             </CircleMarker>
           )}
-          {mapBuilder && <MapDraftLayers {...mapBuilder} />}
+          {mapBuilder ? <MapDraftLayers {...mapBuilder} /> :
+            <FitRouteControl coordinates={showPlanningRoute ? planningPaths.flat() : coordinates} />}
           <MapViewport storage={viewportStorage} scope={viewportScope} projectId={project?.id ?? null} coordinates={fitCoordinates} preserveViewport={preserveRouteViewport} importFitCoordinates={mapBuilder?.importFitCoordinates} />
           <CheckPointMapPicker active={!busy && !mapBuilder && (pickingCheckPoint || pickedCoordinate !== null || Boolean(checkPointDraft.id))} onPick={handleMapPick} />
           {!mapBuilder && !project && <FitBounds

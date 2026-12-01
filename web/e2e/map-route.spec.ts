@@ -46,6 +46,71 @@ async function pick(page: Page, latitude: number, longitude: number) {
   await page.mouse.click(frame.x + frame.width / 2 + target[0]! - center[0]!, frame.y + frame.height / 2 + target[1]! - center[1]!);
 }
 
+for (const width of [390, 1100, 1440]) {
+  test(`#545 fit the displayed route after navigating the map at ${width}px`, { tag: "@map-detail" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await start(page);
+    const fit = page.getByRole("button", { name: "経路全体を表示", exact: true });
+    await expect(fit).toBeDisabled();
+    await selectAirport(page, "RJFM");
+    await fit.click();
+    await expect.poll(() => mapZoom(page)).toBe(10);
+    const map = page.locator(".route-map");
+    const frame = (await map.boundingBox())!;
+    const departure = (await page.locator(".airport-draft-marker.is-selected").boundingBox())!;
+    expect(Math.abs(departure.x + departure.width / 2 - frame.x - frame.width / 2)).toBeLessThan(2);
+    expect(Math.abs(departure.y + departure.height / 2 - frame.y - frame.height / 2)).toBeLessThan(2);
+
+    await selectAirport(page, "RJFK");
+    const navigateAway = async () => {
+      await zoomMapTo(page, 6);
+      const box = (await map.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 4, box.y + box.height / 4, { steps: 5 });
+      await page.mouse.up();
+    };
+    await navigateAway();
+    await fit.focus();
+    await fit.press("Enter");
+    await expect(strip(page).locator("li")).toHaveCount(2);
+    const markers = await page.locator(".airport-draft-marker.is-selected").all();
+    expect(markers).toHaveLength(2);
+    const centers = [];
+    for (const marker of markers) {
+      const box = (await marker.boundingBox())!;
+      const x = box.x + box.width / 2 - frame.x;
+      const y = box.y + box.height / 2 - frame.y;
+      expect(x).toBeGreaterThanOrEqual(27);
+      expect(x).toBeLessThanOrEqual(frame.width - 27);
+      expect(y).toBeGreaterThanOrEqual(27);
+      expect(y).toBeLessThanOrEqual(frame.height - 27);
+      centers.push({ x, y });
+    }
+    // At the next integer zoom the route spans twice as many pixels.
+    expect(2 * Math.abs(centers[0]!.x - centers[1]!.x) > frame.width - 56 ||
+      2 * Math.abs(centers[0]!.y - centers[1]!.y) > frame.height - 56).toBe(true);
+    const draftZoom = await mapZoom(page);
+    await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
+    await expect(legend).toBeVisible();
+    await navigateAway();
+    await fit.click();
+    const line = (await page.locator(".planning-route-line").first().boundingBox())!;
+    const planning = (await map.boundingBox())!;
+    expect(line.x).toBeGreaterThanOrEqual(planning.x + 25);
+    expect(line.y).toBeGreaterThanOrEqual(planning.y + 25);
+    expect(line.x + line.width).toBeLessThanOrEqual(planning.x + planning.width - 25);
+    expect(line.y + line.height).toBeLessThanOrEqual(planning.y + planning.height - 25);
+    expect(await mapZoom(page)).toBeGreaterThanOrEqual(draftZoom - 1);
+    const button = (await fit.boundingBox())!;
+    const credit = (await map.locator(".leaflet-control-attribution").boundingBox())!;
+    const key = (await legend.boundingBox())!;
+    expect(key.y + key.height).toBeLessThanOrEqual(button.y);
+    expect(button.y + button.height).toBeLessThanOrEqual(credit.y);
+  });
+}
+
 test("Leaflet zoom controls contain long-press styling without blocking map interaction", { tag: "@map-detail" }, async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await start(page);
