@@ -84,6 +84,7 @@ interface RouteWorkspaceProps {
   project: Project | null;
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
+  showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   altitudeInputs: Record<string, string>;
@@ -222,6 +223,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
+  showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
   altitudeInputs,
@@ -874,7 +876,7 @@ export function RouteWorkspace({
               </CircleMarker>
             );
           })}
-          {outcome?.derived_points.map((point) => (
+          {showCalculatedRoutePoints && outcome?.derived_points.map((point) => (
             <CircleMarker
               key={`${point.type}-${point.along_route_distance_nm}`}
               center={[point.latitude_deg, point.longitude_deg]}
