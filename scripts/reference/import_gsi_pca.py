@@ -18,7 +18,10 @@ def read_tile(tile):
         with urlopen(f"{SOURCE}/{x}/{y}.geojson", timeout=30) as response:
             features = json.load(response)["features"]
     except HTTPError as error:
-        if error.code == 404 and ElementTree.fromstring(error.read()).findtext("Code") == "NoSuchKey":
+        if (
+            error.code == 404
+            and ElementTree.fromstring(error.read()).findtext("Code") == "NoSuchKey"
+        ):
             return []
         raise
     return convert(features)
@@ -51,5 +54,5 @@ if __name__ == "__main__":
     if not any(record["name"] == "宮崎特別管制区" for record in records):
         raise ValueError("Missing Miyazaki PCA")
     OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text("[\n" + ",\n".join(json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-                                        for record in records) + "\n]\n", encoding="utf-8")
+    lines = (json.dumps(record, ensure_ascii=False, separators=(",", ":")) for record in records)
+    OUTPUT.write_text("[\n" + ",\n".join(lines) + "\n]\n", encoding="utf-8")
