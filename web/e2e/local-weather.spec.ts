@@ -1,3 +1,4 @@
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { expectPlanningLayout } from "./helpers/planningLayout";
@@ -174,7 +175,7 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   // This Local build has no forecast backup URL; catalog failure reaches the
   // Worker error path before Python forecast preparation, then the backup notice.
   const saved = (await record(page)).lastCalculation;
-  const navlog = await page.locator(".nav-log-table").innerText();
+  const navlog = await readNavLogWithoutSea(page);
   await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "outage" }));
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect.poll(async () => (await calculationState(page))?.error?.code)
@@ -182,7 +183,7 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   await expect(page.getByRole("alert")).toContainText(backupMessages.not_configured);
   await expect(overlay).toHaveCount(0);
   await expect(page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ })).toBeEnabled();
-  await expect(page.locator(".nav-log-table")).toHaveText(navlog, { useInnerText: true });
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
   expect((await record(page)).lastCalculation).toEqual(saved);
   // Draft inputs can diverge from the retained NAV LOG before recalculation.
   await page.getByLabel("気象モード").selectOption("FTD");

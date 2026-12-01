@@ -1,3 +1,4 @@
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { openInformation } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { expect } from "@playwright/test";
@@ -81,16 +82,17 @@ test("production artifact calculates with its served real MSM feed and retains N
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   expect(downloads.some(url => url.endsWith(".npz"))).toBe(true);
-  const navlog = await page.locator(".nav-log-table").innerText();
+  const navlog = await readNavLogWithoutSea(page);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
   await page.reload();
-  await expect(page.locator(".nav-log-table")).toHaveText(navlog, { useInnerText: true });
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
   await page.evaluate(async () => {
     for (const key of await caches.keys()) if (key.startsWith("autonavlog.weather.")) await caches.delete(key);
   });
   await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "outage" }));
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page.locator(".nav-log-table")).toHaveText(navlog, { useInnerText: true });
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
 });

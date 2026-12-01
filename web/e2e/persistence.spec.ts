@@ -424,6 +424,57 @@ local_application.app._calculate_outcome = _fail_recalculation
 }
 
 
+async function observeProjectEdits(
+  page: Page,
+  operation: "updateProject" | "updateAndRecalculate",
+  holdFirst = false,
+) {
+  await page.evaluate(({ operation, holdFirst }) => {
+    // Hold only the edit debounce, leaving navigation timing and reload recovery native.
+    const delay = operation === "updateProject" ? 300 : 700;
+    const browser: Window = window;
+    const schedule = browser.setTimeout;
+    const cancel = browser.clearTimeout;
+    const pending = new Map<number, () => void>();
+    let timerId = 0;
+    browser.setTimeout = (handler, timeout, ...args) => {
+      if (timeout !== delay || typeof handler !== "function") return schedule(handler, timeout, ...args);
+      pending.set(--timerId, () => handler(...args));
+      return timerId;
+    };
+    browser.clearTimeout = (id) => {
+      if (id === undefined || !pending.delete(id)) cancel(id);
+    };
+    const original = Worker.prototype.postMessage;
+    const observer = {
+      count: 0,
+      release: undefined as (() => void) | undefined,
+      pending,
+      runTimers() {
+        for (const [id, callback] of [...pending]) {
+          if (pending.delete(id)) callback();
+        }
+      },
+      restore() {
+        browser.setTimeout = schedule;
+        browser.clearTimeout = cancel;
+        Worker.prototype.postMessage = original;
+      },
+    };
+    (window as any).projectEdits = observer;
+    Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
+      if (message.type === "APPLY" && message.argumentList?.[0]?.value === operation) {
+        observer.count++;
+        if (holdFirst && observer.count === 1) {
+          observer.release = () => (original as any).call(this, message, ...rest);
+          return;
+        }
+      }
+      (original as any).call(this, message, ...rest);
+    };
+  }, { operation, holdFirst });
+}
+
 test("#358 checkpoint load confirms only discarded edits and survives reload, pending input and explicit save", async ({ page }) => {
   await start(page); await confirm(page, "FTD");
   await save(page, "Checkpoint route");
@@ -465,14 +516,19 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
   await open.click();
   await expect(open).toBeEnabled();
   expect(dialogs).toHaveLength(count);
-  // Click in the same task as the input event, before the 300 ms autosave.
+  await observeProjectEdits(page, "updateProject");
+  // Keep the autosave debounce pending while the user discards the input.
   await fuel.fill("");
+  expect(await page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
   await openProjectMenu(page);
   await open.click();
   await expect(fuel).toHaveValue("90");
   expect(dialogs).toHaveLength(count + 1);
-  await page.waitForTimeout(800);
+  await expect(open).toBeEnabled();
+  await page.evaluate(() => (window as any).projectEdits.runTimers());
+  expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(0);
   expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(90);
+  await page.evaluate(() => (window as any).projectEdits.restore());
   await fuel.fill("82");
   await save(page, "New checkpoint");
   await fuel.fill("71");
@@ -491,35 +547,30 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
     else { await start(page); await confirm(page, "FTD"); }
     await save(page, "Pending work");
     const saved = (await records(page))[0];
-    await page.evaluate(operation => {
-      const original = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
-        if (message.type === "APPLY" && message.argumentList?.[0]?.value === operation) {
-          Worker.prototype.postMessage = original;
-          (window as any).releaseEdit = () => (original as any).call(this, message, ...rest);
-          return;
-        }
-        return (original as any).call(this, message, ...rest);
-      };
-    }, operation);
+    await observeProjectEdits(page, operation, true);
     const field = operation === "updateProject"
       ? page.getByLabel("FUEL gal", { exact: true })
       : page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
     const originalValue = await field.inputValue();
     await field.fill(operation === "updateProject" ? "76" : "120");
-    await page.waitForFunction(() => Boolean((window as any).releaseEdit));
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    await expect.poll(() => page.evaluate(() => Boolean((window as any).projectEdits.release))).toBe(true);
     // A second input is still queued while the first worker request is held.
     await field.fill(operation === "updateProject" ? "72" : "125");
+    expect(await page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     page.once("dialog", dialog => dialog.accept());
     const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
     await openProjectMenu(page);
     await open.click();
     await expect(open).toBeDisabled();
-    await page.evaluate(() => (window as any).releaseEdit());
+    await page.evaluate(() => (window as any).projectEdits.release());
     await expect(open).toBeEnabled();
     await expect(field).toHaveValue(originalValue);
-    await page.waitForTimeout(900);
+    // Release any surviving edit timer and verify it did not call the Worker.
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
     expect((await records(page))[0].draft).toEqual(saved.checkpoint);
+    await page.evaluate(() => (window as any).projectEdits.restore());
     await page.reload();
     await expect(field).toHaveValue(originalValue);
     expect((await records(page))[0].draft).toEqual(saved.checkpoint);
