@@ -9,7 +9,6 @@ import type { Dispatch, SetStateAction, ReactNode } from "react";
 import type { CheckPointDraft, NodeNameDraft } from "../applicationSession";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Circle,
   CircleMarker,
   MapContainer,
   Polygon,
@@ -529,19 +528,6 @@ export function RouteWorkspace({
     ]),
     [rjfmMapReference],
   );
-  const pcaFitCoordinates = useMemo<[number, number][]>(
-    () => rjfmMapReference === null
-      ? []
-      : [
-          ...pcaCoordinates,
-          [
-            rjfmMapReference.pca.exclusionCenter.latitudeDeg,
-            rjfmMapReference.pca.exclusionCenter.longitudeDeg,
-          ],
-        ],
-    [pcaCoordinates, rjfmMapReference],
-  );
-
   const coordinates = useMemo<[number, number][]>(
     () =>
       nodes.length
@@ -568,13 +554,13 @@ export function RouteWorkspace({
             point.longitude_deg,
           ]),
         ),
-        ...pcaFitCoordinates,
+        ...pcaCoordinates,
       ].map(([latitude, longitude]) => `${latitude},${longitude}`).join(";"),
     [
       checkPointPlanning.projections,
       checkPoints,
       coordinates,
-      pcaFitCoordinates,
+      pcaCoordinates,
       rjfmGuidance,
       visibleRjfmCandidates,
     ],
@@ -597,13 +583,13 @@ export function RouteWorkspace({
           point.longitude_deg,
         ]),
       ),
-      ...pcaFitCoordinates,
+      ...pcaCoordinates,
     ],
     [
       checkPointPlanning.projections,
       checkPoints,
       coordinates,
-      pcaFitCoordinates,
+      pcaCoordinates,
       rjfmGuidance,
       visibleRjfmCandidates,
     ],
@@ -695,47 +681,29 @@ export function RouteWorkspace({
           <MapAttributionLayout />
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && rjfmMapReference && pcaCoordinates.length >= 3 && (
-            <>
-              <Polygon
-                className="rjfm-pca-boundary"
-                positions={pcaCoordinates}
-                pathOptions={{
-                  color: pcaColor,
-                  fillColor: "#f2a43a",
-                  fillOpacity: 0.12,
-                  opacity: 0.95,
-                  weight: 3,
-                }}
-              >
-                <Tooltip sticky>
-                  <span>
-                    宮崎特別管制区（PCA）水平境界 / 原告示高度
-                    {" "}約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
-                    –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
-                    –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
-                    <br />
-                    運用判定 {rjfmMapReference.pca.operationalAltitudeLowerFtMsl.toLocaleString("ja-JP")}
-                    –{rjfmMapReference.pca.operationalAltitudeUpperFtMsl.toLocaleString("ja-JP")} ft MSL（利用者承認値）
-                  </span>
-                </Tooltip>
-              </Polygon>
-              <Circle
-                className="rjfm-pca-exclusion"
-                center={[
-                  rjfmMapReference.pca.exclusionCenter.latitudeDeg,
-                  rjfmMapReference.pca.exclusionCenter.longitudeDeg,
-                ]}
-                radius={rjfmMapReference.pca.exclusionRadiusKm * 1000}
-                pathOptions={{
-                  color: localMode ? pcaColor : "#087b78",
-                  dashArray: "7 6",
-                  fillColor: "#ffffff",
-                  fillOpacity: 0.68,
-                  opacity: 0.95,
-                  weight: 3,
-                }}
-              />
-            </>
+            <Polygon
+              className="rjfm-pca-boundary"
+              positions={pcaCoordinates}
+              pathOptions={{
+                color: pcaColor,
+                fillColor: "#f2a43a",
+                fillOpacity: 0.12,
+                opacity: 0.95,
+                weight: 3,
+              }}
+            >
+              <Tooltip sticky>
+                <span>
+                  宮崎特別管制区（PCA）水平境界 / 原告示高度
+                  {" "}約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
+                  –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
+                  –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
+                  <br />
+                  運用判定 {rjfmMapReference.pca.operationalAltitudeLowerFtMsl.toLocaleString("ja-JP")}
+                  –{rjfmMapReference.pca.operationalAltitudeUpperFtMsl.toLocaleString("ja-JP")} ft MSL（利用者承認値）
+                </span>
+              </Tooltip>
+            </Polygon>
           )}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon

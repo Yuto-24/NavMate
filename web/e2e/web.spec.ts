@@ -2347,11 +2347,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
   await page.locator(".rjfm-pca-boundary").dispatchEvent("mouseout");
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveAttribute(
-    "stroke-dasharray",
-    "7 6",
-  );
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
   const trainingPolygonStyles = await page.locator(".rjfm-training-airspace").evaluateAll(
@@ -2426,7 +2422,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.locator(".rjfm-center-route")).toHaveCount(0);
   await expect(page.locator(".rjfm-center-marker")).toHaveCount(0);
   await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
 
@@ -2451,7 +2447,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.locator(".rjfm-center-route")).toHaveCount(0);
   await expect(page.locator(".rjfm-center-marker")).toHaveCount(0);
   await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(page.locator(".rjfm-training-airspace")).toHaveCount(12);
   await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(19);
 
@@ -2516,7 +2512,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
     await expect(airspaceCredit).toHaveCount(0);
     await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true })).toBeVisible();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
-    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(1);
+    await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   }
 
   await reloadWithGsiFixtureMode(

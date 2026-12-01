@@ -37,7 +37,6 @@ for (const [geometry, selector] of [
       !path.classList.contains("leaflet-interactive") && getComputedStyle(path).pointerEvents === "none",
     ))).toBe(true);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveClass(/leaflet-interactive/);
-    await expect(page.locator(".rjfm-pca-exclusion")).toHaveClass(/leaflet-interactive/);
 
     const map = page.locator(".route-map");
     await map.scrollIntoViewIfNeeded();
@@ -123,11 +122,7 @@ test("PCA notice uses converted feet while operational limits, geometry and acqu
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
   await boundary.dispatchEvent("mouseout");
-  const exclusion = page.locator(".rjfm-pca-exclusion");
-  await expect(exclusion).toHaveCount(1);
-  await exclusion.dispatchEvent("mouseover");
-  await expect(page.getByRole("tooltip").filter({ hasText: "中心除外" })).toHaveCount(0);
-  await exclusion.dispatchEvent("mouseout");
+  await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   await expect(legend).not.toContainText("中心除外");
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
