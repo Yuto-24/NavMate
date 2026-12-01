@@ -1,9 +1,9 @@
 # Stable Releases to Serverless production
 
-安定版 GitHub Release（`vX.Y.Z`）が公開された際、Rules・indexes・Project schema・IndexedDB版が不変の通常更新に限り `static-app-release.yml` が `https://navmate.yuto24.com` へ自動公開する契約の正本です（`STATIC_APP_RELEASE_ENABLED == true` で有効化）。
+安定版 GitHub Release（`vX.Y.Z`）が公開された際、下記の通常公開条件を満たす更新に限り `static-app-release.yml` が `https://navmate.yuto24.com` へ自動公開する契約の正本です（`STATIC_APP_RELEASE_ENABLED == true` で有効化）。
 
 After explicit activation, a published stable `vX.Y.Z` GitHub Release is the app
-publication authorization for unchanged access/data contracts. Ordinary PR merges
+publication authorization for releases that pass the compatibility checks. Ordinary PR merges
 do not publish the app. `release/1.x`, `release/2.x` and `main` target the existing
 `https://navmate.yuto24.com` Pages project `navmate`, production branch `main`.
 The Pages branch is a delivery target, independent of the application source branch.
@@ -20,7 +20,7 @@ PRでの表示には公開権限がありません。VERSION更新後のRelease 
 
 | 経路 | 条件と次の処理 |
 | --- | --- |
-| `AUTOMATIC` | Rules・indexes・Project schema・IndexedDB版が不変。従来どおりGitHub Releaseを作成し、自動公開へ進みます。 |
+| `AUTOMATIC` | Rules・indexes・IndexedDB版が同じで、Project schema が不変、または変換不要の宣言と読み戻し検証が一致。従来どおりGitHub Releaseを作成し、自動公開へ進みます。 |
 | `MANUAL` | 同一Rules・indexesの下で、既知のAIP出典拡張とIndexedDB 2→3に一致。Release作成を保留し、[GitHub上の移行証跡と承認](schema_transition.md#github上の移行証跡と承認)へ進みます。 |
 | `BLOCKED` | 不明な差分、API取得失敗、本番との不一致、または自動証跡の未対応パターン。公開せず個別判断へ回します。 |
 
@@ -43,6 +43,12 @@ IndexedDB版を現行版と再比較します。版変更や、既存のDB open�
 `release-preflight` workflow・必要なtoolingと依存関係をレビュー済みの変更として反映してください。
 古いpublisherからの完了イベントでもmain側の本番gateは残りますが、Release作成前の判定には
 なりません。保守ブランチへの反映と非公開証跡の初回設定は、このPRの本番操作には含めません。
+
+## Project を変換せずに読み込める場合の通常公開
+
+候補の `data/schemas/project-compatibility.json` に `conversion: "none"` と、本番・候補それぞれの Project schema の Git blob ID（`before_blob`・`after_blob`）を記載します。公開前チェックは本番 SHA のアプリで作成した保存済み Project、編集中の下書き、Latest、直近の計算結果を候補 SHA のアプリで復元し、保存内容を照合します。
+
+通常公開には対象 SHA の push CI で同じ本番 SHA に対する検証が成功した記録が必要です。宣言の不一致や検証失敗、既知の移行との矛盾がある場合は公開を停止します。Rules・index・IndexedDB バージョンの変更には従来の移行手順を適用します。公開の承認条件は従来どおりです。
 
 ## Events and identity
 
@@ -123,7 +129,7 @@ Keep all production app/feed publication workflows in this concurrency group.
 
 Rules are compared as exact UTF-8 bytes (including whitespace/line endings), and
 indexes/schema by exact git blob identity. A Rules change hidden in an application
-Release, unknown/missing contracts, changed indexes/schema, live Rules drift or
+Release, unknown/missing contracts, changed indexes, unverified schema changes, live Rules drift or
 unknown provider state blocks **before any upload**. The automatic route has no
 Rules-transition input, compatibility override, Firebase write API or automatic
 approval. Changed Rules require individual authorization, current/candidate

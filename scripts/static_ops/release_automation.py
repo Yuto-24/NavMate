@@ -178,7 +178,9 @@ def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
     """A new plan per attempt; no cached build reuse or partial-upload recovery."""
     for mode in phases:
         journal = app.Journal(store / (mode + "-status.json"), mode, sha)
-        journal.value["authorization"] = "stable-release policy; unchanged Rules/indexes/schema"
+        journal.value["authorization"] = (
+            "stable-release policy; compatible Project and unchanged Rules/indexes"
+        )
         try:
             if mode == "prepare":
                 app.prepare(operator, sha, current, store, journal)

@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "conflict",
+      "text": "No-conversion declaration conflicts with detected migration",
+      "reason": "検出した移行と宣言の矛盾を明示。",
+      "response_quote": "## `conflict`\n\n- **現行案**: `No-conversion declaration conflicts with a migration`\n- **候補**\n  1. `No-conversion declaration conflicts with detected migration`\n  2. `Conflicting route inputs: no-conversion declaration and migration both present`\n  3. `Cannot use no-conversion declaration when a migration applies`",
+      "source": {
+        "path": "scripts/static_ops/release_preflight.py",
+        "start": "                    \"reason\": \"No-conversion declaration conflicts with detected migration\"}",
+        "end": "                    \"reason\": \"No-conversion declaration conflicts with detected migration\"}",
+        "expected": "                    \"reason\": \"No-conversion declaration conflicts with detected migration\"}"
+      }
+    },
+    {
+      "id": "readback",
+      "text": "Existing Project readback check failed or missing",
+      "reason": "不足または失敗した対象を検証とし、後続に取得した理由を表示。",
+      "response_quote": "## `readback`\n\n- **現行案**: `Project readback evidence failed or missing`\n- **候補**\n  1. `Existing Project readback check failed or missing`\n  2. `Old Project record readback verification failed or missing`\n  3. `Project readback test failed or not found`",
+      "source": {
+        "path": "scripts/static_ops/release_preflight.py",
+        "start": "                    \"reason\": f\"Existing Project readback check failed or missing: {error}\"}",
+        "end": "                    \"reason\": f\"Existing Project readback check failed or missing: {error}\"}",
+        "expected": "                    \"reason\": f\"Existing Project readback check failed or missing: {error}\"}"
+      }
+    },
+    {
+      "id": "verified",
+      "text": "Old Project readback verified for normal routing",
+      "reason": "本番承認と区別して、読み戻しが通常経路の条件を満たしたことを示す。",
+      "response_quote": "## `verified`\n\n- **現行案**: `Declared unchanged records verified from approved to candidate SHA`\n- **候補**\n  1. `No-conversion declaration and old-record readback verified for normal routing`\n  2. `Old Project readback verified (current to candidate SHA) for normal route`\n  3. `Existing Project records readback-verified from current to candidate SHA`",
+      "source": {
+        "path": "scripts/static_ops/release_preflight.py",
+        "start": "        return {**result, \"route\": \"AUTOMATIC\", \"kind\": \"no-conversion\", \"evidence\": evidence,",
+        "end": "                \"reason\": \"Old Project readback verified for normal routing\"}",
+        "expected": "        return {**result, \"route\": \"AUTOMATIC\", \"kind\": \"no-conversion\", \"evidence\": evidence,\n                \"reason\": \"Old Project readback verified for normal routing\"}"
+      }
+    },
+    {
+      "id": "declaration",
+      "text": "Matching no-conversion declaration or migration procedure required",
+      "reason": "対応する宣言または移行手順が必要なことを示す。",
+      "response_quote": "## `declaration`\n\n- **現行案**: `A matching no-conversion declaration or migration is required`\n- **候補**\n  1. `Schema changed: matching no-conversion declaration or migration procedure required`\n  2. `Matching no-conversion declaration or separate migration procedure required`\n  3. `Missing matching no-conversion declaration or known migration`",
+      "source": {
+        "path": "scripts/static_ops/release_preflight.py",
+        "start": "                \"reason\": \"Matching no-conversion declaration or migration procedure required\"}",
+        "end": "                \"reason\": \"Matching no-conversion declaration or migration procedure required\"}",
+        "expected": "                \"reason\": \"Matching no-conversion declaration or migration procedure required\"}"
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import io
 import json
 import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -499,3 +500,30 @@ def test_actual_version_probe_compares_every_restored_draft_field(monkeypatch, t
             probe.verify(path)
     else:
         probe.verify(path)
+
+
+def test_no_conversion_readback_accepts_defaults_and_rejects_required_migration(
+    monkeypatch, tmp_path, capsys,
+):
+    from pydantic import ValidationError
+
+    from scripts.static_ops import migration_probe as probe
+
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(probe, "ROOT", root)
+    monkeypatch.syspath_prepend(str(root / "tests/integration"))
+    probe.generate()
+    sample = json.loads(capsys.readouterr().out)
+    for name in ("saved", "latest"):
+        record = sample[name]
+        projects = (record["draft"], record["checkpoint"], record["lastCalculation"]["project"])
+        for project in projects:
+            if project is not None:
+                del project["selected_forecast_model"]
+    path = tmp_path / "records.json"
+    path.write_text(json.dumps(sample))
+    probe.verify(path, no_conversion=True)
+    sample["saved"]["schemaVersion"] = 1
+    path.write_text(json.dumps(sample))
+    with pytest.raises(ValidationError):
+        probe.verify(path, no_conversion=True)

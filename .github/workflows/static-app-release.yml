@@ -74,7 +74,7 @@ jobs:
       vars.STATIC_APP_RELEASE_ENABLED == 'true' &&
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:
@@ -93,7 +93,7 @@ jobs:
         env:
           STATIC_APPROVED_SHA: ${{ vars.STATIC_APPROVED_SHA }}
           CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: python scripts/static_ops/release_preflight.py --sha "$CANDIDATE_SHA"
+        run: python scripts/static_ops/release_preflight.py --probe --sha "$CANDIDATE_SHA"
 
   # Release events only. Wait for the exact tag's push CI before taking the
   # static-production lease, so routine CI completions cannot launch this workflow.

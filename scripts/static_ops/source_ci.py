@@ -80,7 +80,8 @@ def successful(value: dict) -> bool:
     return value.get("status") == "completed" and value.get("conclusion") == "success"
 
 
-def require_success(get, sha: str, *, main_only: bool = False) -> dict:
+def require_success(get, sha: str, *, main_only: bool = False,
+                    records_from: str | None = None) -> dict:
     """Use the latest push attempt, never a PR merge SHA or older successful retry."""
     try:
         if not re.fullmatch(r"[a-f0-9]{40}", sha):
@@ -113,6 +114,12 @@ def require_success(get, sha: str, *, main_only: bool = False) -> dict:
             selected = [job for job in jobs if job.get("name") == name]
             if len(selected) != 1 or not successful(selected[0]):
                 raise Unavailable("Required source CI suite missing or unsuccessful: " + name)
+        if records_from is not None:
+            sources = next(job for job in jobs if job["name"] == "release-sources")
+            steps = [step for step in sources["steps"]
+                     if step["name"] == f"Verify Project records from {records_from}"]
+            if len(steps) != 1 or not successful(steps[0]):
+                raise Unavailable("Exact approved-to-candidate Project readback was not successful")
         web = next(job for job in jobs if job["name"] == "web")
         completed = {step["name"] for step in web["steps"] if successful(step)}
         if not WEB_STEPS <= completed:

@@ -1,0 +1,39 @@
+利用者の視点からUI文言を提案してください。ツール実行・ファイル操作は禁止です。
+本人指定の意図と制約を守り、各idに候補と理由、懸念を示してください。
+最終文言は実装担当が判断します。
+{
+  "items": [
+    {
+      "id": "conflict",
+      "text": "No-conversion declaration conflicts with a migration",
+      "location": "GitHub Actions release route summary",
+      "purpose": "Explain the release decision to the operator",
+      "context": "The current and candidate Project schema differ. An unchanged DB version, a matching declaration and tested old records allow normal routing. Known migrations require their separate procedure.",
+      "constraints": "Short English. The decision never grants publication approval. Include the id in each response heading."
+    },
+    {
+      "id": "readback",
+      "text": "Project readback evidence failed or missing",
+      "location": "GitHub Actions release route summary",
+      "purpose": "Explain the release decision to the operator",
+      "context": "The current and candidate Project schema differ. An unchanged DB version, a matching declaration and tested old records allow normal routing. Known migrations require their separate procedure.",
+      "constraints": "Short English. The decision never grants publication approval. Include the id in each response heading."
+    },
+    {
+      "id": "verified",
+      "text": "Declared unchanged records verified from approved to candidate SHA",
+      "location": "GitHub Actions release route summary",
+      "purpose": "Explain the release decision to the operator",
+      "context": "The current and candidate Project schema differ. An unchanged DB version, a matching declaration and tested old records allow normal routing. Known migrations require their separate procedure.",
+      "constraints": "Short English. The decision never grants publication approval. Include the id in each response heading."
+    },
+    {
+      "id": "declaration",
+      "text": "A matching no-conversion declaration or migration is required",
+      "location": "GitHub Actions release route summary",
+      "purpose": "Explain the release decision to the operator",
+      "context": "The current and candidate Project schema differ. An unchanged DB version, a matching declaration and tested old records allow normal routing. Known migrations require their separate procedure.",
+      "constraints": "Short English. The decision never grants publication approval. Include the id in each response heading."
+    }
+  ]
+}

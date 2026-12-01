@@ -234,3 +234,20 @@ fi''',
                     "python scripts/validate_release.py",
                     "python scripts/validate_runtime_data.py data"):
         assert command in executed
+
+
+@pytest.mark.parametrize("damage", ["none", "baseline", "skipped", "missing"])
+def test_project_readback_requires_successful_step_for_approved_sha(evidence, damage):
+    current = "b" * 40
+    job = next(job for job in evidence["jobs"] if job["name"] == "release-sources")
+    if damage != "missing":
+        job["steps"].append({
+            **OK,
+            "name": "Verify Project records from " + (SHA if damage == "baseline" else current),
+            "conclusion": "skipped" if damage == "skipped" else "success",
+        })
+    if damage == "none":
+        assert ci.require_success(reader(evidence), SHA, records_from=current)["sha"] == SHA
+    else:
+        with pytest.raises(ci.Unavailable, match="Project readback"):
+            ci.require_success(reader(evidence), SHA, records_from=current)
