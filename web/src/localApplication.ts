@@ -18,6 +18,7 @@ const calculationPhaseMessages = {
 export class LocalApplication implements AutoNavLogApplication {
   readonly startup = new StartupProgressStore();
   readonly checkpointLoads = true;
+  workingCheckpoint: Project | null = null;
   sync?: import("./accountSync").AccountSyncControl;
   private active = true;
   private tafCache = new Map<string, TafAcquisition>();
@@ -157,6 +158,7 @@ export class LocalApplication implements AutoNavLogApplication {
       updatedAt,
     };
     await this.repository.write(record, expected, !record.checkpoint);
+    this.workingCheckpoint = record.checkpoint;
     this.tokens.set(record.id, record.token);
     if (name !== undefined) {
       const { durableToken: _token, repositoryRecovery: _repository, ...recovery } = working;
@@ -274,7 +276,14 @@ export class LocalApplication implements AutoNavLogApplication {
     return this.serial(async () => {
       const { durableToken, repositoryRecovery: _repository, ...working } = recovery ?? {};
       if (recovery) await this.repository.restoreWorking?.(recovery);
-      if (recovery?.project && durableToken) this.tokens.set(recovery.project.id, durableToken);
+      this.workingCheckpoint = null;
+      if (recovery?.project && durableToken) {
+        this.tokens.set(recovery.project.id, durableToken);
+        // Recovery can outlive its durable row. Preserve the working session in that case.
+        const record = await (this.repository.readWorking?.(recovery.project.id, durableToken)
+          ?? this.repository.read(recovery.project.id, false)).catch(() => null);
+        this.workingCheckpoint = record?.token === durableToken ? record.checkpoint : null;
+      }
       const state = await this.request<WebState>("bootstrap", recovery ? working : undefined);
       this.startup.update({ stage: "projects", percent: 90 });
       const presented = await this.present(state); // never select or write durable work during session hydration
@@ -322,12 +331,16 @@ export class LocalApplication implements AutoNavLogApplication {
       const previous = await this.request<WebState>("state");
       const selected = options.restoreDraft ? record.draft : record.checkpoint ?? record.draft;
       const storedChanges = !sameProjectDraft(record.draft, selected);
-      if (options.confirmDiscard && !options.confirmDiscard(selected, storedChanges)) return null;
+      if (options.confirmDiscard && !options.confirmDiscard(selected, storedChanges, record.draft)) return null;
       const hasLegacyReferences = [record.draft, record.checkpoint].some(project =>
         project?.route_nodes.some(node => node.reference_snapshot && !("format" in node.reference_snapshot.source)));
       const prepared = hasLegacyReferences
         ? await this.request<LocalProjectRecord>("prepareReferenceUpdate", record) : record;
-      const project = options.restoreDraft ? prepared.draft : prepared.checkpoint ?? prepared.draft;
+      let project = options.restoreDraft ? prepared.draft : prepared.checkpoint ?? prepared.draft;
+      // Compatible working inputs can reuse terrain acquired after the explicit save.
+      if (project !== prepared.draft && prepared.draft.metadata.sea && sameProjectDraft(prepared.draft, project)) {
+        project = { ...project, metadata: { ...project.metadata, sea: prepared.draft.metadata.sea } };
+      }
       const opened = !sameProjectContent(prepared.draft, project) ? { ...prepared, draft: structuredClone(project),
         token: crypto.randomUUID(), updatedAt: new Date().toISOString() } : prepared;
       const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
@@ -348,6 +361,7 @@ export class LocalApplication implements AutoNavLogApplication {
         }
         throw error;
       }
+      this.workingCheckpoint = prepared.checkpoint;
       this.tokens.set(record.id, opened.token);
       return this.present(state);
     });
@@ -373,6 +387,7 @@ export class LocalApplication implements AutoNavLogApplication {
       // The queue drains previous writes before replacing Python work. Account disposal
       // still terminates the worker; only this same-account boundary retains Pyodide.
       if (this.client) await this.request("newWork");
+      this.workingCheckpoint = null;
       this.tokens.clear();
       this.listedTokens.clear();
     });

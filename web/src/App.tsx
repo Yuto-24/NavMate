@@ -16,7 +16,7 @@ import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
 import { readSession, writeSession, clearSession, RECOVERY_FAILED, emptyCheckPointDraft, projectDraft, restoreProjectDraft } from "./applicationSession";
-import { hasProjectInputChanges, sameProjectContent } from "./projectLoad";
+import { hasProjectInputChanges, sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from "./applicationSession";
 import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
@@ -253,6 +253,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const navLogEditPendingRef = useRef(false);
   const navLogDraftsRef = useRef<NavLogEditDrafts>({});
   const projectIdRef = useRef<string | null | undefined>(undefined);
+  const legacyCheckpoint = useRef<Project | null>(null);
   const canonicalProjectRef = useRef<Project | null>(null);
   const draftAutosaveGenerationRef = useRef(0);
   const draftAutosaveTimerRef = useRef<number | null>(null);
@@ -1845,6 +1846,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       "プロジェクトを保存しました。",
     );
     if (saved?.project) {
+      if (!application.checkpointLoads) legacyCheckpoint.current = saved.project;
       clearSeaSaveError();
       setProjectName(saved.project.name);
       setSelectedProjectId(saved.project.id);
@@ -1862,11 +1864,25 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
   const getLoadInputs = () => ({ form, altitudeInputs, navLogDrafts, checkPointDraft, nodeNameDraft,
     projectName, projectDraft: projectDraft(state?.project ?? null) });
-  const liveLoadInputs = useRef(getLoadInputs);
-  liveLoadInputs.current = getLoadInputs;
+  const hasRouteChanges = () => {
+    const project = state?.project;
+    if (project && editingRouteProjectId === project.id) {
+      return !sameProjectContent(mapRouteDraft, routeDraftFromProject(project, state.airports));
+    }
+    return mapRouteDraft.length > 0 || pendingImportDraft || Boolean(!project && (pastedKml || pendingKmz));
+  };
+  const hasOpenChanges = (reference: Project | null) => {
+    if (hasRouteChanges()) return true;
+    const project = state?.project;
+    if (!project) return false;
+    if (!reference || project.id !== reference.id) return true;
+    return hasProjectInputChanges(getLoadInputs(), project, reference, state.airports);
+  };
+  const liveOpenChanges = useRef(hasOpenChanges);
+  liveOpenChanges.current = hasOpenChanges;
   const handleLoad = async () => {
     if (!selectedProjectId || busy || loadingProjectRef.current) return;
-    if (!application.checkpointLoads && !confirmDiscardMapDraft()) return;
+    if (!application.checkpointLoads && hasRouteChanges() && !window.confirm("作成中の変更を破棄しますか？")) return;
     loadingProjectRef.current = true;
     setLoadingProject(true);
     const loaded = await runTask(
@@ -1875,19 +1891,19 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         await Promise.all([waitForDraftAutosaves(), navLogRecalculationRef.current, destinationPatternRecalculationRef.current]);
         if (!application.checkpointLoads && !await flushDraftAutosave(false)) throw new Error(DRAFT_AUTOSAVE_FAILURE);
         return application.loadProject(selectedProjectId, {
-          confirmDiscard: (target, storedChanges) => {
-            const session = latestSession.current;
-            const current = session?.working.project;
-            const reference = current?.id === target.id ? target : current;
-            const changes = storedChanges || Boolean(session && reference && hasProjectInputChanges({ ...session, ...liveLoadInputs.current() }, reference, state?.airports ?? []))
-              || Boolean(current && current.id !== target.id && state?.savedProjects.some(project => project.id === current.id && project.kind === "LATEST"))
-              || Boolean(session?.mapRouteDraft?.length || session?.pendingImportDraft);
+          confirmDiscard: (target, storedChanges, storedDraft) => {
+            const current = canonicalProjectRef.current;
+            const same = current?.id === target.id;
+            const changes = liveOpenChanges.current(same ? target : current)
+              || (storedChanges && (!same || !sameProjectDraft(current, storedDraft)))
+              || (!same && state?.savedProjects.some(item => item.id === current?.id && item.kind === "LATEST"));
             return !changes || window.confirm("作成中の変更を破棄しますか？");
           },
         });
       },
       { errorKey: "load", isSuccess: next => Boolean(next), apply: next => {
         if (!next) return;
+        if (!application.checkpointLoads) legacyCheckpoint.current = next.project;
         cancelSeaAcquisition();
         cancelPendingRecalculation();
         invalidateDestinationPatternRequests();
@@ -1944,10 +1960,13 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   const handleNew = async () => {
-    if (!confirmDiscardMapDraft()) return;
-    if (state?.project && !window.confirm("現在の未保存入力を閉じて新規作業を始めますか？")) {
-      return;
+    const reference = application.checkpointLoads ? application.workingCheckpoint : legacyCheckpoint.current;
+    if (hasOpenChanges(reference ?? null)) {
+      const accepted = state?.project ? window.confirm("現在の未保存入力を閉じて新規作業を始めますか？")
+        : window.confirm("作成中の変更を破棄しますか？");
+      if (!accepted) return;
     }
+    cancelSeaAcquisition();
     cancelPendingRecalculation();
     invalidateDestinationPatternRequests();
     const reset = await runTask(
