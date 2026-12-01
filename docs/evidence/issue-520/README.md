@@ -2,7 +2,7 @@
 
 2026-12-02 JST、main `522d463810c6cb6fa256a16421cce1b0612e3b92` との比較資料です。
 計算済みCPの正横点を中心とする地上の左右各3 NM目盛りを追加しました。
-**Google Earthの実表示と利用者による試用は未確認です。PRは承認待ちで未作成です。**
+**Python全体検査は期限により中断しました。Google Earthの実表示と利用者による試用も未確認です。PRは未作成です。**
 
 ## 確認した範囲
 
@@ -30,7 +30,11 @@ KMLの対応は次のとおりです。
 ## ローカル検証
 
 - Web application 191件、型検査、Web／Localビルドが成功。
-- Pythonの関連検査103件が成功。全体検査の結果は最終チェックポイントに記録。
+- Pythonの関連検査103件が成功。所定Dockerの全体検査は4,618件を収集し、55%表示の
+  `test_rjfm_inbound_guidance.py` で期限に合わせて停止。全体成功とは扱いません。
+  Ruff・mypyは成功しましたが、pytest後のデータ/schema/package検査には未到達です。
+  root実行で省略される権限検査2件は一般ユーザーで補完し成功。
+  [最終検証記録](checks.json)を保持し、別の作業時間枠で全体検査の完走が必要です。
 - Chromiumで既存の保存操作と、新しいCP目盛りの実ダウンロード・stale・再読み込みの2件が成功。
   [ブラウザから保存した3ファイル](acceptance/browser-downloads.zip)を保持。
 - 隔離Composeのhealthは `ok`、versionは既存の `2.7.3`。本番Static Webの受入結果ではない。
