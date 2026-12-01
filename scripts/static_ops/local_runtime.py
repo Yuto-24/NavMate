@@ -23,7 +23,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
@@ -44,8 +44,47 @@ def utc() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def event(name: str, **values) -> None:
-    print(json.dumps({"at": utc(), "event": name, **values}), flush=True)
+JST = timezone(timedelta(hours=9))
+
+
+def elapsed(seconds: float) -> str:
+    minutes, seconds = divmod(round(seconds), 60)
+    return (f"{minutes}分" if minutes else "") + f"{seconds}秒"
+
+
+def summary(name, values):
+    subject = "main" if values.get("kind") == "main" else "気象"
+    sha = values.get("sha", "")[:7]
+    if name == "weather_unchanged":
+        return "気象を確認  変更なし"
+    if name == "weather_refresh":
+        return "気象の更新を開始"
+    if name == "published":
+        run = datetime.strptime(values["run"], "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+        duration = elapsed(values["seconds"])
+        if values["e2e_seconds"] is not None:
+            duration += f"（E2E {elapsed(values['e2e_seconds'])}）"
+        identity = sha + "｜" if subject == "main" else ""
+        return (f"{subject}をLocalに反映  {identity}MSM {run.astimezone(JST):%m/%d %H:%M} "
+                f"JST初期値｜{duration}")
+    if name == "update_held":
+        reason = ("CI証跡を取得できず" if values["error"] == "Source CI evidence unavailable"
+                  else "CIの成功をまだ確認できないため更新せず")
+        return f"main更新保留  {sha}｜{reason}"
+    if name == "update_superseded":
+        return f"{subject}更新保留  {sha}｜対象の版が変わったため更新せず"
+    if name == "update_failed":
+        reason = values.get("phase") or values["error"]
+        return f"{subject}更新失敗  {sha}｜{' '.join(reason.split())[:120]}"
+    if name == "msm_cache_collected" and values["deleted_files"]:
+        return f"キャッシュ整理  {values['deleted_files']}ファイル削除"
+    if name == "msm_cache_cleanup_failed":
+        return "キャッシュ整理失敗  取得キャッシュの整理を完了できず"
+    if name == "detail_cleanup_failed":
+        return "詳細ログの整理に失敗"
+    if name == "updater_error":
+        return "Updater失敗  更新処理を継続できず"
+    return None
 
 
 def load(path: Path) -> dict:
@@ -233,10 +272,53 @@ class Updater:
         self.deadline = 0.0
         self.env = {}
         self.log = None
+        self.job_id = None
+        self.started = 0.0
+        self.e2e_seconds = None
+        self.failed_phase = None
         self.mutex = threading.Lock()
         # Restart always rechecks the feed, without retrying a known failed main too soon.
         self.next_weather = 0.0
         self.source_inventory = None
+
+    def new_id(self) -> str:
+        logs = self.s.state / "logs"
+        while True:
+            value = uuid.uuid4().hex
+            if not any(logs.glob(f"*-{value[:8]}*")):
+                return value
+
+    def event(self, name: str, **values) -> None:
+        logs = self.s.state / "logs"
+        identity = self.job_id or self.new_id()
+        prefix = "job" if self.job_id else "event"
+        record = {"at": utc(), "event": name, "id": identity, **values}
+        if "error" in record:
+            for key in ("LOCAL_SOURCE_CI_TOKEN", "VITE_DEV_FIREBASE_API_KEY", *PUBLIC_KEYS):
+                secret = os.getenv(key)
+                if secret:
+                    record["error"] = record["error"].replace(secret, "[redacted]")
+        try:
+            with (logs / f"{prefix}-{identity}.jsonl").open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+            if not self.job_id:
+                standalone = sorted((p for p in logs.glob("event-*.jsonl")
+                                     if re.fullmatch(r"event-[a-f0-9]{32}\.jsonl", p.name)
+                                     and p.is_file() and not p.is_symlink()),
+                                    key=lambda p: p.stat().st_mtime_ns)
+                for path in standalone[:-10]:
+                    path.unlink()
+        except OSError:
+            stamp = datetime.fromisoformat(record["at"]).astimezone(JST)
+            print(f"{stamp:%H:%M:%S}  詳細ログの保存・整理に失敗  [{prefix}:{identity[:8]}]",
+                  flush=True)
+        message = summary(name, record)
+        if message:
+            if name in {"update_held", "update_failed", "update_superseded",
+                        "updater_error", "msm_cache_cleanup_failed", "detail_cleanup_failed"}:
+                message += f"  [{prefix}:{identity[:8]}]"
+            timestamp = datetime.fromisoformat(record["at"]).astimezone(JST)
+            print(f"{timestamp:%H:%M:%S}  {message}", flush=True)
 
     def source_validation(self, kind: str, sha: str, *, inventory: bool = True) -> dict | None:
         """CI failures hold new apps; active-SHA weather falls back to local checks."""
@@ -247,15 +329,16 @@ class Updater:
         try:
             receipt = source_ci.require_success(client, sha, main_only=kind == "main")
         except source_ci.Unavailable:
-            event("source_ci", kind=kind, sha=sha, result="WAIT" if kind == "main" else "RERUN",
-                  seconds=round(time.monotonic() - started, 3))
+            self.event("source_ci", kind=kind, sha=sha,
+                       result="WAIT" if kind == "main" else "RERUN",
+                       seconds=round(time.monotonic() - started, 3))
             if kind == "main":
                 raise
             return None
         value = (source_ci.web_inventory(client, client.download, receipt, self.s.tooling)
                  if inventory else None)
-        event("source_ci", kind=kind, **receipt, result="VERIFIED",
-              web_inventory=value is not None, seconds=round(time.monotonic() - started, 3))
+        self.event("source_ci", kind=kind, **receipt, result="VERIFIED",
+                   web_inventory=value is not None, seconds=round(time.monotonic() - started, 3))
         return value
 
     def save_status(self, **values) -> None:
@@ -328,8 +411,13 @@ class Updater:
             self.run(args, app)
             success = True
         finally:
-            event("validation_phase", phase=phase, status="OK" if success else "BLOCKED",
-                  seconds=round(time.monotonic() - started, 3))
+            seconds = round(time.monotonic() - started, 3)
+            if phase == "e2e":
+                self.e2e_seconds = seconds
+            if not success:
+                self.failed_phase = phase
+            self.event("validation_phase", phase=phase, status="OK" if success else "BLOCKED",
+                       seconds=seconds)
 
     def configuration(self) -> dict:
         """Keep development storage separate from production accounts and Legacy migration."""
@@ -363,8 +451,9 @@ class Updater:
                            self.s.tooling, capture=True)
             preflight = json.loads(raw)
             if not preflight["proceed"]:
-                event("weather_unchanged", sha=sha)
+                self.event("weather_unchanged", sha=sha)
                 return None
+            self.event("weather_refresh", sha=sha)
             expected_run = preflight["upstream_run"]
         self.clone(source, app, sha)
         self.run([sys.executable, "-m", "venv", "--system-site-packages", str(job / "venv")],
@@ -391,7 +480,7 @@ class Updater:
                 reused.add(check)
             except RuntimeError:
                 pass
-        event("source_checks", sha=sha, reused=sorted(reused))
+        self.event("source_checks", sha=sha, reused=sorted(reused))
         if current:
             shutil.copytree(current / "weather/msm", feed)
         else:
@@ -472,8 +561,9 @@ class Updater:
         catalog = load(target / "weather/msm/catalog.json")
         self.save_status(active_sha=sha, last_success=utc(), expires_at=catalog["expires_at"],
                          last_error=None)
-        event("published", kind=kind, sha=sha, release=target.name,
-              expires_at=catalog["expires_at"], run=max(a["run"] for a in catalog["assets"]))
+        self.event("published", kind=kind, sha=sha, release=target.name,
+                   seconds=time.monotonic() - self.started, e2e_seconds=self.e2e_seconds,
+                   expires_at=catalog["expires_at"], run=max(a["run"] for a in catalog["assets"]))
 
     def collect_msm_cache(self) -> None:
         """Report cleanup failures separately; they must not undo a valid publication."""
@@ -482,9 +572,9 @@ class Updater:
                                      maximum_bytes=self.s.msm_cache_max_bytes,
                                      maximum_age_days=self.s.msm_cache_max_age_days)
         except (OSError, ValueError) as error:
-            event("msm_cache_cleanup_failed", error=str(error))
+            self.event("msm_cache_cleanup_failed", error=str(error))
         else:
-            event("msm_cache_collected", **result)
+            self.event("msm_cache_collected", **result)
 
     def collect(self) -> None:
         """Bound generated histories and leave unrelated operator files untouched."""
@@ -503,17 +593,33 @@ class Updater:
                        and p.is_file() and not p.is_symlink()), key=lambda p: p.stat().st_mtime)
         for path in logs[:-10]:
             path.unlink()
+            try:
+                path.with_suffix(".jsonl").unlink(missing_ok=True)
+            except OSError as error:
+                self.event("detail_cleanup_failed", error=str(error))
         self.collect_msm_cache()
 
     def attempt(self, kind: str, sha: str, source: Path) -> bool:
         """Isolate failures and enforce retention after success, failure and supersession."""
         # serve() holds updater.lock throughout this method. No child is running yet.
+        self.job_id = self.new_id()
+        name = "job-" + self.job_id
+        self.started = time.monotonic()
+        self.e2e_seconds = None
+        self.failed_phase = None
+        try:
+            return self.run_attempt(kind, sha, source, name)
+        finally:
+            self.job_id = None
+
+    def run_attempt(self, kind: str, sha: str, source: Path, name: str) -> bool:
+        from scripts.static_ops.source_ci import Unavailable
+
         self.collect_msm_cache()
-        name = "job-" + uuid.uuid4().hex
         job = self.s.state / "work" / name
         job.mkdir(mode=0o700)
         self.deadline = time.monotonic() + self.s.job_timeout
-        event("update_started", kind=kind, sha=sha)
+        self.event("update_started", kind=kind, sha=sha)
         self.save_status(running={"kind": kind, "sha": sha, "started_at": utc()})
         try:
             with (self.s.state / "logs" / (name + ".log")).open("wb") as stream:
@@ -524,14 +630,16 @@ class Updater:
                     self.promote(dist, sha, kind)
             return True
         except Superseded:
-            event("update_superseded", kind=kind, sha=sha)
+            self.event("update_superseded", kind=kind, sha=sha)
             return True
         except Stopped:
             raise
         except Exception as error:
             self.save_status(last_error={"kind": kind, "sha": sha, "at": utc(),
                                          "message": str(error), "log": name + ".log"})
-            event("update_failed", kind=kind, sha=sha, error=str(error), log=name + ".log")
+            held = kind == "main" and isinstance(error, Unavailable)
+            self.event("update_held" if held else "update_failed", kind=kind, sha=sha,
+                       error=str(error), log=name + ".log", phase=self.failed_phase)
             return False
         finally:
             self.log = None
@@ -591,7 +699,7 @@ class Updater:
                         break
                     except Exception as error:
                         self.save_status(last_error={"at": utc(), "message": str(error)})
-                        event("updater_error", error=str(error))
+                        self.event("updater_error", error=str(error))
                     self.stop.wait(30)
             finally:
                 self.stop.set()
