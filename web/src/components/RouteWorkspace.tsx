@@ -19,6 +19,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import type { LatLngBoundsExpression } from "leaflet";
+import { planningMapMaxZoom, planningRoutePaths } from "../planningRouteGeometry";
 import { patternAltitudeFtMsl } from "../forms";
 import {
   fetchRjfmTrainingAirspace,
@@ -346,9 +347,10 @@ export function RouteWorkspace({
   const validPatternAltitude = patternAltitudeBelowAirport
     ? null
     : parsedPatternAltitude;
+  const routeNodes = project?.route_nodes;
   const nodes = useMemo(
-    () => [...(project?.route_nodes ?? [])].sort((a, b) => a.sequence - b.sequence),
-    [project],
+    () => [...(routeNodes ?? [])].sort((a, b) => a.sequence - b.sequence),
+    [routeNodes],
   );
   const sections = useMemo(
     () => [...(project?.sections ?? [])].sort((a, b) => a.sequence - b.sequence),
@@ -549,6 +551,11 @@ export function RouteWorkspace({
         : candidate?.coordinates ?? [],
     [candidate, nodes],
   );
+  const showPlanningRoute = !mapBuilder && nodes.length >= 2;
+  const planningPaths = useMemo(
+    () => showPlanningRoute ? planningRoutePaths(coordinates) : [],
+    [coordinates, showPlanningRoute],
+  );
   const coordinateSignature = useMemo(
     () =>
       [
@@ -686,7 +693,7 @@ export function RouteWorkspace({
           center={[31.8772, 131.4486]}
           zoom={9}
           minZoom={0}
-          maxZoom={localMode ? 19 : 18}
+          maxZoom={localMode ? planningMapMaxZoom : 18}
           scrollWheelZoom
           className="route-map"
           aria-label="飛行経路地図"
@@ -766,7 +773,12 @@ export function RouteWorkspace({
             />
           ))}
           {!mapBuilder && coordinates.length >= 2 && (
-            <Polyline positions={coordinates} pathOptions={{ color: "#173b5e", weight: 4 }} />
+            <Polyline
+              className="planning-route-line"
+              positions={showPlanningRoute ? planningPaths : coordinates}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#173b5e", weight: 4 }}
+            />
           )}
           {rjfmGuidance && rjfmGuidance.center_route.length >= 2 && (
             <Polyline
