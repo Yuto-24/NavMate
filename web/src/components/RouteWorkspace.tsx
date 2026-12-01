@@ -18,6 +18,8 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import type { LatLngBoundsExpression } from "leaflet";
+import { checkPointRuler } from "../checkPointRuler";
+import { planningMapMaxZoom, planningRoutePaths } from "../planningRouteGeometry";
 import { patternAltitudeFtMsl } from "../forms";
 import { rjfmPcaMapPositions } from "../rjfmPcaMapGeometry";
 import {
@@ -82,6 +84,7 @@ interface RouteWorkspaceProps {
   project: Project | null;
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
+  showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   altitudeInputs: Record<string, string>;
@@ -220,6 +223,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
+  showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
   altitudeInputs,
@@ -346,9 +350,10 @@ export function RouteWorkspace({
   const validPatternAltitude = patternAltitudeBelowAirport
     ? null
     : parsedPatternAltitude;
+  const routeNodes = project?.route_nodes;
   const nodes = useMemo(
-    () => [...(project?.route_nodes ?? [])].sort((a, b) => a.sequence - b.sequence),
-    [project],
+    () => [...(routeNodes ?? [])].sort((a, b) => a.sequence - b.sequence),
+    [routeNodes],
   );
   const sections = useMemo(
     () => [...(project?.sections ?? [])].sort((a, b) => a.sequence - b.sequence),
@@ -532,6 +537,11 @@ export function RouteWorkspace({
         : candidate?.coordinates ?? [],
     [candidate, nodes],
   );
+  const showPlanningRoute = !mapBuilder && nodes.length >= 2;
+  const planningPaths = useMemo(
+    () => showPlanningRoute ? planningRoutePaths(coordinates) : [],
+    [coordinates, showPlanningRoute],
+  );
   const coordinateSignature = useMemo(
     () =>
       [
@@ -591,10 +601,31 @@ export function RouteWorkspace({
       visibleRjfmCandidates,
     ],
   );
+  const projections = checkPointPlanning.projections;
   const projectionById = useMemo(
-    () => new Map(checkPointPlanning.projections.map((item) => [item.checkpoint_id, item])),
-    [checkPointPlanning.projections],
+    () => new Map(projections.map((item) => [item.checkpoint_id, item])),
+    [projections],
   );
+  const checkPointRulers = useMemo(() => {
+    if (!showPlanningRoute || projections.length === 0) return [];
+    const sectionById = new Map(sections.map(section => [section.id, section]));
+    return projections.flatMap(projection => {
+      const section = sectionById.get(projection.section_id);
+      if (!section) return [];
+      const start = nodeById.get(section.from_node_id);
+      const end = nodeById.get(section.to_node_id);
+      if (!start || !end) return [];
+      const ruler = checkPointRuler(
+        [start.latitude_deg, start.longitude_deg],
+        [end.latitude_deg, end.longitude_deg],
+        projection.along_track_fraction,
+      );
+      return ruler ? [{
+        id: projection.checkpoint_id,
+        paths: [ruler.axis, ...ruler.ticks].flatMap(planningRoutePaths),
+      }] : [];
+    });
+  }, [nodeById, projections, sections, showPlanningRoute]);
   const handleMapPick = useCallback((latitude: number, longitude: number) => {
     setPickedCoordinate((current) => ({
       latitude,
@@ -669,7 +700,7 @@ export function RouteWorkspace({
           center={[31.8772, 131.4486]}
           zoom={9}
           minZoom={0}
-          maxZoom={localMode ? 19 : 18}
+          maxZoom={localMode ? planningMapMaxZoom : 18}
           scrollWheelZoom
           className="route-map"
           aria-label="飛行経路地図"
@@ -732,7 +763,12 @@ export function RouteWorkspace({
             />
           ))}
           {!mapBuilder && coordinates.length >= 2 && (
-            <Polyline positions={coordinates} pathOptions={{ color: "#173b5e", weight: 4 }} />
+            <Polyline
+              className="planning-route-line"
+              positions={showPlanningRoute ? planningPaths : coordinates}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#173b5e", weight: 4 }}
+            />
           )}
           {rjfmGuidance && rjfmGuidance.center_route.length >= 2 && (
             <Polyline
@@ -806,7 +842,7 @@ export function RouteWorkspace({
               </CircleMarker>
             );
           })}
-          {outcome?.derived_points.map((point) => (
+          {showCalculatedRoutePoints && outcome?.derived_points.map((point) => (
             <CircleMarker
               key={`${point.type}-${point.along_route_distance_nm}`}
               center={[point.latitude_deg, point.longitude_deg]}
@@ -822,6 +858,16 @@ export function RouteWorkspace({
                 {point.type}
               </Tooltip>
             </CircleMarker>
+          ))}
+          {checkPointRulers.map(({ id, paths }) => (
+            <Polyline
+              key={id}
+              className="checkpoint-distance-ruler"
+              positions={paths}
+              interactive={false}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#415666", weight: 1.5, opacity: 0.8 }}
+            />
           ))}
           {checkPoints.map((checkPoint) => {
             const projection = projectionById.get(checkPoint.id);

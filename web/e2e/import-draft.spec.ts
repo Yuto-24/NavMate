@@ -1,5 +1,6 @@
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { selectAirport } from "./helpers/mapCandidates";
+import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { openProjectMenu } from "./helpers/header";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -16,17 +17,26 @@ async function start(page: Page) {
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible({ timeout: 90_000 });
 }
 
-for (const width of [1100, 1440]) test(`#176 import Draft single route, reload and Planning order at ${width}`, async ({ page }) => {
+for (const width of [1100, 1440]) test(`#176 import Draft single route, reload and Planning order at ${width}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 1000 });
+  const longLeg = width === 1100;
+  const viewport = { latitude: 32.0707164417, longitude: 138.4486111111, zoom: 10 };
   await start(page);
-  await upload(page, kml(route("one")));
-  await expect(strip(page).locator("li")).toHaveCount(3);
+  await upload(page, kml(route("one", longLeg
+    ? "131.4486111111,31.8772222222,0 145.4486111111,31.8772222222,0 132.1,33.48,0 131.7372222222,33.4794444444,0"
+    : undefined)));
+  await expect(strip(page).locator("li")).toHaveCount(longLeg ? 4 : 3);
   await expect(page.getByRole("dialog", { name: "経路選択", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("地図とKML記載順を確認しました")).toHaveCount(0);
   expect((await snapshot(page)).working.project).toBeNull();
   const before = (await snapshot(page)).mapRouteDraft;
+  if (longLeg) {
+    // View the Python WGS84 midpoint after reopening the same Draft. The
+    // chord between equal-latitude endpoints is over 150 px away at zoom 10.
+    await page.evaluate(view => localStorage.setItem("autonavlog.map-viewport.v1.anonymous.last", JSON.stringify(view)), viewport);
+  }
   await page.reload();
-  await expect(strip(page).locator("li")).toHaveCount(3);
+  await expect(strip(page).locator("li")).toHaveCount(longLeg ? 4 : 3);
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);
   await page.getByRole("button", { name: "経路を確定", exact: true }).click();
   await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
@@ -35,6 +45,95 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   const map = (await page.getByRole("region", { name: "経路地図とLeg設定" }).boundingBox())!;
   const readiness = (await page.locator(".status-rail").boundingBox())!;
   await expectPlanningLayout(page, width);
+  if (!longLeg) return;
+  const project = (await snapshot(page)).working.project;
+  const namesAndCoordinates = (points: typeof before) =>
+    points.map(({ name, latitude_deg, longitude_deg }: { name: string; latitude_deg: number; longitude_deg: number }) =>
+      [name, latitude_deg, longitude_deg]);
+  expect(namesAndCoordinates(project.route_nodes)).toEqual(namesAndCoordinates(before));
+
+  const planningMap = page.locator(".route-map");
+  const routeLine = planningMap.locator(".planning-route-line");
+  const rulers = planningMap.locator(".checkpoint-distance-ruler");
+  await expect(rulers).toHaveCount(0);
+  await expect(routeLine).toBeVisible();
+  expect(await routeLine.evaluate((line: SVGPathElement) => {
+    const box = line.closest(".route-map")!.getBoundingClientRect();
+    const center = new DOMPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return line.isPointInStroke(center.matrixTransform(line.getScreenCTM()!.inverse()));
+  })).toBe(true);
+  // The middle Leg crosses this longitude near 32.903°. Pick beside it,
+  // inside the existing 10 NM checkpoint association limit.
+  for (const [index, latitude] of [viewport.latitude + 0.025, 32.95].entries()) {
+    await page.getByRole("button", { name: "チェックポイントを追加" }).click();
+    await clickMapCoordinate(page, latitude, viewport.longitude);
+    const editor = page.locator(".checkpoint-form");
+    await editor.getByLabel("名称", { exact: true }).fill(`LONG LEG ${index + 1} CP`);
+    const add = editor.getByRole("button", { name: "追加", exact: true });
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(planningMap.locator(".checkpoint-confirmed-marker")).toHaveCount(index + 1);
+    const dash = planningMap.locator('path[stroke="#9b5b13"][stroke-dasharray="5 5"]').nth(index);
+    await expect.poll(() => dash.evaluate((path: SVGPathElement) => path.getTotalLength())).toBeGreaterThan(4);
+    const abeam = planningMap.locator('path[stroke="#9b5b13"][fill="#9b5b13"]').nth(index);
+    await expect(abeam).toBeVisible();
+    await expect(rulers).toHaveCount(index + 1);
+    const ruler = rulers.nth(index);
+    await expect(ruler).toHaveCSS("pointer-events", "none");
+    const rulerGeometry = await ruler.evaluate((line: SVGPathElement, index) => {
+      const marker = line.parentElement!.querySelectorAll<SVGPathElement>('path[stroke="#9b5b13"][fill="#9b5b13"]')[index]!;
+      const point = marker.getBBox();
+      return {
+        containsAbeam: line.isPointInStroke(new DOMPoint(point.x + point.width / 2, point.y + point.height / 2)),
+        strokes: line.getAttribute("d")!.match(/M/g)?.length,
+      };
+    }, index);
+    expect(rulerGeometry).toEqual({ containsAbeam: true, strokes: 7 });
+    expect(await routeLine.evaluate((line: SVGPathElement, index) => {
+      const centerOnRoute = (selector: string) => {
+        const point = line.parentElement!.querySelectorAll<SVGPathElement>(selector)[index]!.getBBox();
+        return line.isPointInStroke(new DOMPoint(point.x + point.width / 2, point.y + point.height / 2));
+      };
+      return {
+        abeam: centerOnRoute('path[stroke="#9b5b13"][fill="#9b5b13"]'),
+        actual: centerOnRoute(".checkpoint-confirmed-marker"),
+      };
+    }, index)).toEqual({ abeam: true, actual: false });
+    const cp = (await snapshot(page)).working.project.visual_references[index];
+    expect(cp.linked_section_id).toBe(project.sections[index].id);
+  }
+  await expect(page.locator("vite-error-overlay")).toHaveCount(0);
+  await expect(page).toHaveTitle(/NavMate/);
+  await planningMap.screenshot({ path: info.outputPath("wgs84-kml-planning-map.png") });
+  const [firstRuler, middleRuler] = await rulers.evaluateAll(paths => paths.map(path => path.getAttribute("d")));
+  const background = page.getByLabel("背景地図");
+  const routeGeometry = await routeLine.getAttribute("d");
+  await background.selectOption("imagery");
+  await expect(routeLine).toHaveCSS("stroke", "rgb(233, 246, 255)");
+  await expect(routeLine).toHaveCSS("filter", /rgb\(16, 28, 40\)/);
+  await expect(rulers.first()).toHaveCSS("stroke", "rgb(255, 226, 149)");
+  await expect(rulers.first()).toHaveCSS("stroke-width", "2.5px");
+  await expect(rulers.first()).toHaveCSS("stroke-opacity", "1");
+  await expect(rulers.first()).toHaveCSS("pointer-events", "none");
+  await expect(routeLine).toHaveAttribute("d", routeGeometry!);
+  await expect(rulers.first()).toHaveAttribute("d", firstRuler!);
+  await background.selectOption("map");
+  await expect(routeLine).toHaveCSS("stroke", "rgb(23, 59, 94)");
+  await expect(rulers.first()).toHaveCSS("stroke", "rgb(65, 86, 102)");
+  await expect(rulers.first()).toHaveCSS("stroke-width", "1.5px");
+  await page.getByRole("button", { name: "LONG LEG 2 CPを編集", exact: true }).click();
+  await clickMapCoordinate(page, 32.95, viewport.longitude + 0.08);
+  await page.locator(".checkpoint-form").getByRole("button", { name: "保存", exact: true }).click();
+  await expect(rulers.nth(1)).not.toHaveAttribute("d", middleRuler!);
+  await expect(rulers.first()).toHaveAttribute("d", firstRuler!);
+  page.once("dialog", async dialog => {
+    expect(dialog.message()).toBe("チェックポイント「LONG LEG 1 CP」を削除しますか？");
+    await dialog.accept();
+  });
+  await page.getByRole("button", { name: "LONG LEG 1 CPを削除", exact: true }).click();
+  await expect(rulers).toHaveCount(1);
+  await expect(planningMap.locator(".checkpoint-confirmed-marker")).toHaveCount(1);
+  expect((await snapshot(page)).working.outcome).toBeNull();
 });
 
 test("#176 invalid, cancelled and repeated import preserve the old Draft until a valid choice", async ({ page }) => {

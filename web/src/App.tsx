@@ -2089,6 +2089,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  // A blocked attempt can still present the last successful NAV LOG.
+  const showCalculatedRoutePoints = !buildingRoute && calculationIsCurrent && !hasCalculationBlocker;
   const currentRjfmGuidance = calculationIsCurrent
     ? state.outcome?.rjfm_departure_guidance ?? null
     : null;
@@ -2289,6 +2291,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           rjfmMapReference={state.rjfmMapReference}
           outcome={state.outcome}
           calculationIsCurrent={calculationIsCurrent}
+          showCalculatedRoutePoints={showCalculatedRoutePoints}
           altitudeInputs={altitudeInputs}
           destinationAirport={selectedDestinationAirport}
           destinationPatternAltitudeFtMsl={form.destinationPatternAltitudeFtMsl}

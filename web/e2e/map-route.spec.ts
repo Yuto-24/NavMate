@@ -265,6 +265,26 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.outcome.check_point_projections).toHaveLength(1);
   await expect(table).toContainText("RCA");
   await expect(table).toContainText("EOC");
+  expect(calculated.outcome.check_point_projections[0].section_id).toBe(calculated.project.sections[0].id);
+  // The CP pick can leave the MAP zoomed in on a single Leg. Zoom out so
+  // the path is not clipped at the edge while checking both phase markers.
+  await zoomMapTo(page, (await mapZoom(page)) - 2);
+  const routeLine = page.locator(".planning-route-line");
+  await expect(routeLine).toBeVisible();
+  const markerAlignment = await routeLine.evaluate((line: SVGPathElement) => {
+    const positions = Array.from(line.parentElement!.querySelectorAll<SVGPathElement>(
+      'path[stroke="#9b5b13"][fill="#9b5b13"], path[stroke="#0c7c78"][fill="#ffffff"], path[stroke="#b42318"][fill="#ffffff"]',
+    ));
+    return positions.map(marker => {
+      const box = marker.getBBox();
+      return { stroke: marker.getAttribute("stroke"), d: marker.getAttribute("d"),
+        onRoute: line.isPointInStroke(new DOMPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    });
+  });
+  expect(markerAlignment).toHaveLength(3);
+  expect(markerAlignment).toEqual(expect.arrayContaining(
+    ["#0c7c78", "#b42318", "#9b5b13"].map(stroke => expect.objectContaining({ stroke, onRoute: true })),
+  ));
   // Both CP intervals overlap cruise, but only the cruise part is evaluated.
   // The second interval ends at EOC rather than the following route point.
   await expect(table.locator('.nav-log-sea-cell[data-display-text="未確定"]')).toHaveCount(2);
