@@ -56,6 +56,7 @@ class ProjectLoadResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project: Project
+    checkpoint: Project | None = None
     recovered_from_fallback: bool = False
 
 

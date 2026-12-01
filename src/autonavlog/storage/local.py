@@ -538,6 +538,7 @@ class LocalProjectRepository:
             self._update_index(project)
         return ProjectLoadResult(
             project=project,
+            checkpoint=checkpoint_project,
             recovered_from_fallback=recovered_from_fallback,
         )
 

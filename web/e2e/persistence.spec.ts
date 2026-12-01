@@ -559,9 +559,15 @@ test("#529 switching saved projects prompts only for the edits that the switch d
   await expect(fuel).toHaveValue("");
   expect(dialogs).toHaveLength(1);
   expect((await working(page)).project.id).toBe(second.id);
+  await fuel.fill("74");
+  await expect.poll(async () => (await records(page)).find(row => row.id === second.id)?.draft.total_usable_fuel_gal).toBe(74);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(2);
+  await expect(fuel).toHaveValue("74");
   accept = true;
   await load(page, first.id);
-  expect(dialogs).toHaveLength(2);
+  expect(dialogs).toHaveLength(3);
   await expect(fuel).toHaveValue(String(first.checkpoint.total_usable_fuel_gal));
 });
 

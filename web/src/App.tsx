@@ -514,6 +514,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         if (!active) return;
       }
+      if (!application.checkpointLoads) legacyCheckpoint.current = next.workingCheckpoint ?? null;
       applyState(next);
       if (restored) {
         // Canonical project remains the validated Application snapshot; raw UI values stay separate.
@@ -1894,9 +1895,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           confirmDiscard: (target, storedChanges, storedDraft) => {
             const current = canonicalProjectRef.current;
             const same = current?.id === target.id;
-            const changes = liveOpenChanges.current(same ? target : current)
-              || (storedChanges && (!same || !sameProjectDraft(current, storedDraft)))
-              || (!same && state?.savedProjects.some(item => item.id === current?.id && item.kind === "LATEST"));
+            const changes = liveOpenChanges.current(same ? target : application.workingCheckpoint ?? null)
+              || (storedChanges && (!same || !sameProjectDraft(current, storedDraft)));
             return !changes || window.confirm("作成中の変更を破棄しますか？");
           },
         });

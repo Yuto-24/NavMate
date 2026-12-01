@@ -636,6 +636,40 @@ test.beforeEach(async ({ page, request }) => {
   await installGsiAirspaceRoute(page);
 });
 
+test("#529 Legacy reload preserves the explicit save as the New comparison baseline", async ({ page }) => {
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles("e2e/fixtures/terrain/sea-route.kml");
+  await confirmImportedDraft(page);
+  for (const input of await page.locator('input[aria-label$="出発Legの計画高度"]').all()) {
+    await input.fill("2500");
+  }
+  const save = async () => {
+    await openProjectMenu(page);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  };
+  await save();
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("74");
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("autonavlog.working-session.v1")!).working.project.total_usable_fuel_gal)).toBe(74);
+  await page.reload();
+  await expect(fuel).toHaveValue("74");
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
+  const newWork = page.getByRole("button", { name: "新規", exact: true });
+  await newWork.click();
+  await expect(fuel).toHaveValue("74");
+  expect(dialogs).toHaveLength(1);
+  await save();
+  await page.reload();
+  await expect(fuel).toHaveValue("74");
+  await newWork.click();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+  expect(dialogs).toHaveLength(1);
+});
+
 test("desktop workflow renders without the removed A4 output", async ({ page }, testInfo) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
