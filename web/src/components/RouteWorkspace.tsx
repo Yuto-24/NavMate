@@ -21,7 +21,7 @@ import type { LatLngBoundsExpression } from "leaflet";
 import { checkPointRuler } from "../checkPointRuler";
 import { planningMapMaxZoom, planningRoutePaths } from "../planningRouteGeometry";
 import { patternAltitudeFtMsl } from "../forms";
-import { rjfmPcaMapPositions } from "../rjfmPcaMapGeometry";
+import { PcaAirspace, miyazakiPca, miyazakiPcaCoordinates } from "./PcaAirspace";
 import {
   fetchRjfmTrainingAirspace,
   isApprovedRjfmAirspaceReference,
@@ -527,9 +527,7 @@ export function RouteWorkspace({
       controller.abort();
     };
   }, [civilAirspaceRequestKey]);
-  const pca = rjfmMapReference?.pca;
-  const pcaPositions = useMemo(() => pca ? rjfmPcaMapPositions(pca) : [], [pca]);
-  const pcaCoordinates = useMemo(() => pcaPositions.flat(2), [pcaPositions]);
+  const pcaCoordinates = useMemo(() => rjfmMapReference ? miyazakiPcaCoordinates : [], [rjfmMapReference]);
   const coordinates = useMemo<[number, number][]>(
     () =>
       nodes.length
@@ -708,32 +706,7 @@ export function RouteWorkspace({
           <MapBackground imagery={localMode && mapBackground === "imagery"} />
           <MapAttributionLayout />
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
-          {(!localMode || pcaVisible) && rjfmMapReference && pcaPositions.length > 0 && (
-            <Polygon
-              className="rjfm-pca-boundary"
-              positions={pcaPositions}
-              smoothFactor={0}
-              pathOptions={{
-                color: pcaColor,
-                fillColor: "#f2a43a",
-                fillOpacity: 0.12,
-                opacity: 0.95,
-                weight: 3,
-              }}
-            >
-              <Tooltip sticky>
-                <span>
-                  宮崎特別管制区（PCA）水平境界 / 原告示高度
-                  {" "}約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
-                  –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
-                  –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
-                  <br />
-                  運用判定 {rjfmMapReference.pca.operationalAltitudeLowerFtMsl.toLocaleString("ja-JP")}
-                  –{rjfmMapReference.pca.operationalAltitudeUpperFtMsl.toLocaleString("ja-JP")} ft MSL（利用者承認値）
-                </span>
-              </Tooltip>
-            </Polygon>
-          )}
+          {(!localMode || pcaVisible) && <PcaAirspace color={pcaColor} reference={rjfmMapReference} />}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon
               key={airspace.id}
@@ -961,9 +934,7 @@ export function RouteWorkspace({
               <>
                 <span>
                   <i className="is-pca" aria-hidden="true" style={{ borderColor: pcaColor }} />
-                  PCA：約{Math.round(rjfmMapReference.pca.sourceAltitudeLowerM / 0.3048).toLocaleString("ja-JP")}
-                  –{Math.round(rjfmMapReference.pca.sourceAltitudeUpperM / 0.3048).toLocaleString("ja-JP")} ft（{rjfmMapReference.pca.sourceAltitudeLowerM.toLocaleString("ja-JP")}
-                  –{rjfmMapReference.pca.sourceAltitudeUpperM.toLocaleString("ja-JP")} m）
+                  PCA（地理院地図）：{miyazakiPca.lower}–{miyazakiPca.upper}
                 </span>
               </>
             )}
