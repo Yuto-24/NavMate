@@ -115,7 +115,7 @@ def browser_sources(operator, sha, current):
     return result
 
 
-def actual_versions(operator, sha, current, directory: Path):
+def actual_versions(operator, sha, current, directory: Path, *, no_conversion=False):
     probe = operator.root / "scripts/static_ops/migration_probe.py"
     clean_env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     images = []
@@ -169,7 +169,7 @@ def actual_versions(operator, sha, current, directory: Path):
                 f"type=bind,source={sample},target=/old-records.json,readonly",
                 images[1],
                 "/migration_probe.py",
-                "verify",
+                "verify-no-conversion" if no_conversion else "verify",
                 "/old-records.json",
             ],
             env=clean_env,

@@ -139,3 +139,46 @@ def test_unknown_actual_writer_cannot_borrow_an_unrelated_version_one(changed):
     )
     with pytest.raises(app.Blocked):
         preflight.database_version(SimpleNamespace(git=lambda *_: source), NEW)
+
+
+def test_declared_schema_change_requires_actual_evidence(reviewed):
+    operator, _, _, sources, _, _ = reviewed
+    sources[NEW, WRITER] = sources[OLD, WRITER]
+    after = json.loads(sources[NEW, SCHEMA])
+    after["title"] = "New Project"
+    sources[NEW, SCHEMA] = json.dumps(after)
+    declaration = {
+        "conversion": "none",
+        "before_blob": operator.source_digest(OLD, SCHEMA),
+        "after_blob": operator.source_digest(NEW, SCHEMA),
+    }
+    calls = []
+
+    def verify(op, sha, current):
+        calls.append((op, sha, current))
+
+    for value in ({}, {**declaration, "before_blob": "wrong"}, {"conversion": "required"}):
+        sources[NEW, preflight.DECLARATION] = json.dumps(value)
+        assert preflight.classify(operator, NEW, OLD, verify=verify)["route"] == "BLOCKED"
+    assert not calls
+    sources[NEW, preflight.DECLARATION] = json.dumps(declaration)
+    result = preflight.classify(operator, NEW, OLD, verify=verify)
+    assert result["route"] == "AUTOMATIC" and not result["publication_authorized"]
+    assert calls == [(operator, NEW, OLD)]
+
+    def missing(*_):
+        raise preflight.source_ci.Unavailable("skipped")
+
+    assert preflight.classify(operator, NEW, OLD, verify=missing)["route"] == "BLOCKED"
+    sources[NEW, WRITER] = schema_cases.writer_source(99)
+    assert preflight.classify(operator, NEW, OLD, verify=verify)["route"] == "BLOCKED"
+
+
+def test_no_conversion_cannot_override_recognized_migration(reviewed):
+    operator, _, _, sources, _, _ = reviewed
+    sources[NEW, preflight.DECLARATION] = json.dumps({
+        "conversion": "none",
+        "before_blob": operator.source_digest(OLD, SCHEMA),
+        "after_blob": operator.source_digest(NEW, SCHEMA),
+    })
+    assert preflight.classify(operator, NEW, OLD)["route"] == "BLOCKED"

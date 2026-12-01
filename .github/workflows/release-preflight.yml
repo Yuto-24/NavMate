@@ -7,6 +7,7 @@ on:
       - VERSION
       - firebase/firestore.rules
       - firebase/firestore.indexes.json
+      - data/schemas/project-compatibility.json
       - data/schemas/project.schema.json
       - web/src/localProjectRepository.ts
   workflow_dispatch:
@@ -33,7 +34,7 @@ jobs:
       github.repository == 'Yuto-24/NavMate' &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     outputs:
       route: ${{ steps.route.outputs.route }}
     steps:
@@ -54,4 +55,4 @@ jobs:
         env:
           STATIC_APPROVED_SHA: ${{ vars.STATIC_APPROVED_SHA }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha || github.event.pull_request.head.sha }}
-        run: python3 scripts/static_ops/release_preflight.py --sha "$CANDIDATE_SHA"
+        run: python3 scripts/static_ops/release_preflight.py --probe --sha "$CANDIDATE_SHA"
