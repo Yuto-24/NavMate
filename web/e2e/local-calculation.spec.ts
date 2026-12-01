@@ -4,6 +4,7 @@ import { openProjectMenu } from "./helpers/header";
 import { test } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect } from "@playwright/test";
+import { airportVorStations } from "../src/vorSelection";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -472,6 +473,18 @@ for (const width of [1100, 1440]) {
   });
 }
 
+test("#418 / #521 airport columns follow endpoint order, merge shared stations and omit missing associations", () => {
+  const airports = [
+    { id: "RJFM", vorIdentifier: "MZE" }, { id: "RJFO", vorIdentifier: "TFE" }, { id: "unmapped" },
+  ];
+  const stations = (from: string, to: string) =>
+    airportVorStations(airports, from, to).map(station => station.identifier);
+  expect(stations("RJFM", "RJFM")).toEqual(["MZE"]);
+  expect(stations("RJFO", "RJFM")).toEqual(["TFE", "MZE"]);
+  expect(stations("unmapped", "RJFO")).toEqual(["TFE"]);
+  expect(stations("unmapped", "unmapped")).toEqual([]);
+});
+
 test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -505,9 +518,13 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
   const before = await row.innerText();
   const count = await page.evaluate(() => (window as any).localCalculationCount);
-  await page.getByLabel("VOR基準局", { exact: true }).selectOption("OLE");
-  await expect(row.locator(".vor-reference-cell")).toHaveText("094 / 50.0");
-  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OYE"]'))
+  await expect(table.locator("thead .vor-reference-header")).toHaveText([/OLE/, /TFE/]);
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("274 / 50.0");
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("094 / 50.0");
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OLE"]')).toHaveCount(0);
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="TFE"]'))
     .toHaveCount(0);
   const source = await page.evaluate(() => {
     const states = (window as any).localStates;
@@ -516,8 +533,8 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   });
   expect(source).toBe("AIP AD 2.19 VOR declination; RJFU__20260709.pdf p.11");
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("MZE");
-  await expect(row.locator(".vor-reference-cell")).not.toHaveText("094 / 50.0");
-  await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
+  await expect(row.locator(".vor-reference-cell").first()).not.toHaveText("094 / 50.0");
+  await expect(row.locator("td").nth(mcIndex + 1)).toHaveText("094");
   expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(count);
   expect(before).toContain("094");
 });
@@ -525,6 +542,9 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
 
 test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
   await openCalculatedProject(page);
+  const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
+  await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
+  await expect(fixedHeaders.locator("select, button")).toHaveCount(0);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -548,7 +568,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     // Establish vertical visibility before testing horizontal scrolling.
     await page.locator(".nav-log-table thead th").first().scrollIntoViewIfNeeded();
     // FROM/TO become sticky only after the preceding VOR column has scrolled away.
-    await scrollFrame.evaluate(element => { element.scrollLeft = 120; });
+    await scrollFrame.evaluate(element => { element.scrollLeft = 200; });
     const stickyBefore = await page.locator(".nav-leg-heading-row").first()
       .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
     await scrollFrame.evaluate(element => { element.scrollLeft = element.scrollWidth; });
@@ -581,8 +601,12 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     }
   }
   await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const vorSelect = page.getByLabel("VOR基準局", { exact: true });
-  await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
+  await vorSelect.selectOption("__AUTO__");
+  const autoText = await vorSelect.locator("option:checked").innerText();
+  expect(autoText).toMatch(/^自動 [A-Z]{3}$/);
+  expect(autoText).not.toMatch(/MZE|SGE/);
   await vorSelect.selectOption("AKE");
   await expect(vorSelect).toHaveValue("AKE");
   // AKE -> 米ノ津 TO point: GeographicLib WGS84 157.5778915705 deg true,
@@ -594,30 +618,30 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   // Independent GeographicLib: 254.8629333750 deg true / 140.3544999448 NM.
   await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("262 / 140.5");
   await vorSelect.selectOption("__AUTO__");
-  await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
+  await expect(vorSelect.locator("option:checked")).toHaveText(autoText);
   await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのRAD・距離");
   const original = page.locator('#nav-log-vor-station-0');
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const first = page.locator('#nav-log-vor-station-2');
   const second = page.locator('#nav-log-vor-station-1');
   const auto = first.locator('option[value="__AUTO__"]');
-  await expect(auto).not.toHaveText("自動 MZE");
+  await expect(auto).not.toHaveText(autoText);
   await expect(first.locator('option[value="MZE"]')).toHaveCount(0);
   const offered = await auto.textContent();
   await first.selectOption("__AUTO__");
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
-  await expect(original.locator('option[value="MZE"]')).toHaveCount(1);
+  await expect(original.locator('option:checked')).toHaveText(autoText);
+  await expect(original.locator('option[value="MZE"]')).toHaveCount(0);
   await second.selectOption("__AUTO__");
   const secondAuto = await second.locator('option:checked').textContent();
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.reload();
   await expect(first.locator('option:checked')).toHaveText(offered!);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await first.selectOption("");
   const freed = offered!.replace("自動 ", "");
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
@@ -626,6 +650,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   await page.getByRole("button", { name: "VOR/DME 1列目を削除" }).click();
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
+  await original.selectOption("");
   await second.selectOption("");
   await expect(second.locator('option[value="KGE"]')).toHaveText("KGE — KAJIKI (VOR/DME)");
   await expect(second.locator('option[value="HKC"]')).toHaveText("HKC — KAGOSHIMA (VORTAC)");

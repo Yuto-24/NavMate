@@ -229,8 +229,8 @@ test("#412 rows align, names size independently, and sticky columns follow edits
     .evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
   const originalWidths = await widths();
   expect(originalWidths.every(width => width < 110)).toBe(true);
-  // The same one-VOR table previously needed 1,535px, before its outer border.
-  expect((await table.boundingBox())!.width).toBeLessThan(1450);
+  // Exclude the second fixed VOR when comparing the original one-VOR width budget.
+  expect((await table.boundingBox())!.width - 90).toBeLessThan(1450);
   const numericValues = () => table.locator("td[data-display-text]:not(.route-name-cell)")
     .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
   const before = await numericValues();

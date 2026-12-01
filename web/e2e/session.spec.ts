@@ -457,6 +457,7 @@ test("KMZ document choice resumes after reload with modal closed", async ({ page
 
 test("restored Check Point and VOR input remains editable; workflow positions are preserved", async ({ page }) => {
   await calculated(page);
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption({ index: 2 });
   const vor = await page.getByLabel("VOR基準局", { exact: true }).inputValue();
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();

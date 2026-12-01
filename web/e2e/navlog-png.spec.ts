@@ -77,7 +77,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
               return range.getBoundingClientRect().right - value.closest("td")!.getBoundingClientRect().left;
             })),
             thin: box(".nav-log-table tbody tr:first-child .route-from-cell"),
-            thick: box(".nav-log-table tbody tr:first-child .route-to-cell"),
+            thick: box(".nav-log-table tbody tr:first-child .nav-log-sea-cell"),
             gray: box(".fuel-plan-table .fuel-gray"),
             double: box(".fuel-extra-row td:first-child"),
             last: box(".nav-log-table tbody tr:last-child .route-to-cell"),
@@ -147,6 +147,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   await expect(rounding).toBeChecked();
   await expect(rounding).toBeEnabled();
   await checkNumericPresentation();
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("AKE");
   for (let index = 0; index < 3; index++) await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("SUC");
@@ -218,22 +219,22 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   const doubleLine = Array.from({ length: 7 }, (_, index) => isGrid(pixel(doubleX, doubleY - 3 + index)));
   expect(doubleLine.join(",")).toMatch(/true,false(?:,false)*,true/);
   expect(snapshot.snapshot.controls).toBe(0);
-  expect(snapshot.snapshot.tableWidth).toBeLessThan(1500);
+  expect(snapshot.snapshot.tableWidth).toBeLessThan(1680);
   expect(snapshot.snapshot.windWidth).toBeLessThan(80);
   expect(snapshot.snapshot.fuelWidth).toBeCloseTo(420, 0);
   expect(snapshot.snapshot.fuelRowHeight).toBeCloseTo(24, 0);
   expect(snapshot.snapshot.cellPadding).toBe("4px 6px");
-  expect(snapshot.snapshot.vorLines).toEqual([1, 1]);
+  expect(snapshot.snapshot.vorLines).toEqual([1, 1, 1, 1]);
   for (const ends of snapshot.snapshot.pairEnds) {
     expect(ends.length).toBeGreaterThan(4);
     expect(Math.max(...ends) - Math.min(...ends)).toBeLessThan(1);
   }
   expect(snapshot.snapshot.rows.slice(1)).toEqual(expectedCells);
-  const boundaryRows = snapshot.snapshot.rows.filter((row: string[]) => ["RCA", "EOC"].includes(row[3]));
+  const boundaryRows = snapshot.snapshot.rows.filter((row: string[]) => ["RCA", "EOC"].includes(row[5]));
   expect(boundaryRows).toHaveLength(2);
-  expect(boundaryRows.every((row: string[]) => row[0] === "" && row[1] === "")).toBe(true);
+  expect(boundaryRows.every((row: string[]) => row.slice(0, 4).every(cell => cell === ""))).toBe(true);
   expect(snapshot.snapshot.rows[0]).toContain("SEAft MSL");
-  expect(snapshot.snapshot.rows[0]).toHaveLength(23); // 21 base columns + two selected VORs.
+  expect(snapshot.snapshot.rows[0]).toHaveLength(25); // 21 base columns, two optional and two airport stations.
   expect(snapshot.snapshot.spacers).toHaveLength(snapshot.snapshot.parents - 1);
   expect(snapshot.snapshot.spacers.every((row: any) => row.height >= 20 && row.next.includes("nav-leg-heading-row"))).toBe(true);
   expect(snapshot.snapshot.emptyActuals.every((value: string) => value === "")).toBe(true);

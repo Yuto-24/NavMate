@@ -1,10 +1,18 @@
 import type { VorColumn } from "./applicationSession";
+import type { AirportOption } from "./types";
 import { VOR_STATIONS, type VorStation } from "./vorRadial";
+
+export function airportVorStations(
+  airports: Pick<AirportOption, "id" | "vorIdentifier">[], departure: string, destination: string,
+): VorStation[] {
+  const identifiers = [departure, destination].map(id => airports.find(airport => airport.id === id)?.vorIdentifier);
+  return [...new Set(identifiers)].flatMap(identifier => VOR_STATIONS.filter(station => station.identifier === identifier));
+}
 
 export function resolveVorStations(columns: VorColumn[], candidates: VorStation[], selectionKey: string) {
   const assigned = new Set<string>();
   const reserve = (identifier: string | undefined) => {
-    const station = VOR_STATIONS.find(candidate => candidate.identifier === identifier);
+    const station = candidates.find(candidate => candidate.identifier === identifier);
     if (!station || assigned.has(station.identifier)) return null;
     assigned.add(station.identifier);
     return station;

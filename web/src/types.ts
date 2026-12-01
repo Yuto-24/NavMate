@@ -16,6 +16,7 @@ export interface RuntimeState {
 }
 
 export interface AirportOption {
+  vorIdentifier?: string | null;
   id: string;
   icao: string;
   name: string;
