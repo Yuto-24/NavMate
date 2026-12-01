@@ -75,7 +75,7 @@ test("schema4 old open replaces own Latest only; Saved and another device Latest
     await call(device, "flush");
     expect((await call(device, "read", saved.id)).lastCalculation).toEqual(normalized(saved).lastCalculation);
     expect(await call(device, "read", otherId)).toEqual(other);
-  } finally { await call(old, "dispose"); await call(next, "dispose"); await call(device, "dispose"); await foreign.close(); }
+  } finally { await foreign.close(); }
 });
 
 for (const sameProfile of [true, false]) test(`schema4 stale writer preserves Saved and pending work (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {
