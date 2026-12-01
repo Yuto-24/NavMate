@@ -19,6 +19,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import type { LatLngBoundsExpression } from "leaflet";
+import { checkPointRuler } from "../checkPointRuler";
 import { planningMapMaxZoom, planningRoutePaths } from "../planningRouteGeometry";
 import { patternAltitudeFtMsl } from "../forms";
 import {
@@ -615,10 +616,31 @@ export function RouteWorkspace({
       visibleRjfmCandidates,
     ],
   );
+  const projections = checkPointPlanning.projections;
   const projectionById = useMemo(
-    () => new Map(checkPointPlanning.projections.map((item) => [item.checkpoint_id, item])),
-    [checkPointPlanning.projections],
+    () => new Map(projections.map((item) => [item.checkpoint_id, item])),
+    [projections],
   );
+  const checkPointRulers = useMemo(() => {
+    if (!showPlanningRoute || projections.length === 0) return [];
+    const sectionById = new Map(sections.map(section => [section.id, section]));
+    return projections.flatMap(projection => {
+      const section = sectionById.get(projection.section_id);
+      if (!section) return [];
+      const start = nodeById.get(section.from_node_id);
+      const end = nodeById.get(section.to_node_id);
+      if (!start || !end) return [];
+      const ruler = checkPointRuler(
+        [start.latitude_deg, start.longitude_deg],
+        [end.latitude_deg, end.longitude_deg],
+        projection.along_track_fraction,
+      );
+      return ruler ? [{
+        id: projection.checkpoint_id,
+        paths: [ruler.axis, ...ruler.ticks].flatMap(planningRoutePaths),
+      }] : [];
+    });
+  }, [nodeById, projections, sections, showPlanningRoute]);
   const handleMapPick = useCallback((latitude: number, longitude: number) => {
     setPickedCoordinate((current) => ({
       latitude,
@@ -868,6 +890,16 @@ export function RouteWorkspace({
                 {point.type}
               </Tooltip>
             </CircleMarker>
+          ))}
+          {checkPointRulers.map(({ id, paths }) => (
+            <Polyline
+              key={id}
+              className="checkpoint-distance-ruler"
+              positions={paths}
+              interactive={false}
+              smoothFactor={0.5}
+              pathOptions={{ color: "#415666", weight: 1.5, opacity: 0.8 }}
+            />
           ))}
           {checkPoints.map((checkPoint) => {
             const projection = projectionById.get(checkPoint.id);

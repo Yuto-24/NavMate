@@ -54,6 +54,8 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
 
   const planningMap = page.locator(".route-map");
   const routeLine = planningMap.locator(".planning-route-line");
+  const rulers = planningMap.locator(".checkpoint-distance-ruler");
+  await expect(rulers).toHaveCount(0);
   await expect(routeLine).toBeVisible();
   expect(await routeLine.evaluate((line: SVGPathElement) => {
     const box = line.closest(".route-map")!.getBoundingClientRect();
@@ -75,6 +77,18 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
     await expect.poll(() => dash.evaluate((path: SVGPathElement) => path.getTotalLength())).toBeGreaterThan(4);
     const abeam = planningMap.locator('path[stroke="#9b5b13"][fill="#9b5b13"]').nth(index);
     await expect(abeam).toBeVisible();
+    await expect(rulers).toHaveCount(index + 1);
+    const ruler = rulers.nth(index);
+    await expect(ruler).toHaveCSS("pointer-events", "none");
+    const rulerGeometry = await ruler.evaluate((line: SVGPathElement, index) => {
+      const marker = line.parentElement!.querySelectorAll<SVGPathElement>('path[stroke="#9b5b13"][fill="#9b5b13"]')[index]!;
+      const point = marker.getBBox();
+      return {
+        containsAbeam: line.isPointInStroke(new DOMPoint(point.x + point.width / 2, point.y + point.height / 2)),
+        strokes: line.getAttribute("d")!.match(/M/g)?.length,
+      };
+    }, index);
+    expect(rulerGeometry).toEqual({ containsAbeam: true, strokes: 7 });
     expect(await routeLine.evaluate((line: SVGPathElement, index) => {
       const centerOnRoute = (selector: string) => {
         const point = line.parentElement!.querySelectorAll<SVGPathElement>(selector)[index]!.getBBox();
@@ -91,6 +105,20 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   await expect(page.locator("vite-error-overlay")).toHaveCount(0);
   await expect(page).toHaveTitle(/NavMate/);
   await planningMap.screenshot({ path: info.outputPath("wgs84-kml-planning-map.png") });
+  const [firstRuler, middleRuler] = await rulers.evaluateAll(paths => paths.map(path => path.getAttribute("d")));
+  await page.getByRole("button", { name: "LONG LEG 2 CPを編集", exact: true }).click();
+  await clickMapCoordinate(page, 32.95, viewport.longitude + 0.08);
+  await page.locator(".checkpoint-form").getByRole("button", { name: "保存", exact: true }).click();
+  await expect(rulers.nth(1)).not.toHaveAttribute("d", middleRuler!);
+  await expect(rulers.first()).toHaveAttribute("d", firstRuler!);
+  page.once("dialog", async dialog => {
+    expect(dialog.message()).toBe("チェックポイント「LONG LEG 1 CP」を削除しますか？");
+    await dialog.accept();
+  });
+  await page.getByRole("button", { name: "LONG LEG 1 CPを削除", exact: true }).click();
+  await expect(rulers).toHaveCount(1);
+  await expect(planningMap.locator(".checkpoint-confirmed-marker")).toHaveCount(1);
+  expect((await snapshot(page)).working.outcome).toBeNull();
 });
 
 test("#176 invalid, cancelled and repeated import preserve the old Draft until a valid choice", async ({ page }) => {

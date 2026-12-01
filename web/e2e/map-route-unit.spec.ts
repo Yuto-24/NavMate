@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { checkPointRuler } from "../src/checkPointRuler";
 import { planningMapMaxZoom, planningRoutePaths } from "../src/planningRouteGeometry";
 import { canConfirmMapDraft, nextWaypointName, validMapDraft, routeDraftFromProject } from "../src/mapRouteDraft";
 const airport = { id: "a", name: "RJFM", latitude_deg: 31.8, longitude_deg: 131.4, airport_id: "RJFM" };
@@ -148,4 +149,31 @@ test("Planning route handles a Mercator inflection and splits at the antimeridia
   }
   expect(planningRoutePaths([])).toEqual([]);
   expect(planningRoutePaths([[0, 0], [0, 0]])).toEqual([[[0, 0], [0, 0]]]);
+});
+
+test("CP ruler uses the local WGS84 azimuth and places ticks 1, 2 and 3 NM on both sides", () => {
+  const ruler = checkPointRuler([34, 127], [36, 145], 0.37)!;
+  // Python GeographicLib 2.1: Position(0.37 * s13), then six Direct calls at
+  // azi2 ± 90°. The Leg's initial azimuth (77.18°) differs from local (80.90°).
+  const axis: Coordinate[] = [
+    [35.1007650971, 133.5420525308], [35.0842821647, 133.5452672615],
+    [35.0677991023, 133.5484806991], [35.0513159098, 133.5516928449],
+    [35.0348325875, 133.5549037002], [35.0183491354, 133.5581132663],
+    [35.0018655536, 133.5613215445],
+  ];
+  expect(ruler.axis).toHaveLength(7);
+  for (const [index, [latitude, longitude]] of axis.entries()) {
+    expect(ruler.axis[index]![0]).toBeCloseTo(latitude, 8);
+    expect(ruler.axis[index]![1]).toBeCloseTo(longitude, 8);
+  }
+  expect(ruler.ticks).toHaveLength(6);
+  for (const [index, tick] of ruler.ticks.entries()) {
+    const mark = axis[index < 3 ? index : index + 1]!;
+    expect(tick[1][0]).toBeCloseTo(mark[0], 8);
+    expect(tick[1][1]).toBeCloseTo(mark[1], 8);
+  }
+  expect(ruler.ticks[0]![0][0]).toBeCloseTo(35.0997078305, 8);
+  expect(ruler.ticks[0]![0][1]).toBeCloseTo(133.5340301424, 8);
+  expect(checkPointRuler([34, 127], [34, 127], 0.37)).toBeNull();
+  expect(checkPointRuler([34, 127], [36, 145], Number.NaN)).toBeNull();
 });
