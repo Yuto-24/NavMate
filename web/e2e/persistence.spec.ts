@@ -475,6 +475,102 @@ async function observeProjectEdits(
   }, { operation, holdFirst });
 }
 
+test("#529 new and load compare live edits with the checkpoint after automatic terrain acquisition", async ({ page, context }) => {
+  let releaseTile!: () => void;
+  const gate = new Promise<void>(resolve => { releaseTile = resolve; });
+  const png = readFileSync(resolve("e2e/fixtures/terrain/dem-signed.png"));
+  await context.route("**/xyz/dem_png/**", async route => {
+    await gate;
+    await route.fulfill({ contentType: "image/png", body: png });
+  });
+  await start(page);
+  await page.locator("#route-file").setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("気象モード").selectOption("FTD");
+  for (const input of await page.locator('input[aria-label$="出発Legの計画高度"]').all()) {
+    await input.fill("2500"); await input.blur();
+  }
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await save(page, "Pending terrain");
+  const [saved] = await records(page);
+  releaseTile();
+  await expectCalculatedSea(page);
+  const terrain = (await records(page))[0].draft.metadata.sea;
+  expect(terrain).not.toEqual(saved.checkpoint.metadata.sea);
+
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
+  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  await openProjectMenu(page);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(0);
+  const reopened = (await records(page))[0];
+  expect(reopened.draft.metadata.sea).toEqual(terrain);
+  expect(reopened.checkpoint).toEqual(saved.checkpoint);
+  expect(reopened.lastCalculation).toEqual(saved.lastCalculation);
+
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  const original = await fuel.inputValue();
+  await fuel.fill("");
+  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await expect(fuel).toHaveValue("");
+  expect(dialogs).toHaveLength(1);
+  await fuel.fill("74");
+  await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
+  await observeProjectEdits(page, "updateProject");
+  await fuel.fill(original);
+  await openProjectMenu(page);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(1);
+  expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(Number(original));
+  await page.evaluate(() => (window as any).projectEdits.restore());
+  await page.getByRole("button", { name: "プロジェクトメニュー", exact: true }).click();
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+  expect(dialogs).toHaveLength(1);
+  expect((await records(page))[0].checkpoint).toEqual(saved.checkpoint);
+});
+
+test("#529 switching saved projects prompts only for the edits that the switch discards", async ({ page }) => {
+  await start(page);
+  const first = calculatedRecord();
+  const second = calculatedRecord();
+  await put(page, [first, second]);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await load(page, first.id);
+  let accept = false;
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
+  await load(page, second.id);
+  expect(dialogs).toHaveLength(0);
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("");
+  await openProjectMenu(page);
+  await page.getByLabel("保存済み", { exact: true }).selectOption(first.id);
+  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  await open.click();
+  await expect(open).toBeEnabled();
+  await expect(fuel).toHaveValue("");
+  expect(dialogs).toHaveLength(1);
+  expect((await working(page)).project.id).toBe(second.id);
+  await fuel.fill("74");
+  await expect.poll(async () => (await records(page)).find(row => row.id === second.id)?.draft.total_usable_fuel_gal).toBe(74);
+  await open.click();
+  await expect(open).toBeEnabled();
+  expect(dialogs).toHaveLength(2);
+  await expect(fuel).toHaveValue("74");
+  accept = true;
+  await load(page, first.id);
+  expect(dialogs).toHaveLength(3);
+  await expect(fuel).toHaveValue(String(first.checkpoint.total_usable_fuel_gal));
+});
+
 test("#358 checkpoint load confirms only discarded edits and survives reload, pending input and explicit save", async ({ page }) => {
   await start(page); await confirm(page, "FTD");
   await save(page, "Checkpoint route");

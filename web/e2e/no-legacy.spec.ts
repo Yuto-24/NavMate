@@ -1,5 +1,5 @@
 import { openProjectMenu } from "./helpers/header";
-import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Dialog, type Page } from "@playwright/test";
 import { dirname, resolve } from "node:path";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { backend, waitForSyncAccount } from "./helpers/sync-auth";
@@ -91,14 +91,16 @@ async function open(page: Page, name: string, calculation = true) {
 }
 async function closeWorkingInputs(page: Page, subject: string) {
   await expect(page.getByRole("dialog", { name: "他の端末の変更と競合しています" })).not.toBeVisible();
-  const confirmation = page.waitForEvent("dialog");
-  const reloaded = page.waitForEvent("load");
-  const clicked = page.getByRole("button", { name: "新規", exact: true }).click();
-  const dialog = await confirmation;
-  expect(dialog.type()).toBe("confirm");
-  expect(dialog.message()).toBe("現在の未保存入力を閉じて新規作業を始めますか？");
-  await dialog.accept();
-  await Promise.all([clicked, reloaded]);
+  const dialogs: string[] = [];
+  const observe = async (dialog: Dialog) => {
+    dialogs.push(dialog.message());
+    await dialog.dismiss();
+  };
+  page.on("dialog", observe);
+  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+  page.off("dialog", observe);
+  expect(dialogs).toEqual([]);
   await waitForSyncAccount(page, subject);
   await enterImportWorkflow(page);
   await expect(page.locator(".nav-log-table")).not.toBeVisible();

@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { ApplicationError } from "../src/application";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "../src/application";
 import type { WebState } from "../src/types";
+import { sameProjectDraft } from "../src/projectLoad";
 import { LocalApplication } from "../src/localApplication";
 import { LegacyApplication } from "../src/legacyApplication";
 import type { LocalProjectRepository } from "../src/localProjectRepository";
@@ -468,6 +469,20 @@ test("explicit Local Save adopts the same working Project without a recovery boo
   expect(saved.workingRecovery?.last_calculation).toEqual({ retained: true });
 });
 
+
+test("#529 calculation and terrain updates preserve the distinction between derived data and planning edits", () => {
+  const { project } = JSON.parse(readFileSync(resolve("e2e/fixtures/calculated-msm.json"), "utf8"));
+  const updated = structuredClone(project);
+  updated.metadata.sea = { records: {} };
+  updated.metadata.ui_state.calculated_against_fingerprint = "recalculated";
+  updated.selected_forecast_run_id = "next-run";
+  updated.selected_forecast_model = "GSM";
+  updated.updated_at = "2026-12-01T12:00:00Z";
+  updated.status = "DRAFT";
+  expect(sameProjectDraft(updated, project)).toBe(true);
+  updated.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl += 100;
+  expect(sameProjectDraft(updated, project)).toBe(false);
+});
 
 for (const latest of [false, true]) test(`#358 ${latest ? "Latest retains draft" : "load restores checkpoint"}, cancellation and CAS`, async () => {
   const factory = new IDBFactory();

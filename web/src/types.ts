@@ -620,6 +620,7 @@ export interface WorkingRecovery {
 }
 
 export interface WebState {
+  workingCheckpoint?: Project; // Explicit save returned by Legacy session recovery.
   sea?: import("./sea").SeaPlan | null;
   verticalProfile?: VerticalProfile | null;
   verticalProfileStale?: boolean;
