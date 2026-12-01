@@ -14,7 +14,8 @@ export const seaRegionKey = (region: readonly LonLat[]) => JSON.stringify(region
 
 function validTerrain(value: SeaTerrain): boolean {
   if (!value || !value.evaluated || value.not_acquired !== 0 || value.invalid !== 0
-    || ![value.required, value.valid, value.missing].every(n => Number.isSafeInteger(n) && n >= 0)
+    || ![value.required, value.valid, value.missing, value.mlit_2021_sea_missing ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
+    || (value.mlit_2021_sea_missing ?? 0) > value.missing
     || value.required <= 0 || value.valid + value.missing !== value.required
     || value.complete !== (value.valid === value.required)
     || (value.valid > 0 ? !Number.isFinite(value.maximum_m) : value.maximum_m !== null)

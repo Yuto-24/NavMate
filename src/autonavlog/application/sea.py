@@ -37,6 +37,7 @@ class SeaTerrain(SeaModel):
     required: int = Field(default=0, ge=0)
     valid: int = Field(default=0, ge=0)
     missing: int = Field(default=0, ge=0)
+    mlit_2021_sea_missing: int = Field(default=0, ge=0)
     not_acquired: int = Field(default=0, ge=0)
     invalid: int = Field(default=0, ge=0)
     provenance: list[dict[str, Any]] = Field(default_factory=list, max_length=8192)
@@ -356,6 +357,7 @@ def automatic_sea(record: SeaRecord) -> int | None:
     if (
         not (t.complete or t.evaluated)
         or t.required <= 0
+        or t.mlit_2021_sea_missing > t.missing
         or t.valid <= 0
         or t.valid + t.missing != t.required
         or (t.complete and t.missing > 0)
@@ -416,7 +418,9 @@ def sea_plan(
         item.update(
             {
                 "automatic_ft": auto,
-                "reference": auto is not None and record.terrain.missing > 0,
+                "reference": auto is not None and record.terrain.missing > 0 and (
+                    record.terrain.missing > record.terrain.mlit_2021_sea_missing or auto < 1000
+                ),
                 "manual_ft": record.manual_ft,
                 "value_ft": auto,
                 "status": "automatic" if auto is not None else "unknown",

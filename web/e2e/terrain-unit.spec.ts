@@ -352,3 +352,48 @@ test("#526 terrain cache goes cold after eviction and keeps results in memory wh
     else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 });
+
+test("#497 classifies only mapped ocean gaps around the Miyazaki coast and Aoshima", async () => {
+  const { acquireSea } = await import("../src/sea");
+  const points = [
+    { key: "offshore", lon: 131.49, lat: 31.804, sea: true },
+    { key: "island", lon: 131.474, lat: 31.802, sea: false },
+    { key: "shore", lon: 131.46, lat: 31.89, sea: "mixed" },
+    { key: "outside-data", lon: 131.60, lat: 31.85, sea: false },
+  ];
+  const intervals = points.map(({ key, lon, lat }) => ({
+    key, geometry_valid: true, regions: [[[lon, lat], [lon + .0002, lat], [lon, lat + .0002]]],
+  }) as import("../src/sea").SeaInterval);
+  const plan = { geometry_key: "miyazaki", intervals };
+  for (const input of [
+    { status: "available", elevations: Array(65536).fill(null), provenance },
+    { status: "missing", reason: "http-404" },
+    { status: "invalid", reason: "dem-payload" },
+  ] satisfies TileInput[]) {
+    const result = await acquireSea(plan, new AbortController().signal, { tile: async () => input });
+    for (const { key, sea } of points) {
+      const terrain = result[key]!;
+      expect(terrain.required).toBeGreaterThan(0);
+      const confirmed = terrain.mlit_2021_sea_missing ?? 0;
+      if (sea === "mixed" && input.status !== "invalid") {
+        expect(confirmed).toBeGreaterThan(0);
+        expect(confirmed).toBeLessThan(terrain.required);
+      } else {
+        expect(confirmed, key).toBe(sea && input.status !== "invalid" ? terrain.required : 0);
+      }
+      expect(terrain.maximum_m).toBeNull();
+      expect(terrain.invalid).toBe(input.status === "invalid" ? terrain.required : 0);
+    }
+  }
+  // The independent mesh can miss small rocks. Positive DEM inside the
+  // mapped ocean is still elevation evidence and contributes to the maximum.
+  const elevations = Array<number | null>(65536).fill(null);
+  for (const tile of planTerrainCoverage(intervals[0]!.regions![0]!).tiles) {
+    elevations[tile.pixels[0]!] = 4.5;
+  }
+  const mixed = (await acquireSea({ ...plan, intervals: [intervals[0]!] }, new AbortController().signal,
+    { tile: async () => ({ status: "available", elevations, provenance }) })).offshore!;
+  expect(mixed.maximum_m).toBe(4.5);
+  expect(mixed.missing).toBeGreaterThan(0);
+  expect(mixed.mlit_2021_sea_missing).toBe(mixed.missing);
+});
