@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from jma_gpv_weather import GsmClient, MsmClient
+from jma_gpv_weather import GsmClient, GsmPreparedData, MsmClient
 from jma_gpv_weather.errors import (
     CacheIntegrityError,
     GsmCacheIntegrityError,
@@ -19,17 +19,23 @@ from jma_gpv_weather.errors import (
     NoCompatibleRunError,
     SelectedRunCoverageError,
 )
+from jma_gpv_weather.gsm import spec as gsm_spec
+from jma_gpv_weather.models import RunSelection
 from jma_gpv_weather.msm.spec import parse_listing, select_compatible_runs
+from pydantic import TypeAdapter
 
 from autonavlog.domain.weather import ForecastDataError, ForecastModel, ForecastRequirement
 from autonavlog.weather.forecast_provider import ForecastWeatherProvider
 from autonavlog.weather.gsm_adapter import GsmWeatherProvider
+from autonavlog.weather.gsm_catalog import GsmCatalog
 from autonavlog.weather.local_msm import (
     LocalWeatherError,
     PreparedAsset,
     WeatherCatalog,
 )
 from autonavlog.weather.msm_adapter import MsmWeatherProvider
+
+GSM_CATALOG: TypeAdapter[WeatherCatalog] = TypeAdapter(GsmCatalog | WeatherCatalog)
 
 
 class LocalWeatherRequest(BaseException):
@@ -98,6 +104,14 @@ class _PortableClient:
         except (NoCompatibleRunError, GsmRunUnavailableError) as error:
             raise LocalWeatherError("WEATHER_RUN_UNAVAILABLE", str(error)) from error
 
+    def _assets_for(
+        self, catalog: WeatherCatalog, run: Any, requirements: Any,
+    ) -> list[PreparedAsset]:
+        return [asset for asset in catalog.assets if asset.run == str(run)]
+
+    def _assemble(self, assets: list[PreparedAsset]) -> Any:
+        return self.payloads[assets[0].sha256]
+
     def prepare_run(self, run: Any, requirements: Any, **kwargs: Any) -> Any:
         if self.catalog is None:
             raise LocalWeatherRequest(self.model)
@@ -107,21 +121,21 @@ class _PortableClient:
             f"選択した{self.model} Runの配信データがありません。",
         )
         for catalog in self.catalogs:
-            asset = next((item for item in catalog.assets if item.run == str(run)), None)
-            if asset is None:
+            assets = self._assets_for(catalog, run, requirements)
+            if not assets:
                 continue
-            if asset.sha256 in self.failures:
-                failure = self.failures[asset.sha256]
-                continue
-            if asset.sha256 not in self.payloads:
-                raise LocalWeatherRequest(self.model, asset)
             try:
+                for asset in assets:
+                    if asset.sha256 in self.failures:
+                        raise self.failures[asset.sha256]
+                    if asset.sha256 not in self.payloads:
+                        raise LocalWeatherRequest(self.model, asset)
                 # Validate identity against the listing that described this payload,
                 # never against a newer catalog's potentially different source files.
                 options = dict(kwargs)
                 options["available_runs"] = self._discover_catalog(requirements, catalog)
                 prepared = super().prepare_run(  # type: ignore[misc]
-                    run, requirements, prepared_data=self.payloads[asset.sha256], **options,
+                    run, requirements, prepared_data=self._assemble(assets), **options,
                 )
                 self.prepared_assets[str(run)] = asset.sha256
                 if catalog is self.current_catalog and all(
@@ -136,7 +150,7 @@ class _PortableClient:
                 MissingVariableError, SelectedRunCoverageError, GsmRunUnavailableError,
             ) as error:
                 failure = LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", str(error))
-            except LocalWeatherError as error:
+            except ForecastDataError as error:
                 failure = error
         raise failure
 
@@ -171,6 +185,50 @@ class _MsmClient(_PortableClient, MsmClient):  # type: ignore[misc]
 
 class _GsmClient(_PortableClient, GsmClient):  # type: ignore[misc]
     model: ForecastModel = "GSM"
+
+    def _discover_catalog(self, requirements: Any, catalog: WeatherCatalog, **kwargs: Any) -> Any:
+        if isinstance(catalog, GsmCatalog):
+            # This manifest inventories only sources verified for published runs.
+            listings = {
+                url: catalog.listings.get(url, "") for url in self.listing_urls(requirements)
+            }
+            try:
+                return GsmClient.discover_runs(self, requirements, listings=listings, **kwargs)
+            except GsmRunUnavailableError as error:
+                raise LocalWeatherError("WEATHER_RUN_UNAVAILABLE", str(error)) from error
+        return super()._discover_catalog(requirements, catalog, **kwargs)
+
+    def _assets_for(
+        self, catalog: WeatherCatalog, run: Any, requirements: Any,
+    ) -> list[PreparedAsset]:
+        if not isinstance(catalog, GsmCatalog):
+            return super()._assets_for(catalog, run, requirements)
+        initial = run.initial_time_utc
+        needed = gsm_spec.required_valid_times(requirements, initial)
+        if needed is None:
+            return []
+        hours = {int((t - initial).total_seconds() // 3600)
+                 for times in needed.values() for t in times}
+        return [asset for asset in catalog.assets if asset.run == str(run)
+                and any(asset.first_hour <= h <= asset.last_hour for h in hours)]
+
+    def _assemble(self, assets: list[PreparedAsset]) -> Any:
+        if len(assets) == 1:
+            return super()._assemble(assets)
+        surface: dict[Any, Any] = {}
+        pressure: dict[Any, Any] = {}
+        hashes: dict[str, str] = {}
+        files: dict[str, Any] = {}
+        for asset in assets:
+            data = self.payloads[asset.sha256]
+            for url, digest in data.source_hashes.items():
+                if hashes.setdefault(url, digest) != digest:
+                    raise GsmCacheIntegrityError("Inconsistent GSM source across time windows")
+            files.update((f.url, f) for f in data.selection.files)
+            surface.update(data.surface)
+            pressure.update(data.pressure)
+        selection = RunSelection(data.selection.run_utc, tuple(files.values()))
+        return GsmPreparedData(selection, surface, pressure, hashes)
 
 
 class _MsmProvider(MsmWeatherProvider):
@@ -211,7 +269,10 @@ class LocalForecastWeather:
     def catalog(self, model: ForecastModel, text: str, *, current: bool = True) -> None:
         client = self.clients[model]
         try:
-            catalog = WeatherCatalog.model_validate_json(text)
+            if model == "GSM":
+                catalog = GSM_CATALOG.validate_json(text)
+            else:
+                catalog = WeatherCatalog.model_validate_json(text)
         except ValueError as error:
             raise LocalWeatherError(
                 "WEATHER_CATALOG_INVALID", f"{model}配信情報が破損しています。",

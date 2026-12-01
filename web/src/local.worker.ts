@@ -84,7 +84,9 @@ let ready: ReturnType<typeof initialize> | undefined;
 const weather = {
   MSM: new LocalWeatherTransport(),
   GSM: new LocalWeatherTransport(
-    new URL(`${import.meta.env.BASE_URL}weather/gsm/`, self.location.origin),
+    self.location.origin === "https://navmate.yuto24.com"
+      ? new URL("https://navmate-gsm.yuto24.com/")
+      : new URL(`${import.meta.env.BASE_URL}weather/gsm/`, self.location.origin),
     "autonavlog.weather.gsm.v1",
   ),
 };
