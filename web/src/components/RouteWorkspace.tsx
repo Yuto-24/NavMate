@@ -19,6 +19,7 @@ import {
 } from "react-leaflet";
 import type { LatLngBoundsExpression } from "leaflet";
 import { patternAltitudeFtMsl } from "../forms";
+import { rjfmPcaMapPositions } from "../rjfmPcaMapGeometry";
 import {
   fetchRjfmTrainingAirspace,
   isApprovedRjfmAirspaceReference,
@@ -521,13 +522,9 @@ export function RouteWorkspace({
       controller.abort();
     };
   }, [civilAirspaceRequestKey]);
-  const pcaCoordinates = useMemo<[number, number][]>(
-    () => (rjfmMapReference?.pca.polygonVertices ?? []).map((point) => [
-      point.latitudeDeg,
-      point.longitudeDeg,
-    ]),
-    [rjfmMapReference],
-  );
+  const pca = rjfmMapReference?.pca;
+  const pcaPositions = useMemo(() => pca ? rjfmPcaMapPositions(pca) : [], [pca]);
+  const pcaCoordinates = useMemo(() => pcaPositions.flat(2), [pcaPositions]);
   const coordinates = useMemo<[number, number][]>(
     () =>
       nodes.length
@@ -680,10 +677,11 @@ export function RouteWorkspace({
           <MapBackground imagery={localMode && mapBackground === "imagery"} />
           <MapAttributionLayout />
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
-          {(!localMode || pcaVisible) && rjfmMapReference && pcaCoordinates.length >= 3 && (
+          {(!localMode || pcaVisible) && rjfmMapReference && pcaPositions.length > 0 && (
             <Polygon
               className="rjfm-pca-boundary"
-              positions={pcaCoordinates}
+              positions={pcaPositions}
+              smoothFactor={0}
               pathOptions={{
                 color: pcaColor,
                 fillColor: "#f2a43a",

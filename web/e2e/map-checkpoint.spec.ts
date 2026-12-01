@@ -90,7 +90,12 @@ for (const [geometry, selector] of [
 }
 
 test("PCA notice uses converted feet while operational limits, geometry and acquisition feedback remain distinct", async ({ page }, info) => {
-  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.route("**/xyz/dem_png/**", route => route.fulfill({
+    status: 404,
+    headers: { "access-control-allow-origin": "*" },
+    body: "fixture missing",
+  }));
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   let release!: () => void;
@@ -118,6 +123,49 @@ test("PCA notice uses converted feet while operational limits, geometry and acqu
   await expect(legend).toContainText("PCA：約656–2,625 ft（200–800 m）");
   const boundary = page.locator(".rjfm-pca-boundary");
   await expect(boundary).toHaveAttribute("stroke", "#a45b13");
+  const coverage = await boundary.evaluate((element) => {
+    const path = element as unknown as SVGPathElement;
+    const map = path.closest(".route-map")!.getBoundingClientRect();
+    const view = JSON.parse(localStorage.getItem("autonavlog.map-viewport.v1.anonymous.last")!);
+    const scale = 256 * 2 ** view.zoom;
+    const project = (lat: number, lng: number) => new DOMPoint(
+      scale * (lng + 180) / 360,
+      scale * (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2,
+    );
+    const center = project(view.latitude, view.longitude);
+    const screenToPath = path.getScreenCTM()!.inverse();
+    const at = (lat: number, lng: number, strokeTolerance = 0) => {
+      const p = project(lat, lng);
+      const screen = new DOMPoint(
+        map.left + map.width / 2 + p.x - center.x,
+        map.top + map.height / 2 + p.y - center.y,
+      );
+      if (screen.x < map.left || screen.x > map.right || screen.y < map.top || screen.y > map.bottom) {
+        throw new Error("PCA test point is outside the rendered map");
+      }
+      const local = screen.matrixTransform(screenToPath);
+      const offsets = strokeTolerance ? [-strokeTolerance, 0, strokeTolerance] : [0];
+      return {
+        fill: path.isPointInFill(local),
+        stroke: offsets.some(dx => offsets.some(dy => path.isPointInStroke(
+          new DOMPoint(screen.x + dx, screen.y + dy).matrixTransform(screenToPath),
+        ))),
+      };
+    };
+    return {
+      excluded: at(31 + 53 / 60, 131 + 32 / 60),
+      retained: at(31 + 53 / 60, 131 + 34 / 60),
+      // Midpoint of the discarded western edge, inside the 9 km exclusion.
+      discardedEdge: at(31.8844444444, 131.5263888889),
+      // WGS84 destination 9 km east of the notice's center. Allow 1 px for
+      // Leaflet rounding projected vertices and the map origin separately.
+      cutEdge: at(31.8832977454, 131.5451247305, 1),
+    };
+  });
+  expect(coverage.excluded).toEqual({ fill: false, stroke: false });
+  expect(coverage.retained.fill).toBe(true);
+  expect(coverage.discardedEdge.stroke).toBe(false);
+  expect(coverage.cutEdge.stroke).toBe(true);
   await boundary.dispatchEvent("mouseover");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
