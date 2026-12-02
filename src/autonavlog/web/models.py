@@ -122,7 +122,8 @@ class ConfirmRouteRequest(WebRequestModel):
 class SectionUpdate(WebRequestModel):
     section_id: UUID
     planned_altitude_ft_msl: float = Field(gt=0, le=25_000)
-    phase: FlightPhase
+    # Accept older clients' payloads, but the server assigns the phase.
+    phase: FlightPhase | None = None
     manual_wind_direction_deg: int | None = Field(default=None, ge=1, le=360)
     manual_wind_speed_kt: float | None = Field(default=None, ge=0, le=200)
     manual_wind_by_phase: dict[FlightPhase, ManualWindOverride] | None = None

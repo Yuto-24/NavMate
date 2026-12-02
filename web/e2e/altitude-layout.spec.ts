@@ -44,7 +44,7 @@ async function assertIntervalRows(page: Page) {
       const rect = (e: Element) => { const b=e.getBoundingClientRect(); return {top:b.top,bottom:b.bottom,left:b.left,right:b.right}; };
       const from=document.getElementById(`route-point-${element.getAttribute("data-from-node-id")}`)!;
       const to=document.getElementById(`route-point-${element.getAttribute("data-to-node-id")}`)!;
-      return {leg:rect(element),from:rect(from.closest(".timeline-node")!),to:rect(to.closest(".timeline-node")!),controls:[...element.querySelectorAll("input,select,.route-phase-primary,.descent-rate-result")].filter(control => control.getClientRects().length > 0).map(rect)};
+      return {leg:rect(element),from:rect(from.closest(".timeline-node")!),to:rect(to.closest(".timeline-node")!),controls:[...element.querySelectorAll("input,select,.fixed-phase,.descent-rate-result")].filter(control => control.getClientRects().length > 0).map(rect)};
     });
     expect(g.leg.top).toBeGreaterThanOrEqual(g.from.bottom - 1);
     expect(g.leg.bottom).toBeLessThanOrEqual(g.to.top + 1);
@@ -52,7 +52,6 @@ async function assertIntervalRows(page: Page) {
   }
   const arrival=page.locator(".timeline-stop").last();
   await expect(arrival.locator(".arrival-altitude-control")).toHaveCount(1);
-  await expect(arrival.locator(".phase-arrival-value")).toHaveCount(1);
   await expect(arrival.locator(".timeline-leg")).toHaveCount(0);
 }
 
@@ -124,7 +123,6 @@ for (const containerWidth of [600, 390]) {
     await assertIntervalRows(page);
     await page.getByLabel("今回採用する場周経路高度", { exact: true }).fill("50");
     await expect(page.locator(".arrival-altitude-help.field-error")).toBeVisible();
-    await page.locator(".phase-edit-toggle").click();
     await assertFitsContainer(page);
     await assertIntervalRows(page);
     await page.locator(".route-timeline").screenshot({ path: testInfo.outputPath(`inbound-container-${containerWidth}-warnings.png`) });
@@ -148,14 +146,11 @@ test("route editing hides ALT controls and cancelling preserves the planning int
   await page.setViewportSize({ width: 1100, height: 1000 });
   await importInboundRoute(page);
   await page.getByLabel("RJFO出発Legの計画高度", { exact: true }).fill("4400");
-  await page.locator(".phase-edit-toggle").click();
-  await expect(page.locator(".phase-edit-note")).toBeVisible();
   const before = await page.locator(".timeline-leg .table-number-input")
     .evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
   await expect(page.locator(".route-timeline")).toHaveCount(0);
-  await expect(page.locator(".phase-edit-note")).toHaveCount(0);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(page.locator(".timeline-stop:last-child")).toBeVisible();

@@ -60,20 +60,10 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
     const addCp = page.getByRole("button", {name:"チェックポイントを追加", exact:true});
     const phaseEdit = page.getByRole("button", {name:"飛行段階を編集", exact:true});
     await expect(addCp).toHaveCount(1);
+    await expect(phaseEdit).toHaveCount(0);
+    await expect(page.locator(".timeline-leg").getByRole("combobox", { name: /Phase/ })).toHaveCount(0);
     await expect(page.locator(".timeline-leg .checkpoint-add-button")).toHaveCount(0);
-    await expect(addCp).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    await expect(addCp).toHaveCSS("color", "rgb(34, 92, 77)");
-    await expect(addCp).toHaveCSS("border-top-color", "rgb(34, 92, 77)");
-    for (const property of ["height", "border-radius", "font-size", "padding"]) {
-      const expected = await phaseEdit.evaluate((button, property) => getComputedStyle(button).getPropertyValue(property), property);
-      await expect(addCp).toHaveCSS(property, expected);
-    }
-    const cpBox = (await addCp.boundingBox())!, phaseBox = (await phaseEdit.boundingBox())!;
-    expect(cpBox.x + cpBox.width).toBeLessThanOrEqual(phaseBox.x);
-    expect(Math.abs(cpBox.y - phaseBox.y)).toBeLessThan(1);
-    await addCp.hover();
-    await expect(addCp).toHaveCSS("background-color", "rgb(237, 244, 242)");
-    await page.mouse.move(0,0);
+    await expect(addCp).toBeEnabled();
     await expect(page.locator(".point-index").first()).toHaveText("");
     await expect(page.locator(".point-index").first()).toHaveCSS("width","8px");
     await expect(page.locator(".route-name-edit").first()).toHaveCSS("border-width","0px");

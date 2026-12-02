@@ -946,7 +946,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .table-number-input, .table-select, .arrival-pattern-input { width: 100%; min-height: 31px; padding: 0 6px; font-size: 11px; }
 /* Helper text takes only its natural height, without a matching empty track
    above the controls. Both columns remain inside the same bounded leg row. */
-.altitude-controls, .route-phase-content {
+.altitude-controls {
   display: grid;
   grid-template-rows: auto auto;
   row-gap: 3px;
@@ -960,9 +960,6 @@ tbody tr:last-child td { border-bottom: 0; }
 .altitude-input-row > .altitude-candidate-select { flex: 1 1 0; min-width: 0; }
 .altitude-input-row > .table-number-input { flex: 0.78 1 0; min-width: 0; }
 .altitude-course { grid-row: 2; color: var(--slate-500); font-size: 9px; }
-.route-phase-primary { grid-row: 1; min-height: 31px; display: flex; align-items: center; }
-.route-phase-primary > * { width: 100%; }
-.route-phase-content > .descent-rate-result { grid-row: 2; margin-top: 0; }
 .fixed-altitude-control {
   display: grid;
   gap: 3px;

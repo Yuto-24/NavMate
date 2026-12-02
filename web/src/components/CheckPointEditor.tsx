@@ -221,7 +221,7 @@ export function CheckPointEditor({
                   const to = nodeById.get(section.to_node_id)?.name ?? "?";
                   return (
                     <option key={section.id} value={section.id}>
-                      Leg {section.sequence + 1}: {from} → {to}（{section.phase}）
+                      Leg {section.sequence + 1}: {from} → {to}
                     </option>
                   );
                 })}
