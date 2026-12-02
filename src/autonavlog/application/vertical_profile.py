@@ -6,6 +6,8 @@ from itertools import groupby
 from math import ceil, isfinite
 from typing import Any
 
+from geographiclib.geodesic import Geodesic
+
 from autonavlog.domain.calculation import CalculationOutcome, SectionResult
 from autonavlog.domain.enums import FlightPhase, VisualReferenceRole
 from autonavlog.domain.planning import load_persisted_ui_state
@@ -149,6 +151,7 @@ class ProfileMarker:
     # Check Points are ground references; their profile point is the saved abeam.
     reference_latitude_deg: float | None = None
     reference_longitude_deg: float | None = None
+    ground_course_deg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -321,13 +324,25 @@ def project_vertical_profile(project: Project, outcome: CalculationOutcome) -> V
         markers.append(ProfileMarker(boundary.type.value, boundary.type.value, point))
     references = {item.id: item for item in project.visual_references
                   if item.role == VisualReferenceRole.CHECK_POINT}
+    physical_legs = {section.id: section for section in project.sections}
     for projection in outcome.check_point_projections:
         reference = references.get(projection.checkpoint_id)
         if reference is None:
             raise ValueError("Missing calculation-time Check Point")
+        leg = physical_legs.get(projection.section_id)
+        if leg is None:
+            raise ValueError("Missing calculation-time Check Point Leg")
+        start, end = nodes[leg.from_node_id], nodes[leg.to_node_id]
+        line = Geodesic.WGS84.InverseLine(
+            start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg,
+        )
+        if not line.s13 > 0:
+            raise ValueError("Invalid calculation-time Check Point Leg")
+        # Physical fraction and local course, never adopted DIST or initial course.
+        course = line.Position(line.s13 * projection.along_track_fraction)["azi2"]
         point = _at_distance(endpoints, projection.cumulative_distance_nm)
         markers.append(ProfileMarker(reference.name, "CHECK_POINT", point,
-                                     reference.latitude_deg, reference.longitude_deg))
+                                     reference.latitude_deg, reference.longitude_deg, course))
     return VerticalProfile(project.name, project.planned_departure_time_jst.isoformat(),
                            tuple(segments), tuple(markers))
 

@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "folder",
+      "text": "CP正横距離目盛り",
+      "reason": "Geminiの推奨文言をそのまま採用し、CP実位置・正横点・距離線を区別する。左右も提案の左/右を使用。",
+      "response_quote": "  * `folder`: `CP正横距離目盛り`",
+      "source": {
+        "path": "web/src/verticalProfileKml.ts",
+        "start": "  rulers: \"CP正横距離目盛り\",",
+        "end": "  rulers: \"CP正横距離目盛り\",",
+        "expected": "  rulers: \"CP正横距離目盛り\","
+      }
+    },
+    {
+      "id": "center",
+      "text": "正横点（0 NM）",
+      "reason": "Geminiの推奨文言をそのまま採用し、CP実位置・正横点・距離線を区別する。左右も提案の左/右を使用。",
+      "response_quote": "  * `center`: `{name} 正横点（0 NM）`",
+      "source": {
+        "path": "web/src/verticalProfileKml.ts",
+        "start": "  rulerCenter: (name: string) => `${name} 正横点（0 NM）`,",
+        "end": "  rulerCenter: (name: string) => `${name} 正横点（0 NM）`,",
+        "expected": "  rulerCenter: (name: string) => `${name} 正横点（0 NM）`,"
+      }
+    },
+    {
+      "id": "distance",
+      "text": "NM",
+      "reason": "Geminiの推奨文言をそのまま採用し、CP実位置・正横点・距離線を区別する。左右も提案の左/右を使用。",
+      "response_quote": "  * `distance`: `{name} {side} {distance} NM`（`{side}` = `左` / `右`）",
+      "source": {
+        "path": "web/src/verticalProfileKml.ts",
+        "start": "  rulerDistance: (name: string, signedNm: number) => `${name} ${signedNm < 0 ? \"左\" : \"右\"} ${Math.abs(signedNm)} NM`,",
+        "end": "  rulerDistance: (name: string, signedNm: number) => `${name} ${signedNm < 0 ? \"左\" : \"右\"} ${Math.abs(signedNm)} NM`,",
+        "expected": "  rulerDistance: (name: string, signedNm: number) => `${name} ${signedNm < 0 ? \"左\" : \"右\"} ${Math.abs(signedNm)} NM`,"
+      }
+    },
+    {
+      "id": "axis",
+      "text": "正横線 ±3 NM",
+      "reason": "Geminiの推奨文言をそのまま採用し、CP実位置・正横点・距離線を区別する。左右も提案の左/右を使用。",
+      "response_quote": "  * `axis`: `{name} 正横線 ±3 NM`（現行どおり最小変更なら `{name} 正横 ±3 NM`）",
+      "source": {
+        "path": "web/src/verticalProfileKml.ts",
+        "start": "  rulerAxis: (name: string) => `${name} 正横線 ±3 NM`,",
+        "end": "  rulerAxis: (name: string) => `${name} 正横線 ±3 NM`,",
+        "expected": "  rulerAxis: (name: string) => `${name} 正横線 ±3 NM`,"
+      }
+    }
+  ]
+}

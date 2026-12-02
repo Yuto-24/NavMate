@@ -22,7 +22,12 @@ export function checkPointRuler(start: Coordinate, end: Coordinate, alongTrackFr
   // The fraction uses physical geodesic distance, not the adopted NAV LOG DIST.
   const position = leg.Position(leg.s13 * alongTrackFraction);
   const center: Coordinate = [position.lat2!, position.lon2!];
-  const crossBearing = position.azi2! + 90;
+  return checkPointRulerAt(center, position.azi2!);
+}
+
+/** Use a saved abeam and its physical Leg's local course for snapshot exports. */
+export function checkPointRulerAt(center: Coordinate, localCourse: number) {
+  const crossBearing = localCourse + 90;
   const axis: Coordinate[] = [];
   const ticks: [Coordinate, Coordinate, Coordinate][] = [];
 
