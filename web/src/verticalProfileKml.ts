@@ -16,7 +16,6 @@ export const kmlCopy = {
 const rulerCopy = {
   rulers: "CP正横距離目盛り",
   rulerCenter: (name: string) => `${name} 正横点（0 NM）`,
-  rulerDistance: (name: string, signedNm: number) => `${name} ${signedNm < 0 ? "左" : "右"} ${Math.abs(signedNm)} NM`,
   rulerAxis: (name: string) => `${name} 正横線 ±3 NM`,
 };
 
@@ -50,12 +49,8 @@ export function exportVerticalProfileKml(profile: VerticalProfile, stale: boolea
       const ground = ([latitude, longitude]: [number, number]) => `${longitude},${latitude},0`;
       const lines = [ruler.axis, ...ruler.ticks].map(points =>
         `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${points.map(ground).join(" ")}</coordinates></LineString>`).join("");
-      const labels = ruler.axis.map((point, index) => {
-        const signedNm = index - 3;
-        const name = signedNm === 0 ? rulerCopy.rulerCenter(marker.name) : rulerCopy.rulerDistance(marker.name, signedNm);
-        return `<Placemark><name>${xml(name)}</name><styleUrl>#ruler</styleUrl>${data({ signed_distance_nm: signedNm })}<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${ground(point)}</coordinates></Point></Placemark>`;
-      }).join("");
-      return `<Folder><name>${xml(marker.name)}</name><Placemark><name>${xml(rulerCopy.rulerAxis(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ ground_course_deg: marker.ground_course_deg! })}<MultiGeometry>${lines}</MultiGeometry></Placemark>${labels}</Folder>`;
+      const center = `<Placemark><name>${xml(rulerCopy.rulerCenter(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ signed_distance_nm: 0 })}<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${ground([marker.point.latitude_deg, marker.point.longitude_deg])}</coordinates></Point></Placemark>`;
+      return `<Folder><name>${xml(marker.name)}</name><Placemark><name>${xml(rulerCopy.rulerAxis(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ ground_course_deg: marker.ground_course_deg! })}<MultiGeometry>${lines}</MultiGeometry></Placemark>${center}</Folder>`;
     }).join("");
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
