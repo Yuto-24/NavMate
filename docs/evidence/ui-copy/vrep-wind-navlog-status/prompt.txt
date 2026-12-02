@@ -1,0 +1,39 @@
+利用者の視点からUI文言を提案してください。ツール実行・ファイル操作は禁止です。
+本人指定の意図と制約を守り、各idに候補と理由、懸念を示してください。
+最終文言は実装担当が判断します。
+{
+  "items": [
+    {
+      "id": "navlog-edit-pending",
+      "text": "入力を更新しました。再計算までは前回の結果を表示しています。",
+      "location": "NAV LOGの結果直下。入力確定から自動再計算の開始まで。",
+      "purpose": "表示文言の確認",
+      "context": "NAV LOGの結果直下。入力確定から自動再計算の開始まで。",
+      "constraints": "日本語"
+    },
+    {
+      "id": "navlog-edit-saving",
+      "text": "自動再計算中。前回の結果を表示しています。",
+      "location": "NAV LOGの結果直下。自動再計算の応答待ち。",
+      "purpose": "表示文言の確認",
+      "context": "NAV LOGの結果直下。自動再計算の応答待ち。",
+      "constraints": "日本語"
+    },
+    {
+      "id": "navlog-edit-invalid",
+      "text": "NAV LOGの入力値を確認してください。前回の結果を表示しています。",
+      "location": "NAV LOGの結果直下。手入力に誤りがあり、再計算できない場合。",
+      "purpose": "表示文言の確認",
+      "context": "NAV LOGの結果直下。手入力に誤りがあり、再計算できない場合。",
+      "constraints": "日本語"
+    },
+    {
+      "id": "navlog-results-stale",
+      "text": "前回の結果を表示しています。",
+      "location": "NAV LOGの結果直下。手動で再計算中、または現在の入力と計算結果が一致しない場合。",
+      "purpose": "表示文言の確認",
+      "context": "NAV LOGの結果直下。手動で再計算中、または現在の入力と計算結果が一致しない場合。",
+      "constraints": "日本語"
+    }
+  ]
+}

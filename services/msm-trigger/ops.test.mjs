@@ -53,6 +53,7 @@ test('configuration defaults to stopped observe and keeps namespace identity', (
   assert.equal(config.durable_objects, undefined); assert.equal(config.migrations, undefined);
   assert.equal(config.workers_dev, false); assert.equal(config.preview_urls, false);
   assert.deepEqual(configuration(state, 'dispatch', true).triggers.crons, ['*/15 * * * *']);
+  assert.deepEqual(configuration(state, 'dispatch', true, true).triggers.crons, ['*/15 * * * *', '7,22,37,52 * * * *']);
   assert.deepEqual(configuration(state, 'dispatch', true).kv_namespaces, config.kv_namespaces);
   assert.throws(() => configuration({}), /ensure-kv/);
 });

@@ -1,0 +1,388 @@
+{
+  "items": [
+    {
+      "id": "table-png-column-855",
+      "text": "PA",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-855` | `PA` | 現行維持（`PA`） | 気圧高度の標準略語で列幅も最小限。 | 初学者には意味が分かりにくいため、必要に応じて補足（ツールチップ等）が望ましい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>PA<br /><small>ft</small></th>",
+        "end": "              <th>PA<br /><small>ft</small></th>",
+        "expected": "              <th>PA<br /><small>ft</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-856",
+      "text": "TOAT",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-856` | `TOAT` | 現行維持（`TOAT`） / `OAT` | 真外気温度を厳密に示すなら現行維持。一般的な小型機ログに合わせるなら `OAT` が馴染みやすい。 | `OAT` に慣れた利用者が一瞬迷う可能性。逆に `OAT` にすると「真（True）」の区別が消える。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>TOAT<br /><small>°C</small></th>",
+        "end": "              <th>TOAT<br /><small>°C</small></th>",
+        "expected": "              <th>TOAT<br /><small>°C</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-857",
+      "text": "CAS",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-857` | `CAS` | 現行維持（`CAS`） | `TAS` と対になる標準略語。 | 普段 `IAS` を使う利用者が値を取り違える可能性。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>CAS<br /><small>kt</small></th>",
+        "end": "              <th>CAS<br /><small>kt</small></th>",
+        "expected": "              <th>CAS<br /><small>kt</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-858",
+      "text": "TAS",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-858` | `TAS` | 現行維持（`TAS`） | 航法計算の標準略語。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>TAS<br /><small>kt</small></th>",
+        "end": "              <th>TAS<br /><small>kt</small></th>",
+        "expected": "              <th>TAS<br /><small>kt</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-859",
+      "text": "TC",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-859` | `TC` | 現行維持（`TC`） | `TC → VAR → MC` の流れが直感的。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>TC</th>",
+        "end": "              <th>TC</th>",
+        "expected": "              <th>TC</th>"
+      }
+    },
+    {
+      "id": "table-png-column-860",
+      "text": "VAR",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-860` | `VAR` | 現行維持（`VAR`） | 磁気偏差の標準略語。 | E/W や +/- の符号ルールが見出しからは分からない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>VAR</th>",
+        "end": "              <th>VAR</th>",
+        "expected": "              <th>VAR</th>"
+      }
+    },
+    {
+      "id": "table-png-column-861",
+      "text": "MC",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-861` | `MC` | 現行維持（`MC`） | 磁コースの標準略語。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>MC</th>",
+        "end": "              <th>MC</th>",
+        "expected": "              <th>MC</th>"
+      }
+    },
+    {
+      "id": "table-png-column-862",
+      "text": "WIND",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-862` | `WIND` | 現行維持（`WIND`） | 一目で風情報と分かる。 | 入力形式（例: `270/15`）や真方位/磁方位の別が見出しから分からない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>WIND</th>",
+        "end": "              <th>WIND</th>",
+        "expected": "              <th>WIND</th>"
+      }
+    },
+    {
+      "id": "table-png-column-863",
+      "text": "WCA",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-863` | `WCA` | 現行維持（`WCA`） | 偏流修正角の標準略語。 | L/R や -/+ の符号規約が見出しからは分からない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>WCA</th>",
+        "end": "              <th>WCA</th>",
+        "expected": "              <th>WCA</th>"
+      }
+    },
+    {
+      "id": "table-png-column-864",
+      "text": "MH",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-864` | `MH` | 現行維持（`MH`） | 磁針路の標準略語。 | 自差を加味した `CH` との混同がないか利用者の運用前提に依存。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>MH</th>",
+        "end": "              <th>MH</th>",
+        "expected": "              <th>MH</th>"
+      }
+    },
+    {
+      "id": "table-png-column-865",
+      "text": "ZONE / CUM",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-865` | `ZONE / CUM` | 現行維持（`ZONE / CUM`） / `LEG / CUM` | 区間と累積の対比は明確。一般的なフライトログでは `LEG` の方が馴染みやすい場合がある。 | FUEL列の `SECT` と「区間」の表記が揺れている（意図的な区別か要確認）。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>",
+        "end": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>",
+        "expected": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-866",
+      "text": "GS",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-866` | `GS` | 現行維持（`GS`） | 対地速度の標準略語。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>GS<br /><small>kt</small></th>",
+        "end": "              <th>GS<br /><small>kt</small></th>",
+        "expected": "              <th>GS<br /><small>kt</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-867",
+      "text": "ZONE / CUM",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-867` | `ZONE / CUM` | 現行維持（`ZONE / CUM`） / `LEG / CUM` | DIST列と揃っており一貫性がある。 | `table-png-column-865` 同様、FUEL列の `SECT` との表記揺れ。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ZONE / CUM<br /><small>ETE min</small></th>",
+        "end": "              <th>ZONE / CUM<br /><small>ETE min</small></th>",
+        "expected": "              <th>ZONE / CUM<br /><small>ETE min</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-868",
+      "text": "ETO",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-868` | `ETO` | 現行維持（`ETO`） | 予定通過時刻の標準略語。 | UTC/JST などの時刻基準が見出しからは分からない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ETO</th>",
+        "end": "              <th>ETO</th>",
+        "expected": "              <th>ETO</th>"
+      }
+    },
+    {
+      "id": "table-png-column-869",
+      "text": "ATO",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-869` | `ATO` | 現行維持（`ATO`） | `ETO` と対になる標準略語。 | `ETO` 同様、時刻基準の明示がない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ATO</th>",
+        "end": "              <th>ATO</th>",
+        "expected": "              <th>ATO</th>"
+      }
+    },
+    {
+      "id": "table-png-column-870",
+      "text": "ATE",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-870` | `ATE` | 現行維持（`ATE`） | `ETE` と対になる標準略語。 | 分（`min`）か `HH:MM` か、単位・書式が見出しにない場合に入力で迷う。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ATE</th>",
+        "end": "              <th>ATE</th>",
+        "expected": "              <th>ATE</th>"
+      }
+    },
+    {
+      "id": "table-png-column-871",
+      "text": "SECT / REM",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-871` | `SECT / REM` | 現行維持（`SECT / REM`） / `ZONE / REM`（または `LEG / REM`） | 区間消費と残量（`REM`）の対比は伝わる。DIST/ETEと「区間」の語を揃えると統一感が出る。 | DIST/ETEの `ZONE` との用語揺れ。また `SECT` 単体では「消費量」の意味がやや間接的。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>SECT / REM<br /><small>FUEL gal</small></th>",
+        "end": "              <th>SECT / REM<br /><small>FUEL gal</small></th>",
+        "expected": "              <th>SECT / REM<br /><small>FUEL gal</small></th>"
+      }
+    },
+    {
+      "id": "table-png-column-872",
+      "text": "30° CUT",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-column-872` | `30° CUT` | 現行維持（`30° CUT`） | 30度カットによる修正時間を表す現場寄りの簡潔な表記。 | 訓練体系によっては初見で「何の秒数か」が分かりにくい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>30° CUT<br /><small>sec</small></th>",
+        "end": "              <th>30° CUT<br /><small>sec</small></th>",
+        "expected": "              <th>30° CUT<br /><small>sec</small></th>"
+      }
+    },
+    {
+      "id": "table-png-from",
+      "text": "FROM",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-from` | `FROM` | 現行維持（`FROM`） | 出発・区間始点として最も自然。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th className=\"route-name-header route-from-cell\">FROM</th>",
+        "end": "              <th className=\"route-name-header route-from-cell\">FROM</th>",
+        "expected": "              <th className=\"route-name-header route-from-cell\">FROM</th>"
+      }
+    },
+    {
+      "id": "table-png-to",
+      "text": "TO",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-png-to` | `TO` | 現行維持（`TO`） | `FROM` と対になり明確。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th className=\"route-name-header route-to-cell\">TO</th>",
+        "end": "              <th className=\"route-name-header route-to-cell\">TO</th>",
+        "expected": "              <th className=\"route-name-header route-to-cell\">TO</th>"
+      }
+    },
+    {
+      "id": "table-unit-ft",
+      "text": "ft",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-ft` | `ft` | 現行維持（`ft`） | 高度の標準単位。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>PA<br /><small>ft</small></th>",
+        "end": "              <th>PA<br /><small>ft</small></th>",
+        "expected": "              <th>PA<br /><small>ft</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-°C",
+      "text": "°C",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-°C` | `°C` | 現行維持（`°C`） | 温度の標準単位。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>TOAT<br /><small>°C</small></th>",
+        "end": "              <th>TOAT<br /><small>°C</small></th>",
+        "expected": "              <th>TOAT<br /><small>°C</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-kt",
+      "text": "kt",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-kt` | `kt` | 現行維持（`kt`） | ICAO準拠の標準単位。 | `kts` に慣れた利用者もいるが、表内統一されていれば支障なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>CAS<br /><small>kt</small></th>",
+        "end": "              <th>CAS<br /><small>kt</small></th>",
+        "expected": "              <th>CAS<br /><small>kt</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-DIST-NM",
+      "text": "DIST NM",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-DIST-NM` | `DIST NM` | 現行維持（`DIST NM`） / `DIST (NM)` | 項目名と単位を省スペースで併記できている。 | スペース区切りだけだと項目名と単位の境界が弱く見える場合がある（文字サイズ差があれば可）。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>",
+        "end": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>",
+        "expected": "              <th>ZONE / CUM<br /><small>DIST NM</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-ETE-min",
+      "text": "ETE min",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-ETE-min` | `ETE min` | 現行維持（`ETE min`） / `ETE (min)` | `DIST NM` と統一感がある。 | `DIST NM` 同様、視覚的な境界の弱さ。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>ZONE / CUM<br /><small>ETE min</small></th>",
+        "end": "              <th>ZONE / CUM<br /><small>ETE min</small></th>",
+        "expected": "              <th>ZONE / CUM<br /><small>ETE min</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-FUEL-gal",
+      "text": "FUEL gal",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-FUEL-gal` | `FUEL gal` | 現行維持（`FUEL gal`） / `FUEL (gal)` | 他列と統一感がある。 | `lb` や `L` を使う機体がある場合は固定表記が誤解を招く。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>SECT / REM<br /><small>FUEL gal</small></th>",
+        "end": "              <th>SECT / REM<br /><small>FUEL gal</small></th>",
+        "expected": "              <th>SECT / REM<br /><small>FUEL gal</small></th>"
+      }
+    },
+    {
+      "id": "table-unit-sec",
+      "text": "sec",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-unit-sec` | `sec` | 現行維持（`sec`） | `min` と並べた際に `s` より誤読が少ない。 | 特段なし。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "              <th>30° CUT<br /><small>sec</small></th>",
+        "end": "              <th>30° CUT<br /><small>sec</small></th>",
+        "expected": "              <th>30° CUT<br /><small>sec</small></th>"
+      }
+    },
+    {
+      "id": "table-paired-numeric-display",
+      "text": " / ",
+      "reason": "表の内容、単位と幅の契約を変える変更ではないため、既存の表記を維持する。",
+      "response_quote": "| `table-paired-numeric-display` | ` / ` | 現行維持（` / `） | ヘッダーの `ZONE / CUM`・`SECT / REM` と一致し、左右の対応が直感的。 | セル幅が狭く折り返しが発生すると、左右の対応関係が崩れて読みにくい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "function DisplayCell({",
+        "end": "\nfunction isVisibleCell",
+        "expected": "function DisplayCell({\n  cell,\n  extraClass = \"\",\n  paired = false,\n  omitIntegralDecimal = false,\n}: {\n  cell: NavLogDisplayCell;\n  extraClass?: string;\n  paired?: boolean;\n  omitIntegralDecimal?: boolean;\n}) {\n  const text = omitIntegralDecimal\n    ? (cell.text ?? \"\").replace(/\\.0(?=\\s*(?:\\/|$))/g, \"\")\n    : cell.text ?? \"\";\n  const values = text.split(\" / \");\n  const alignPair = paired && /^-?\\d+(?:\\.\\d+)?$/.test(values[0]!);\n  return (\n    <td\n      className={`${displayCellClass(cell)} ${extraClass}`.trim()}\n      title={cell.reason_code ?? \"計算結果から生成した表示専用セルです。\"}\n      data-display-text={text}\n      data-cell-state={cell.state}\n    >\n      {alignPair ? (\n        <span className=\"nav-log-pair\">\n          <span className=\"nav-log-zone-value\">{values[0]}</span>\n          <span>{values.length > 1 ? \" / \" : \"\"}</span>\n          <span>{values[1] ?? \"\"}</span>\n        </span>\n      ) : text}\n      {cell.manual && <small>手入力</small>}\n    </td>\n  );\n}\n\nfunction isVisibleCell"
+      }
+    },
+    {
+      "id": "number-error",
+      "text": "要確認",
+      "reason": "確定後の数値入力欄では、セル下の短い案内を維持し、その欄のエラー詳細と併用する。",
+      "response_quote": "| `number-error` | `要確認` | 現行維持（`要確認`） / `数値エラー` | 狭いセル直下に収まりやすい。エラー原因が明確なら `数値エラー` の方が具体的。 | 現行では「形式誤りか範囲外か」が分からず、修正方法が判断しづらい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "function EditableNumberCell({",
+        "end": "\nfunction EditableWindCell({",
+        "expected": "function EditableNumberCell({\n  value,\n  draftValue,\n  field,\n  label,\n  error,\n  onChange,\n  min,\n  max,\n  step,\n  formatter = integer,\n  displayPlaceholder,\n  projectedValue,\n  pending = false,\n  required = false,\n}: {\n  value: AdoptedValue<number>;\n  draftValue: string;\n  field: NavLogEditableField;\n  label: string;\n  error?: string;\n  onChange: (field: NavLogEditableField, value: string) => void;\n  min: number;\n  max: number;\n  step: number;\n  formatter?: NumberFormatter;\n  displayPlaceholder?: string;\n  projectedValue?: string;\n  pending?: boolean;\n  required?: boolean;\n}) {\n  const formatted = numberValue(value, formatter);\n  return (\n    <td\n      className={`nav-log-editable-cell ${error ? \"nav-log-invalid-cell\" : \"\"}`}\n      data-display-text={displayPlaceholder ?? formatted.text}\n    >\n      <BufferedNumberInput\n        className=\"nav-log-number-input\"\n        min={min}\n        max={max}\n        step={step}\n        required={required}\n        aria-label={label}\n        aria-invalid={Boolean(error)}\n        title={error ?? (required ? \"この値は必須です。\" : \"空欄にすると自動値へ戻ります。\")}\n        committed={!pending && draftValue && projectedValue !== undefined ? projectedValue : draftValue}\n        startValue={pending ? draftValue : projectedValue ?? (draftValue || displayPlaceholder || formatted.text)}\n        placeholder={pending ? \"\" : displayPlaceholder ?? formatted.text}\n        onCommit={value => onChange(field, value)}\n      />\n      {error && <small className=\"nav-log-field-error\">要確認</small>}\n      {!error && !required && draftValue.trim() && <small>手入力</small>}\n    </td>\n  );\n}\n\nfunction EditableWindCell({"
+      }
+    },
+    {
+      "id": "number-manual",
+      "text": "手入力",
+      "reason": "自動値と区別する短い手入力ラベルを維持し、入力確定後の同じ欄に表示する。",
+      "response_quote": "| `number-manual` | `手入力` | 現行維持（`手入力`） / `手動` | 自動計算値との区別が短く伝わる。 | 入力項目が多いと視覚的ノイズになりやすい。また自動計算へ戻す操作が想起しづらい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "function EditableNumberCell({",
+        "end": "\nfunction EditableWindCell({",
+        "expected": "function EditableNumberCell({\n  value,\n  draftValue,\n  field,\n  label,\n  error,\n  onChange,\n  min,\n  max,\n  step,\n  formatter = integer,\n  displayPlaceholder,\n  projectedValue,\n  pending = false,\n  required = false,\n}: {\n  value: AdoptedValue<number>;\n  draftValue: string;\n  field: NavLogEditableField;\n  label: string;\n  error?: string;\n  onChange: (field: NavLogEditableField, value: string) => void;\n  min: number;\n  max: number;\n  step: number;\n  formatter?: NumberFormatter;\n  displayPlaceholder?: string;\n  projectedValue?: string;\n  pending?: boolean;\n  required?: boolean;\n}) {\n  const formatted = numberValue(value, formatter);\n  return (\n    <td\n      className={`nav-log-editable-cell ${error ? \"nav-log-invalid-cell\" : \"\"}`}\n      data-display-text={displayPlaceholder ?? formatted.text}\n    >\n      <BufferedNumberInput\n        className=\"nav-log-number-input\"\n        min={min}\n        max={max}\n        step={step}\n        required={required}\n        aria-label={label}\n        aria-invalid={Boolean(error)}\n        title={error ?? (required ? \"この値は必須です。\" : \"空欄にすると自動値へ戻ります。\")}\n        committed={!pending && draftValue && projectedValue !== undefined ? projectedValue : draftValue}\n        startValue={pending ? draftValue : projectedValue ?? (draftValue || displayPlaceholder || formatted.text)}\n        placeholder={pending ? \"\" : displayPlaceholder ?? formatted.text}\n        onCommit={value => onChange(field, value)}\n      />\n      {error && <small className=\"nav-log-field-error\">要確認</small>}\n      {!error && !required && draftValue.trim() && <small>手入力</small>}\n    </td>\n  );\n}\n\nfunction EditableWindCell({"
+      }
+    },
+    {
+      "id": "wind-error",
+      "text": "風向・風速を確認",
+      "reason": "確定後の数値入力欄では、セル下の短い案内を維持し、その欄のエラー詳細と併用する。",
+      "response_quote": "| `wind-error` | `風向・風速を確認` | 現行維持（`風向・風速を確認`） / `形式を確認` | `要確認` より対象が明確で親切。 | セル幅によっては折り返し・見切れの恐れがある。また正しい入力書式が伝わらない。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "function EditableWindCell({",
+        "end": "\nfunction FuelTime(",
+        "expected": "function EditableWindCell({\n  direction,\n  speed,\n  directionValue,\n  speedValue,\n  directionPending,\n  speedPending,\n  label,\n  errors,\n  displayText,\n  roundingMode,\n  onChange,\n}: {\n  direction: AdoptedValue<number>;\n  speed: AdoptedValue<number>;\n  directionValue: string;\n  speedValue: string;\n  directionPending: boolean;\n  speedPending: boolean;\n  label: string;\n  errors: Partial<Record<NavLogEditableField, string>>;\n  displayText?: string;\n  roundingMode?: boolean;\n  onChange: (field: NavLogEditableField, value: string) => void;\n}) {\n  const invalid = Boolean(errors.windDirection || errors.windSpeed);\n  const automaticDirection = adopted(direction);\n  const automaticSpeed = adopted(speed);\n  const [displayDirection, displaySpeed] = displayText?.includes(\"/\")\n    ? displayText.split(\"/\", 2)\n    : [undefined, displayText === \"CALM\" ? \"0\" : undefined];\n  const directionPlaceholder = displayDirection ?? (\n    automaticDirection === null\n      ? \"DIR\"\n      : integer(((automaticDirection % 360) + 360) % 360).padStart(3, \"0\")\n  );\n  const speedPlaceholder = displaySpeed ?? (\n    automaticSpeed === null ? \"kt\" : integer(automaticSpeed)\n  );\n  return (\n    <td\n      className={`nav-log-editable-cell ${invalid ? \"nav-log-invalid-cell\" : \"\"}`}\n      data-display-text={displayText ?? \"\"}\n    >\n      <div className=\"nav-log-wind-editor\">\n        <div className=\"nav-log-wind-inputs\">\n          <BufferedNumberInput\n            className=\"nav-log-number-input\"\n            min=\"1\"\n            max=\"360\"\n            step=\"1\"\n            aria-label={`${label} 手動風向`}\n            aria-invalid={Boolean(errors.windDirection)}\n            title={errors.windDirection ?? \"空欄にすると自動値へ戻ります。\"}\n            committed={roundingMode && directionValue && !directionPending ? directionPlaceholder : directionValue}\n            startValue={!directionPending && (roundingMode || !directionValue)\n              ? directionPlaceholder === \"000\" ? \"360\" : directionPlaceholder : directionValue}\n            placeholder={directionPending ? \"\" : directionPlaceholder}\n            onCommit={value => onChange(\"windDirection\", value)}\n          />\n          <span>/</span>\n          <BufferedNumberInput\n            className=\"nav-log-number-input\"\n            min=\"0\"\n            max=\"200\"\n            step=\"1\"\n            aria-label={`${label} 手動風速`}\n            aria-invalid={Boolean(errors.windSpeed)}\n            title={errors.windSpeed ?? \"空欄にすると自動値へ戻ります。\"}\n            committed={roundingMode && speedValue && !speedPending ? speedPlaceholder : speedValue}\n            startValue={speedPending ? speedValue : roundingMode ? (Number.isFinite(Number(speedPlaceholder))\n              ? integer(Number(speedPlaceholder)) : \"\") : speedValue || speedPlaceholder}\n            placeholder={speedPending ? \"\" : speedPlaceholder}\n            onCommit={value => onChange(\"windSpeed\", value)}\n          />\n        </div>\n      </div>\n      {invalid && <small className=\"nav-log-field-error\">風向・風速を確認</small>}\n      {!invalid && (directionValue.trim() || speedValue.trim()) && <small>手入力</small>}\n    </td>\n  );\n}\n\nfunction FuelTime("
+      }
+    },
+    {
+      "id": "wind-manual",
+      "text": "手入力",
+      "reason": "自動値と区別する短い手入力ラベルを維持し、入力確定後の同じ欄に表示する。",
+      "response_quote": "| `wind-manual` | `手入力` | 現行維持（`手入力`） / `手動` | `number-manual` と文言が統一されている。 | `number-manual` 同様、自動値との違いや戻し方が伝わりにくい。 |",
+      "source": {
+        "path": "web/src/components/NavLogTable.tsx",
+        "start": "function EditableWindCell({",
+        "end": "\nfunction FuelTime(",
+        "expected": "function EditableWindCell({\n  direction,\n  speed,\n  directionValue,\n  speedValue,\n  directionPending,\n  speedPending,\n  label,\n  errors,\n  displayText,\n  roundingMode,\n  onChange,\n}: {\n  direction: AdoptedValue<number>;\n  speed: AdoptedValue<number>;\n  directionValue: string;\n  speedValue: string;\n  directionPending: boolean;\n  speedPending: boolean;\n  label: string;\n  errors: Partial<Record<NavLogEditableField, string>>;\n  displayText?: string;\n  roundingMode?: boolean;\n  onChange: (field: NavLogEditableField, value: string) => void;\n}) {\n  const invalid = Boolean(errors.windDirection || errors.windSpeed);\n  const automaticDirection = adopted(direction);\n  const automaticSpeed = adopted(speed);\n  const [displayDirection, displaySpeed] = displayText?.includes(\"/\")\n    ? displayText.split(\"/\", 2)\n    : [undefined, displayText === \"CALM\" ? \"0\" : undefined];\n  const directionPlaceholder = displayDirection ?? (\n    automaticDirection === null\n      ? \"DIR\"\n      : integer(((automaticDirection % 360) + 360) % 360).padStart(3, \"0\")\n  );\n  const speedPlaceholder = displaySpeed ?? (\n    automaticSpeed === null ? \"kt\" : integer(automaticSpeed)\n  );\n  return (\n    <td\n      className={`nav-log-editable-cell ${invalid ? \"nav-log-invalid-cell\" : \"\"}`}\n      data-display-text={displayText ?? \"\"}\n    >\n      <div className=\"nav-log-wind-editor\">\n        <div className=\"nav-log-wind-inputs\">\n          <BufferedNumberInput\n            className=\"nav-log-number-input\"\n            min=\"1\"\n            max=\"360\"\n            step=\"1\"\n            aria-label={`${label} 手動風向`}\n            aria-invalid={Boolean(errors.windDirection)}\n            title={errors.windDirection ?? \"空欄にすると自動値へ戻ります。\"}\n            committed={roundingMode && directionValue && !directionPending ? directionPlaceholder : directionValue}\n            startValue={!directionPending && (roundingMode || !directionValue)\n              ? directionPlaceholder === \"000\" ? \"360\" : directionPlaceholder : directionValue}\n            placeholder={directionPending ? \"\" : directionPlaceholder}\n            onCommit={value => onChange(\"windDirection\", value)}\n          />\n          <span>/</span>\n          <BufferedNumberInput\n            className=\"nav-log-number-input\"\n            min=\"0\"\n            max=\"200\"\n            step=\"1\"\n            aria-label={`${label} 手動風速`}\n            aria-invalid={Boolean(errors.windSpeed)}\n            title={errors.windSpeed ?? \"空欄にすると自動値へ戻ります。\"}\n            committed={roundingMode && speedValue && !speedPending ? speedPlaceholder : speedValue}\n            startValue={speedPending ? speedValue : roundingMode ? (Number.isFinite(Number(speedPlaceholder))\n              ? integer(Number(speedPlaceholder)) : \"\") : speedValue || speedPlaceholder}\n            placeholder={speedPending ? \"\" : speedPlaceholder}\n            onCommit={value => onChange(\"windSpeed\", value)}\n          />\n        </div>\n      </div>\n      {invalid && <small className=\"nav-log-field-error\">風向・風速を確認</small>}\n      {!invalid && (directionValue.trim() || speedValue.trim()) && <small>手入力</small>}\n    </td>\n  );\n}\n\nfunction FuelTime("
+      }
+    }
+  ]
+}

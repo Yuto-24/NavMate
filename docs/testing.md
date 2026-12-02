@@ -116,6 +116,7 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
 | --- | --- | --- |
 | NAV LOG の横スクロール | 狭幅で表を横に動かせず、画面外の列を読めない | 390 px の Chromium で計算済みの Saved を開く |
 | #350 有田、#418 VOR 列、#312 地図レイヤー、保存済み MSM Advisory | 固定高度を編集できてしまう、列を追加すると基準局選択が戻る、表示切替が保存内容を変える、警告が画面から消える | 経路確定または固定した Saved。降下は `test_issue_235_return_policy.py`、実データの帰路案内は `test_rjfm_inbound_web.py` |
+| #503 特別管制区（既存の `#312 #502 airspace pane` と `PCA overlay uses GSI altitude limits`） | 経路選択前にPCAが描画されない、OFFにしても図形が残る、再編集・再読み込みで設定が戻る、宮崎のツールチップで配信高度と運用判定値を取り違える | 那覇の区域名・面・下限SFC・上限10000FTは `test:application` の `gsi-airspace-unit.spec.ts` で同梱データを直接検査する。那覇固有のホバー操作は受入時に確認し、独立した必須E2Eには含めない |
 | #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。計算と旧応答の競合ケースは地形応答を保留して明示的に解放 |
 | #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
 | #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |

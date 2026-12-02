@@ -209,7 +209,7 @@ for (const width of [390, 1100, 1440]) {
     page.on("request", request => requests.push(request.url()));
     await start(page);
     const civil = page.locator(".aip-Civil_training_and_testing_areas");
-    const pca = page.getByLabel("宮崎特別管制区（PCA）", { exact: true });
+    const pca = page.getByLabel("特別管制区（PCA）", { exact: true });
     const summary = page.getByText("空域表示", { exact: true });
     const control = page.locator(".aip-layer-control");
     await expect(control).not.toHaveAttribute("open");
@@ -242,9 +242,11 @@ for (const width of [390, 1100, 1440]) {
       else await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
     }
     await expect(pca).toBeChecked();
+    await expect(page.locator(".pca-airspace").first()).toBeAttached();
     await pca.focus();
     await page.keyboard.press("Space");
     await expect(pca).not.toBeChecked();
+    await expect(page.locator(".pca-airspace")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(pca).toBeChecked();
     await summary.click();
@@ -293,7 +295,7 @@ for (const width of [390, 1100, 1440]) {
     await summary.click();
     await expectAirspacePane(page, width);
     await expect(pca).not.toBeChecked();
-    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary")).toHaveCount(0);
+    await expect(page.locator(".aip-airspace, .pca-airspace")).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await pca.uncheck();
@@ -308,7 +310,7 @@ for (const width of [390, 1100, 1440]) {
     await start(page);
     await summary.click();
     await expect(pca).not.toBeChecked();
-    await expect(page.locator(".aip-airspace, .rjfm-pca-boundary")).toHaveCount(0);
+    await expect(page.locator(".aip-airspace, .pca-airspace")).toHaveCount(0);
     await expect(control.getByRole("checkbox", { checked: true })).toHaveCount(0);
     await expectAirspacePane(page, width);
     expect(requests.some(url => url.includes('/reference/aip/Civil_training_and_testing_areas-'))).toBe(true);

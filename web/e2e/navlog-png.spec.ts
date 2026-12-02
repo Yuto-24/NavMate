@@ -291,5 +291,6 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   expect(await page.evaluate(() => (window as any).pngTiles.every(([w, h]: number[]) => w <= 2048 && h <= 32))).toBe(true);
   const temperature = page.locator('.nav-log-table input[aria-label$="手動気温"]').first();
   await temperature.fill("100");
+  await temperature.blur(); // NAV LOG edits are committed on Enter or blur.
   await expect(output).toBeDisabled();
 });

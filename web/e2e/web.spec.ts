@@ -2344,7 +2344,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
 
   const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
   await expect(legend).toHaveCSS("pointer-events", "none");
-  await expect(legend).toContainText("PCA：約656–2,625 ft（200–800 m）");
+  await expect(legend).toContainText("PCA（地理院地図）：700FT–2700FT");
   await expect(legend).not.toContainText("中心除外 9 km");
   await expect(legend).not.toContainText("民間訓練試験空域 KS4（GSI）");
   await expect(legend).not.toContainText("区画を表示");
@@ -2378,7 +2378,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
   await expect(page.locator(".rjfm-pca-boundary")).toHaveAttribute("stroke", "#a45b13");
   await page.locator(".rjfm-pca-boundary").dispatchEvent("mouseover");
-  await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
+  await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("高度範囲（地理院地図） 700FT–2700FT");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
   await page.locator(".rjfm-pca-boundary").dispatchEvent("mouseout");
   await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
@@ -2448,7 +2448,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   await page.getByLabel("FUEL gal").fill("77");
   await expect(guidance).toHaveCount(0);
   await expect(legend).toBeVisible();
-  await expect(legend).toContainText("PCA：約656–2,625 ft（200–800 m）");
+  await expect(legend).toContainText("PCA（地理院地図）：700FT–2700FT");
   await expect(legend).not.toContainText("民間訓練試験空域 KS4（GSI）");
   await expect(legend).not.toContainText("Newta CENTER");
   await expect(legend).not.toContainText("RWY 09");
@@ -2474,7 +2474,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
     name: "RJFM北方面出発ガイダンス",
   })).toHaveCount(0);
   await expect(legend).toBeVisible();
-  await expect(legend).toContainText("PCA：約656–2,625 ft（200–800 m）");
+  await expect(legend).toContainText("PCA（地理院地図）：700FT–2700FT");
   await expect(legend).not.toContainText("民間訓練試験空域 KS4（GSI）");
   await expect(legend).not.toContainText("Newta CENTER");
   await expect(page.locator(".rjfm-guidance-path")).toHaveCount(0);

@@ -82,29 +82,38 @@ use an existing machine with the same build commands; do not enable billing.
 ## Feed lifecycle and failure recovery
 
 At minute 23 every hour, the workflow reads canonical `release.json` and rejects
-any mismatch with `STATIC_APPROVED_SHA`. Scheduled runs then read the canonical MSM
-catalog and fresh upstream listings before restoring NPZ files, downloading GRIB,
+any mismatch with `STATIC_APPROVED_SHA`. The workflow runs preflight and producer
+code from its triggering `main` checkout (`tooling`), while the approved SHA pins
+the application checkout and the served application identity. After merging a
+tooling-only fix, confirm the next scheduled run checks out a `tooling` SHA
+containing the fix and still uses the approved application SHA.
+
+Scheduled runs read the canonical MSM catalog and fresh upstream listings before
+restoring NPZ files, downloading GRIB,
 decoding, building the candidate sandbox, or running Browser E2E. A complete newer
 Run covering the producer's 25-hour admission window enables the existing publication path.
 With no newer complete 25-hour Run, a valid catalog with at least two hours remaining
 and the published latest Run still complete for the current 24-hour requirements in
-**both** fresh upstream and retained catalog listings produces `NO_NEW_RUN` and skips
-heavy work and upload. A Run can leave the 25-hour producer window solely because
-its forecast horizon has elapsed; this is not evidence of missing upstream files.
+**both** fresh upstream and retained catalog files produces `NO_NEW_RUN` and skips
+heavy work and upload. The retained check uses the published Run's files and
+does not require the new UTC day's discovery listing in an older catalog. A Run can
+leave the 25-hour producer window solely because its forecast horizon has elapsed.
+That is not evidence of missing upstream files.
 A newer advertised but incomplete Run still blocks a healthy no-op.
 The preflight never writes a catalog or renews forecast timestamps.
 
 Failed reads, blank successful responses, malformed listings/catalogs, incomplete
 newer Runs without a complete newer candidate, and missing/incomplete published
 Run coverage over the current 24-hour window fail closed.
-An upstream directory HTTP 404 is known absence; other failed reads cannot become
-absence. With no new Run, expired or less-than-two-hours-remaining catalogs fail.
+An upstream directory HTTP 404 or a recognized empty RISH index for the requested
+path is known absence. Other failed reads cannot become absence. With no new Run,
+expired catalogs or catalogs with less than two hours remaining fail.
 An expired catalog with a complete newer Run may recover through all existing gates;
 the summary explicitly records its expiry. Preflight retains dependency installation
 and source checks, so a healthy no-op still incurs runner startup work.
 
-Manual dispatch, including `publish=false`, retains the existing build/test path and
-newer-Run requirement; preflight no-op semantics apply only to scheduled events.
+Manual dispatch, including `publish=false`, uses the same preflight gate. Without a
+newer complete Run, a healthy no-op skips build/test and upload for either trigger.
 All runs retain the shared `static-production` concurrency group with cancellation
 disabled. Queued scheduled runs reread canonical metadata after acquiring the group;
 the later restore/refresh check also rejects a Run already published after preflight.

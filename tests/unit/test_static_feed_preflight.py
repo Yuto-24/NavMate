@@ -6,11 +6,14 @@ import json
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
 from jma_gpv_weather import MsmClient
-from jma_gpv_weather.errors import NoCompatibleRunError
+from jma_gpv_weather.errors import MsmError, NoCompatibleRunError
+from jma_gpv_weather.msm import client as msm_client
+from jma_gpv_weather.msm.client import RishSource
 
 from scripts import prepare_msm_feed
 from scripts.static_ops import preflight_feed as gate
@@ -51,9 +54,125 @@ def source(monkeypatch):
     monkeypatch.setattr(gate, "fetch", fetch)
     monkeypatch.setattr(prepare_msm_feed, "urlopen", acquire)
     monkeypatch.setattr(MsmClient, "listing_urls", lambda *args: (DIRECTORY, DIRECTORY + "/absent"))
+    monkeypatch.setattr(RishSource, "directory_url", lambda *_: DIRECTORY)
     monkeypatch.setattr(MsmClient, "prepare_run",
                         lambda *a, **k: pytest.fail("Payload acquisition"))
     return state
+
+
+ROLLOVER_NOW = datetime(2026, 12, 2, 0, 1, tzinfo=UTC)
+RISH_PATH = "/arch/jmadata/data/gpv/original"
+RISH_URL = "http://database.rish.kyoto-u.ac.jp" + RISH_PATH
+PREVIOUS_DAY = RISH_URL + "/2026/12/01"
+CURRENT_DAY = RISH_URL + "/2026/12/02"
+
+
+def rish_empty_index():
+    # Reconstruct Apache's empty table from a captured listing. Its bytes match
+    # the SHA-256 logged by Actions run 46873145344 for the empty 2026/12/02 listing.
+    path = Path(__file__).resolve().parents[1] / "fixtures/msm-portable/catalog.json"
+    listings = json.loads(path.read_text())["listings"]
+    sample_url = RISH_URL + "/2026/09/12"
+    empty = "".join(line for line in listings[sample_url].splitlines(keepends=True)
+                    if not line.startswith("<tr><td") or "Parent Directory" in line)
+    empty = empty.replace("/2026/09/12", "/2026/12/02").replace("/2026/09/", "/2026/12/")
+    assert hashlib.sha256(empty.encode()).hexdigest() == (
+        "13c6651b290e72523ad0a8660381775f2bccb752e791d230c860592b0f6689bf")
+    return empty
+
+
+@pytest.mark.parametrize(("case", "error", "expected_run"), [
+    ("empty_index", None, "20261201150000"),
+    ("not_found", None, "20261201150000"),
+    ("unknown_html", "Unrecognized upstream listing", None),
+    ("wrong_path", "Unrecognized upstream listing", None),
+    ("error_in_index", "Unrecognized upstream listing", None),
+    ("newer_incomplete", "Newer upstream Run is incomplete", None),
+    ("expired", "freshness warning", None),
+    ("wrong_catalog_directory", "catalog coverage|interpolation times", None),
+    ("midflight_rollover", "Missing or invalid acquired listing", None),
+    ("complete", None, "20261202000000"),
+])
+def test_real_listing_urls_across_utc_midnight(monkeypatch, case, error, expected_run):
+    reading_time = (ROLLOVER_NOW - timedelta(minutes=2)
+                    if case == "midflight_rollover" else ROLLOVER_NOW)
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return reading_time.astimezone(tz)
+
+    def files(run):
+        return listing(0).replace("20261013000000", run)
+
+    monkeypatch.setattr(msm_client, "datetime", FrozenDatetime)
+    monkeypatch.setattr(gate, "datetime", FrozenDatetime)
+    if case == "midflight_rollover":
+        discover = MsmClient.discover_runs
+
+        def discover_then_rollover(self, *args, **kwargs):
+            nonlocal reading_time
+            result = discover(self, *args, **kwargs)
+            reading_time = ROLLOVER_NOW
+            return result
+
+        monkeypatch.setattr(MsmClient, "discover_runs", discover_then_rollover)
+    client = MsmClient()
+    old_listing = files("20261201150000").replace("16-33", "16-39")
+    prior_requirements = prepare_msm_feed.forecast_requirements(
+        datetime(2026, 12, 1, 23, tzinfo=UTC), 25)
+    generated = ROLLOVER_NOW - timedelta(hours=1 if case != "expired" else 7)
+    catalog = {
+        "schema_version": 1, "generated_at": generated.isoformat(),
+        "expires_at": (generated + timedelta(hours=6)).isoformat(),
+        "listings": {url: old_listing if url == PREVIOUS_DAY else ""
+                     for url in client.listing_urls(prior_requirements)
+                     if url != CURRENT_DAY},
+        "assets": [{"run": "20261201150000", "file": "a" * 64 + ".npz",
+                    "sha256": "a" * 64, "bytes": 123}],
+    }
+    if case == "wrong_catalog_directory":
+        # Even with a keyed current-day absence, completeness cannot be
+        # reconstructed from files listed outside their Run's source directory.
+        catalog["listings"].update({
+            CURRENT_DAY: "",
+            PREVIOUS_DAY: old_listing.splitlines()[0],
+            RISH_URL + "/2026/11/01": old_listing,
+        })
+    current = {
+        "empty_index": rish_empty_index(),
+        "unknown_html": "<html><title>Service unavailable</title></html>",
+        "wrong_path": rish_empty_index().replace("/2026/12/02", "/2026/12/03"),
+        "error_in_index": rish_empty_index().replace("</table>", "</table>Service unavailable"),
+        # FH24 alone can satisfy the 24h window but cannot admit a 25h publication.
+        "newer_incomplete": files("20261202000000").replace("16-33", "16-24"),
+        "complete": files("20261202000000"),
+    }.get(case)
+    calls = []
+
+    def acquire(url, **kwargs):
+        directory = url.rstrip("/")
+        calls.append(directory)
+        body = {PREVIOUS_DAY: old_listing, CURRENT_DAY: current}.get(directory)
+        if body is None:
+            raise HTTPError(url, 404, "Absent directory", {}, None)
+        return io.BytesIO(body.encode())
+
+    monkeypatch.setattr(prepare_msm_feed, "urlopen", acquire)
+    monkeypatch.setattr(MsmClient, "prepare_run",
+                        lambda *a, **k: pytest.fail("Payload acquisition"))
+    raw = json.dumps(catalog).encode()
+    if error:
+        with pytest.raises((ValueError, MsmError), match=error):
+            gate.preflight_catalog(raw)
+    else:
+        result = gate.preflight_catalog(raw, ROLLOVER_NOW)
+        assert result["status"] == ("NEW_RUN" if case == "complete" else "NO_NEW_RUN")
+        assert result["proceed"] is (case == "complete")
+        assert result["upstream_run"] == expected_run
+        assert result["weather_seconds_remaining"] == 5 * 3600
+    assert (CURRENT_DAY in catalog["listings"]) is (case == "wrong_catalog_directory")
+    assert calls.count(CURRENT_DAY) == (0 if case == "midflight_rollover" else 1)
 
 
 def test_new_run_uses_only_catalog_and_listings_without_mutation(source, capsys):

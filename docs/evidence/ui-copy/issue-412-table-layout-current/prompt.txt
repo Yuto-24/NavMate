@@ -1,0 +1,263 @@
+利用者の視点からUI文言を提案してください。ツール実行・ファイル操作は禁止です。
+本人指定の意図と制約を守り、各idに候補と理由、懸念を示してください。
+最終文言は実装担当が判断します。
+{
+  "items": [
+    {
+      "id": "table-png-column-855",
+      "text": "PA",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-856",
+      "text": "TOAT",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-857",
+      "text": "CAS",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-858",
+      "text": "TAS",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-859",
+      "text": "TC",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-860",
+      "text": "VAR",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-861",
+      "text": "MC",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-862",
+      "text": "WIND",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-863",
+      "text": "WCA",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-864",
+      "text": "MH",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-865",
+      "text": "ZONE / CUM",
+      "location": "DIST列ヘッダー。上段ZONE / CUM、同じセルの下段DIST NM。",
+      "purpose": "既存の表示文言の確認",
+      "context": "DIST列ヘッダー。上段ZONE / CUM、同じセルの下段DIST NM。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-866",
+      "text": "GS",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-867",
+      "text": "ZONE / CUM",
+      "location": "ETE列ヘッダー。上段ZONE / CUM、同じセルの下段ETE min。",
+      "purpose": "既存の表示文言の確認",
+      "context": "ETE列ヘッダー。上段ZONE / CUM、同じセルの下段ETE min。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-868",
+      "text": "ETO",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-869",
+      "text": "ATO",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-870",
+      "text": "ATE",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-871",
+      "text": "SECT / REM",
+      "location": "FUEL列ヘッダー。上段SECT / REM、同じセルの下段FUEL gal。",
+      "purpose": "既存の表示文言の確認",
+      "context": "FUEL列ヘッダー。上段SECT / REM、同じセルの下段FUEL gal。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-column-872",
+      "text": "30° CUT",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-from",
+      "text": "FROM",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-png-to",
+      "text": "TO",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-ft",
+      "text": "ft",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-°C",
+      "text": "°C",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-kt",
+      "text": "kt",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-DIST-NM",
+      "text": "DIST NM",
+      "location": "DIST列ヘッダー。上段ZONE / CUM、同じセルの下段DIST NM。",
+      "purpose": "既存の表示文言の確認",
+      "context": "DIST列ヘッダー。上段ZONE / CUM、同じセルの下段DIST NM。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-ETE-min",
+      "text": "ETE min",
+      "location": "ETE列ヘッダー。上段ZONE / CUM、同じセルの下段ETE min。",
+      "purpose": "既存の表示文言の確認",
+      "context": "ETE列ヘッダー。上段ZONE / CUM、同じセルの下段ETE min。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-FUEL-gal",
+      "text": "FUEL gal",
+      "location": "FUEL列ヘッダー。上段SECT / REM、同じセルの下段FUEL gal。",
+      "purpose": "既存の表示文言の確認",
+      "context": "FUEL列ヘッダー。上段SECT / REM、同じセルの下段FUEL gal。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-unit-sec",
+      "text": "sec",
+      "location": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の列見出し・単位・数値表示",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "table-paired-numeric-display",
+      "text": " / ",
+      "location": "DIST/ETE/FUELの明細セル。DIST/ETEは区間/累積、FUELは区間消費/残量。",
+      "purpose": "既存の表示文言の確認",
+      "context": "DIST/ETE/FUELの明細セル。DIST/ETEは区間/累積、FUELは区間消費/残量。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "number-error",
+      "text": "要確認",
+      "location": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "number-manual",
+      "text": "手入力",
+      "location": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "wind-error",
+      "text": "風向・風速を確認",
+      "location": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    },
+    {
+      "id": "wind-manual",
+      "text": "手入力",
+      "location": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "purpose": "既存の表示文言の確認",
+      "context": "通常画面NAV LOG主表の編集入力直下 入力をEnterかフォーカス離脱で確定した後の表示。",
+      "constraints": "日本語。各IDを示し、現行案を記載した上で、採否の判断に必要な点だけ短く記載。"
+    }
+  ]
+}
