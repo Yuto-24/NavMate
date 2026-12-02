@@ -38,17 +38,17 @@ export function draftFromSection(section: NavSection): NavLogEditDraft {
   }
   for (const [phase, wind] of Object.entries(section.manual_wind_by_phase ?? {})) {
     windDirectionByPhase[phase as FlightPhase] = String(
-      wind.direction_deg_from === 0 ? 360 : wind.direction_deg_from,
+      wind.direction_deg_from === 0 ? 360 : wind.direction_deg_from ?? "",
     );
-    windSpeedByPhase[phase as FlightPhase] = String(wind.speed_kt);
+    windSpeedByPhase[phase as FlightPhase] = String(wind.speed_kt ?? "");
   }
-  if (windDirectionByPhase[section.phase] === undefined) {
+  if (!windDirectionByPhase[section.phase]) {
     windDirectionByPhase[section.phase] =
       section.manual_wind_direction_deg === 0
         ? "360"
         : section.manual_wind_direction_deg?.toString() ?? "";
   }
-  if (windSpeedByPhase[section.phase] === undefined) {
+  if (!windSpeedByPhase[section.phase]) {
     windSpeedByPhase[section.phase] = section.manual_wind_speed_kt?.toString() ?? "";
   }
   return {
@@ -116,25 +116,13 @@ export function validateNavLogDrafts(
         const speedDraft = draft.windSpeedByPhase[phase] ?? "";
         const hasDirection = Boolean(directionDraft.trim());
         const hasSpeed = Boolean(speedDraft.trim());
-        if (hasDirection !== hasSpeed) {
-          const message = "風向と風速は両方入力するか、両方空欄にしてください。";
-          sectionErrors.windDirection = message;
-          sectionErrors.windSpeed = message;
-        } else if (hasDirection && hasSpeed) {
-          const direction = finiteNumber(directionDraft);
-          const speed = finiteNumber(speedDraft);
-          if (
-            direction === null ||
-            !Number.isInteger(direction) ||
-            direction < 1 ||
-            direction > 360
-          ) {
-            sectionErrors.windDirection = "001～360の整数にしてください。";
-          }
-          if (speed === null || speed < 0 || speed > 200) {
-            sectionErrors.windSpeed = "0～200 ktの範囲にしてください。";
-          }
-        }
+        const direction = finiteNumber(directionDraft);
+        const speed = finiteNumber(speedDraft);
+        if (hasDirection && (
+          direction === null || !Number.isInteger(direction) || direction < 1 || direction > 360
+        )) sectionErrors.windDirection = "001～360の整数にしてください。";
+        if (hasSpeed && (speed === null || speed < 0 || speed > 200))
+          sectionErrors.windSpeed = "0～200 ktの範囲にしてください。";
       }
     }
 
@@ -174,7 +162,7 @@ export function applyDraftToSection(
       .flatMap((phase) => {
         const direction = finiteNumber(draft.windDirectionByPhase[phase] ?? "");
         const speed = finiteNumber(draft.windSpeedByPhase[phase] ?? "");
-        return direction === null || speed === null
+        return direction === null && speed === null
           ? []
           : [[phase, { direction_deg_from: direction, speed_kt: speed }]];
       }),

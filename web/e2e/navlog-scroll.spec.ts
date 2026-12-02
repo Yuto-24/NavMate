@@ -284,12 +284,14 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   const input = table.locator('input[aria-label$=" 手動気温"]').first();
   await input.fill("999");
   await expect(input).toBeFocused();
+  await input.blur();
   await expect(input).toHaveAttribute("aria-invalid", "true");
   const inputRow = input.locator("xpath=ancestor::tr");
   await expect(inputRow.locator(".nav-log-field-error")).toBeVisible();
   expect((await inputRow.boundingBox())!.height).toBeGreaterThan(Math.max(...heights));
   await input.fill("12");
   await expect(input).toBeFocused();
+  await input.blur();
   await expect(input).toHaveAttribute("aria-invalid", "false");
   await expect(inputRow.getByText("手入力", { exact: true })).toBeVisible();
   await input.fill("");
@@ -299,19 +301,21 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   const wind = table.locator('input[aria-label$=" 手動風速"]').first();
   await direction.fill("360");
   await wind.fill("201");
+  await wind.blur();
   await expect(wind).toHaveAttribute("aria-invalid", "true");
   const windCell = wind.locator("xpath=ancestor::td");
   await expect(windCell.getByText("風向・風速を確認", { exact: true })).toBeVisible();
   await wind.fill("200");
-  await expect(wind).toHaveAttribute("aria-invalid", "false");
   await expect(wind).toBeFocused();
+  await wind.blur();
+  await expect(wind).toHaveAttribute("aria-invalid", "false");
   expect(await windCell.locator("input, small").evaluateAll(elements => elements.every(el => {
     const rect = el.getBoundingClientRect(), cell = el.closest("td")!.getBoundingClientRect();
     return rect.left >= cell.left && rect.right <= cell.right && rect.top >= cell.top && rect.bottom <= cell.bottom;
   }))).toBe(true);
   await wind.fill("");
   await direction.fill("");
-  await wind.blur();
+  await direction.blur();
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
 
   const rename = async (old: string, name: string) => {
