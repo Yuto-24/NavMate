@@ -68,7 +68,13 @@ from autonavlog.domain.planning import (
     RjfmCoordinate,
     load_persisted_ui_state,
 )
-from autonavlog.domain.project import NavSection, Project, RouteNode, VisualReference
+from autonavlog.domain.project import (
+    ManualWindOverride,
+    NavSection,
+    Project,
+    RouteNode,
+    VisualReference,
+)
 from autonavlog.domain.project_naming import normalize_project_name, refresh_automatic_name
 from autonavlog.importers.kml import (
     KmlImportError,
@@ -344,7 +350,7 @@ class AutoNavLogWebApplication:
             session.readiness = None
             try:
                 if session.project is not None:
-                    self._normalize_rjfm_departure(session.project)
+                    self._normalize_planning_route(session.project)
                 state = self.present(session)
                 if checkpoint is not None:
                     state["workingCheckpoint"] = checkpoint.model_dump(mode="json")
@@ -655,7 +661,7 @@ class AutoNavLogWebApplication:
             )
             self.project_service.set_ui_state(project, state, reconfirmed=True)
             self._apply_departure_origin(project, request.departure_origin)
-            self._normalize_rjfm_departure(project)
+            self._normalize_planning_route(project)
             if request.defaults_confirmed:
                 session.readiness_service.confirm_defaults(project, None)
             materialized = session.readiness_service.evaluate(project, None)
@@ -754,21 +760,6 @@ class AutoNavLogWebApplication:
                 if existing
                 else generated.model_copy(update={"from_node_id": start.id, "to_node_id": end.id})
             )
-        previous_state = self.project_service.ui_state(previous)
-        next_vrep_id = nodes[-2].id if request.use_penultimate_as_vrep and len(nodes) >= 3 else None
-        previous_vrep_id = (
-            previous_state.arrival_plan.visual_reporting_point_node_id
-            if previous_state.arrival_plan else None
-        )
-        if destination.id != previous.destination_airport_id or next_vrep_id != previous_vrep_id:
-            # Changing arrival roles relocates the descent/visual tail, not the
-            # retained leg's identity, manual altitude, speeds or checkpoints.
-            tail_phases = {FlightPhase.DESCENT, FlightPhase.VISUAL_ARRIVAL}
-            for section, generated in zip(sections, working.ordered_sections(), strict=True):
-                if generated.phase in tail_phases:
-                    section.phase = generated.phase
-                elif section.phase in tail_phases:
-                    section.phase = FlightPhase.CRUISE
         working = working.model_copy(update={"route_nodes": nodes, "sections": sections})
         if (
             working.route_nodes == previous.route_nodes
@@ -802,7 +793,7 @@ class AutoNavLogWebApplication:
             state.departure_vor = None
         self.project_service.set_ui_state(working, state, reconfirmed=True)
         self._apply_departure_origin(working, request.departure_origin)
-        self._normalize_rjfm_departure(working)
+        self._normalize_planning_route(working)
         materialized = session.readiness_service.evaluate(working, session.outcome)
         self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
@@ -1159,7 +1150,6 @@ class AutoNavLogWebApplication:
                 ) from error
             section_update: dict[str, object] = {
                 "planned_altitude_ft_msl": update.planned_altitude_ft_msl,
-                "phase": update.phase,
                 "manual_wind_direction_deg": update.manual_wind_direction_deg,
                 "manual_wind_speed_kt": update.manual_wind_speed_kt,
                 "manual_temperature_c": update.manual_temperature_c,
@@ -1178,7 +1168,7 @@ class AutoNavLogWebApplication:
         self._apply_arrival_plan(working, request)
         if request.departure_origin is not None:
             self._apply_departure_origin(working, request.departure_origin)
-        self._normalize_rjfm_departure(working)
+        self._normalize_planning_route(working)
         if request.defaults_confirmed:
             session.readiness_service.confirm_defaults(working, session.outcome)
         return working
@@ -1193,7 +1183,7 @@ class AutoNavLogWebApplication:
         refresh_forecast: bool | None = None,
     ) -> tuple[CalculationOutcome, DestinationWindForecast | None]:
         selected_rounding_mode = session.rounding_mode if rounding_mode is None else rounding_mode
-        self._normalize_rjfm_departure(project)
+        self._normalize_planning_route(project)
         if refresh_forecast is None:
             refresh_forecast = self.forecast_refresh_requested(
                 session, project, rounding_mode=selected_rounding_mode
@@ -1345,8 +1335,12 @@ class AutoNavLogWebApplication:
         except (TypeError, ValueError):
             return False
 
-    def _normalize_rjfm_departure(self, project: Project) -> None:
-        normalize_rjfm_departure_plan(project, self.rjfm_reference_pack)
+    def _normalize_planning_route(self, project: Project) -> None:
+        previous_phases = {section.id: section.phase for section in project.sections}
+        departure_plan = normalize_rjfm_departure_plan(project, self.rjfm_reference_pack)
+        departure_fixed = (
+            rjfm_section_input_modes(project, departure_plan) if departure_plan else {}
+        )
         points = self.rjfm_reference_pack.points
         references = RjfmInboundReferences(
             revision=self.rjfm_reference_pack.revision,
@@ -1388,16 +1382,67 @@ class AutoNavLogWebApplication:
             state = state.model_copy(update={"arrival_plan": arrival_plan})
             project.metadata["ui_state"] = state.model_dump(mode="json")
         arrival = calculate_arrival_altitude(project, state).result
-        apply_rjfm_inbound_exception(
+        inbound_plan = apply_rjfm_inbound_exception(
             project,
             references,
             adopted_vrep_altitude_ft_msl=None
             if arrival is None
             else arrival.adopted_altitude_ft_msl,
         )
+        fixed = departure_fixed
+        if inbound_plan is not None:
+            fixed.update(rjfm_inbound_section_input_modes(project, inbound_plan))
+
+        # Assign ordinary bases on the completed route. An RJFM-controlled
+        # section takes precedence over its positional assignment.
+        sections = project.ordered_sections()
+        has_fixed_descent = any(
+            section.phase == FlightPhase.DESCENT and str(section.id) in fixed
+            for section in sections
+        )
+        for section, phase in zip(sections, self._positional_phases(len(sections)), strict=True):
+            if str(section.id) not in fixed:
+                section.phase = (
+                    FlightPhase.CRUISE
+                    if phase == FlightPhase.DESCENT and has_fixed_descent
+                    else phase
+                )
+
         # Inbound normalization may add a second UMK and change its controlled
         # sections. Seal the departure fingerprint against the completed route.
         normalize_rjfm_departure_plan(project, self.rjfm_reference_pack)
+        for section in project.sections:
+            old_phase = previous_phases.get(section.id)
+            if old_phase is not None and old_phase != section.phase:
+                self._preserve_phase_inputs(section, old_phase)
+
+    @staticmethod
+    def _preserve_phase_inputs(section: NavSection, old_phase: FlightPhase) -> None:
+        # Legacy scalar inputs belonged to the former phase, not to whichever
+        # phase becomes the physical Leg's new calculation basis.
+        if section.manual_temperature_c is not None:
+            section.manual_temperature_c_by_phase.setdefault(
+                old_phase, section.manual_temperature_c
+            )
+            section.manual_temperature_c = None
+        if section.manual_tas_kt is not None:
+            section.manual_tas_kt_by_phase.setdefault(old_phase, section.manual_tas_kt)
+            section.manual_tas_kt = None
+        direction = section.manual_wind_direction_deg
+        speed = section.manual_wind_speed_kt
+        if direction is not None or speed is not None:
+            wind = section.manual_wind_by_phase.get(old_phase)
+            if wind is not None:
+                if wind.direction_deg_from is not None:
+                    direction = wind.direction_deg_from
+                if wind.speed_kt is not None:
+                    speed = wind.speed_kt
+            section.manual_wind_by_phase[old_phase] = ManualWindOverride(
+                direction_deg_from=360 if direction == 0 else direction,
+                speed_kt=speed,
+            )
+            section.manual_wind_direction_deg = None
+            section.manual_wind_speed_kt = None
 
     def _with_rjfm_guidance(
         self,
@@ -1731,7 +1776,7 @@ class AutoNavLogWebApplication:
         project = loaded.project
         self._assert_project_owner(project, session.owner_id)
         project_before_normalization = project.model_dump(mode="python")
-        self._normalize_rjfm_departure(project)
+        self._normalize_planning_route(project)
         record = None
         restore_warning = (
             "最新の自動保存を読み込めず、直前の保存内容を復元しました。"
@@ -2954,7 +2999,7 @@ class AutoNavLogWebApplication:
         ]
         if use_penultimate_as_vrep and len(project.route_nodes) >= 3:
             project.route_nodes[-2].role = RouteNodeRole.VISUAL_REPORTING_POINT
-        phases = self._initial_phases(len(project.route_nodes) - 1)
+        phases = self._positional_phases(len(project.route_nodes) - 1)
         visual_altitude = altitude_ft_msl
         if use_penultimate_as_vrep and len(project.route_nodes) >= 3:
             vrep = project.route_nodes[-2]
@@ -2991,26 +3036,19 @@ class AutoNavLogWebApplication:
                 zip(project.route_nodes, project.route_nodes[1:], strict=False)
             )
         ]
-        project.metadata["auto_phase_assignment"] = {
-            "method": "IMPORTED_NAV2_POSITIONAL_V1",
-            "phases": [phase.value for phase in phases],
-            "review_required": True,
-        }
 
     @staticmethod
-    def _initial_phases(section_count: int) -> list[FlightPhase]:
-        if section_count >= 4:
+    def _positional_phases(section_count: int) -> list[FlightPhase]:
+        if section_count >= 3:
             return [
                 FlightPhase.CLIMB,
                 *([FlightPhase.CRUISE] * (section_count - 3)),
                 FlightPhase.DESCENT,
                 FlightPhase.VISUAL_ARRIVAL,
             ]
-        if section_count == 3:
-            return [FlightPhase.CLIMB, FlightPhase.DESCENT, FlightPhase.VISUAL_ARRIVAL]
         if section_count == 2:
             return [FlightPhase.CLIMB, FlightPhase.VISUAL_ARRIVAL]
-        return [FlightPhase.VISUAL_ARRIVAL]
+        return [FlightPhase.VISUAL_ARRIVAL] if section_count else []
 
     def _apply_arrival_plan(
         self,
@@ -3044,13 +3082,6 @@ class AutoNavLogWebApplication:
                     "VREPは目的空港直前のRoute点にしてください。",
                 )
             ordered[-2].role = RouteNodeRole.VISUAL_REPORTING_POINT
-            if project.sections:
-                project.sections[-1].phase = FlightPhase.VISUAL_ARRIVAL
-            if len(project.sections) >= 2 and not (
-                len(project.sections) == 2 and project.sections[0].phase == FlightPhase.CLIMB
-            ):
-                project.sections[-2].phase = FlightPhase.DESCENT
-
             snapshot = current.reference_data_snapshot
             current_plan = current.arrival_plan
             selected_pattern = request.selected_pattern_altitude_ft_msl

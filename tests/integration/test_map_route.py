@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 from autonavlog.domain.calculation import Issue
-from autonavlog.domain.enums import IssueSeverity
+from autonavlog.domain.enums import FlightPhase, IssueSeverity
+from autonavlog.domain.project import ManualWindOverride
 from autonavlog.local import LocalApplication
-from autonavlog.web.models import ConfirmRouteRequest
+from autonavlog.web.models import ConfirmRouteRequest, WorkingRecovery
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT = json.loads((ROOT / "tests/fixtures/issue_117_ftd.json").read_text())
@@ -206,9 +207,15 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
         "total_usable_fuel_gal": 1 if entry == "fuel_blocked" else 90,
         "selected_pattern_altitude_ft_msl": 1000,
         "visual_reporting_point_node_id": project["route_nodes"][1]["id"],
-        "sections": [dict(section_id=section["id"], phase=section["phase"],
-                          planned_altitude_ft_msl=6500 if index == 0 else 2500)
-                     for index, section in enumerate(project["sections"])],
+        "sections": [
+            {
+                "section_id": section["id"],
+                "planned_altitude_ft_msl": 6500 if index == 0 else 2500,
+                # Older clients may send a phase. It no longer controls the basis.
+                **({"phase": "CRUISE"} if entry == "stale" else {}),
+            }
+            for index, section in enumerate(project["sections"])
+        ],
     }
     local.dispatch("updateProject", update)
     calculated = json.loads(local.dispatch("calculate"))
@@ -790,3 +797,65 @@ def test_issue350_return_reconfirmation_and_edit_keep_dedicated_descent(local, m
     assert "FLIGHT_PHASE_SEQUENCE_INVALID" not in {
         i["code"] for i in recalculated["outcome"]["issues"]
     }
+
+
+def test_legacy_phase_assignment_is_normalized_without_rewriting_last_calculation(local):
+    local.dispatch("confirmRoute", payload([
+        point("FROM", airport="RJFO"),
+        point("TURN", 33.25, 131.2),
+        point("VREP", 33.029605, 130.444088),
+        point("TO", airport="RJFS"),
+    ]))
+    project = local.session.project
+    local.dispatch("replaceCheckPoints", {"check_points": [{
+        "name": "CP", "latitude_deg": 33.36, "longitude_deg": 131.45,
+        "linked_section_id": str(project.sections[0].id),
+    }]})
+    calculated = json.loads(local.dispatch("calculate"))
+
+    recovery = WorkingRecovery.model_validate(calculated["workingRecovery"])
+    assert recovery.project is not None and recovery.last_calculation is not None
+    last = recovery.last_calculation
+    for legacy in (recovery.project, last.project):
+        first = legacy.sections[0]
+        first.phase = FlightPhase.CRUISE
+        first.manual_tas_kt = 145.0
+        first.manual_temperature_c = 12.0
+        first.manual_wind_direction_deg = 270
+        first.manual_wind_speed_kt = 11.0
+        # A phase-specific component takes precedence over the scalar fallback.
+        first.manual_wind_by_phase[FlightPhase.CRUISE] = ManualWindOverride(speed_kt=15)
+    ui = local.session.readiness_service.ui_state(last.project)
+    last.calculation_fingerprint = local.session.readiness_service.fingerprints(
+        last.project, last.outcome, ui
+    ).calculation_input
+    for legacy in (recovery.project, last.project):
+        legacy.metadata["ui_state"]["calculated_against_fingerprint"] = last.calculation_fingerprint
+    saved = recovery.model_dump(mode="json")
+
+    restored = json.loads(local.dispatch("bootstrap", saved))
+    active = restored["project"]
+    assert not restored["readiness"]["calculationIsCurrent"]
+    assert restored["workingRecovery"]["last_calculation"] == saved["last_calculation"]
+    assert active["route_nodes"] == saved["project"]["route_nodes"]
+    assert active["visual_references"] == saved["project"]["visual_references"]
+    assert active["ftd_weather"] == saved["project"]["ftd_weather"]
+    for after, before in zip(active["sections"], saved["project"]["sections"], strict=True):
+        assert after["id"] == before["id"]
+        assert after["planned_altitude_ft_msl"] == before["planned_altitude_ft_msl"]
+    first = active["sections"][0]
+    assert first["phase"] == "CLIMB"
+    assert first["manual_tas_kt_by_phase"] == {"CRUISE": 145}
+    assert first["manual_temperature_c_by_phase"] == {"CRUISE": 12}
+    assert first["manual_wind_by_phase"] == {
+        "CRUISE": {"direction_deg_from": 270, "speed_kt": 15},
+    }
+    assert all(first[key] is None for key in (
+        "manual_tas_kt", "manual_temperature_c", "manual_wind_direction_deg",
+        "manual_wind_speed_kt",
+    ))
+    reopened = json.loads(local.dispatch("bootstrap", restored["workingRecovery"]))
+    assert reopened["project"] == active
+    recalculated = json.loads(local.dispatch("calculate"))
+    assert recalculated["readiness"]["calculationIsCurrent"]
+    assert any(zone["phase"] == "DESCENT" for zone in recalculated["outcome"]["sections"])

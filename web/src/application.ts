@@ -22,7 +22,7 @@ export type ConfirmRouteInput = PlanningInput & {
   use_penultimate_as_vrep?: boolean;
 };
 export type UpdateProjectInput = PlanningInput & {
-  sections?: (Omit<NavSection, "id" | "sequence" | "from_node_id" | "to_node_id"> & { section_id: string })[];
+  sections?: (Omit<NavSection, "id" | "sequence" | "from_node_id" | "to_node_id" | "phase"> & { section_id: string })[];
   visual_reporting_point_node_id?: string | null;
   selected_pattern_altitude_ft_msl?: number | null;
   arrival_altitude_mode?: ArrivalPlan["altitude_mode"];

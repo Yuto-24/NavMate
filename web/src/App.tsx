@@ -1310,14 +1310,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       descent_rate_fpm: inputs.descentRateFpm,
       tgl_count: tglCount,
       sections: payloadSections.map((section) => {
-        const guidance = altitudeGuidanceBySection.get(section.id);
-        const fixed = guidance !== undefined && guidance.inputMode !== "EDITABLE";
         const canonicalSection = canonicalSections.get(section.id) ?? section;
         return {
           section_id: section.id,
           planned_altitude_ft_msl:
             plannedAltitudes.get(section.id) ?? canonicalSection.planned_altitude_ft_msl,
-          phase: fixed ? canonicalSection.phase : section.phase,
           manual_wind_direction_deg: section.manual_wind_direction_deg,
           manual_wind_speed_kt: section.manual_wind_speed_kt,
           manual_wind_by_phase: section.manual_wind_by_phase ?? {},
@@ -2353,7 +2350,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               destinationPatternAltitudeFtMsl: value,
             }));
           }}
-          onSectionChange={handleSectionChange}
           onRenameRouteNode={handleRenameRouteNode}
           onRouteUseConfirmedChange={(checked) =>
             setTrackedForm((current) => ({ ...current, routeUseConfirmed: checked }))
