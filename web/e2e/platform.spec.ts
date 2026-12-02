@@ -566,7 +566,7 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   expect(before.errors).toBe(0);
   expect(before.rulerCount).toBe(cpCount);
   expect(before.groundLines).toBe(cpCount * 7);
-  expect(before.rulerPoints).toBe(cpCount);
+  expect(before.rulerPoints).toBe(0);
   expect(before.groundModes.every(mode => mode === "clampToGround")).toBe(true);
   await page.getByLabel("TGL", { exact: true }).fill("2");
   await page.getByLabel("TGL", { exact: true }).blur();

@@ -15,7 +15,6 @@ export const kmlCopy = {
 
 const rulerCopy = {
   rulers: "CP正横距離目盛り",
-  rulerCenter: (name: string) => `${name} 正横点（0 NM）`,
   rulerAxis: (name: string) => `${name} 正横線 ±3 NM`,
 };
 
@@ -49,8 +48,7 @@ export function exportVerticalProfileKml(profile: VerticalProfile, stale: boolea
       const ground = ([latitude, longitude]: [number, number]) => `${longitude},${latitude},0`;
       const lines = [ruler.axis, ...ruler.ticks].map(points =>
         `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${points.map(ground).join(" ")}</coordinates></LineString>`).join("");
-      const center = `<Placemark><name>${xml(rulerCopy.rulerCenter(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ signed_distance_nm: 0 })}<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${ground([marker.point.latitude_deg, marker.point.longitude_deg])}</coordinates></Point></Placemark>`;
-      return `<Folder><name>${xml(marker.name)}</name><Placemark><name>${xml(rulerCopy.rulerAxis(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ ground_course_deg: marker.ground_course_deg! })}<MultiGeometry>${lines}</MultiGeometry></Placemark>${center}</Folder>`;
+      return `<Folder><name>${xml(marker.name)}</name><Placemark><name>${xml(rulerCopy.rulerAxis(marker.name))}</name><styleUrl>#ruler</styleUrl>${data({ ground_course_deg: marker.ground_course_deg! })}<MultiGeometry>${lines}</MultiGeometry></Placemark></Folder>`;
     }).join("");
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
@@ -58,7 +56,7 @@ export function exportVerticalProfileKml(profile: VerticalProfile, stale: boolea
 <Style id="flight"><LineStyle><color>ffff8000</color><width>4</width></LineStyle><PolyStyle><color>4dff8000</color><outline>0</outline></PolyStyle></Style>
 <Style id="boundary"><IconStyle><color>ff00ffff</color><scale>0.7</scale></IconStyle></Style>
 <Style id="reference"><IconStyle><color>ff00ff00</color><scale>0.7</scale></IconStyle></Style>
-<Style id="ruler"><LineStyle><color>ff00d7ff</color><width>2</width></LineStyle><IconStyle><color>ff00d7ff</color><scale>0.35</scale></IconStyle><LabelStyle><color>ff00d7ff</color><scale>0.7</scale></LabelStyle></Style>
+<Style id="ruler"><LineStyle><color>ff00d7ff</color><width>2</width></LineStyle></Style>
 ${data({ departure_time: profile.departure_time, stale: String(stale) })}
 <Folder><name>${xml(kmlCopy.flightPath)}</name>${path}</Folder>
 <Folder><name>${xml(kmlCopy.routePoints)}</name>${markers(false)}</Folder>

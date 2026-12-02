@@ -74,9 +74,7 @@ def main(directory: Path) -> None:
                 assert line_element.findtext("k:altitudeMode", namespaces=NS) == "clampToGround"
                 assert line_element.findtext("k:tessellate", namespaces=NS) == "1"
                 assert all(c[2] == 0 for c in coordinates(line_element))
-            points = folder.findall(".//k:Point", NS)
-            assert len(points) == 1
-            assert coordinates(points[0]) == [axis[3]]
+            assert not folder.findall(".//k:Point", NS)
         report[name] = {"cp_count": len(markers), "ruler_count": len(ruler_folders),
                         "max_distance_error_m": max_error, "existing_folders": "unchanged",
                         "sha256": hashlib.sha256(

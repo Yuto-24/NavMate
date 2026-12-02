@@ -129,8 +129,8 @@ test("KML ground rulers retain saved centers and WGS84 local perpendicular dista
   const original = JSON.stringify(profile);
   const text = new TextDecoder().decode(exportVerticalProfileKml(profile, true).content);
   expect(text).toContain("133.55,35.1,0");
-  expect(text).toContain("CP&lt;&amp; 正横点（0 NM）");
-  expect(text.match(/<Point>/g)).toHaveLength(2); // CP itself and the ruler's 0 NM center only.
+  expect(text).toContain("CP&lt;&amp; 正横線 ±3 NM");
+  expect(text.match(/<Point>/g)).toHaveLength(1); // CP itself only.
   const lines = [...text.matchAll(/<LineString>(.*?)<\/LineString>/g)].map(match => match[1]!);
   expect(lines).toHaveLength(7);
   expect(lines.every(line => line.includes("<tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode>"))).toBe(true);

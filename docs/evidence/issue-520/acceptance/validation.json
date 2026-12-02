@@ -4,34 +4,34 @@
     "ruler_count": 4,
     "max_distance_error_m": 1.4724719221703708e-09,
     "existing_folders": "unchanged",
-    "sha256": "6e399810313ea8b229b4e0a21b0f23e466dbf3f51e6030847bc29d8f12820b4f"
+    "sha256": "742bc20c26cb0c49be1d926b1b532936711dd1fb732f0a6a882ffb55dda2f7f5"
   },
   "multi-cp": {
     "cp_count": 4,
     "ruler_count": 4,
     "max_distance_error_m": 1.4724719221703708e-09,
     "existing_folders": "unchanged",
-    "sha256": "a0ef009a1548c2d32a2abf45e1025aed2ffc262d6450173c52b5b61bdc612f22"
+    "sha256": "ed9967629e20b4d10fa49088db3d9ccacef66b77731809183c51f070e56357e5"
   },
   "rjfm-return-1000": {
     "cp_count": 0,
     "ruler_count": 0,
     "max_distance_error_m": 0.0,
     "existing_folders": "unchanged",
-    "sha256": "fe46203b697519f864b793bed259d37ed0b86e96b9f703fe82f67aeaa6c127ea"
+    "sha256": "9db112d666382eb1f1fac780c3810bcd42d2afe03fdf92ca1afde5663c9e4fd6"
   },
   "rjfm-return-500": {
     "cp_count": 0,
     "ruler_count": 0,
     "max_distance_error_m": 0.0,
     "existing_folders": "unchanged",
-    "sha256": "0280b2ea09c9a963a929415f501c4acf3cf3029103c3f8e4098d2df3584db997"
+    "sha256": "db9d3a9fea803541692abcc369e4786acacf1c2515e74eaf1fcc3cb9d29e8634"
   },
   "stale": {
     "cp_count": 4,
     "ruler_count": 4,
     "max_distance_error_m": 1.4724719221703708e-09,
     "existing_folders": "unchanged",
-    "sha256": "9f23e007ada6062498c0b31d2bce78fc94fcbe7fe830fe13db875d94958392b1"
+    "sha256": "c2c256f0b1ed068b9e3359ef097465bc6ce6c4fc1d12e0916fb1cee349e61cfe"
   }
 }
