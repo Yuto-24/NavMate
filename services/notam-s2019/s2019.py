@@ -14,7 +14,8 @@ LOGIN_URL = "https://top.swim.mlit.go.jp/swim/webapi/login"
 SEARCH_URL = "https://web.swim.mlit.go.jp/f2dnrq/web/search"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_PUBLIC_BYTES = 2 * 1024 * 1024
-MAX_XML_BYTES = 256 * 1024
+# Observed RJJJ documents reach 507,219 bytes. Keep a separate record bound.
+MAX_XML_BYTES = 512 * 1024
 MAX_RECORDS = 500
 AIXM_MESSAGE = "http://www.aixm.aero/schema/5.1.1/message"
 AIXM = "http://www.aixm.aero/schema/5.1.1"

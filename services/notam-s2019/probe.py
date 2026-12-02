@@ -51,7 +51,9 @@ def probe(config, start, end, *, series=None, transport=upstream):
         echo = payload.get("query")
         if isinstance(echo, dict):
             echoed_series = echo.get("series")
-            series_matches = echoed_series in (None, "") if series is None else echoed_series == series
+            series_matches = (
+                echoed_series in (None, "") if series is None else echoed_series == series
+            )
             diagnostics["query_matches"] = series_matches and all(
                 echo.get(key) == sent[key][0] for key in QUERY_KEYS
             )
@@ -72,7 +74,9 @@ def probe(config, start, end, *, series=None, transport=upstream):
     result = s2019_snapshot(config, start, end, series=series, transport=fetch)
     notices = result.get("snapshot", {}).get("notices", [])
     if series is not None and notices:
-        diagnostics["parsed_series_matches"] = all(notice["id"].startswith(series) for notice in notices)
+        diagnostics["parsed_series_matches"] = all(
+            notice["id"].startswith(series) for notice in notices
+        )
     return {**summarize(result), **diagnostics}
 
 

@@ -180,6 +180,17 @@ class TestNormalize(unittest.TestCase):
             s2019.normalize(response("0", {"totalCount": "1", "digitalNotam": []})), ("partial", [])
         )
 
+    def test_large_xml_is_parsed_within_record_budget(self):
+        def padded(size):
+            base = xml()
+            return "<!--" + "x" * (size - len(base.encode("utf-8")) - 7) + "-->" + base
+
+        kind, notices = s2019.normalize(response("0", data(
+            padded(s2019.MAX_XML_BYTES), padded(s2019.MAX_XML_BYTES + 1),
+        )))
+        self.assertEqual(kind, "partial")
+        self.assertEqual([notice["id"] for notice in notices], ["N0001/26"])
+
     def test_invalid_time_and_cancellation_are_not_automatically_expired(self):
         raw = xml(end="not an expiry").replace("<e:type>N</e:type>", "<e:type>C</e:type>")
         _, notices = s2019.normalize(response("0", data(raw)))
@@ -275,7 +286,8 @@ class TestTransport(unittest.TestCase):
                                         "reported_total": 1, "xml_received": 1, "parsed": 1,
                                         "location_kinds": {"unresolved": 1}}),
             (response("1", {"totalCount": "0", "digitalNotam": None}),
-             {"status": "partial", "search_code": 1, "reported_total": 0, "parsed": 0, "location_kinds": {}}),
+             {"status": "partial", "search_code": 1, "reported_total": 0, "parsed": 0,
+              "location_kinds": {}}),
             (response("14"), {"status": "limited", "search_code": 14}),
             (response("12"), {"status": "failed", "search_code": 12}),
             (response("PRIVATE_ERROR"), {"status": "failed"}),
@@ -285,7 +297,7 @@ class TestTransport(unittest.TestCase):
             payload["error_info"]["error_description"] = "PRIVATE_ERROR"
             result = probe(
                 self.config, self.start, self.end,
-                transport=lambda req, _: (200, response(0), self.cookies())
+                transport=lambda req, _, payload=payload: (200, response(0), self.cookies())
                 if req.get_method() == "POST" else (200, payload, Message()),
             )
             self.assertEqual(result, {**expected, "query_matches": True, "search_http_status": 200})
