@@ -1,0 +1,256 @@
+{
+  "items": [
+    {
+      "id": "original",
+      "text": "原文（E項）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 1. `original`（現行: `原文（E項）`）\n- **候補**: `原文（E項）`（現行維持） / `E項原文`\n- **理由**: 航空関係者には「E項」の明記が正確で安心感があります。さらに詰めるなら `E項原文` で省スペース化できます。\n- **懸念**: E項以外の項目（有効期間や高度など）もこの欄に混ざる仕様の場合、「E項」と限定すると実態とズレます。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      <span className=\"notam-original-label\">原文（E項）</span>",
+        "end": "      <span className=\"notam-original-label\">原文（E項）</span>",
+        "expected": "      <span className=\"notam-original-label\">原文（E項）</span>"
+      }
+    },
+    {
+      "id": "review",
+      "text": "位置要確認",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 2. `review`（現行: `位置要確認`）\n- **候補**: `位置要確認`（現行維持） / `位置未特定・要確認`\n- **理由**: 短いラベルとして現行は明快です。位置が自動特定できていない事実を伝えるなら `位置未特定・要確認` の方が理由まで伝わります。\n- **懸念**: 短すぎると「地図上の位置が合っているか確認せよ」なのか「位置不明で地図に出せない」なのかが文脈頼りになります。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {item.needsReview && <span className=\"notam-review-label\">位置要確認</span>}",
+        "end": "        {item.needsReview && <span className=\"notam-review-label\">位置要確認</span>}",
+        "expected": "        {item.needsReview && <span className=\"notam-review-label\">位置要確認</span>}"
+      }
+    },
+    {
+      "id": "map",
+      "text": "地図で確認",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 3. `map`（現行: `地図で確認`）\n- **候補**: `地図で表示` / `地図で確認`（現行維持）\n- **理由**: 参考座標や空港代表点を表示するケースも含むため、操作ラベルとしては `地図で表示` の方が「正確な範囲を確認できる」という過度な期待を与えにくくなります。\n- **懸念**: `表示` にすると確認を促すニュアンスは少し弱まります。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "          onClick={() => onShow({ name: notice.id, place, detailId })}>地図で確認</button>}",
+        "end": "          onClick={() => onShow({ name: notice.id, place, detailId })}>地図で確認</button>}",
+        "expected": "          onClick={() => onShow({ name: notice.id, place, detailId })}>地図で確認</button>}"
+      }
+    },
+    {
+      "id": "departure",
+      "text": "出発空港",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 4. `departure`（現行: `出発空港`）\n- **候補**: `出発空港`（現行維持）\n- **理由**: 簡潔で誤解がありません。\n- **懸念**: 場外離着陸場やヘリポート等を扱う場合は `出発地` の方が広範ですが、空港前提なら問題ありません。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}",
+        "end": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}",
+        "expected": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}"
+      }
+    },
+    {
+      "id": "arrival",
+      "text": "目的地空港",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 5. `arrival`（現行: `目的地空港`）\n- **候補**: `目的地空港`（現行維持） / `到着空港`\n- **理由**: `出発空港` と対にするなら `到着空港` がリズム良く短くなります。フライトプラン用語に揃えるなら `目的地空港` が自然です。\n- **懸念**: 特に大きな懸念はありませんが、画面内の他箇所（「到着」「目的地」）と表記を揃える必要があります。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      {!sameAirport && <AirportNotams key={`to:${airports.to?.icao}`} label=\"目的地空港\" airport={airports.to}",
+        "end": "      {!sameAirport && <AirportNotams key={`to:${airports.to?.icao}`} label=\"目的地空港\" airport={airports.to}",
+        "expected": "      {!sameAirport && <AirportNotams key={`to:${airports.to?.icao}`} label=\"目的地空港\" airport={airports.to}"
+      }
+    },
+    {
+      "id": "same",
+      "text": "出発・目的地空港",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 6. `same`（現行: `出発・目的地空港`）\n- **候補**: `出発・目的地空港`（現行維持） / `出発・到着空港（同一）`\n- **理由**: 現行で十分短いですが、同一空港であることを明示したい場合は `（同一）` を添えると親切です。\n- **懸念**: 現行のままだと「出発空港と目的地空港の2つをまとめたグループ」と一瞬誤認される可能性があります（直下に空港名が1つ出れば解消されます）。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}",
+        "end": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}",
+        "expected": "      <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? \"出発・目的地空港\" : \"出発空港\"}"
+      }
+    },
+    {
+      "id": "route",
+      "text": "経路沿い（左右各5 NM）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 7. `route`（現行: `経路沿い（左右各5 NM）`）\n- **候補**: `経路沿い（左右各5 NM）`（現行維持） / `経路付近（左右各5 NM）`\n- **理由**: 抽出幅が明記されており、利用者が範囲の限界を把握できます。\n- **懸念**: 「この範囲を見れば経路上のNOTAMは網羅されている」と誤認されないよう、広域NOTAM等の扱いが別途分かる構成が望ましいです。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "    {endpoint && <NotamSection title=\"経路沿い（左右各5 NM）\" label=\"経路沿い\" acquired={state} items={fir} flight={flight}",
+        "end": "    {endpoint && <NotamSection title=\"経路沿い（左右各5 NM）\" label=\"経路沿い\" acquired={state} items={fir} flight={flight}",
+        "expected": "    {endpoint && <NotamSection title=\"経路沿い（左右各5 NM）\" label=\"経路沿い\" acquired={state} items={fir} flight={flight}"
+      }
+    },
+    {
+      "id": "outside",
+      "text": "飛行時間外（{grouped.outOfHours.length}件）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 8. `outside`（現行: `飛行時間外（{grouped.outOfHours.length}件）`）\n- **候補**: `予定時間外（{grouped.outOfHours.length}件）` / `飛行時間外（{grouped.outOfHours.length}件）`（現行維持）\n- **理由**: 現行も分かりやすいですが、`予定時間外` とすると「出発遅延や変更で該当し得る」ニュアンスが残り、完全無視を防ぎやすくなります。\n- **懸念**: `予定` が何の予定か（飛行予定）が少し曖昧になるため、スペースに余裕があれば現行でも妥当です。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        <summary>飛行時間外（{grouped.outOfHours.length}件）</summary>",
+        "end": "        <summary>飛行時間外（{grouped.outOfHours.length}件）</summary>",
+        "expected": "        <summary>飛行時間外（{grouped.outOfHours.length}件）</summary>"
+      }
+    },
+    {
+      "id": "reference",
+      "text": "適用未確認・参考（{grouped.reference.length}件）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 9. `reference`（現行: `適用未確認・参考（{grouped.reference.length}件）`）\n- **候補**: `該当未確認・参考（{grouped.reference.length}件）` / `適用未確認・参考（{grouped.reference.length}件）`（現行維持）\n- **理由**: 「参考」を後ろに置き「未確認」を先に出している点は適切です。「該当と断定できない」という意図には `該当未確認` の方が直結します。\n- **懸念**: 「参考」という言葉があると、多忙時に読み飛ばされやすい点には注意が必要です。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        <summary>適用未確認・参考（{grouped.reference.length}件）</summary>",
+        "end": "        <summary>適用未確認・参考（{grouped.reference.length}件）</summary>",
+        "expected": "        <summary>適用未確認・参考（{grouped.reference.length}件）</summary>"
+      }
+    },
+    {
+      "id": "uncovered",
+      "text": "飛行時間を取得範囲でカバーできていません",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 10. `uncovered`（現行: `飛行時間を取得範囲でカバーできていません`）\n- **候補**: `飛行時間の一部が取得範囲外です` / `取得範囲が飛行時間を満たしていません`\n- **理由**: カタカナの「カバー」を避けつつ、より短く「抜けがある」事実を端的に伝えられます。\n- **懸念**: 飛行時間の「全部」が範囲外のケースもある場合、「一部が」とすると語弊が出るため、全範囲外もあり得るなら `取得範囲が飛行時間外を含みます` や現行案の方が安全です。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {grouped.uncovered && <span>飛行時間を取得範囲でカバーできていません</span>}",
+        "end": "        {grouped.uncovered && <span>飛行時間を取得範囲でカバーできていません</span>}",
+        "expected": "        {grouped.uncovered && <span>飛行時間を取得範囲でカバーできていません</span>}"
+      }
+    },
+    {
+      "id": "unknown",
+      "text": "飛行時間を確認できません",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 11. `unknown`（現行: `飛行時間を確認できません`）\n- **候補**: `飛行時刻が未設定です` / `飛行時間を確認できません`（現行維持）\n- **理由**: 「確認できません」はシステム側の不具合のように見えることがあります。時刻情報がないことが原因であれば `飛行時刻が未設定です` の方が利用者が対処（入力）しやすくなります。\n- **懸念**: 時刻未入力以外の理由（計算不能など）でも出る場合は、現行の `確認できません` の方が嘘になりません。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {!flight && <span>飛行時間を確認できません</span>}",
+        "end": "        {!flight && <span>飛行時間を確認できません</span>}",
+        "expected": "        {!flight && <span>飛行時間を確認できません</span>}"
+      }
+    },
+    {
+      "id": "stale",
+      "text": "鮮度未確認",
+      "reason": "取得時刻の不整合も含め、期限切れとだけ断定せず短い注意にする。",
+      "response_quote": "### 12. `stale`（現行: `取得データは期限切れです`）\n- **候補**: `取得データは期限切れです`（現行維持） / `データ期限切れ（最新要確認）`\n- **理由**: 現行はシンプルで誤解がありません。行動を促すなら括弧書きで補う手もあります。\n- **懸念**: 大きな懸念はありません。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {stale && <span>鮮度未確認</span>}",
+        "end": "        {stale && <span>鮮度未確認</span>}",
+        "expected": "        {stale && <span>鮮度未確認</span>}"
+      }
+    },
+    {
+      "id": "partial",
+      "text": "部分取得",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 13. `partial`（現行: `部分取得`）\n- **候補**: `一部取得（網羅未確認）` / `部分取得`（現行維持）\n- **理由**: バッジ等の極小スペースなら現行が限界ですが、余裕があれば「網羅性が未確認である」リスクを明示する方が安全側の設計になります。\n- **懸念**: `部分取得` だけだと「必要な部分だけ賢く取得した」と好意的に誤認される恐れがあります。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {acquired.kind === \"partial\" && <span>部分取得</span>}",
+        "end": "        {acquired.kind === \"partial\" && <span>部分取得</span>}",
+        "expected": "        {acquired.kind === \"partial\" && <span>部分取得</span>}"
+      }
+    },
+    {
+      "id": "zero",
+      "text": "該当なし",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 14. `zero`（現行: `該当なし`）\n- **候補**: `該当なし（取得条件内）` / `表示対象なし` / `該当なし`（現行維持）\n- **理由**: `該当なし` 単体だと「NOTAMがゼロで安全」と誤認されるリスクがあります。条件内・表示対象ベースであることを滲ませる方が制約（安全や網羅を断定しない）に沿います。\n- **懸念**: 文言が長くなるとコンパクトな一覧で視認性が落ちるため、周辺に取得条件や公式リンクが常に見えるなら現行でも許容範囲です。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        {noMatches && <span>該当なし</span>}",
+        "end": "        {noMatches && <span>該当なし</span>}",
+        "expected": "        {noMatches && <span>該当なし</span>}"
+      }
+    },
+    {
+      "id": "link",
+      "text": "最新情報は航空局SWIMへ",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 15. `link`（現行: `最新情報は航空局SWIMへ`）\n- **候補**: `最新情報は航空局SWIMで確認` / `最新情報は航空局SWIMへ`（現行維持）\n- **理由**: 現行で十分簡潔です。`で確認` とするとアクションがより明確になります。\n- **懸念**: 大きな懸念はありません。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>最新情報は航空局SWIMへ</ExternalLink>",
+        "end": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>最新情報は航空局SWIMへ</ExternalLink>",
+        "expected": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>最新情報は航空局SWIMへ</ExternalLink>"
+      }
+    },
+    {
+      "id": "synthetic",
+      "text": "架空データ・運航使用不可",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 16. `synthetic`（現行: `架空データ・運航使用不可`）\n- **候補**: `架空データ・運航使用不可`（現行維持）\n- **理由**: 短く強い警告であり、試用データの誤用防止として非常に適切です。\n- **懸念**: 特段ありません。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "        : \"架空データ・運航使用不可\"}</span>}",
+        "end": "        : \"架空データ・運航使用不可\"}</span>}",
+        "expected": "        : \"架空データ・運航使用不可\"}</span>}"
+      }
+    },
+    {
+      "id": "archive",
+      "text": "保存データ・運航使用不可",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 17. `archive`（現行: `保存データ・運航使用不可`）\n- **候補**: `過去データ・運航使用不可` / `保存データ（過去）・運航使用不可`\n- **理由**: 「保存データ」だけだと「最新情報をオフライン保存したもの」と誤認される恐れがあります。「過去」を入れることで鮮度がないことが一目で分かります。\n- **懸念**: `過去データ` だと保存（アーカイブ）由来であることが少し薄れるため、スペースが許せば `保存データ（過去）・運航使用不可` が丁寧です。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      {source !== \"live\" && <span className=\"notam-meta\">{source === \"archive\" ? \"保存データ・運航使用不可\"",
+        "end": "      {source !== \"live\" && <span className=\"notam-meta\">{source === \"archive\" ? \"保存データ・運航使用不可\"",
+        "expected": "      {source !== \"live\" && <span className=\"notam-meta\">{source === \"archive\" ? \"保存データ・運航使用不可\""
+      }
+    },
+    {
+      "id": "point",
+      "text": "本文記載座標（点）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 18. `point`（現行: `本文記載座標（点）`）\n- **候補**: `本文記載座標（点・参考）` / `本文記載座標（点）`（現行維持）\n- **理由**: 点表示であっても実際の影響範囲は広域（半径等）の可能性があるため、`area` や `airportloc` と揃えて `参考` を入れると一貫性が出ます。\n- **懸念**: やや長くなります。",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  coordinate: \"本文記載座標（点）\",",
+        "end": "  coordinate: \"本文記載座標（点）\",",
+        "expected": "  coordinate: \"本文記載座標（点）\","
+      }
+    },
+    {
+      "id": "area",
+      "text": "本文から作図（参考）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 19. `area`（現行: `本文から作図（参考）`）\n- **候補**: `本文から作図（参考）`（現行維持） / `本文から描画（参考）`\n- **理由**: 構造化データではなく本文解釈による参考描画であることが過不足なく伝わります。\n- **懸念**: 特段ありません。",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  textArea: \"本文から作図（参考）\",",
+        "end": "  textArea: \"本文から作図（参考）\",",
+        "expected": "  textArea: \"本文から作図（参考）\","
+      }
+    },
+    {
+      "id": "airportloc",
+      "text": "空港位置（参考）",
+      "reason": "短さを優先し、表示条件および原文との区別が分かる表現を採用した。",
+      "response_quote": "### 20. `airportloc`（現行: `空港位置（参考）`）\n- **候補**: `空港位置（参考）`（現行維持） / `空港代表点（参考）`\n- **理由**: `空港位置（参考）` の方が直感的で、専門用語に寄りすぎません。\n- **懸念**: 空港のどの範囲（滑走路・周辺空域など）かまでは示していない点が、`（参考）` だけで伝わるかは他の説明との組み合わせ次第です。",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  airportReference: \"空港位置（参考）\",",
+        "end": "  airportReference: \"空港位置（参考）\",",
+        "expected": "  airportReference: \"空港位置（参考）\","
+      }
+    },
+    {
+      "id": "unparsed",
+      "text": "適用条件は原文で要確認。",
+      "reason": "説明を作れない項目ごとに同じ注意を出さず、一覧の見出しに一度だけ共通の注意を出す。",
+      "response_quote": "### 21. `unparsed`（現行: `適用条件は原文で要確認。`）\n- **候補**: `詳細は原文で要確認` / `適用条件は原文で要確認`（句点なし）\n- **理由**: 定型解釈できない範囲が「適用条件」に限らず内容全体に及ぶ可能性があるなら `詳細は原文で要確認` の方が安全です。また、他の短文ラベルに句点がないため、句点「。」の有無を揃えるとUI全体が整います。\n- **懸念**: `詳細` にすると「適用条件（日時・高度・対象機など）」の抜け漏れに意識が向きにくくなるため、適用条件に特化した注意であれば現行ベース（句点整理）が適切です。",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  review: \"適用条件は原文で要確認。\",",
+        "end": "  review: \"適用条件は原文で要確認。\",",
+        "expected": "  review: \"適用条件は原文で要確認。\","
+      }
+    }
+  ]
+}

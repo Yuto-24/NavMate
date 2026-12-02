@@ -27,6 +27,7 @@ export function useNotamFeed(path: string | null, requested: boolean, generation
       setEntry({ path, state: staleAfter("failed") });
     }, maxWait);
     const run = async () => {
+      if (!active) return;
       const state = await fetchNotamSnapshot(path, controller.signal);
       if (!active) return;
       if ("snapshot" in state) lastSnapshot.current = { path, state };
@@ -36,7 +37,8 @@ export function useNotamFeed(path: string | null, requested: boolean, generation
         retry = window.setTimeout(() => void run(), 3000);
       } else window.clearTimeout(timeout);
     };
-    void run();
+    // A replayed mount effect is cleaned up before this microtask can send a request.
+    queueMicrotask(() => void run());
     return () => {
       active = false;
       controller.abort();

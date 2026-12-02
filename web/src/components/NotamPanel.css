@@ -1,39 +1,78 @@
-.notam-panel-content {
+#calculation-notam:empty { display: none; }
+
+.notam-panel {
   min-width: 0;
-  padding: 0.5rem 0.75rem;
+  margin: 0.35rem 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border, #d5dfe3);
+  border-radius: 0.45rem;
   overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  scroll-margin-top: 4rem;
 }
 
-.notam-panel-controls {
+.notam-panel :is(h3, h4, p, ul, pre) { margin: 0; }
+.notam-panel h3 { font-size: 1rem; }
+.notam-panel h4 { font-size: inherit; }
+
+.notam-header,
+.notam-row-heading,
+.notam-status {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+  gap: 0.2rem 0.55rem;
 }
 
-.notam-panel ul {
-  padding-inline-start: 1.25rem;
+.notam-header a { margin-inline-start: auto; }
+
+.notam-group {
+  padding-block: 0.35rem;
+  border-block-start: 1px solid var(--border, #d5dfe3);
 }
+.notam-group:first-of-type { margin-top: 0.35rem; }
+.notam-group:last-child { padding-bottom: 0; }
 
-.notam-panel pre {
-  max-height: 16rem;
-  overflow: auto;
-  white-space: pre-wrap;
-}
+.notam-list { list-style: none; padding: 0; }
 
-.notam-panel h3,
-.notam-panel h4 { margin-block: 0.4rem; }
-
-.notam-reading {
+.notam-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 0.2rem 0.5rem;
+  align-items: start;
+  padding: 0.24rem 0;
+}
+.notam-row + .notam-row { border-block-start: 1px solid var(--border, #d5dfe3); }
+.notam-row:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+
+.notam-meta,
+.notam-review-label { font-size: 0.8em; }
+
+.notam-map-link {
+  color: var(--brand-accent, #166453);
+  background: transparent;
+  border: 0;
+  padding: 0 0.2rem;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
-.notam-reading dt { font-weight: 600; }
-.notam-reading dd { margin-inline-start: 0; }
-.notam-reading pre { overflow-wrap: anywhere; }
+.notam-original {
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  border-inline-start: 3px solid #788e9c;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.notam-original-label { font-size: 0.75em; font-weight: 700; }
+.notam-original pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.86em; }
+
+.notam-reference { padding-top: 0.2rem; }
+.notam-reference > summary { width: fit-content; cursor: pointer; }
 
 @media (max-width: 700px) {
-  .notam-reading { grid-template-columns: minmax(0, 1fr); }
+  .notam-panel { padding-inline: 0.45rem; }
+  .notam-row { grid-template-columns: minmax(0, 1fr); }
 }

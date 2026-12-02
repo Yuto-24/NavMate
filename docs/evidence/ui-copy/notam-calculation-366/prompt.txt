@@ -1,0 +1,175 @@
+利用者の視点からUI文言を提案してください。ツール実行・ファイル操作は禁止です。
+本人指定の意図と制約を守り、各idに候補と理由、懸念を示してください。
+最終文言は実装担当が判断します。
+{
+  "items": [
+    {
+      "id": "original",
+      "text": "原文（E項）",
+      "location": "日本語説明に並ぶ原文欄",
+      "purpose": "日本語説明に並ぶ原文欄",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "review",
+      "text": "位置要確認",
+      "location": "位置を特定できない行の補助ラベル",
+      "purpose": "位置を特定できない行の補助ラベル",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "map",
+      "text": "地図で確認",
+      "location": "行の操作",
+      "purpose": "行の操作",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "departure",
+      "text": "出発空港",
+      "location": "グループ見出し",
+      "purpose": "グループ見出し",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "arrival",
+      "text": "目的地空港",
+      "location": "グループ見出し",
+      "purpose": "グループ見出し",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "same",
+      "text": "出発・目的地空港",
+      "location": "同一空港のグループ見出し",
+      "purpose": "同一空港のグループ見出し",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "route",
+      "text": "経路沿い（左右各5 NM）",
+      "location": "グループ見出し",
+      "purpose": "グループ見出し",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "outside",
+      "text": "飛行時間外（{grouped.outOfHours.length}件）",
+      "location": "時刻が重ならないものの折りたたみ",
+      "purpose": "時刻が重ならないものの折りたたみ",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "reference",
+      "text": "適用未確認・参考（{grouped.reference.length}件）",
+      "location": "該当と断定できないものの折りたたみ",
+      "purpose": "該当と断定できないものの折りたたみ",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "uncovered",
+      "text": "飛行時間を取得範囲でカバーできていません",
+      "location": "取得条件の不足",
+      "purpose": "取得条件の不足",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "unknown",
+      "text": "飛行時間を確認できません",
+      "location": "計算済みだが時刻情報がない状態",
+      "purpose": "計算済みだが時刻情報がない状態",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "stale",
+      "text": "取得データは期限切れです",
+      "location": "期限切れの注意",
+      "purpose": "期限切れの注意",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "partial",
+      "text": "部分取得",
+      "location": "網羅性が未確認の注意",
+      "purpose": "網羅性が未確認の注意",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "zero",
+      "text": "該当なし",
+      "location": "完全かつ飛行時間をカバーする正常取得で該当0件",
+      "purpose": "完全かつ飛行時間をカバーする正常取得で該当0件",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "link",
+      "text": "最新情報は航空局SWIMへ",
+      "location": "公式情報へのリンク",
+      "purpose": "公式情報へのリンク",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "synthetic",
+      "text": "架空データ・運航使用不可",
+      "location": "隔離試用の注意",
+      "purpose": "隔離試用の注意",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "archive",
+      "text": "保存データ・運航使用不可",
+      "location": "非公開の過去データ確認用",
+      "purpose": "非公開の過去データ確認用",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "point",
+      "text": "本文記載座標（点）",
+      "location": "地図に表示する本文の座標",
+      "purpose": "地図に表示する本文の座標",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "area",
+      "text": "本文から作図（参考）",
+      "location": "構造化データではなく本文からの描画",
+      "purpose": "構造化データではなく本文からの描画",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "airportloc",
+      "text": "空港位置（参考）",
+      "location": "影響範囲の代わりに空港の位置を表示",
+      "purpose": "影響範囲の代わりに空港の位置を表示",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    },
+    {
+      "id": "unparsed",
+      "text": "適用条件は原文で要確認。",
+      "location": "日本語説明で定型解釈できないもの",
+      "purpose": "日本語説明で定型解釈できないもの",
+      "context": "NAV LOG計算後のコンパクトなNOTAM一覧",
+      "constraints": "短い日本語。本文や実データは生成しない。安全や取得網羅を断定しない。"
+    }
+  ]
+}

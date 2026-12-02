@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
@@ -87,6 +88,7 @@ function MapAttributionLayout() {
 
 interface RouteWorkspaceProps {
   planningPanel?: ReactNode;
+  notamTarget?: HTMLDivElement | null;
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
   readinessPanel?: ReactNode;
@@ -223,7 +225,7 @@ function CheckPointMapPicker({
 }
 
 export function RouteWorkspace({
-  notamAirports, onNotamExport,
+  notamTarget, notamAirports, onNotamExport,
   planningPanel, readinessPanel,
   mapBuilder, onEditRoute, viewportStorage, viewportScope, preserveRouteViewport,
   onOpenExternalUrl,
@@ -508,9 +510,7 @@ export function RouteWorkspace({
     ];
     if (item.place.reference) coordinates.push([item.place.reference[0], item.place.reference[1]]);
     if (coordinates.length) map.fitBounds(latLngBounds(coordinates), { maxZoom: 13, padding: [24, 24], animate: false });
-    if (window.matchMedia("(max-width: 700px)").matches) {
-      map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "start" });
-    }
+    map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "nearest" });
   };
   const removeNotamSelection = useCallback((detailId: string) => {
     setNotamSelection(previous => previous?.item.detailId === detailId ? null : previous);
@@ -522,7 +522,7 @@ export function RouteWorkspace({
       if (element instanceof HTMLDetailsElement) element.open = true;
     }
     target?.scrollIntoView({ block: "nearest" });
-    target?.querySelector("summary")?.focus({ preventScroll: true });
+    target?.focus({ preventScroll: true });
   };
   const notamFlight = useMemo(() => project ? notamFlightWindow(project.planned_departure_time_jst, notamDuration)
     : undefined, [project?.planned_departure_time_jst, notamDuration]);
@@ -995,7 +995,7 @@ export function RouteWorkspace({
       <div className="planning-pane"><div className="planning-pane-scroll">
 
       {!mapBuilder && planningPanel}
-      {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
+      {routeNotamSource && notamTarget && calculationIsCurrent && showPlanningRoute && project && notamKey && createPortal(<NotamPanel
         key={notamKey}
         route={coordinates}
         endpoint={routeNotamEndpoint}
@@ -1008,7 +1008,7 @@ export function RouteWorkspace({
         onShow={showNotam}
         onRemove={removeNotamSelection}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
-      />}
+      />, notamTarget)}
       {mapBuilder && <RouteStrip {...mapBuilder}>{planningPanel}</RouteStrip>}
       {!mapBuilder && <>
       <div className="route-timeline-heading">

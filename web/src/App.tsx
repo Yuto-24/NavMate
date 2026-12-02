@@ -169,6 +169,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
   useEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
   const [navLogDrafts, setNavLogDrafts] = useState<NavLogEditDrafts>({});
+  const [notamTarget, setNotamTarget] = useState<HTMLDivElement | null>(null);
   const [notamData, setNotamData] = useState<{ scope: string; items: readonly NotamExportEntry[] } | null>(null);
   const reportNotams = useCallback((scope: string, items: readonly NotamExportEntry[]) => {
     setNotamData({ scope, items });
@@ -587,8 +588,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     if (!state?.outcome || state.outcome !== scrollToCalculatedNavLogRef.current) return;
     scrollToCalculatedNavLogRef.current = null;
     const frame = window.requestAnimationFrame(() => {
-      navLogRef.current?.focus({ preventScroll: true });
-      navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const review = document.querySelector<HTMLElement>("#calculation-notam > section");
+      const target = review ?? navLogRef.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [state?.outcome]);
@@ -2258,6 +2261,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             from: state.airports.find(airport => airport.id === state.project?.departure_airport_id) ?? null,
             to: state.airports.find(airport => airport.id === state.project?.destination_airport_id) ?? null,
           }}
+          notamTarget={notamTarget}
           onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
           {editingRouteProjectId && <button className="secondary-button" disabled={busy} onClick={() => {
@@ -2378,6 +2382,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         />
 
       </main>
+      {!buildingRoute && calculationIsCurrent && state.outcome && <div id="calculation-notam" ref={setNotamTarget} />}
 
       {state.project && state.sea && seaCruiseCautions(state.sea.intervals,
         state.project.sections, state.project.route_nodes,

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
+import { calculateForNotam } from "./helpers/notamCalculate";
 import type { NotamCandidate } from "../src/notamRoute";
 
 test("private NOTAM source review renders an expired archive without making a new upstream request", async ({ page, baseURL }) => {
@@ -11,19 +12,24 @@ test("private NOTAM source review renders an expired archive without making a ne
   if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || origin.username || origin.password) {
     throw new Error("Private NOTAM archive review requires a plain HTTP IPv4 loopback server");
   }
-  await page.route("**/*", route => new URL(route.request().url()).origin === origin.origin
-    ? route.continue() : route.abort());
   try {
+    // Local boot needs the usual runtime dependencies. Block external traffic
+    // before reading, serving or displaying any private source in this context.
+    await page.goto("/");
+    await enterImportWorkflow(page);
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin.origin
+      ? route.continue() : route.abort());
     const fixture = JSON.parse(await readFile(archivePath!, "utf8")) as { notices: NotamCandidate[]; expiresAtUtc: string; status: "complete" | "partial" };
     expect(fixture.notices.length).toBeGreaterThan(0);
     const candidates = fixture.notices.flatMap(n =>
-      n.location.kind === "geographic" ? n.location.geometries.filter(g => g.kind === "point" && g.radiusM > 0) : []);
+      n.location.kind === "geographic" ? n.location.geometries.flatMap(geometry =>
+        geometry.kind === "point" && geometry.radiusM > 0 ? [{ geometry, notice: n }] : []) : []);
     if (!candidates.length) {
       expect(fixture.notices.every(n => n.location.kind === "unresolved")).toBe(true);
     }
-    const [lat, lon] = candidates[0]?.at ?? [31.88, 131.05];
+    const [lat, lon] = candidates[0]?.geometry.at ?? [31.88, 131.05];
     let requestCount = 0;
-    await page.route("**/review/notam.json", async route => {
+    await page.route(url => url.origin === origin.origin && url.pathname === "/review/notam.json", async route => {
       requestCount += 1;
       if (new URL(route.request().url()).search) return route.abort();
       return route.fulfill({ json: fixture });
@@ -33,38 +39,30 @@ test("private NOTAM source review renders an expired archive without making a ne
     const expiration = Date.parse(fixture.expiresAtUtc);
     expect(Number.isFinite(expiration)).toBe(true);
     await page.clock.setFixedTime(new Date(Math.max(Date.now(), expiration + 1_000)));
-    await page.goto("/");
-    await enterImportWorkflow(page);
-    await page.locator('input[type=file][accept*=".kml"]').first().setInputFiles({
+    await page.locator('input[type=file][accept*=".kml"]').first().setInputFiles(!candidates.length
+      ? "../tests/fixtures/issue_43_golden.kml" : {
       name: "private-review-route.kml", mimeType: "application/vnd.google-earth.kml+xml",
       buffer: Buffer.from(`<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><LineString>
         <coordinates>131.44861,31.87722,0 ${lon},${lat},0 130.71917,31.80333,0</coordinates>
         </LineString></Placemark></kml>`),
     });
     await confirmImportedDraft(page);
-    await page.getByText("NOTAM（経路の左右各5 NM）", { exact: true }).click();
-    await expect(page.getByText("検証用の過去データです。運航には使えません。", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "取得", exact: true }).click();
-    await expect(page.getByText("取得データが最新か確認できません。", { exact: true })).toBeVisible();
-    if (fixture.status === "partial") {
-      await expect(page.getByText("すべてのNOTAMを取得できていない可能性があります。", { exact: true }))
-        .toBeVisible();
-    }
-    const relevant = page.getByRole("list", { name: "経路に関連するNOTAM" });
-    const review = page.getByRole("list", { name: "位置などを要確認のNOTAM" });
-    if (candidates.length) {
-      await expect(relevant.getByRole("listitem")).toHaveCount(candidates.length);
-      await expect(page.getByText(/位置などを要確認（[1-9][0-9]*件）/)).toBeVisible();
-    } else {
-      await expect(relevant).toHaveCount(0);
-      await page.getByText(`位置などを要確認（${fixture.notices.length}件）`, { exact: true }).click();
-      await expect(review.getByRole("listitem")).toHaveCount(fixture.notices.length);
-      const original = fixture.notices[0]!;
-      const item = review.getByRole("listitem").filter({ hasText: original.id }).first();
-      await item.locator("summary").click();
-      await expect(item.locator("pre")).toBeVisible();
-      expect(await item.locator("pre").textContent() === original.text).toBe(true);
-    }
+    await calculateForNotam(page, 1, !candidates.length);
+    await expect(page.getByText("保存データ・運航使用不可", { exact: true })).toBeVisible();
+    await expect(page.getByText("鮮度未確認", { exact: true })).toBeVisible();
+    if (fixture.status === "partial") await expect(page.getByText("部分取得", { exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "経路沿いのNOTAM", exact: true })).toHaveCount(0);
+    const region = page.getByRole("region", { name: "経路沿い", exact: true });
+    for (const group of await region.locator("details > summary").all()) await group.click();
+    const visibleEntries = region.locator("li");
+    const selected = candidates[0]?.notice ?? fixture.notices[0]!;
+    if (!candidates.length) expect(await visibleEntries.count()).toBe(fixture.notices.length);
+    // Keep private IDs and original text out of locator and assertion diagnostics.
+    expect(await visibleEntries.evaluateAll((rows, notice) => rows.some(row => {
+      const original = row.querySelector("pre");
+      return row.querySelector("strong")?.textContent === notice.id
+        && !!original?.getClientRects().length && original.textContent === notice.text;
+    }), { id: selected.id, text: selected.text })).toBe(true);
     expect(requestCount).toBe(1);
   } catch {
     // JSON parsing and locator diagnostics may contain private notice text.
