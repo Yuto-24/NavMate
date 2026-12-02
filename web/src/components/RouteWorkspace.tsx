@@ -518,7 +518,9 @@ export function RouteWorkspace({
   const inspectNotam = () => {
     if (!selectedNotam) return;
     const target = document.getElementById(selectedNotam.detailId);
-    if (target instanceof HTMLDetailsElement) target.open = true;
+    for (let element = target; element?.closest(".notam-panel"); element = element.parentElement) {
+      if (element instanceof HTMLDetailsElement) element.open = true;
+    }
     target?.scrollIntoView({ block: "nearest" });
     target?.querySelector("summary")?.focus({ preventScroll: true });
   };

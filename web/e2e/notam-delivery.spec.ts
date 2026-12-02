@@ -26,6 +26,10 @@ test("confirmed route shows both airports, links the original to the map and exp
   const coordinate = from.locator("details").filter({ hasText: /DEMO-.+-2/ });
   await coordinate.getByRole("button", { name: "地図で確認" }).click();
   await expect(page.locator(".notam-map-point")).toBeVisible();
+  await coordinate.locator("summary").click();
+  await expect(coordinate.locator("pre")).toBeHidden();
+  await page.locator(".notam-map-point").click();
+  await expect(coordinate.locator("pre")).toBeVisible();
   await page.getByText("経路沿い（左右各5 NM）", { exact: true }).click();
   await expect(page.getByText("すべてのNOTAMを取得できていない可能性があります。")).toBeVisible();
   await page.getByText(/^位置などを要確認（/).click();
