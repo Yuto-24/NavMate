@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { tick, API, FRESHNESS, FRESHNESS_LIMIT, COOLDOWN } from './worker.ts';
+import worker, { tick, API, GSM_CRON, FRESHNESS, FRESHNESS_LIMIT, COOLDOWN } from './worker.ts';
 import { fixture, NOW, DISPATCH_RUN } from './fixtures.mjs';
 const run = (status = 'completed', time = NOW) => ({ id: 1, status, conclusion: 'success', created_at: new Date(time).toISOString(), display_title: 'msm-request/' + time });
 test('request IDs are separate from observed Runs; acceptance never proves publication', async () => {
@@ -255,4 +255,42 @@ test('checks crossing UTC midnight do not charge yesterday and send today', asyn
     await assert.rejects(s.tick(), /STATE_DAY_CHANGED/);
     assert.equal(s.data, null); assert.equal(s.posts.length, 0);
   } finally { Date.now = clock; }
+});
+
+test('GSM Cron checks only the R2 catalog and GSM workflow and reserves its own KV slot', async () => {
+  const s = fixture();
+  const catalog = { schema_version: 2, assets: [{ run: '20261025000000' }],
+    generated_at: '2026-10-25T00:00:00Z', expires_at: '2026-10-25T12:00:00Z' };
+  const api = 'https://api.github.com/repos/Yuto-24/NavMate/actions/workflows/gsm-feed.yml';
+  const keys = [];
+  s.env.STATE.get = async key => { keys.push(key); return s.data; };
+  s.env.STATE.put = async (key, value) => { keys.push(key); s.data = value; };
+  s.error = (url, options) => {
+    if (url === 'https://navmate-gsm.yuto24.com/catalog.json') return Response.json(catalog);
+    assert.ok(url.startsWith(api + '/'));
+    if (url.endsWith('/dispatches')) {
+      s.posts.push(JSON.parse(options.body)); return Response.json(DISPATCH_RUN);
+    }
+  };
+  const tickGsm = now => tick(s.env, s.fetch, now, undefined, 'GSM');
+  assert.equal((await tickGsm(NOW - 1)).status, 'FRESH');
+  assert.equal(s.calls.length, 1);
+  s.active = [run('queued')];
+  assert.equal((await tickGsm(NOW)).status, 'IN_FLIGHT');
+  s.active = [];
+  s.recent = [run('completed', NOW - 1000)];
+  assert.equal((await tickGsm(NOW)).status, 'COOLDOWN');
+  s.recent = [];
+  const originalFetch = globalThis.fetch, originalNow = Date.now;
+  try {
+    globalThis.fetch = s.fetch;
+    Date.now = () => NOW;
+    await worker.scheduled({ cron: GSM_CRON }, s.env);
+  } finally { globalThis.fetch = originalFetch; Date.now = originalNow; }
+  assert.deepEqual(s.posts, [{ ref: 'main' }]);
+  assert.deepEqual([...new Set(keys)], ['gsm-trigger-v1']);
+  assert.equal((await tickGsm(NOW)).status, 'COOLDOWN');
+  catalog.assets = [];
+  await assert.rejects(tickGsm(NOW), /INVALID_GSM_CATALOG/);
+  assert.equal(s.posts.length, 1);
 });

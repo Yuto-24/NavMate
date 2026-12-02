@@ -39,6 +39,8 @@ docker build --target weather-feed -t autonavlog-weather-feed .
 
 GSM の配信領域は MSM と同じ既定範囲（北緯29.7–35.2度、東経128.5–134.8度）。独立した `gsm-feed` workflow が6時間ごとに、過去24時間以内に上流で全ファイルが揃った長期・短期の最新 Run を選ぶ。00・12 UTC 初期値は264時間、06・18 UTC 初期値は132時間を対象に、初期時刻から24時間単位に分割する。長期 Run が揃わない場合や生成・転送の失敗時は、配信中のカタログを保持する。有効期限は生成開始から12時間。
 
+GitHub の定期起動が遅れた場合に備え、Cloudflare の補完起動 Worker は毎時 07・22・37・52 分に R2 の GSM カタログを確認する。残り3時間以下（期限切れを含む）で、GSM の更新が進行していなければ `gsm-feed.yml` に起動を要求する。カタログを取得・検証できない場合は起動しない。MSM とは別の KV キーで要求を記録し、GSM の実行履歴を使って90分の待機時間と UTC 日ごとに8回の上限を適用する。補完起動の停止は GSM 用 Cron を外し、配信全体を停止するときは GitHub の有効化変数も無効にする。受入時は自然 Cron の起動要求、その Actions 実行の成功、公開カタログの期限の更新を順に確認する。
+
 1. Cloudflare R2 に専用バケット `navmate-gsm` を用意し、公開カスタムドメイン `navmate-gsm.yuto24.com` を接続する。CORS の許可元を `https://navmate.yuto24.com`、許可メソッドを GET・HEAD に設定する。古いファイルはバケットのライフサイクルで7日後に削除する。
 2. GitHub Environment `gsm-feed` に R2 の S3 API エンドポイントを変数 `GSM_R2_ENDPOINT` として登録し、このバケットに限定した書き込み資格情報を Secrets `GSM_ACCESS_KEY_ID`・`GSM_SECRET_ACCESS_KEY` に登録する。リポジトリ変数 `GSM_FEED_ENABLED=true` で定期更新を有効にする。
 3. 本番アプリの公開後、有効なカタログの長期 Run を確認する。MSM の最長78時間より先、かつその GSM Run の264時間以内に出発・到着する配信領域内の計画を FORECAST で計算し、選択モデル・Run・NAV LOG の生成を確認する。配信停止時は `GSM_FEED_ENABLED=false` とし、既存カタログの期限後に GSM の計算が停止することを確認する。

@@ -1,6 +1,10 @@
 // Metadata-only fallback. Completeness, decoding and publication belong to Actions.
 export const ORIGIN = "https://navmate.yuto24.com";
 export const API = "https://api.github.com/repos/Yuto-24/NavMate/actions/workflows/static-production.yml";
+const GSM_API = "https://api.github.com/repos/Yuto-24/NavMate/actions/workflows/gsm-feed.yml";
+const GSM_CATALOG = "https://navmate-gsm.yuto24.com/catalog.json";
+export const GSM_CRON = "7,22,37,52 * * * *";
+type Feed = "MSM" | "GSM";
 export const FRESHNESS = `${ORIGIN}/weather/msm/freshness.json`;
 export const FRESHNESS_LIMIT = 2048;
 export const COOLDOWN = 90 * 60_000;
@@ -23,7 +27,7 @@ interface Run { id: number; status: string; conclusion: string | null; created_a
 interface DispatchRun { workflow_run_id: number; run_url: string; html_url: string }
 interface Freshness { schema_version: number; run: string; generated_at: string; expires_at: string; app_commit: string }
 const targets = {
-  canonical_freshness: "navmate.yuto24.com",
+  canonical_freshness: "navmate.yuto24.com", gsm_catalog: "navmate-gsm.yuto24.com",
   github_queued: "api.github.com", github_in_progress: "api.github.com", github_waiting: "api.github.com",
   github_pending: "api.github.com", github_requested: "api.github.com", github_recent: "api.github.com",
   dispatch: "api.github.com", heartbeat: "hc-ping.com",
@@ -100,9 +104,27 @@ async function freshness(fetcher: typeof fetch, now: number, diagnose: Diagnose)
     expires - generated === 6 * HOUR && /^[a-f0-9]{40}$/.test(value.app_commit), "INVALID_FRESHNESS");
   return { run: value.run, expires };
 }
+/** Use the atomically published GSM catalog itself as the scheduling hint. */
+async function gsmFreshness(fetcher: typeof fetch, now: number, diagnose: Diagnose) {
+  const { bytes } = await request("gsm_catalog", GSM_CATALOG, fetcher, diagnose,
+    { cache: "no-store" }, 64 * 1024);
+  const catalog = JSON.parse(decode(bytes));
+  const generated = Date.parse(catalog.generated_at), expires = Date.parse(catalog.expires_at);
+  requireThat(catalog.schema_version === 2 && Number.isFinite(generated) && generated <= now &&
+    expires - generated === 12 * HOUR && Array.isArray(catalog.assets) && catalog.assets.length > 0,
+    "INVALID_GSM_CATALOG");
+  let latest = "";
+  for (const asset of catalog.assets) {
+    requireThat(typeof asset?.run === "string", "INVALID_GSM_CATALOG");
+    const time = runTime(asset.run);
+    requireThat(time <= generated && time % (6 * HOUR) === 0, "INVALID_GSM_CATALOG");
+    if (asset.run > latest) latest = asset.run;
+  }
+  return { run: latest, expires };
+}
 /** Read bounded, complete Actions history; reject malformed or truncated evidence. */
-async function githubRuns(fetcher: typeof fetch, headers: Record<string,string>, query: string, stage: Stage, diagnose: Diagnose): Promise<Run[]> {
-  const { bytes } = await request(stage, `${API}/runs?per_page=100&${query}`, fetcher, diagnose, { headers });
+async function githubRuns(api: string, fetcher: typeof fetch, headers: Record<string,string>, query: string, stage: Stage, diagnose: Diagnose): Promise<Run[]> {
+  const { bytes } = await request(stage, `${api}/runs?per_page=100&${query}`, fetcher, diagnose, { headers });
   const value = JSON.parse(decode(bytes));
   // Truncated or malformed history is unknown, never evidence of inactivity.
   requireThat(Number.isSafeInteger(value.total_count) && value.total_count >= 0 && value.total_count <= 100 &&
@@ -125,12 +147,15 @@ function stateFrom(raw: string | null, day: string): State {
   return s;
 }
 /** Observe publication and budgets, then optionally reserve an attempt before dispatching once. */
-export async function tick(env: Env, fetcher: typeof fetch = fetch, now = Date.now(), diagnose: Diagnose = noDiagnostics) {
+export async function tick(env: Env, fetcher: typeof fetch = fetch, now = Date.now(), diagnose: Diagnose = noDiagnostics, feed: Feed = "MSM") {
   requireThat(env.MODE === "observe" || env.MODE === "dispatch", "INVALID_MODE");
   const started = Date.now();
   const day = new Date(now).toISOString().slice(0,10);
-  const state = stateFrom(await env.STATE.get(KEY), day);
-  const hint = await freshness(fetcher, now, diagnose);
+  const gsm = feed === "GSM";
+  const api = gsm ? GSM_API : API;
+  const key = gsm ? "gsm-trigger-v1" : KEY;
+  const state = stateFrom(await env.STATE.get(key), day);
+  const hint = await (gsm ? gsmFreshness : freshness)(fetcher, now, diagnose);
   const result = (status: string) => ({ status, publication: "NOT_VERIFIED", hint_run: hint.run,
     advertised_run: null, upstream: "NOT_CHECKED", expired: hint.expires <= now });
   // Missing/invalid hints throw before GitHub access. Fresh hints give schedule priority.
@@ -141,12 +166,13 @@ export async function tick(env: Env, fetcher: typeof fetch = fetch, now = Date.n
   if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
   // Unfiltered active query catches old waiting approvals as well as queued executions.
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"] as const) {
-    if ((await githubRuns(fetcher, headers, `status=${status}`, `github_${status}`, diagnose)).length) return result("IN_FLIGHT");
+    if ((await githubRuns(api, fetcher, headers, `status=${status}`, `github_${status}`, diagnose)).length) return result("IN_FLIGHT");
   }
-  const recent = await githubRuns(fetcher, headers, `created=${encodeURIComponent(">=" + new Date(now - 24 * HOUR).toISOString())}`, "github_recent", diagnose);
+  const recent = await githubRuns(api, fetcher, headers, `created=${encodeURIComponent(">=" + new Date(now - 24 * HOUR).toISOString())}`, "github_recent", diagnose);
   requireThat(recent.every(r => ["completed","queued","in_progress","waiting","pending","requested"].includes(r.status)), "UNKNOWN_ACTIONS");
   if (recent.some(r => r.status !== "completed")) return result("IN_FLIGHT");
-  const external = recent.filter(r => PREFIXES.some(prefix => r.display_title.startsWith(prefix)));
+  // Count all GSM runs conservatively, including manual and native schedule starts.
+  const external = gsm ? recent : recent.filter(r => PREFIXES.some(prefix => r.display_title.startsWith(prefix)));
   const lastGitHub = Math.max(0, ...external.map(r => Date.parse(r.created_at)));
   if (now - Math.max(state.lastAttempt, lastGitHub) < COOLDOWN) return result("COOLDOWN");
   if (external.filter(r => r.created_at.startsWith(day)).length >= DAILY_LIMIT) return result("DAILY_LIMIT");
@@ -160,11 +186,12 @@ export async function tick(env: Env, fetcher: typeof fetch = fetch, now = Date.n
   requireThat(new Date(attemptAt).toISOString().slice(0,10) === day, "STATE_DAY_CHANGED");
   state.lastAttempt = attemptAt + 10_000;
   // Preserve legacy target/pending evidence; failed or ambiguous POSTs keep the slot.
-  await env.STATE.put(KEY, JSON.stringify(state));
+  await env.STATE.put(key, JSON.stringify(state));
   requireThat(Date.now() - reservationStarted <= 10_000, "RESERVATION_EXPIRED");
-  const { response, bytes } = await request("dispatch", `${API}/dispatches`, fetcher, diagnose, {
+  const { response, bytes } = await request("dispatch", `${api}/dispatches`, fetcher, diagnose, {
     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main", inputs: { feed_refresh: true, request_id: String(now), publish: true } }),
+    body: JSON.stringify(gsm ? { ref: "main" } :
+      { ref: "main", inputs: { feed_refresh: true, request_id: String(now), publish: true } }),
   });
   requireThat(response.status === 200, "DISPATCH_UNCONFIRMED");
   return { ...result("DISPATCH_ACCEPTED"), request_id: String(now), ...dispatchRun(bytes) };
@@ -173,18 +200,19 @@ export default {
   /** Keep the Worker HTTP entrypoint closed; only scheduled events perform checks. */
   async fetch() { return new Response("Not found", { status: 404 }); },
   /** Run a scheduled check with redacted errors and an optional liveness-only heartbeat. */
-  async scheduled(_event: unknown, env: Env) {
+  async scheduled(event: { cron?: string } | null, env: Env) {
+    const feed = event?.cron === GSM_CRON ? "GSM" : "MSM";
     let result: Record<string, unknown> = { status: "UNKNOWN" };
     const diagnostics: Diagnostic[] = [];
     const diagnose: Diagnose = record => diagnostics.push(record);
     try {
-      try { result = await tick(env, fetch, Date.now(), diagnose); }
+      try { result = await tick(env, fetch, Date.now(), diagnose, feed); }
       catch (error) {
         // Never expose native errors, request headers, API responses or secret URLs.
         result = { status: "UNKNOWN", reason: error instanceof Fault ? error.message : "IO_OR_VALIDATION_FAILED" };
-        throw new Error("MSM trigger check failed");
+        throw new Error(`${feed} trigger check failed`);
       }
-      if (env.HEARTBEAT_URL) {
+      if (feed === "MSM" && env.HEARTBEAT_URL) {
         // Liveness only; #273 owns weather incidents and recovery notification deduplication.
         requireThat(/^https:\/\/hc-ping\.com\/[a-f0-9-]{36}$/.test(env.HEARTBEAT_URL), "INVALID_HEARTBEAT");
         try { await request("heartbeat", env.HEARTBEAT_URL, fetch, diagnose, {}, 4096); }
@@ -192,7 +220,7 @@ export default {
       }
     } finally {
       // One log crossing instead of one per HTTP stage. Keep every bounded diagnostic.
-      console.log(JSON.stringify({ ...result, diagnostics }));
+      console.log(JSON.stringify({ ...result, feed, diagnostics }));
     }
   },
 };

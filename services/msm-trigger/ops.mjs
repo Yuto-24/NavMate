@@ -10,10 +10,10 @@ const configFile = resolve(stateDir, 'wrangler.json');
 const template = JSON.parse(readFileSync(resolve(root, 'wrangler.jsonc')));
 const title = 'autonavlog-msm-trigger-state';
 /** Build a deployment config from validated IDs; default to observe with no Cron. */
-export function configuration(state, mode = 'observe', cron = false) {
+export function configuration(state, mode = 'observe', cron = false, gsm = false) {
   if (!/^[a-f0-9]{32}$/.test(state.account_id) || !/^[a-f0-9]{32}$/.test(state.namespace_id)) throw Error('Run ensure-kv first');
   return { ...template, main: resolve(root, template.main), account_id: state.account_id,
-    vars: { MODE: mode }, triggers: { crons: cron ? ['*/15 * * * *'] : [] },
+    vars: { MODE: mode }, triggers: { crons: cron ? ['*/15 * * * *', ...(gsm ? ['7,22,37,52 * * * *'] : [])] : [] },
     kv_namespaces: [{ binding: 'STATE', id: state.namespace_id }] };
 }
 /** Validate every inventory page before reusing or creating the single named KV namespace. */
@@ -69,7 +69,7 @@ async function main() {
     console.log(JSON.stringify({ worker: template.name, namespace: title, defaults: template.vars,
       cron: template.triggers.crons, dispatch: 'separate opt-in in Worker AND GitHub',
       actions: ['ensure-kv', 'deploy-observe', 'stage-secret GITHUB_TOKEN', 'deploy-staged',
-        'observe-cron', 'enable-dispatch', 'enable-cron', 'stop', 'abandon-pending'],
+        'observe-cron [with-gsm]', 'enable-dispatch', 'enable-cron [with-gsm]', 'stop', 'abandon-pending'],
       secret_warning: 'versions secret put uploads an undeployed version; deploy-staged is separate' }, null, 2));
     return;
   }
@@ -130,10 +130,12 @@ async function main() {
   const [mode, cron] = stages[command];
   if (command === 'enable-cron' && state.mode !== 'dispatch') throw Error('Run enable-dispatch separately first');
   if (state.staged_version) throw Error('Deploy the staged secret version before changing code/configuration');
-  writeFileSync(configFile, JSON.stringify(configuration(state, mode, cron), null, 2));
+  if (name && (!cron || name !== 'with-gsm')) throw Error('Unexpected Cron selection');
+  const gsm = cron && name === 'with-gsm';
+  writeFileSync(configFile, JSON.stringify(configuration(state, mode, cron, gsm), null, 2));
   // No routes, workers.dev or paid-plan flag. An explicit action deploys code/config.
   wrangler(['deploy']);
-  state.mode = mode; state.cron = cron; save();
+  state.mode = mode; state.cron = cron; state.gsm = gsm; save();
   console.log(`Deployed mode=${mode}, cron=${cron}; verify remote settings and propagation before acceptance.`);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
