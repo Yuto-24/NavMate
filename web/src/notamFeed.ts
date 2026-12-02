@@ -1,18 +1,29 @@
+import { notamTextBoundary } from "./notamPresentation";
 import { assessNotamRoute, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow,
   type NotamGeometry, type NotamLocation, type NotamResult, type NotamValidity } from "./notamRoute";
 
+export const notamFirPath = "/api/notam/fir/RJJJ.json";
+export function notamAirportPath(code: string | undefined): string | null {
+  return code && /^[A-Z]{4}$/.test(code) ? `/api/notam/airports/${code}.json` : null;
+}
+export function notamRequestMaxWait(path: string): number {
+  return path === notamFirPath ? 100_000 : 25_000;
+}
+
 export const notamSourceUrl = "https://top.swim.mlit.go.jp/swim/servicedetails/S2019";
 
-type FeedSnapshot = {
+export type FeedSnapshot = {
   retrievedAtUtc: string;
   expiresAtUtc: string;
   coverage: NotamFlightWindow;
   notices: NotamCandidate[];
+  refreshing?: boolean;
+  refreshFailure?: "auth-required" | "limited" | "failed";
 };
 
 export type NotamAcquisition =
   | { kind: "complete" | "partial"; snapshot: FeedSnapshot }
-  | { kind: "auth-required" | "limited" | "failed" };
+  | { kind: "auth-required" | "limited" | "failed" | "loading" };
 
 const maxBodyBytes = 2 * 1024 * 1024;
 const maxRecords = 500;
@@ -37,12 +48,18 @@ export function notamFeedPath(value: unknown): string | null {
   return typeof value === "string" && /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.json$/.test(value) ? value : null;
 }
 
-export function notamFlightWindow(localDeparture: string, durationSeconds: number | null): NotamFlightWindow | undefined {
+export function notamDepartureUtc(localDeparture: string): string | undefined {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\+09:00)?$/.exec(localDeparture);
-  if (!match || durationSeconds === null || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return undefined;
+  if (!match) return undefined;
   const asUtc = `${match[1]}:${match[2] ?? "00"}Z`;
   if (!utc(asUtc)) return undefined;
-  const departure = Date.parse(asUtc) - 9 * 60 * 60 * 1000;
+  return new Date(Date.parse(asUtc) - 9 * 60 * 60 * 1000).toISOString();
+}
+
+export function notamFlightWindow(localDeparture: string, durationSeconds: number | null): NotamFlightWindow | undefined {
+  const departureUtc = notamDepartureUtc(localDeparture);
+  if (!departureUtc || durationSeconds === null || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return undefined;
+  const departure = Date.parse(departureUtc);
   const arrival = new Date(departure + Math.ceil(durationSeconds * 1000));
   if (!Number.isFinite(arrival.getTime())) return undefined;
   return { fromUtc: new Date(departure).toISOString(), toUtc: arrival.toISOString() };
@@ -93,15 +110,16 @@ function validity(value: unknown): NotamValidity {
 }
 
 /** The normalized boundary is internal. No real notices are included in the application. */
-export function decodeNotamSnapshot(value: unknown): NotamAcquisition {
+export function decodeNotamSnapshot(value: unknown, fir = false): NotamAcquisition {
   if (!object(value) || value.version !== 1 || (value.status !== "complete" && value.status !== "partial")
     || !utc(value.retrievedAtUtc) || !utc(value.expiresAtUtc) || Date.parse(value.expiresAtUtc) <= Date.parse(value.retrievedAtUtc)
     || !object(value.coverage) || !utc(value.coverage.fromUtc) || !utc(value.coverage.toUtc)
     || Date.parse(value.coverage.toUtc) < Date.parse(value.coverage.fromUtc) || !Array.isArray(value.notices))
     return { kind: "failed" };
   const notices: NotamCandidate[] = [];
-  let partial = value.status === "partial" || value.notices.length > maxRecords;
-  for (const candidate of value.notices.slice(0, maxRecords)) {
+  const limit = fir ? 5000 : maxRecords;
+  let partial = value.status === "partial" || value.notices.length > limit;
+  for (const candidate of value.notices.slice(0, limit)) {
     if (!object(candidate) || typeof candidate.id !== "string" || candidate.id.trim() === "" || candidate.id.length > 80
       || typeof candidate.text !== "string" || candidate.text.trim() === "" || candidate.text.length > 16_384) {
       partial = true;
@@ -117,12 +135,15 @@ export function decodeNotamSnapshot(value: unknown): NotamAcquisition {
   return { kind: partial ? "partial" : "complete", snapshot: {
     retrievedAtUtc: value.retrievedAtUtc, expiresAtUtc: value.expiresAtUtc,
     coverage: { fromUtc: value.coverage.fromUtc, toUtc: value.coverage.toUtc }, notices,
+    ...(value.refreshing === true && { refreshing: true }),
+    ...((value.refreshFailure === "auth-required" || value.refreshFailure === "limited" || value.refreshFailure === "failed")
+      && { refreshFailure: value.refreshFailure }),
   } };
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function readJson(response: Response, byteLimit: number): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? "")
-    || Number(response.headers.get("Content-Length")) > maxBodyBytes || !response.body) {
+    || Number(response.headers.get("Content-Length")) > byteLimit || !response.body) {
     await response.body?.cancel();
     throw new Error("Invalid NOTAM response");
   }
@@ -135,7 +156,7 @@ async function readJson(response: Response): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maxBodyBytes) throw new Error("NOTAM response exceeds limit");
+      if (bytes > byteLimit) throw new Error("NOTAM response exceeds limit");
       json += decoder.decode(value, { stream: true });
     }
     return JSON.parse(json + decoder.decode()) as unknown;
@@ -152,12 +173,17 @@ export async function fetchNotamSnapshot(
   if (!safePath) return { kind: "failed" };
   try {
     const response = await fetcher(safePath, { credentials: "omit", cache: "no-store", redirect: "error", signal });
+    if (response.status === 202) {
+      await response.body?.cancel();
+      return { kind: "loading" };
+    }
     if (!response.ok) {
       await response.body?.cancel();
       if (response.status === 401 || response.status === 403) return { kind: "auth-required" };
       return { kind: response.status === 429 ? "limited" : "failed" };
     }
-    return decodeNotamSnapshot(await readJson(response));
+    const fir = safePath === notamFirPath;
+    return decodeNotamSnapshot(await readJson(response, fir ? 8 * 1024 * 1024 : maxBodyBytes), fir);
   } catch { return { kind: "failed" }; }
 }
 
@@ -173,7 +199,10 @@ export function screenNotamSnapshot(
   const relevant: Listed[] = [];
   const review: Listed[] = [];
   for (const notice of snapshot.notices) {
-    const result = assessment(notice);
+    const ring = notice.location.kind === "unresolved" ? notamTextBoundary(notice.text) : null;
+    const result = assessment(ring ? {
+      ...notice, location: { kind: "geographic", positiveOnly: true, geometries: [{ kind: "polygon", rings: [ring] }] },
+    } : notice);
     if (result.kind === "in-corridor") relevant.push({ notice, result });
     if (result.kind === "manual-review") review.push({ notice, result });
   }

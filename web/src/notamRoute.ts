@@ -156,6 +156,18 @@ function insideRing(
   return Math.abs(winding) > 180;
 }
 
+function checkedRings(rings: readonly (readonly NotamCoordinate[])[], budget: Budget) {
+  if (!rings.length || rings.some(ring => ring.length < 4 || !ring.every(validCoordinate)
+    || !samePoint(ring[0]!, ring[ring.length - 1]!))) return null;
+  const edges = rings.map(segments);
+  const perimeters = edges.map(ring => ring.reduce((sum, edge) => sum + edge.length, 0));
+  return validTopology(rings, edges, perimeters, budget) ? { edges, perimeters } : null;
+}
+
+export function validNotamRings(rings: readonly (readonly NotamCoordinate[])[]): boolean {
+  return checkedRings(rings, { comparisons: 30_000 }) !== null;
+}
+
 function validTopology(
   coordinates: readonly (readonly NotamCoordinate[])[], edges: readonly Segment[][],
   perimeters: readonly number[], budget: Budget,
@@ -201,12 +213,9 @@ function geometryOverlap(
     if (geometry.coordinates.length < 2 || !geometry.coordinates.every(validCoordinate)) return "unsupported";
     return comparePaths(route, segments(geometry.coordinates), corridorM, budget);
   }
-  if (geometry.rings.length === 0 || geometry.rings.some(ring => ring.length < 4 || !ring.every(validCoordinate)
-    || !samePoint(ring[0]!, ring[ring.length - 1]!))) return "unsupported";
-  const edges = geometry.rings.map(segments);
-  const perimeters = edges.map(ring => ring.reduce((sum, edge) => sum + edge.length, 0));
-  if (perimeters.some(p => !Number.isFinite(p) || p === 0 || p > 8_000_000)) return "unsupported";
-  if (!validTopology(geometry.rings, edges, perimeters, budget)) return "unsupported";
+  const polygon = checkedRings(geometry.rings, budget);
+  if (!polygon) return "unsupported";
+  const { edges, perimeters } = polygon;
   const boundary = comparePaths(route, edges.flat(), corridorM, budget);
   if (boundary !== "no") return boundary;
   // The route is connected and nowhere touches any polygon boundary; testing
@@ -230,7 +239,7 @@ function utcEpoch(value: string | null): number | null {
   return value === iso || value === iso.replace(/\.000Z$/, "Z") ? epoch : null;
 }
 
-function outsideTime(validity: NotamValidity, flight: NotamFlightWindow | undefined): boolean {
+export function outsideTime(validity: NotamValidity, flight: NotamFlightWindow | undefined): boolean {
   if (!flight) return false;
   const from = utcEpoch(flight.fromUtc);
   const to = utcEpoch(flight.toUtc);

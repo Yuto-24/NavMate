@@ -20,3 +20,20 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+
+.notam-panel h3,
+.notam-panel h4 { margin-block: 0.4rem; }
+
+.notam-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.notam-reading dt { font-weight: 600; }
+.notam-reading dd { margin-inline-start: 0; }
+.notam-reading pre { overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .notam-reading { grid-template-columns: minmax(0, 1fr); }
+}

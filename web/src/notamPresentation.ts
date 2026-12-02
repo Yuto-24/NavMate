@@ -1,0 +1,132 @@
+import geographiclib from "geographiclib-geodesic";
+import { validNotamRings, type NotamCandidate, type NotamCoordinate } from "./notamRoute";
+
+import type { Project } from "./types";
+
+export const notamDisplayCopy = {
+  coordinate: "本文記載座標（点）",
+  textArea: "本文から作図（参考）",
+  airportReference: "空港位置（参考）",
+  review: "適用条件は原文で要確認。",
+} as const;
+
+const coordinatePattern = "(\\d{4}(?:\\d{2})?)([NS])[ \\t]*(\\d{5}(?:\\d{2})?)([EW])";
+const boundaryPrefix = /\b(?:AREA\s*:\s*)?BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
+const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
+const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
+const wgs84 = geographiclib.Geodesic.WGS84;
+
+export type NotamPlace = {
+  areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text" }[];
+  points: { at: NotamCoordinate; original: string }[];
+  reference?: NotamCoordinate;
+};
+
+export type NotamExportEntry = { notice: NotamCandidate; place: NotamPlace; retrieved: string; expires: string; partial: boolean };
+
+export function notamProjectScope(project: Project | null | undefined): string {
+  if (!project) return "";
+  return JSON.stringify([project.id, project.departure_airport_id, project.destination_airport_id,
+    project.planned_departure_time_jst, project.route_nodes.map(node => [node.latitude_deg, node.longitude_deg])]);
+}
+
+function dms(value: string, width: number, limit: number, direction: string) {
+  const degrees = Number(value.slice(0, width));
+  const minutes = Number(value.slice(width, width + 2));
+  const seconds = Number(value.slice(width + 2));
+  if (degrees > limit || minutes >= 60 || seconds >= 60 || (degrees === limit && (minutes || seconds))) return null;
+  return ("SW".includes(direction.toUpperCase()) ? -1 : 1) * (degrees + minutes / 60 + seconds / 3600);
+}
+
+function position(match: RegExpMatchArray): NotamCoordinate | null {
+  const lat = dms(match[1]!, 2, 90, match[2]!);
+  const lon = dms(match[3]!, 3, 180, match[4]!);
+  return lat === null || lon === null ? null : [lat, lon];
+}
+
+export function notamTextBoundary(text: string): NotamCoordinate[] | null {
+  if (/\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE)\b/i.test(text)) return null;
+  const tail = boundaryPrefix.exec(text)?.[1]?.trim().replace(/\.$/, "");
+  if (!tail) return null;
+  const matcher = new RegExp(`^${coordinatePattern}`, "i");
+  const ring: NotamCoordinate[] = [];
+  let rest = tail;
+  while (rest && ring.length <= 64) {
+    const head = matcher.exec(rest);
+    const point = head && position(head);
+    if (!point) return null;
+    ring.push(point);
+    rest = rest.slice(head[0].length);
+    if (!rest) break;
+    const separator = /^(?:\s*[-,]\s*|\s+)/.exec(rest);
+    if (!separator) return null;
+    rest = rest.slice(separator[0].length);
+    if (!rest) return null;
+  }
+  if (rest || ring.length < 3 || ring.length > 64) return null;
+  const first = ring[0]!;
+  const last = ring.at(-1)!;
+  if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+  return validNotamRings([ring]) ? ring : null;
+}
+
+export function notamPlace(notice: NotamCandidate, reference?: NotamCoordinate): NotamPlace {
+  const points: NotamPlace["points"] = [];
+  for (const match of notice.text.matchAll(tokens())) {
+    const at = coordinateToken.test(match[0]) && position(match);
+    if (at) points.push({ at, original: match[0] });
+  }
+  const areas: NotamPlace["areas"] = [];
+  if (notice.location.kind === "geographic") for (const geometry of notice.location.geometries) {
+    if (geometry.kind === "polygon" && validNotamRings(geometry.rings)) areas.push({ rings: geometry.rings, source: "aixm" });
+    if (geometry.kind === "point" && geometry.radiusM > 0 && geometry.radiusM <= 500_000) {
+      const ring: NotamCoordinate[] = Array.from({ length: 144 }, (_, i) => {
+        const point = wgs84.Direct(geometry.at[0], geometry.at[1], -i * 2.5, geometry.radiusM);
+        return [point.lat2!, point.lon2!];
+      });
+      ring.push(ring[0]!);
+      areas.push({ rings: [ring], source: "aixm" });
+    }
+  }
+  if (!areas.length) {
+    const ring = notamTextBoundary(notice.text);
+    if (ring) areas.push({ rings: [ring], source: "text" });
+  }
+  return { areas, points, ...(!areas.length && !points.length && reference ? { reference } : {}) };
+}
+
+const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";
+const runwayLabel = `(${runway}(?:/${runway})?)`;
+const summaries: ReadonlyArray<readonly [RegExp, (match: RegExpMatchArray) => string]> = [
+  [/^AD CLSD\.?$/, () => "空港は閉鎖。"],
+  [new RegExp(`^RWY ${runwayLabel} CLSD\\.?$`), m => `滑走路 ${m[1]} は閉鎖。`],
+  [/^TWY ([A-Z][0-9]{0,2}) CLSD\.?$/, m => `誘導路 ${m[1]} は閉鎖。`],
+  [new RegExp(`^RWY ${runwayLabel} (EDGE|CL) LGT U/S\\.?$`),
+    m => `滑走路 ${m[1]} の${m[2] === "EDGE" ? "滑走路灯" : "中心線灯"}は使用不可。`],
+];
+
+export function explainNotam(notice: NotamCandidate): string {
+  if (notice.validity.schedule || !notice.validity.startUtc
+    || !["fixed", "permanent"].includes(notice.validity.end.kind)) return notamDisplayCopy.review;
+  const text = notice.text.trim().replace(/[ \t]+/g, " ").toUpperCase();
+  for (const [pattern, render] of summaries) {
+    const match = pattern.exec(text);
+    if (match) return render(match);
+  }
+  return notamDisplayCopy.review;
+}
+
+const time = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+export function notamJst(value: string) {
+  return `${time.format(new Date(value))} JST`;
+}
+
+export function notamValidityText(notice: NotamCandidate) {
+  const { startUtc, end } = notice.validity;
+  return `${startUtc ? notamJst(startUtc) : "不明"} ～ ${
+    end.kind === "fixed" || end.kind === "estimated" ? notamJst(end.utc) + (end.kind === "estimated" ? "（EST）" : "")
+      : end.kind === "permanent" ? "PERM" : "不明"}`;
+}

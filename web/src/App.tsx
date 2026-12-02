@@ -1,3 +1,5 @@
+import { notamProjectScope } from "./notamPresentation";
+import type { NotamExportEntry } from "./notamPresentation";
 import { seaCruiseCautions } from "./seaDisplay";
 import { TransientMessage } from "./components/TransientMessage";
 import { StartupRoute } from "./components/StartupRoute";
@@ -167,6 +169,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
   useEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
   const [navLogDrafts, setNavLogDrafts] = useState<NavLogEditDrafts>({});
+  const [notamData, setNotamData] = useState<{ scope: string; items: readonly NotamExportEntry[] } | null>(null);
+  const reportNotams = useCallback((scope: string, items: readonly NotamExportEntry[]) => {
+    setNotamData({ scope, items });
+  }, []);
   const [navLogEditErrors, setNavLogEditErrors] = useState<NavLogEditErrors>({});
   const [navLogEditVersion, setNavLogEditVersion] = useState(0);
   const [draftAutosaveVersion, setDraftAutosaveVersion] = useState(0);
@@ -2029,6 +2035,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const viewportScope = application.auth?.getState().account
     ? localAccountScope(application.auth.getState().account!.account_id) : "anonymous";
   const buildingRoute = Boolean(editingRouteProjectId) || !state?.project;
+  const notamReport = !buildingRoute && notamData?.scope === notamProjectScope(state?.project)
+    ? notamData?.items ?? [] : [];
   const pendingImportedDraft = pendingImportDraft && state && selectedCandidate
     ? importCandidateToMapDraft(selectedCandidate, state.airports) : null;
   const importPreview = pendingImportedDraft && pendingImportedDraft.status !== "invalid" ? pendingImportedDraft.points : null;
@@ -2249,6 +2257,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
 
         <RouteWorkspace
+          notamAirports={{
+            from: state.airports.find(airport => airport.id === state.project?.departure_airport_id) ?? null,
+            to: state.airports.find(airport => airport.id === state.project?.destination_airport_id) ?? null,
+          }}
+          onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
           {editingRouteProjectId && <button className="secondary-button" disabled={busy} onClick={() => {
             if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
@@ -2410,9 +2423,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
                   () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
-                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent)),
+                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
+                    notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></button>
+              {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
+                || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
+                {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
+                  ? "NOTAM位置データは含まれません。経路は出力できます。"
+                  : `NOTAM位置データ ${notamReport.length}件を含めます。`}
+              </p>}
               {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
                 <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
                   {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}

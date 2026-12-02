@@ -303,6 +303,7 @@ jobs:
           node --test web/scripts/check-account-sync-partition.test.mjs
           node web/scripts/check-account-sync-partition.mjs
       - run: npm --prefix web run test:application
+      - run: node --test services/notam-s2019/worker.test.mjs
       - run: npm --prefix web run test:static-artifact
       - run: npm --prefix web run test:release-notes
       - run: npm --prefix web run typecheck

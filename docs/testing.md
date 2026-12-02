@@ -204,6 +204,10 @@ Last Calculationの保持を確認する。
 Legacy runtimeを用意し、`AUTONAVLOG_WEB_URL=<隔離URL> npm --prefix web run test:legacy`を使う。
 `test:legacy`自体はComposeを起動せず、通常PR/mainやStatic公開の成功条件には使わない。
 
+### NOTAMの検証境界
+
+S2019の取得条件と共有キャッシュは架空応答のPythonテスト、説明ルールと本文座標・KML構造はアプリケーション単体テストで検証する。隔離試用のブラウザテストは、経路確定から両空港が表示され、一覧から地図に移動でき、同じ図形を含むKMLが出る一連の操作を担当する。通常のNAV LOG計算やKMLの既存回帰は既存テストに残す。Google Earthの実画面は自動構造検証とは別に確認する。[NOTAMの検証手順](../services/notam-s2019/README.md)
+
 ## テストを追加する場所
 
 検証したい仕様を先に決め、その仕様を失敗させられる最も小さい境界を使います。

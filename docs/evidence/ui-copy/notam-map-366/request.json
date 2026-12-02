@@ -1,0 +1,109 @@
+{
+  "mode": "proposal",
+  "items": [
+    {
+      "id": "departure",
+      "text": "出発空港",
+      "location": "一覧の見出し",
+      "purpose": "出発空港と経路沿いの情報を区別する",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "arrival",
+      "text": "目的地空港",
+      "location": "一覧の見出し",
+      "purpose": "到着先のNOTAMを識別する",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "both",
+      "text": "出発・目的地空港",
+      "location": "一覧の見出し",
+      "purpose": "同じ空港を重複表示しない",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "corridor",
+      "text": "経路沿い（左右各5 NM）",
+      "location": "折りたたみ見出し",
+      "purpose": "経路からの対象幅を示す",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "map",
+      "text": "地図で確認",
+      "location": "NOTAM詳細のボタン",
+      "purpose": "地図を該当位置へ移動する",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "point",
+      "text": "本文記載座標",
+      "location": "NOTAM詳細",
+      "purpose": "点の意味は範囲ではないことを伝える",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "surface",
+      "text": "本文から作図",
+      "location": "一覧と地図",
+      "purpose": "S2019の構造化図形と区別する",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "reference",
+      "text": "空港位置（参考）",
+      "location": "一覧と地図",
+      "purpose": "空港全体が対象という意味ではない",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "no-location",
+      "text": "地図で位置を特定できません。",
+      "location": "NOTAM詳細",
+      "purpose": "地図に出せない理由を伝える",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "original",
+      "text": "原文（E項）",
+      "location": "NOTAM詳細の見出し",
+      "purpose": "全文ではなくE項を提示する",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "review",
+      "text": "適用条件は原文で要確認。",
+      "location": "日本語説明",
+      "purpose": "未対応の適用条件を断定しない",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "unconfirmed",
+      "text": "対象のNOTAM件数は未確認",
+      "location": "空港欄の結果",
+      "purpose": "部分取得や範囲外を0件扱いしない",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    },
+    {
+      "id": "no-export",
+      "text": "出力できる最新のNOTAM位置データはありません。",
+      "location": "KML出力ボタン横",
+      "purpose": "経路のKMLだけ出せることを妨げない",
+      "context": "飛行計画画面のNOTAM確認支援",
+      "constraints": "日本語。情報がないときに制限や安全を断定しない。短く。データの生成や翻訳は依頼しない。"
+    }
+  ]
+}

@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import react from "@vitejs/plugin-react";
 // @ts-expect-error Build-only JavaScript module, never part of the browser bundle.
 import { localUnreleased } from "./scripts/unreleased-notes.mjs";
+// @ts-expect-error Browser-independent fixture middleware only used by this Vite config.
+import { notamDeliveryPreview } from "./scripts/notam-delivery-preview.mjs";
 
 export default defineConfig(async ({ mode }) => {
   const local = loadEnv(mode, ".").VITE_CALCULATION_MODE === "local";
@@ -24,7 +26,7 @@ export default defineConfig(async ({ mode }) => {
       __MAP_AIRPORTS__: JSON.stringify(metadata?.mapAirports ?? []),
       __PYODIDE_VERSION__: JSON.stringify(metadata?.pyodideVersion ?? ""),
     },
-    plugins: [react()],
+    plugins: [react(), ...(mode === "notam-delivery-preview" ? [notamDeliveryPreview()] : [])],
     publicDir: local ? "public-local" : "public",
     build: {
       outDir: "dist",

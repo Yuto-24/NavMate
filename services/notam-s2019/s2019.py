@@ -316,13 +316,15 @@ def notam_notices(raw):
                 "scope",
             )
         }
+        raw_text = unique(node, tags(event_ns, "text"))
+        original = raw_text.text if raw_text is not None and not len(raw_text) else None
         tag = (fields["series"], fields["number"], fields["year"])
         if not (
             re.fullmatch(r"[A-Z]", tag[0])
             and re.fullmatch(r"\d{4}", tag[1])
             and re.fullmatch(r"(?:20)?[0-9]{2}", tag[2])
-            and fields["text"]
-            and len(fields["text"]) <= 16_384
+            and original and original.strip()
+            and len(original) <= 16_384
         ):
             raise ValueError("Unrecognized NOTAM translation")
         identity = f"{tag[0]}{tag[1]}/{tag[2][-2:]}"
@@ -361,7 +363,7 @@ def notam_notices(raw):
         )
         yield {
             "id": identity,
-            "text": fields["text"],
+            "text": original,
             "areaText": fields["location"],
             "altitudeText": " – ".join(filter(None, (fields["lowerLimit"], fields["upperLimit"]))),
             "validity": {
@@ -425,8 +427,11 @@ def normalize(payload):
     return ("partial" if partial else "complete"), notices
 
 
-def s2019_snapshot(config, start, end, *, series=None, transport=upstream, now=None):
-    """Fetch a bounded Japan FIR time window; never takes coordinates or user browser input."""
+def s2019_snapshot(
+    config, start, end, *, series=None, airport=None, verify_scope=False,
+    transport=upstream, now=None,
+):
+    """Fetch a bounded time window for a validated airport or Fukuoka FIR scope."""
     if config.get("NOTAM_S2019_ENABLED") != "1":
         return {"kind": "disabled"}
     account = config.get("NOTAM_S2019_ACCOUNT_ID")
@@ -445,6 +450,10 @@ def s2019_snapshot(config, start, end, *, series=None, transport=upstream, now=N
         return {"kind": "failed"}
     if series is not None and (not isinstance(series, str) or not re.fullmatch(r"[A-Z]", series)):
         return {"kind": "failed"}
+    if airport is not None and (
+        not isinstance(airport, str) or not re.fullmatch(r"[A-Z]{4}", airport) or series is not None
+    ):
+        return {"kind": "failed"}
     login = urllib.request.Request(
         LOGIN_URL,
         data=json.dumps({"id": account, "password": password}).encode(),
@@ -460,11 +469,14 @@ def s2019_snapshot(config, start, end, *, series=None, transport=upstream, now=N
         return {"kind": "failed"}
     params = {
         "userId": account,
-        "fir": "RJJJ",
         "display": "0",
         "validDatetimeStart": start.strftime("%Y%m%d%H%M"),
         "validDatetimeEnd": end.strftime("%Y%m%d%H%M"),
     }
+    if airport is not None:
+        params["location"] = airport
+    else:
+        params["fir"] = "RJJJ"
     if series is not None:
         params["series"] = series
     search = urllib.request.Request(
@@ -477,14 +489,30 @@ def s2019_snapshot(config, start, end, *, series=None, transport=upstream, now=N
     kind, notices = normalize(payload)
     if kind not in ("complete", "partial"):
         return {"kind": kind}
+    if verify_scope or airport is not None:
+        echo = payload.get("query")
+        if not isinstance(echo, dict) or any(
+            echo.get(key) != value and not (key == "location" and echo.get(key) == [value])
+            for key, value in params.items() if key != "userId"
+        ):
+            return {"kind": "failed"}
+        if airport is not None:
+            if echo.get("fir") not in (None, "") or echo.get("series") not in (None, ""):
+                return {"kind": "failed"}
+            if any(airport not in row.get("areaText", "").split() for row in notices):
+                kind = "partial"
+        elif echo.get("location") not in (None, "", []) or (
+            series is None and echo.get("series") not in (None, "")
+        ) or (series is not None and any(not row["id"].startswith(series) for row in notices)):
+            return {"kind": "failed"}
     clock = now or datetime.now(UTC)
-    # No public completeness guarantee until real FIR coverage, times and geometry
-    # are verified against the approved upstream. Feed remains visibly partial.
+    # Even a successful series search cannot establish FIR-wide completeness.
+    kind = kind if airport is not None else "partial"
     return {
-        "kind": "partial",
+        "kind": kind,
         "snapshot": {
             "version": 1,
-            "status": "partial",
+            "status": kind,
             "retrievedAtUtc": utc_text(clock),
             "expiresAtUtc": utc_text(clock + timedelta(minutes=15)),
             "coverage": {"fromUtc": utc_text(start), "toUtc": utc_text(end)},

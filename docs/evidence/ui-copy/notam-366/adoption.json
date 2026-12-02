@@ -150,10 +150,10 @@
       "reason": "Gemini の最終候補をそのまま採用。取得状態・未判定・架空データの表示条件と照合した。",
       "response_quote": "#### `notam-13`（保持）\n- **最終候補**：`不明`\n- **理由**：欠損値や解析不能値の代替表示として短く自然です。\n- **懸念**：項目の値として使う場合、「制限なし（無制限）」と取り違えられないよう、未記載・解析不能の場合のみ用いる運用が前提です。",
       "source": {
-        "path": "web/src/components/NotamPanel.tsx",
-        "start": "function validityEnd(end: NotamValidity[\"end\"]): string {",
-        "end": "  </li>;\n}",
-        "expected": "function validityEnd(end: NotamValidity[\"end\"]): string {\n  if (end.kind === \"fixed\") return showUtc(end.utc);\n  if (end.kind === \"estimated\") return `${showUtc(end.utc)}（EST）`;\n  return end.kind === \"permanent\" ? \"PERM\" : \"不明\";\n}\n\nfunction NotamNotice({ notice, result }: { notice: NotamCandidate; result: NotamResult }) {\n  const { startUtc, end, schedule } = notice.validity;\n  return <li>\n    <details>\n      <summary>\n        {notice.id}\n        {result.kind === \"manual-review\" && <> · {locations[result.reason]}</>}\n      </summary>\n      <dl>\n        <dt>有効期間</dt><dd>{startUtc ? showUtc(startUtc) : \"不明\"} ～ {validityEnd(end)}</dd>\n        {schedule && <><dt>適用時間帯</dt><dd>{schedule}</dd></>}\n        {notice.areaText && <><dt>対象地域</dt><dd>{notice.areaText}</dd></>}\n        {notice.altitudeText && <><dt>対象高度</dt><dd>{notice.altitudeText}</dd></>}\n      </dl>\n      <pre>{notice.text}</pre>\n    </details>\n  </li>;\n}"
+        "path": "web/src/notamPresentation.ts",
+        "start": "  return `${startUtc ? notamJst(startUtc) : \"不明\"} ～ ${",
+        "end": "  return `${startUtc ? notamJst(startUtc) : \"不明\"} ～ ${",
+        "expected": "  return `${startUtc ? notamJst(startUtc) : \"不明\"} ～ ${"
       }
     },
     {
@@ -163,9 +163,9 @@
       "response_quote": "#### `notam-14`（保持）\n- **最終候補**：`有効期間`\n- **理由**：NOTAMの発効〜失効期間を示すラベルとして分かりやすく自然です。\n- **懸念**：UTCかJSTかといったタイムゾーンの誤認を防ぐため、値の側に時刻基準が明記されていることが望ましいです。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "        <dt>有効期間</dt><dd>{startUtc ? showUtc(startUtc) : \"不明\"} ～ {validityEnd(end)}</dd>",
-        "end": "        <dt>有効期間</dt><dd>{startUtc ? showUtc(startUtc) : \"不明\"} ～ {validityEnd(end)}</dd>",
-        "expected": "        <dt>有効期間</dt><dd>{startUtc ? showUtc(startUtc) : \"不明\"} ～ {validityEnd(end)}</dd>"
+        "start": "          <dt>有効期間</dt><dd>{notamValidityText(notice)}</dd>",
+        "end": "          <dt>有効期間</dt><dd>{notamValidityText(notice)}</dd>",
+        "expected": "          <dt>有効期間</dt><dd>{notamValidityText(notice)}</dd>"
       }
     },
     {
@@ -175,9 +175,9 @@
       "response_quote": "#### `notam-15`（保持）\n- **最終候補**：`適用時間帯`\n- **理由**：有効期間内における特定の適用スケジュール（D項等）を示すラベルとして、`notam-14`（有効期間）と明確に区別できます。\n- **懸念**：原文表記のまま表示される場合、ラベルが日本語でも値の読み解きには原文の知識が前提となります。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "        {schedule && <><dt>適用時間帯</dt><dd>{schedule}</dd></>}",
-        "end": "        {schedule && <><dt>適用時間帯</dt><dd>{schedule}</dd></>}",
-        "expected": "        {schedule && <><dt>適用時間帯</dt><dd>{schedule}</dd></>}"
+        "start": "          {notice.validity.schedule && <><dt>適用時間帯</dt><dd>{notice.validity.schedule}</dd></>}",
+        "end": "          {notice.validity.schedule && <><dt>適用時間帯</dt><dd>{notice.validity.schedule}</dd></>}",
+        "expected": "          {notice.validity.schedule && <><dt>適用時間帯</dt><dd>{notice.validity.schedule}</dd></>}"
       }
     },
     {
@@ -211,9 +211,9 @@
       "response_quote": "#### `notam-18`（保持）\n- **最終候補**：`NOTAM（経路の左右各5 NM）`\n- **理由**：パネルの対象範囲が「左右各5 NM」であることが見出しで一目で伝わります。\n- **懸念**：広域や位置不明など5 NM判定外のNOTAMも「要確認」として表示されるため、見出しだけを見て「5 NM以内しか出ない」と誤解しないよう、下の見出し（`notam-35`, `notam-36`）とセットで見せる構成が重要です。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "    <summary>NOTAM（経路の左右各5 NM）</summary>",
-        "end": "    <summary>NOTAM（経路の左右各5 NM）</summary>",
-        "expected": "    <summary>NOTAM（経路の左右各5 NM）</summary>"
+        "start": "        <summary>{archived ? \"NOTAM（経路の左右各5 NM）\" : \"経路沿い（左右各5 NM）\"}</summary>",
+        "end": "        <summary>{archived ? \"NOTAM（経路の左右各5 NM）\" : \"経路沿い（左右各5 NM）\"}</summary>",
+        "expected": "        <summary>{archived ? \"NOTAM（経路の左右各5 NM）\" : \"経路沿い（左右各5 NM）\"}</summary>"
       }
     },
     {
@@ -223,9 +223,9 @@
       "response_quote": "#### `notam-19`（保持）\n- **最終候補**：`取得`\n- **理由**：手動取得を開始するボタンとして短く明確で、完了状態と混同しません。\n- **懸念**：特段の懸念はありません（パネル内に配置されるため「NOTAMを取得」と繰り返す必要はありません）。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
-        "end": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
-        "expected": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>"
+        "start": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
+        "end": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
+        "expected": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>"
       }
     },
     {
@@ -235,9 +235,9 @@
       "response_quote": "#### `notam-20`（保持）\n- **最終候補**：`再取得`\n- **理由**：初回取得後や失敗後のやり直し操作として自然かつ簡潔です。\n- **懸念**：前回表示中のデータが上書きされるかリセットされるかの挙動は、実行中の状態表示（`notam-09`）と合わせて整合していると安心です。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
-        "end": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
-        "expected": "          onClick={() => void refresh()}>{state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>"
+        "start": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
+        "end": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>",
+        "expected": "          {state.kind === \"idle\" ? \"取得\" : \"再取得\"}</button>"
       }
     },
     {
@@ -247,9 +247,9 @@
       "response_quote": "#### `notam-21`（修正）\n- **最終候補**：`航空局SWIM（S2019）公式サービス概要`\n- **理由**：現行の「公式：〜」は、表示中の架空データや過去データの取得元が公式SWIMであると誤認させる恐れがあります。リンク先が公式サービスの案内・概要ページであることを明示することで、データ種別を問わず共通表示しても「取得元」と混同されません。\n- **懸念**：現行より4文字長くなるため、狭いヘッダー領域では折り返しや省略が発生する可能性があります。また、外部リンクアイコンや下線など視覚的な手がかりがないと、クリック可能なリンクだと気付きにくくなります。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "        <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>",
-        "end": "        <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>",
-        "expected": "        <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>"
+        "start": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>",
+        "end": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>",
+        "expected": "      <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>航空局SWIM（S2019）公式サービス概要</ExternalLink>"
       }
     },
     {
@@ -259,9 +259,9 @@
       "response_quote": "#### `notam-22`（保持）\n- **最終候補**：`検証用の過去データです。運航には使えません。`\n- **理由**：隔離した過去データであることと運航利用不可であることが一目で強く伝わります。\n- **懸念**：過去データであることに加え、いつの時点のデータかが確認できると、検証時の使い勝手がさらに上がります。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "      <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\"",
-        "end": "      <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\"",
-        "expected": "      <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\""
+        "start": "      {source !== \"live\" && <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\"",
+        "end": "      {source !== \"live\" && <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\"",
+        "expected": "      {source !== \"live\" && <p>{source === \"archive\" ? \"検証用の過去データです。運航には使えません。\""
       }
     },
     {
@@ -295,9 +295,9 @@
       "response_quote": "#### `notam-25`（修正）\n- **最終候補**：`すべてのNOTAMを取得できていない可能性があります。`\n- **理由**：現行の「一部のみ取得」は取得0件や全件解析不能時にも一部取得成功を示唆してしまい、「未取得のNOTAMがあります」は網羅性未検証（全件か不明）のケースで欠落を断定してしまいます。この候補であれば、取得0件・全件解析不能・網羅性未検証・実際の一部欠落の4ケースすべてに矛盾せず、完全性を前提にできないことを簡潔に伝えられます。\n- **懸念**：実際の一部欠落が確定している場面では「可能性があります」という表現がやや控えめに感じられる場合があります。また、全件解析不能のケースでは通信取得側の問題と区別がつきにくいため、必要であれば詳細理由を別途補足するとより親切です。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}",
-        "end": "          {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}",
-        "expected": "          {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}"
+        "start": "    {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}",
+        "end": "    {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}",
+        "expected": "    {state.kind === \"partial\" && <div>すべてのNOTAMを取得できていない可能性があります。</div>}"
       }
     },
     {
@@ -307,9 +307,9 @@
       "response_quote": "#### `notam-26`（保持）\n- **最終候補**：`取得データが最新か確認できません。`\n- **理由**：鮮度や期限を確認できない状態であることを正確に表しており、「期限切れで古い」と過剰に断定していません。\n- **懸念**：再取得すれば解消し得るケースでは、利用者が次の行動（`notam-20` の再取得）に気付きやすい配置が望ましいです。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          {stale && <div>取得データが最新か確認できません。</div>}",
-        "end": "          {stale && <div>取得データが最新か確認できません。</div>}",
-        "expected": "          {stale && <div>取得データが最新か確認できません。</div>}"
+        "start": "    {stale && <div>取得データが最新か確認できません。</div>}",
+        "end": "    {stale && <div>取得データが最新か確認できません。</div>}",
+        "expected": "    {stale && <div>取得データが最新か確認できません。</div>}"
       }
     },
     {
@@ -319,9 +319,9 @@
       "response_quote": "#### `notam-27`（保持）\n- **最終候補**：`飛行予定時刻が取得対象期間に収まっていません。`\n- **理由**：期間外であるため十分な確認ができていない理由が正確に伝わります。\n- **懸念**：予定時刻の一部だけがはみ出ている場合でも当てはまる表現ですが、どの程度ずれているかは `notam-32`（取得対象期間）と照合して確認する前提になります。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          {screened.outsideCoverage && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}",
-        "end": "          {screened.outsideCoverage && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}",
-        "expected": "          {screened.outsideCoverage && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}"
+        "start": "    {outside && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}",
+        "end": "    {outside && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}",
+        "expected": "    {outside && <div>飛行予定時刻が取得対象期間に収まっていません。</div>}"
       }
     },
     {
@@ -367,9 +367,9 @@
       "response_quote": "#### `notam-31`（保持）\n- **最終候補**：`取得日時：`\n- **理由**：データ取得時刻のラベルとして簡潔で分かりやすいです。\n- **懸念**：タイムゾーン表記を値の側に添えないと、UTC/JSTの取り違えが起きる可能性があります。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "        <p>取得日時：{showUtc(state.snapshot.retrievedAtUtc)}<br />",
-        "end": "        <p>取得日時：{showUtc(state.snapshot.retrievedAtUtc)}<br />",
-        "expected": "        <p>取得日時：{showUtc(state.snapshot.retrievedAtUtc)}<br />"
+        "start": "          <p>取得日時：{notamJst(snapshot.retrievedAtUtc)}<br />",
+        "end": "          <p>取得日時：{notamJst(snapshot.retrievedAtUtc)}<br />",
+        "expected": "          <p>取得日時：{notamJst(snapshot.retrievedAtUtc)}<br />"
       }
     },
     {
@@ -379,9 +379,9 @@
       "response_quote": "#### `notam-32`（保持）\n- **最終候補**：`取得対象期間：`\n- **理由**：`notam-14`（各NOTAMの有効期間）や `notam-29`（取得できた範囲）と役割を明確に区別できています。\n- **懸念**：`notam-31` と同様、値の側に時刻基準が明示されているとより安全です。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          取得対象期間：{showUtc(state.snapshot.coverage.fromUtc)} ～ {showUtc(state.snapshot.coverage.toUtc)}</p>",
-        "end": "          取得対象期間：{showUtc(state.snapshot.coverage.fromUtc)} ～ {showUtc(state.snapshot.coverage.toUtc)}</p>",
-        "expected": "          取得対象期間：{showUtc(state.snapshot.coverage.fromUtc)} ～ {showUtc(state.snapshot.coverage.toUtc)}</p>"
+        "start": "            取得対象期間：{notamJst(snapshot.coverage.fromUtc)} ～ {notamJst(snapshot.coverage.toUtc)}</p>",
+        "end": "            取得対象期間：{notamJst(snapshot.coverage.fromUtc)} ～ {notamJst(snapshot.coverage.toUtc)}</p>",
+        "expected": "            取得対象期間：{notamJst(snapshot.coverage.fromUtc)} ～ {notamJst(snapshot.coverage.toUtc)}</p>"
       }
     },
     {
@@ -391,9 +391,9 @@
       "response_quote": "#### `notam-33`（保持）\n- **最終候補**：`取得した範囲に経路関連のNOTAMは見つかりませんでした。`\n- **理由**：「取得した範囲に」「見つかりませんでした」と限定することで、0件であっても「該当NOTAMが存在しない・完全である」とは保証しない誠実な表現になっています。\n- **懸念**：要確認NOTAMが1件以上ある場合でも「経路関連は0件」としてこの文言が出るのであれば、下部の「要確認」を見落とさない視覚設計が望ましいです。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          && !stale && !screened.outsideCoverage && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}",
-        "end": "          && !stale && !screened.outsideCoverage && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}",
-        "expected": "          && !stale && !screened.outsideCoverage && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}"
+        "start": "            && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}",
+        "end": "            && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}",
+        "expected": "            && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}"
       }
     },
     {
@@ -403,9 +403,9 @@
       "response_quote": "#### `notam-34`（保持）\n- **最終候補**：`経路に関連するNOTAM`\n- **理由**：判定により経路への関連が確認された一覧の見出しとして自然で分かりやすいです。\n- **懸念**：特段の懸念はありません。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "        {screened.relevant.length > 0 && <ul aria-label=\"経路に関連するNOTAM\">{screened.relevant.map(({ notice, result }, i) =>",
-        "end": "        {screened.relevant.length > 0 && <ul aria-label=\"経路に関連するNOTAM\">{screened.relevant.map(({ notice, result }, i) =>",
-        "expected": "        {screened.relevant.length > 0 && <ul aria-label=\"経路に関連するNOTAM\">{screened.relevant.map(({ notice, result }, i) =>"
+        "start": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />",
+        "end": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />",
+        "expected": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />"
       }
     },
     {
@@ -415,9 +415,9 @@
       "response_quote": "#### `notam-35`（保持）\n- **最終候補**：`位置などを要確認（{screened.review.length}件）`\n- **理由**：位置不明だけでなく形状未対応や境界付近・上限未判定などを含む点が「位置などを」で過不足なく表現されており、件数もひと目で分かります。\n- **懸念**：「など」が指す具体理由は各アイテムのラベル（`notam-01`〜`07`）を見るまで分かりませんが、見出しとしては長すぎず適切です。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          <summary>位置などを要確認（{screened.review.length}件）</summary>",
-        "end": "          <summary>位置などを要確認（{screened.review.length}件）</summary>",
-        "expected": "          <summary>位置などを要確認（{screened.review.length}件）</summary>"
+        "start": "          {!!review.length && <details><summary>位置などを要確認（{screened.review.length}件）</summary>",
+        "end": "          {!!review.length && <details><summary>位置などを要確認（{screened.review.length}件）</summary>",
+        "expected": "          {!!review.length && <details><summary>位置などを要確認（{screened.review.length}件）</summary>"
       }
     },
     {
@@ -427,9 +427,9 @@
       "response_quote": "#### `notam-36`（保持）\n- **最終候補**：`位置などを要確認のNOTAM`\n- **理由**：`notam-34`（経路に関連するNOTAM）および `notam-35`（位置などを要確認（〜件））と用語が統一されており、除外できない未確認事項であることが伝わります。\n- **懸念**：特段の懸念はありません。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          <ul aria-label=\"位置などを要確認のNOTAM\">{screened.review.map(({ notice, result }, i) =>",
-        "end": "          <ul aria-label=\"位置などを要確認のNOTAM\">{screened.review.map(({ notice, result }, i) =>",
-        "expected": "          <ul aria-label=\"位置などを要確認のNOTAM\">{screened.review.map(({ notice, result }, i) =>"
+        "start": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}",
+        "end": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}",
+        "expected": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}"
       }
     }
   ]
