@@ -211,7 +211,7 @@ WX失敗をreadiness失敗やForecast Run選び直しへ昇格させず、既存
 ## 現行コード・文書の相違と後続
 
 - MSMの原GPVにはRHとHGTが300 hPaまである一方、0.6.0のMSM public coverageは1000–500 hPaの10面、pressure decoderはHGT/U/V/Tのみ。これは既知のライブラリ能力差であり、原GPVの欠測と誤表示しない。
-- [Local Weather文書](local_weather.md)は`--full-run`をライブラリの予報末尾まで生成すると説明するが、[producer](../scripts/prepare_msm_feed.py)の`full_run_requirements()`はMSM由来の`MAX_FORECAST_HOURS=78`まで走査する。GSMの仕様上の132/264hと一致しない。今回の12h検証には影響せず、本番生成範囲は変更していない。#375で配信horizon・分割を決める際の確認事項とする。
+- #374 の検証時点では GSM の定期配信に必要な長期予報の生成処理がなかった。#445 で追加した132・264時間の分割配信は[気象配信の運用手順](local_weather_operations.md#本番-gsm-配信の設定と受入)を参照。
 
 #374の6受入項目について、要素/範囲・指定経路の実データ試作・推定限界・資源実測/概算・最小API境界・代替表現を上記に記録した。
 雲高の精度保証とSafari実機受入は達成しておらず、その前提で後続を進める。

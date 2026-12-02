@@ -166,6 +166,7 @@ export function Header({
               <p>標準地図・写真背景の下地：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>
               <p>衛星・空中写真：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>。表示倍率に応じて全国最新写真と衛星画像を重ねています。</p>
               <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
+              <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
               {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
               <p>必要な出典表示は地図上にも常時表示します。</p>
             </details>

@@ -1,9 +1,10 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
-import { test } from "./helpers/localArtifact";
+import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect } from "@playwright/test";
+import { airportVorStations } from "../src/vorSelection";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -50,6 +51,15 @@ test.beforeEach(async ({ page }) => {
           // Inject a Python validation exception through the real Comlink/Python path.
           message.argumentList[0].value = "updateAndRecalculate";
           message.argumentList[1].value = { weather_mode: "INVALID" };
+        }
+        if (root.holdNavLogRecalculation && message.type === "APPLY" &&
+            message.argumentList?.[0]?.value === root.holdNavLogRecalculation) {
+          root.releaseNavLogRecalculation = () => {
+            root.holdNavLogRecalculation = false;
+            root.releaseNavLogRecalculation = undefined;
+            super.postMessage(message, options);
+          };
+          return;
         }
         super.postMessage(message, options);
       }
@@ -163,10 +173,10 @@ for (const width of [390, 1100, 1440]) {
       await expect(direction).toHaveValue("010");
       await expect(temperature).toHaveValue("-2");
       await direction.focus();
-      await expect(direction).toHaveValue("5");
+      await expect(direction).toHaveValue("010");
       await direction.blur();
       await temperature.focus();
-      await expect(temperature).toHaveValue("-1.5");
+      await expect(temperature).toHaveValue("-2");
       await temperature.blur();
       const manual = await page.evaluate(() => (window as any).localStates.at(-1));
       expect(manual.project.sections[0].manual_wind_direction_deg).toBe(5);
@@ -472,6 +482,18 @@ for (const width of [1100, 1440]) {
   });
 }
 
+test("#418 / #521 airport columns follow endpoint order, merge shared stations and omit missing associations", () => {
+  const airports = [
+    { id: "RJFM", vorIdentifier: "MZE" }, { id: "RJFO", vorIdentifier: "TFE" }, { id: "unmapped" },
+  ];
+  const stations = (from: string, to: string) =>
+    airportVorStations(airports, from, to).map(station => station.identifier);
+  expect(stations("RJFM", "RJFM")).toEqual(["MZE"]);
+  expect(stations("RJFO", "RJFM")).toEqual(["TFE", "MZE"]);
+  expect(stations("unmapped", "RJFO")).toEqual(["TFE"]);
+  expect(stations("unmapped", "unmapped")).toEqual([]);
+});
+
 test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -505,9 +527,13 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
   const before = await row.innerText();
   const count = await page.evaluate(() => (window as any).localCalculationCount);
-  await page.getByLabel("VOR基準局", { exact: true }).selectOption("OLE");
-  await expect(row.locator(".vor-reference-cell")).toHaveText("094 / 50.0");
-  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OYE"]'))
+  await expect(table.locator("thead .vor-reference-header")).toHaveText([/OLE/, /TFE/]);
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("274 / 50.0");
+  await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await expect(row.locator(".vor-reference-cell").first()).toHaveText("094 / 50.0");
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="OLE"]')).toHaveCount(0);
+  await expect(page.getByLabel("VOR基準局", { exact: true }).locator('option[value="TFE"]'))
     .toHaveCount(0);
   const source = await page.evaluate(() => {
     const states = (window as any).localStates;
@@ -516,8 +542,8 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
   });
   expect(source).toBe("AIP AD 2.19 VOR declination; RJFU__20260709.pdf p.11");
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("MZE");
-  await expect(row.locator(".vor-reference-cell")).not.toHaveText("094 / 50.0");
-  await expect(row.locator("td").nth(mcIndex)).toHaveText("094");
+  await expect(row.locator(".vor-reference-cell").first()).not.toHaveText("094 / 50.0");
+  await expect(row.locator("td").nth(mcIndex + 1)).toHaveText("094");
   expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(count);
   expect(before).toContain("094");
 });
@@ -525,6 +551,9 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
 
 test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
   await openCalculatedProject(page);
+  const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
+  await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
+  await expect(fixedHeaders.locator("select, button")).toHaveCount(0);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -548,7 +577,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     // Establish vertical visibility before testing horizontal scrolling.
     await page.locator(".nav-log-table thead th").first().scrollIntoViewIfNeeded();
     // FROM/TO become sticky only after the preceding VOR column has scrolled away.
-    await scrollFrame.evaluate(element => { element.scrollLeft = 120; });
+    await scrollFrame.evaluate(element => { element.scrollLeft = 200; });
     const stickyBefore = await page.locator(".nav-leg-heading-row").first()
       .locator(".route-name-cell").evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().x));
     await scrollFrame.evaluate(element => { element.scrollLeft = element.scrollWidth; });
@@ -581,8 +610,12 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     }
   }
   await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const vorSelect = page.getByLabel("VOR基準局", { exact: true });
-  await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
+  await vorSelect.selectOption("__AUTO__");
+  const autoText = await vorSelect.locator("option:checked").innerText();
+  expect(autoText).toMatch(/^自動 [A-Z]{3}$/);
+  expect(autoText).not.toMatch(/MZE|SGE/);
   await vorSelect.selectOption("AKE");
   await expect(vorSelect).toHaveValue("AKE");
   // AKE -> 米ノ津 TO point: GeographicLib WGS84 157.5778915705 deg true,
@@ -594,30 +627,30 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   // Independent GeographicLib: 254.8629333750 deg true / 140.3544999448 NM.
   await expect(page.locator(".nav-leg-heading-row .vor-reference-cell").first()).toHaveText("262 / 140.5");
   await vorSelect.selectOption("__AUTO__");
-  await expect(vorSelect.locator("option:checked")).toHaveText("自動 MZE");
+  await expect(vorSelect.locator("option:checked")).toHaveText(autoText);
   await expect(vorSelect).toHaveAttribute("title", "AIP 2026-08-06 / 局からTOへのRAD・距離");
   const original = page.locator('#nav-log-vor-station-0');
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const first = page.locator('#nav-log-vor-station-2');
   const second = page.locator('#nav-log-vor-station-1');
   const auto = first.locator('option[value="__AUTO__"]');
-  await expect(auto).not.toHaveText("自動 MZE");
+  await expect(auto).not.toHaveText(autoText);
   await expect(first.locator('option[value="MZE"]')).toHaveCount(0);
   const offered = await auto.textContent();
   await first.selectOption("__AUTO__");
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
-  await expect(original.locator('option[value="MZE"]')).toHaveCount(1);
+  await expect(original.locator('option:checked')).toHaveText(autoText);
+  await expect(original.locator('option[value="MZE"]')).toHaveCount(0);
   await second.selectOption("__AUTO__");
   const secondAuto = await second.locator('option:checked').textContent();
   await expect(first.locator('option:checked')).toHaveText(offered!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await page.reload();
   await expect(first.locator('option:checked')).toHaveText(offered!);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
-  await expect(original.locator('option:checked')).toHaveText("自動 MZE");
+  await expect(original.locator('option:checked')).toHaveText(autoText);
   await first.selectOption("");
   const freed = offered!.replace("自動 ", "");
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
@@ -626,6 +659,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   await page.getByRole("button", { name: "VOR/DME 1列目を削除" }).click();
   await expect(second.locator(`option[value="${freed}"]`)).toHaveCount(1);
   await expect(second.locator('option:checked')).toHaveText(secondAuto!);
+  await original.selectOption("");
   await second.selectOption("");
   await expect(second.locator('option[value="KGE"]')).toHaveText("KGE — KAJIKI (VOR/DME)");
   await expect(second.locator('option[value="HKC"]')).toHaveText("HKC — KAGOSHIMA (VORTAC)");
@@ -635,4 +669,121 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   await second.selectOption("HKC");
   await expect(second.locator('option:checked')).toHaveText("HKC — KAGOSHIMA (VORTAC)");
   await expect(original.locator('option[value="KGE"]')).toHaveCount(1);
+});
+
+test("WIND commits on Enter, keeps the automatic component on reload, and resets on unchanged recalculation", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("気象モード").selectOption("FTD");
+  for (const [label, value] of [["地上風向 ° FROM", "360"], ["地上風速 kt", "15"],
+    ["5,000 ft風向 ° FROM", "270"], ["5,000 ft風速 kt", "30"]]) {
+    await page.getByLabel(label!).fill(value!);
+  }
+  for (const [label, value] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
+    await page.getByLabel(label + "出発Legの計画高度", { exact: true }).fill(value!);
+  }
+  const calculate = page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ });
+  await calculate.click();
+  const table = page.locator(".nav-log-table");
+  await expect(table).toBeVisible();
+  const eoc = table.locator(".nav-leg-detail-row").filter({
+    has: page.locator(".route-to-cell").filter({ hasText: /(^|\s\/\s)EOC($|\s\/\s)/ }),
+  }).first();
+  await expect(eoc).toBeVisible();
+  const parent = eoc.locator("xpath=preceding-sibling::tr[contains(@class,'nav-leg-heading-row')][1]");
+  const direction = parent.locator("input[aria-label$='手動風向']");
+  const speed = parent.locator("input[aria-label$='手動風速']");
+  const overrides = () => page.evaluate(key => {
+    const sections = JSON.parse(sessionStorage.getItem(key)!).working.project.sections;
+    return sections.flatMap((s: {
+      manual_wind_direction_deg: number | null;
+      manual_wind_speed_kt: number | null;
+      manual_wind_by_phase?: Record<string, { direction_deg_from: number | null; speed_kt: number | null }>;
+    }) => [
+      ...(s.manual_wind_direction_deg !== null || s.manual_wind_speed_kt !== null
+        ? [{ direction_deg_from: s.manual_wind_direction_deg, speed_kt: s.manual_wind_speed_kt }] : []),
+      ...Object.values(s.manual_wind_by_phase ?? {}),
+    ]);
+  }, artifactSessionKey);
+  await direction.focus();
+  await expect(direction).toHaveValue(/^\d{1,3}$/);
+  const groundSpeed = table.locator(".nav-log-zone-value").first();
+  const previousTable = await groundSpeed.textContent();
+  await direction.fill("140");
+  await direction.press("ArrowUp");
+  await direction.press("ArrowUp");
+  for (const ime of [{ isComposing: true, keyCode: 13 }, { isComposing: false, keyCode: 229 }]) {
+    await direction.dispatchEvent("keydown", { key: "Enter", ...ime });
+    await expect(direction).toBeFocused();
+  }
+  await expect(direction).toHaveValue("142");
+  expect(await overrides()).toEqual([]);
+  expect(await groundSpeed.textContent()).toBe(previousTable);
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
+  await direction.press("Enter");
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await expect(page.locator(".nav-log-edit-status")).toContainText("前回の結果を表示しています");
+  await expect(direction).toHaveValue("142");
+  await expect(speed).toHaveValue("");
+  expect(await groundSpeed.textContent()).toBe(previousTable);
+  expect(await overrides()).toEqual([]);
+  await direction.focus();
+  await expect(direction).toHaveValue("142");
+  await direction.blur();
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
+  await expect.poll(overrides).toEqual([{ direction_deg_from: 142, speed_kt: null }]);
+  await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
+  await expect(speed).toHaveValue("");
+  expect(previousTable).not.toBeNull();
+
+  await openProjectMenu(page);
+  await page.getByLabel("プロジェクト", { exact: true }).fill("WIND preview");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  await page.reload();
+  await expect(table).toBeVisible();
+  await expect.poll(overrides).toEqual([{ direction_deg_from: 142, speed_kt: null }]);
+  await expect(speed).toHaveValue("");
+  await calculate.click();
+  await expect.poll(overrides).toEqual([]);
+  await expect(direction).toHaveValue("");
+
+  await speed.focus();
+  await expect(speed).toHaveValue(/^\d+$/);
+  await speed.fill("23");
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
+  await speed.blur();
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await expect(speed).toHaveValue("23");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
+  await expect.poll(overrides).toEqual([{ direction_deg_from: null, speed_kt: 23 }]);
+  await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
+  const temperature = parent.locator("input[aria-label$='手動気温']");
+  await temperature.focus();
+  const oldTemperature = Number(await temperature.inputValue());
+  expect(Number.isInteger(oldTemperature)).toBe(true);
+  await temperature.press("ArrowUp");
+  await expect(temperature).toHaveValue(String(oldTemperature + 1));
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
+  await temperature.press("Enter");
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await expect(temperature).toHaveValue(String(oldTemperature + 1));
+  await expect(speed).toHaveValue("23");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
+  await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
+  expect(await overrides()).toEqual([{ direction_deg_from: null, speed_kt: 23 }]);
+
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "calculate"; });
+  await calculate.click();
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await speed.fill("31");
+  await speed.press("Enter");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
+  await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
+  await expect(speed).toHaveValue("31");
+  await expect.poll(overrides).toEqual([{ direction_deg_from: null, speed_kt: 31 }]);
 });

@@ -12,7 +12,7 @@ from autonavlog.domain.enums import FlightPhase
 from autonavlog.domain.planning import ArrivalAltitudeMode
 from autonavlog.domain.project import (
     FtdWeatherSettings,
-    ManualWind,
+    ManualWindOverride,
     Project,
     ReferencePointSnapshot,
 )
@@ -125,7 +125,7 @@ class SectionUpdate(WebRequestModel):
     phase: FlightPhase
     manual_wind_direction_deg: int | None = Field(default=None, ge=1, le=360)
     manual_wind_speed_kt: float | None = Field(default=None, ge=0, le=200)
-    manual_wind_by_phase: dict[FlightPhase, ManualWind] | None = None
+    manual_wind_by_phase: dict[FlightPhase, ManualWindOverride] | None = None
     manual_temperature_c: float | None = Field(default=None, ge=-80, le=60)
     manual_temperature_c_by_phase: (
         dict[
@@ -144,12 +144,6 @@ class SectionUpdate(WebRequestModel):
     @classmethod
     def normalize_north(cls, value: int | None) -> int | None:
         return None if value is None else value % 360
-
-    @model_validator(mode="after")
-    def validate_wind_pair(self) -> SectionUpdate:
-        if (self.manual_wind_direction_deg is None) != (self.manual_wind_speed_kt is None):
-            raise ValueError("manual wind direction and speed must be supplied together")
-        return self
 
 
 class UpdateProjectRequest(WebRequestModel):

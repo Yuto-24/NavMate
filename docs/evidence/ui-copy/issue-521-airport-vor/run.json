@@ -2,7 +2,7 @@
   "tool": "agy",
   "requested_model": "gemini-4-neon-high",
   "model_identity_note": "Requested model only; backend identity is not independently verified.",
-  "started_at": "2026-11-21T13:46:17.336154+00:00",
+  "started_at": "2026-12-01T16:09:43.854130+00:00",
   "command": [
     "agy",
     "--model",
@@ -17,11 +17,11 @@
   ],
   "status": "response-received",
   "returncode": 0,
-  "finished_at": "2026-11-21T13:47:58.229122+00:00",
+  "finished_at": "2026-12-01T16:10:42.049274+00:00",
   "sha256": {
-    "request.json": "85642f8d4cd391943192fa9c69d5a3b880db7ffef0ca195a4e79e7c290a347e6",
-    "prompt.txt": "545864ac2a85aeae990c84697d603b113242ab2f188ac4aa14a4c64472d3bee4",
-    "stdout.json": "eb1405df8f8910bd1f77f775fcfd4a49c0ec1b211455051228f402330b14db8d",
+    "request.json": "6734aee67d18c096df80eb242f63af1ee86dd68bdc84245f883f8a420f8262bb",
+    "prompt.txt": "4323a3739f21c3a2e48d2420a7c9c0067e56e642e89d9e91c7947807cd16193c",
+    "stdout.json": "7cf023fdbdcfc96699472119175de56cd5e68b7acdf94dcebe7c3a68c87139fb",
     "stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 }

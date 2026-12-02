@@ -80,8 +80,8 @@
       "source": {
         "path": "web/src/components/NavLogTable.tsx",
         "start": "                    title={`AIP ${selectedVorStations[index]",
-        "end": "                    value={column.stationIdentifier ?? VOR_AUTO_SELECTION}",
-        "expected": "                    title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? \"RAD反方位\" : \"局からTOへのRAD\"}・距離`}\n                    value={column.stationIdentifier ?? VOR_AUTO_SELECTION}"
+        "end": "                    value={column.stationIdentifier === null ? VOR_AUTO_SELECTION : selectedVorStations[index]?.identifier ?? \"\"}",
+        "expected": "                    title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? \"RAD反方位\" : \"局からTOへのRAD\"}・距離`}\n                    value={column.stationIdentifier === null ? VOR_AUTO_SELECTION : selectedVorStations[index]?.identifier ?? \"\"}"
       }
     },
     {

@@ -125,6 +125,38 @@ class ManualWind(DomainModel):
         return 360 if value == 0 else value
 
 
+class ManualWindOverride(DomainModel):
+    model_config = ConfigDict(json_schema_extra={
+        "anyOf": [
+            {"required": [field], "properties": {field: {"not": {"type": "null"}}}}
+            for field in ("direction_deg_from", "speed_kt")
+        ],
+    })
+
+    direction_deg_from: int | None = Field(default=None, ge=1, le=360)
+    speed_kt: float | None = Field(default=None, ge=0, le=200)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_pair(cls, value: object) -> object:
+        return value.model_dump(mode="json") if isinstance(value, ManualWind) else value
+
+    @model_validator(mode="after")
+    def require_override(self) -> ManualWindOverride:
+        if self.direction_deg_from is None and self.speed_kt is None:
+            raise ValueError("manual wind requires at least one component")
+        return self
+
+    @field_validator("direction_deg_from")
+    @classmethod
+    def normalize_north(cls, value: int | None) -> int | None:
+        return None if value is None else value % 360
+
+    @field_serializer("direction_deg_from")
+    def serialize_north(self, value: int | None) -> int | None:
+        return 360 if value == 0 else value
+
+
 class FtdWeatherSettings(DomainModel):
     """Deterministic weather inputs used for flight-training-device runs."""
 
@@ -141,7 +173,7 @@ class NavSection(DomainModel):
     planned_altitude_ft_msl: float
     manual_wind_direction_deg: int | None = Field(default=None, ge=1, le=360)
     manual_wind_speed_kt: float | None = Field(default=None, ge=0)
-    manual_wind_by_phase: dict[FlightPhase, ManualWind] = Field(default_factory=dict)
+    manual_wind_by_phase: dict[FlightPhase, ManualWindOverride] = Field(default_factory=dict)
     manual_temperature_c: float | None = None
     manual_temperature_c_by_phase: dict[
         FlightPhase,
@@ -156,6 +188,17 @@ class NavSection(DomainModel):
     )
     manual_tas_kt: float | None = Field(default=None, gt=0)
 
+    def manual_wind_for_phase(self, phase: FlightPhase) -> tuple[int | None, float | None]:
+        direction = self.manual_wind_direction_deg if phase == self.phase else None
+        speed = self.manual_wind_speed_kt if phase == self.phase else None
+        override = self.manual_wind_by_phase.get(phase)
+        if override is not None:
+            if override.direction_deg_from is not None:
+                direction = override.direction_deg_from
+            if override.speed_kt is not None:
+                speed = override.speed_kt
+        return direction, speed
+
     def manual_tas_for_phase(self, phase: FlightPhase) -> float | None:
         """Return an override for one effective calculation phase.
 
@@ -167,13 +210,6 @@ class NavSection(DomainModel):
             phase,
             self.manual_tas_kt if phase == self.phase else None,
         )
-
-    @model_validator(mode="after")
-    def validate_manual_wind_pair(self) -> NavSection:
-        values = (self.manual_wind_direction_deg, self.manual_wind_speed_kt)
-        if (values[0] is None) != (values[1] is None):
-            raise ValueError("manual wind direction and speed must be supplied together")
-        return self
 
     @field_validator("manual_wind_direction_deg")
     @classmethod

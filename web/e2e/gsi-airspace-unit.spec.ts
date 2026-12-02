@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import pcaAreas from "../src/data/gsi-pca.json" with { type: "json" };
 import { parseGsiCivilTrainingAirspaceTile } from "../src/rjfmAirspace";
 import { rjfmMapReferenceFixture, type GsiAirspaceCollectionFixture, gsiTile103PolygonNames, gsiTile103Ring, gsiTileBoundaryLatitude, gsiTile104BoundaryDefinitions, gsiAirspaceTile103Fixture, gsiAirspaceTile104Fixture, gsiTile103WithFirstPolygonRing, hasArtificialTileEdgeBoundary, gsiPayloadForMode } from "./helpers/gsiAirspace";
 
@@ -176,4 +177,10 @@ test("GSI live tile validates explicit LineString boundaries independently", () 
     gsiAirspaceTile103Fixture,
     tile,
   ).boundaries)).toBe(false);
+});
+
+test("bundled Naha PCA preserves the published surface-to-10000FT area", () => {
+  expect(pcaAreas).toContainEqual(expect.objectContaining({
+    name: "那覇特別管制区", kind: "Polygon", lower: "SFC", upper: "10000FT",
+  }));
 });

@@ -242,14 +242,14 @@
     },
     {
       "id": "pca-toggle",
-      "text": "宮崎特別管制区（PCA）",
-      "reason": "利用者の指定と原本カテゴリの意味を維持し、既存文言を採用。色・行間・文字選択だけを変更し、短縮や補足追加はしない。",
+      "text": "特別管制区（PCA）",
+      "reason": "全国の収録区域を選択するため地域名を外した。新しい表示範囲に対する文言提案はgsi-pcaに記録。",
       "response_quote": "#### `pca-toggle`\n- **現行**: `宮崎特別管制区（PCA）`\n- **候補案1（推奨・現状維持）**: `宮崎特別管制区（PCA）`\n- **理由**: 制約「他地域のPCAがあるように見せない」「補足ラベルは増やさない」を完全に満たします。「宮崎」と明記されているため、利用者が全国のPCAを網羅していると誤認するリスクを防止できます。\n- **懸念**: 宮崎地域外を計画している利用者には無関係に見える点がありますが、現状のデータ範囲を正直に示す上で不可欠です。",
       "source": {
         "path": "web/src/components/AipAirspace.tsx",
-        "start": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />宮崎特別管制区（PCA）",
-        "end": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />宮崎特別管制区（PCA）",
-        "expected": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />宮崎特別管制区（PCA）"
+        "start": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）",
+        "end": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）",
+        "expected": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）"
       }
     },
     {

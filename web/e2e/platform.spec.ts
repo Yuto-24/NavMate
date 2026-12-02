@@ -526,7 +526,7 @@ test("#312 #502 layer preferences preserve Project and Last Calculation", async 
   await page.getByText("空域表示", { exact: true }).click();
   await page.getByLabel("民間訓練・試験空域", { exact: true }).uncheck();
   await expect(page.locator(".aip-Civil_training_and_testing_areas")).toHaveCount(0);
-  await page.getByLabel("宮崎特別管制区（PCA）", { exact: true }).uncheck();
+  await page.getByLabel("特別管制区（PCA）", { exact: true }).uncheck();
   await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
   expect((await snapshot(page)).working).toEqual(before);
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.pca-visible.v1"))).toBe("false");

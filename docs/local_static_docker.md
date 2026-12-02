@@ -173,7 +173,7 @@ symlinkや特殊ファイルを追跡しません。稼働中に別の手動処�
 超えることがあり、volume全体やpip/npm cache、配布物、backupの容量上限ではありません。
 削除・走査に失敗した場合は上限を満たせないことがあります。`msm_cache_cleanup_failed` に
 原因を記録し、正常な公開結果を更新失敗に変更しません。次回の整理で再試行します。
-成功時の `msm_cache_collected` には削除件数・残存bytes・適用した上限を出力します。
+詳細JSONの `msm_cache_collected` には削除件数・残存bytes・適用した上限を出力します。
 
 変更が必要な場合は `.env.local-static` に正の整数で指定し、updaterを再作成します。
 0・負数・数値以外を指定すると起動を拒否します。
@@ -203,8 +203,23 @@ docker compose -f compose.local.yaml stop
 MSMが失効してもWebを停止させず、FTDと保存済み計算を利用できる状態を保ちます。
 `/healthz` やLegacyの `/api/` は提供しません。
 
-更新ログの `published` に配信SHA・Run・期限が記録されます。`update_failed` の詳細ログは
-更新コンテナの `/state/logs/` に直近10件を保持し、Webには公開しません。
+通常ログにはJSTの時刻と結果が表示されます。mainの「更新保留」はCIの成功を確認できず、
+稼働中の版を保持した状態です。「更新失敗」は実行した処理の異常です。
+気象の反映時にはMSM初期値と所要時間を表示し、キャッシュ整理は削除があったときと失敗時に表示します。
+
+保留・失敗行の末尾の照合IDから、同じ更新の詳細JSONとコマンド出力を確認できます。
+例として `[job:6cd71697]` の場合、次のIDを実際の表示に置き換えます。
+
+```bash
+docker compose -f compose.local.yaml exec -T updater sh -c 'cat /state/logs/job-6cd71697*.jsonl'
+docker compose -f compose.local.yaml exec -T updater sh -c 'cat /state/logs/job-6cd71697*.log'
+```
+
+JSONは1行1イベントで、`at` はUTC、`id` はファイル名の完全なIDです。
+`published` に配信SHA・Run・期限、`validation_phase` に個々の検証結果を記録します。
+起動時の整理などジョブ外の `[event:…]` は同じディレクトリの `event-<照合ID>*.jsonl` で確認できます。
+更新ジョブとジョブ外の記録はそれぞれ直近10件を更新コンテナ内に保持します。
+
 main更新を一時停止する場合は `source` と `updater` を停止します。この間はMSMも更新されません。
 
 ```bash

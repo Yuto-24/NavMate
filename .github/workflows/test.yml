@@ -48,6 +48,8 @@ jobs:
         run: python tooling/tests/integration/check_static_artifact_handoff.py
 
   release-sources:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       run_release_build: ${{ steps.changes.outputs.run_release_build }}
@@ -86,6 +88,26 @@ jobs:
           tests/unit/test_version.py::test_version_is_the_only_release_version_source
       - name: Check S2019 acquisition with synthetic data and no network
         run: python -m unittest discover -s services/notam-s2019
+      - name: Select Project compatibility check
+        id: project-compatibility
+        if: github.event_name == 'push' && hashFiles('data/schemas/project-compatibility.json') != ''
+        env:
+          APPROVED: ${{ vars.STATIC_APPROVED_SHA }}
+        run: |
+          git fetch origin "$APPROVED"
+          before=$(git rev-parse "$APPROVED:data/schemas/project.schema.json")
+          after=$(git rev-parse "HEAD:data/schemas/project.schema.json")
+          if [ "$before" != "$after" ] && jq -e --arg b "$before" --arg a "$after" \
+            '. == {conversion:"none",before_blob:$b,after_blob:$a}' data/schemas/project-compatibility.json; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify Project records from ${{ vars.STATIC_APPROVED_SHA }}
+        if: steps.project-compatibility.outputs.required == 'true'
+        env:
+          STATIC_APPROVED_SHA: ${{ vars.STATIC_APPROVED_SHA }}
+        run: |
+          python -m pip install vendor/jma_gpv_weather-0.6.0-py3-none-any.whl .
+          python scripts/static_ops/release_preflight.py --probe --sha "$GITHUB_SHA"
       - name: Determine CI scope
         id: changes
         run: python scripts/ci_changes.py

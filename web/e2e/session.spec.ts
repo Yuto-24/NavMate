@@ -6,6 +6,7 @@ import { observeStartupProgress } from "./helpers/startupProgress";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { selectAirport } from "./helpers/mapCandidates";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
+import { expectConfirmation } from "./helpers/confirmations";
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -457,6 +458,7 @@ test("KMZ document choice resumes after reload with modal closed", async ({ page
 
 test("restored Check Point and VOR input remains editable; workflow positions are preserved", async ({ page }) => {
   await calculated(page);
+  await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption({ index: 2 });
   const vor = await page.getByLabel("VOR基準局", { exact: true }).inputValue();
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
@@ -628,9 +630,10 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("プロジェクトを保存しました。", { exact: true })).toBeVisible();
     const savedId = (await snapshot(page)).working.project.id;
-    page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "新規", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+    await expectConfirmation(page, null, async () => {
+      await page.getByRole("button", { name: "新規", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+    });
     if (draftKind === "map") {
       // This test checks draft persistence, not the temporary startup map.
       await expect(page.locator("#route-map-frame .route-map")).toBeVisible();
@@ -664,14 +667,14 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
       await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeDisabled();
     }
     await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
-    const confirmations: string[] = [];
-    page.on("dialog", dialog => { confirmations.push(dialog.message()); void dialog.accept(); });
+    const savedProjects = page.getByLabel("保存済み", { exact: true });
+    const savedOption = savedProjects.locator(`option[value="${savedId}"]`);
+    await savedProjects.selectOption(savedId);
     await openProjectMenu(page);
-    await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
-    await expect(page.getByLabel("保存済み", { exact: true }).locator(`option[value="${savedId}"]`)).toHaveCount(0);
-    expect(confirmations).toHaveLength(1);
-    expect(confirmations[0]).toContain("保存済みプロジェクト");
+    await expectConfirmation(page, "保存済みプロジェクト「Saved route」を削除しますか？", async () => {
+      await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+      await expect(savedOption).toHaveCount(0);
+    });
     await expect(page.getByRole("dialog", { name: "経路選択", exact: true })).toHaveCount(0);
     await expect(strip.locator("li")).toHaveText(points);
     expect((await snapshot(page)).form.candidateKey).toBe(before.form.candidateKey);
@@ -681,6 +684,7 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
     await page.reload();
     await enterImportWorkflow(page);
     await expect(strip.locator("li")).toHaveText(points);
+    await expect(savedOption).toHaveCount(0);
     expect((await snapshot(page)).working.project).toBeNull();
     expect((await snapshot(page)).mapRouteDraft).toEqual(before.mapRouteDraft);
     expect((await snapshot(page)).pendingImportDraft).toEqual(before.pendingImportDraft);

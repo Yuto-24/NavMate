@@ -5,8 +5,7 @@ Project schema 4 → 5（`selected_forecast_model` 追加）の手動移行契�
 以下は該当移行における不変境界・互換確認条件（`old_to_new` / `old_writer_coexistence` / `storage_sync_roundtrip`）・WSL helper の再現手順・WIF readback 境界を残したものであり、別の将来リリースへ本証拠を流用してはなりません。
 
 The manual transition can admit the optional forecast model addition after independent
-compatibility review. It does not authorize publication. Automatic app releases still
-reject any schema difference. Rules and indexes must remain identical; this transition
+compatibility review. It does not authorize publication. This schema-version change requires the manual route described here. Rules and indexes must remain identical; this transition
 cannot be combined with a Rules transition.
 
 ## Pinned application evidence

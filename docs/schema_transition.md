@@ -2,9 +2,11 @@
 
 初回の `RouteNode.reference_snapshot` 追加（IndexedDB 1→2）と、[AIP出典拡張（IndexedDB 2→3）](#aip出典拡張の手動公開indexeddb-23)に関する手動公開契約です。以下の初回移行の条件・証跡は、後続のAIP移行へ流用できません。v2 系の Schema 4→5 移行は [forecast_schema_transition.md](forecast_schema_transition.md) を参照してください。
 
-This is a manual, separately authorized transition, not an automatic publication
-exception. Ordinary and automated releases still require identical schema/index
-blobs and Rules bytes. This document covers the optional
+変換不要の宣言と通常公開の条件は[通常公開の運用手順](automatic_app_releases.md#project-を変換せずに読み込める場合の通常公開)を参照してください。
+
+## Previously reviewed manual transitions
+
+This document covers the optional
 `RouteNode.reference_snapshot` plus its two new definitions; all prior fields,
 types and required constraints must remain identical. Index changes stay blocked.
 The separately reviewed [Project schema 4 → 5 forecast transition](forecast_schema_transition.md)

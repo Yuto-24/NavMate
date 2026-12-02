@@ -45,7 +45,7 @@ export function AipAirspaceControl({ data, failed, hidden, onChange, pcaVisible,
     <summary>空域表示</summary>
     <div className={`aip-layer-options${imagery ? " is-imagery" : ""}`}>
       <label style={{ "--airspace-color": pcaColor } as CSSProperties}>
-        <input type="checkbox" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />宮崎特別管制区（PCA）
+        <input type="checkbox" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）
       </label>
       {aipCategories.map(([id, label, color, imageryColor]) => <label key={id} style={{ "--airspace-color": imagery ? imageryColor : color } as CSSProperties}>
         <input type="checkbox" checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}

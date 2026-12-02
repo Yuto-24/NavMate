@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
@@ -125,7 +125,7 @@ class MsmWeatherProvider:
             if request.kind in (WeatherRequestKind.ALOFT, WeatherRequestKind.ALOFT_TEMPERATURE):
                 result = prepared.check_altitude_coverage(self._to_query(request))
                 if result.reason_code == "ALTITUDE_OUTSIDE_HGT_RANGE":
-                    if self._use_surface_temperature(request, result):
+                    if self._temperature_floor(request, result) is not None:
                         queries.append(request)
                         continue
                     altitude_exclusions.append(result.reason_code)
@@ -259,13 +259,16 @@ class MsmWeatherProvider:
             raise RuntimeError("MSM forecast run must be prepared before querying")
         prepared = self._prepared[forecast_run_id]
         effective_requests = []
-        for request in requests:
+        temperature_floors: dict[int, float] = {}
+        for index, request in enumerate(requests):
             if self.model == "MSM" and request.kind == WeatherRequestKind.ALOFT_TEMPERATURE:
                 coverage = prepared.check_altitude_coverage(self._to_query(request))
-                if self._use_surface_temperature(request, coverage):
-                    request = request.model_copy(update={
-                        "kind": WeatherRequestKind.SURFACE_TEMPERATURE, "altitude_ft_msl": None,
-                    })
+                floor_ft = self._temperature_floor(request, coverage)
+                if floor_ft is not None:
+                    temperature_floors[index] = floor_ft
+                    request = request.model_copy(update={"altitude_ft_msl": floor_ft})
+                elif coverage.reason_code == "ALTITUDE_OUTSIDE_HGT_RANGE":
+                    raise ForecastCoverageError((coverage.reason_code,))
                 elif coverage.availability != self._msm.Availability.AVAILABLE:
                     raise ForecastDataError(coverage.reason_code or "WEATHER_PROCESSING_FAILED")
             effective_requests.append(request)
@@ -276,26 +279,29 @@ class MsmWeatherProvider:
             self._from_result(request, result)
             for request, result in zip(effective_requests, results, strict=True)
         )
-        for request, result in zip(requests, projected, strict=True):
-            if (request.kind == WeatherRequestKind.ALOFT_TEMPERATURE
-                    and result.kind == WeatherRequestKind.SURFACE_TEMPERATURE):
-                if result.availability != Availability.AVAILABLE:
-                    raise ForecastDataError(
-                        f"最終区間のMSM地上気温を取得できません（{result.reason_code}）。"
-                    )
-                # An absent hourly field must not widen the interpolation interval.
-                valid = request.valid_time_utc
-                lower = valid.replace(minute=0, second=0, microsecond=0)
-                expected = {lower} if valid == lower else {lower, lower + timedelta(hours=1)}
-                samples = result.metadata["provenance"]["trace"]["temperature"]
-                if {datetime.fromisoformat(sample["valid_time"]) for sample in samples} != expected:
-                    raise ForecastDataError("SURFACE_TEMPERATURE_TIME_ENDPOINT_UNAVAILABLE")
+        for index, (request, result) in enumerate(zip(requests, projected, strict=True)):
+            if index in temperature_floors:
+                source_ft = temperature_floors[index]
+                temperature = result.values.get("temperature_c")
+                if (result.availability != Availability.AVAILABLE
+                        or not isinstance(temperature, (int, float))
+                        or not isfinite(temperature)):
+                    raise ForecastDataError(result.reason_code or "WEATHER_PROCESSING_FAILED")
+                assert request.altitude_ft_msl is not None
+                correction = (source_ft - request.altitude_ft_msl) * 2.0 / 1_000.0
+                result.values["temperature_c"] = temperature + correction
+                if "temperature_k" in result.values:
+                    result.values["temperature_k"] = temperature + correction + 273.15
                 result.metadata.update({
-                    "temperature_substitution": "MSM_SURFACE_BELOW_HGT_RANGE",
+                    "temperature_substitution": "MSM_LOWEST_HGT_LAPSE_RATE",
                     "forecast_run_id": forecast_run_id,
                     "latitude_deg": request.latitude_deg,
                     "longitude_deg": request.longitude_deg,
                     "requested_altitude_ft_msl": request.altitude_ft_msl,
+                    "reference_altitude_ft_msl": source_ft,
+                    "reference_temperature_c": temperature,
+                    "temperature_adjustment_c": correction,
+                    "lapse_rate_c_per_1000_ft": 2.0,
                 })
             if (
                 request.kind == WeatherRequestKind.ALOFT
@@ -308,16 +314,23 @@ class MsmWeatherProvider:
                 }
         return projected
 
-    def _use_surface_temperature(self, request: WeatherRequest, coverage: Any) -> bool:
+    def _temperature_floor(self, request: WeatherRequest, coverage: Any) -> float | None:
         if (self.model != "MSM" or request.kind != WeatherRequestKind.ALOFT_TEMPERATURE
                 or coverage.reason_code != "ALTITUDE_OUTSIDE_HGT_RANGE"
                 or request.altitude_ft_msl is None):
-            return False
-        altitude = request.altitude_ft_msl * FT_TO_M
+            return None
         columns = coverage.provenance.trace["columns"]
-        return any(altitude < c["lowest_height_m"] for c in columns) and all(
-            altitude <= c["highest_height_m"] for c in columns
-        )
+        if not columns:
+            return None
+        # Use the lowest height supported by every interpolation corner and time.
+        # Round up by a tiny margin so the feet/metres round trip stays in range.
+        lower = max(float(c["lowest_height_m"]) for c in columns)
+        upper = min(float(c["highest_height_m"]) for c in columns)
+        source = (lower + 1e-6) / FT_TO_M
+        difference = lower / FT_TO_M - request.altitude_ft_msl
+        if source * FT_TO_M <= upper and 0 < difference <= 1_000.0:
+            return source
+        return None
 
     def _to_query(self, request: WeatherRequest) -> Any:
         if request.kind == WeatherRequestKind.SURFACE_TEMPERATURE:

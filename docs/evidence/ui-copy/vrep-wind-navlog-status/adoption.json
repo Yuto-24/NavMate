@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "navlog-edit-pending",
+      "text": "入力を更新しました。再計算までは前回の結果を表示しています。",
+      "reason": "ユーザーが確認した短い案を維持。入力は確定済みだが、計算結果は未更新だと分けて示す。",
+      "response_quote": "### 1. `navlog-edit-pending`\n- **現行案**: `入力を更新しました。再計算までは前回の結果を表示しています。`",
+      "source": {
+        "path": "web/src/App.tsx",
+        "start": "        : { kind: \"pending\", message: \"入力を更新しました。再計算までは前回の結果を表示しています。\" },",
+        "end": "        : { kind: \"pending\", message: \"入力を更新しました。再計算までは前回の結果を表示しています。\" },",
+        "expected": "        : { kind: \"pending\", message: \"入力を更新しました。再計算までは前回の結果を表示しています。\" },"
+      }
+    },
+    {
+      "id": "navlog-edit-saving",
+      "text": "自動再計算中。前回の結果を表示しています。",
+      "reason": "自動再計算の進行と、表示中の結果が前回値であることを分けて明示する。狭い表示領域のため試用時の短い案を維持する。",
+      "response_quote": "### 2. `navlog-edit-saving`\n- **現行案**: `自動再計算中。前回の結果を表示しています。`",
+      "source": {
+        "path": "web/src/App.tsx",
+        "start": "        setNavLogEditStatus({ kind: \"saving\", message: \"自動再計算中。前回の結果を表示しています。\" });",
+        "end": "        setNavLogEditStatus({ kind: \"saving\", message: \"自動再計算中。前回の結果を表示しています。\" });",
+        "expected": "        setNavLogEditStatus({ kind: \"saving\", message: \"自動再計算中。前回の結果を表示しています。\" });"
+      }
+    },
+    {
+      "id": "navlog-edit-invalid",
+      "text": "NAV LOGの入力値を確認してください。前回の結果を表示しています。",
+      "reason": "同じ画面の別入力と区別するためNAV LOGと明記し、該当欄のエラー表示と合わせて修正行動を促す。承認済みの文言を維持する。",
+      "response_quote": "### 3. `navlog-edit-invalid`\n- **現行案**: `NAV LOGの入力値を確認してください。前回の結果を表示しています。`",
+      "source": {
+        "path": "web/src/App.tsx",
+        "start": "      setNavLogEditStatus({ kind: \"error\", message: \"NAV LOGの入力値を確認してください。前回の結果を表示しています。\" });",
+        "end": "      setNavLogEditStatus({ kind: \"error\", message: \"NAV LOGの入力値を確認してください。前回の結果を表示しています。\" });",
+        "expected": "      setNavLogEditStatus({ kind: \"error\", message: \"NAV LOGの入力値を確認してください。前回の結果を表示しています。\" });"
+      }
+    },
+    {
+      "id": "navlog-results-stale",
+      "text": "前回の結果を表示しています。",
+      "reason": "手動計算中・未再計算の両方で矛盾しない短い案を維持。操作を求めるのは個別の入力・計算コントロールの役割にする。",
+      "response_quote": "### 4. `navlog-results-stale`\n- **現行案**: `前回の結果を表示しています。`",
+      "source": {
+        "path": "web/src/App.tsx",
+        "start": "              ? { kind: \"pending\", message: \"前回の結果を表示しています。\" }",
+        "end": "              ? { kind: \"pending\", message: \"前回の結果を表示しています。\" }",
+        "expected": "              ? { kind: \"pending\", message: \"前回の結果を表示しています。\" }"
+      }
+    }
+  ]
+}

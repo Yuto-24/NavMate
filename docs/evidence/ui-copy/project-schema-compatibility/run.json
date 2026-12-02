@@ -1,0 +1,27 @@
+{
+  "tool": "agy",
+  "requested_model": "gemini-4-neon-high",
+  "model_identity_note": "Requested model only; backend identity is not independently verified.",
+  "started_at": "2026-12-01T16:25:03.717308+00:00",
+  "command": [
+    "agy",
+    "--model",
+    "gemini-4-neon-high",
+    "--mode",
+    "plan",
+    "--sandbox",
+    "--output-format",
+    "json",
+    "--print",
+    "<prompt.txt>"
+  ],
+  "status": "response-received",
+  "returncode": 0,
+  "finished_at": "2026-12-01T16:26:06.377275+00:00",
+  "sha256": {
+    "request.json": "6ceefe0acf5489f8b871887a77bb4b1411eb039f83487a8f1f6d5445084b2c74",
+    "prompt.txt": "fc9b8b63fb467a8a4d629cdb452c1f3be1d56e6460e28af4f20ac63dd3469f55",
+    "stdout.json": "d1ac5ad24f7d471e2fd2bdd5cf4104f3b75f9426170433d22ffae305ca61e315",
+    "stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

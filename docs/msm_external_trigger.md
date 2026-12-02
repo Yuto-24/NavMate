@@ -2,6 +2,8 @@
 
 `autonavlog-msm-trigger` は、`https://navmate.yuto24.com/weather/msm/freshness.json` の鮮度ヒントを 15 分 Cron で監視し、更新候補時に限って `Yuto-24/NavMate` の `static-production.yml` へ `workflow_dispatch` を送る軽量 Cloudflare Worker です。公開可否・予報 Run 発見・全 payload 検証・公開後確認はすべて Actions 側が担い、Worker 自身は公開成功を判定しません。
 
+GSM の R2 カタログも同じ Worker で監視できる。GSM 用 Cron の時刻・有効期限・dispatch 先・予算は[本番 GSM 配信の手順](local_weather_operations.md#本番-gsm-配信の設定と受入)を参照。配置時は元の Cron 一覧を記録し、下記の `observe-cron`・`enable-cron` に `with-gsm` を付けると MSM と GSM の両方が有効になる。引数を省くと MSM だけが有効になる。`stop` は両方を停止する。復旧時は記録した構成に合わせて選択する。
+
 > **現在の運用位置づけと関連記録**:
 > - **2026-11-18 復旧状態（観測記録）**: `Yuto-24/NavMate` 参照修正版（commit `810be0bbe24511f4da5fdf8b8f2b4a468fc6a97c`）を再配置し、`MODE=dispatch` / 15 分 Cron で自然 Cron 1 回の `FRESH` 判定まで確認済み（[2026-11-18 復旧記録](evidence/issue-123/msm-worker-recovery-2026-11-18.md)）。**`DISPATCH_ACCEPTED` 経路の実証、provider CPU 集計（10 ms 受入）、および本番 MSM の全 payload 整合性・継続更新は未確認**であり、その後の本番状態も本記録からは断定しない。
 > - **設計上の設定上書き制約**: `services/msm-trigger/ops.mjs` の `configuration()` を使う経路は、毎回 `wrangler.jsonc` から `.state/wrangler.json` を上書き生成するため、本番の明示的 `observability` 設定等を省略し得る。手順と回避策は [CLI（設定上書き制約と段階操作）](#cli設定上書き制約と段階操作) および知見 [MSM-TRIGGER-OPS-DRIFT](knowledge/entries/msm-trigger-worker-ops-drift.md) を参照。

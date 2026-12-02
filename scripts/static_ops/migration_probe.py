@@ -1,4 +1,4 @@
-"""Credential-free actual-version probe for the supported AIP migration.
+"""Credential-free actual-version Project readback probe.
 
 Invoked inside each exact application's test image, with synthetic data only.
 """
@@ -74,15 +74,23 @@ def generate():
         application.close()
 
 
-def verify(path):
+def verify(path, *, no_conversion=False):
     data = json.loads(Path(path).read_text())
     application = LocalApplication(ROOT / "data", forecast_fixture=ROOT / "tests/fixtures/msm")
     try:
         for name in ("saved", "latest"):
             original = data[name]
-            # Schema 5 and the portable record version do not change in this migration.
-            assert migrate_record(original).model_dump(mode="json") == original
-            assert json.loads(application.dispatch("validateRecord", original)) == original
+            expected = original
+            if no_conversion:
+                from autonavlog.local_persistence import LocalProjectRecord
+
+                # The raw record must load without a migration. Newly optional fields may
+                # acquire defaults, while every previously saved field must round-trip.
+                model = LocalProjectRecord.model_validate(original)
+                assert model.model_dump(mode="json", exclude_unset=True) == original
+                expected = model.model_dump(mode="json")
+            assert migrate_record(original).model_dump(mode="json") == expected
+            assert json.loads(application.dispatch("validateRecord", original)) == expected
             recovery = recovery_for(original)
             application.dispatch("bootstrap", recovery)
             restored = json.loads(
@@ -97,10 +105,10 @@ def verify(path):
                 "draft": restored["workingRecovery"]["project"],
                 "lastCalculation": restored["workingRecovery"]["last_calculation"],
             }
-            assert migrate_record(hydrated).model_dump(mode="json") == original
+            assert migrate_record(hydrated).model_dump(mode="json") == expected
             assert restored["project"]["id"] == original["id"]
             assert restored["project"]["pilot_name"] == "synthetic unsaved draft"
-            assert restored["project"]["route_nodes"] == original["draft"]["route_nodes"]
+            assert restored["project"]["route_nodes"] == expected["draft"]["route_nodes"]
             assert restored["readiness"]["calculationIsCurrent"] is False
         print(
             json.dumps(
@@ -109,7 +117,10 @@ def verify(path):
                     "old_version": data["app_version"],
                     "candidate_version": (ROOT / "VERSION").read_text().strip(),
                     "records": ["Saved", "distinct Draft", "Latest", "LastCalculation"],
-                    "normalization": "Existing durable CUT display serialization only",
+                    "normalization": (
+                        "New optional defaults and durable CUT serialization"
+                        if no_conversion else "Existing durable CUT display serialization only"
+                    ),
                 }
             )
         )
@@ -120,7 +131,7 @@ def verify(path):
 if __name__ == "__main__":
     if sys.argv[1:] == ["generate"]:
         generate()
-    elif len(sys.argv) == 3 and sys.argv[1] == "verify":
-        verify(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] in ("verify", "verify-no-conversion"):
+        verify(sys.argv[2], no_conversion=sys.argv[1] == "verify-no-conversion")
     else:
         raise SystemExit("Explicit generate or verify required")

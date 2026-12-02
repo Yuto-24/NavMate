@@ -118,7 +118,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     previous.pastedKml || previous.pendingKmz || previous.legacyRouteInput
   ));
   const [radReciprocal, setRadReciprocal] = useState(true);
-  const [vorColumns, setVorColumns] = useState<VorColumn[]>([{ id: 0, stationIdentifier: null }]);
+  const [vorColumns, setVorColumns] = useState<VorColumn[]>([]);
   const [checkPointDraft, setCheckPointDraft] = useState(emptyCheckPointDraft);
   const [nodeNameDraft, setNodeNameDraft] = useState<NodeNameDraft>({ id: null, name: "" });
   const [sessionReady, setSessionReady] = useState(false);
@@ -343,7 +343,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     }
     if (projectChanged) {
       cancelPendingRecalculation();
-      setVorColumns([{ id: 0, stationIdentifier: null }]);
+      setVorColumns([]);
       setRadReciprocal(true);
       setCheckPointDraft(emptyCheckPointDraft());
       setNodeNameDraft({ id: null, name: "" });
@@ -1688,7 +1688,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setNavLogEditStatus(
       hasNavLogEditErrors(errors)
         ? { kind: "error", message: "入力を確認してください。直前の正常な計算結果を表示中です。" }
-        : { kind: "pending", message: "入力待機中…自動再計算を行います。" },
+        : { kind: "pending", message: "入力を更新しました。再計算までは前回の結果を表示しています。" },
     );
     navLogEditPendingRef.current = true;
     calculationInputGenerationRef.current += 1;
@@ -1708,7 +1708,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           loadingProjectRef.current || requestGeneration !== calculationInputGenerationRef.current ||
           !navLogEditPendingRef.current
         ) return;
-        setNavLogEditStatus({ kind: "saving", message: "自動再計算中…" });
+        setNavLogEditStatus({ kind: "saving", message: "自動再計算中。前回の結果を表示しています。" });
         const requestEpoch = lifecycle.current;
         try {
           const editedSections = state.project!.sections.map((section) =>
@@ -1745,6 +1745,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     if (busy || calculationInFlight.current) return;
     const requestedPattern = patternAltitudeFtMsl(form.destinationPatternAltitudeFtMsl);
     const requestedProjectId = state?.project?.id;
+    const project = state?.project;
+    const pendingDrafts = navLogEditPendingRef.current ? navLogDraftsRef.current : null;
+    if (project && pendingDrafts && hasNavLogEditErrors(validateNavLogDrafts(project.sections, pendingDrafts))) {
+      setNavLogEditStatus({ kind: "error", message: "NAV LOGの入力値を確認してください。前回の結果を表示しています。" });
+      return;
+    }
+    const resetWind = roundingMode === undefined && !pendingDrafts
+      && calculationInputsAreLocallyCurrent && state?.readiness.calculationIsCurrent;
     calculationInFlight.current = true;
     cancelPendingRecalculation();
     const generation = calculationInputGenerationRef.current;
@@ -1754,6 +1762,22 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const calculated = await run(async () => {
       const saved = await flushDraftAutosave(true);
       if (!saved) throw new Error(DRAFT_AUTOSAVE_FAILURE);
+      await navLogRecalculationRef.current;
+      if (project && pendingDrafts) {
+        await application.updateProject(updatePayload(project.sections.map(
+          section => applyDraftToSection(section, pendingDrafts[section.id]),
+        )));
+      } else if (project && resetWind && project.sections.some(section =>
+        section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
+        Object.keys(section.manual_wind_by_phase ?? {}).length > 0,
+      )) {
+        await application.updateProject(updatePayload(project.sections.map(section => ({
+          ...section,
+          manual_wind_direction_deg: null,
+          manual_wind_speed_kt: null,
+          manual_wind_by_phase: {},
+        }))));
+      }
       setCalculationProgress({ percent: 1, message: "計算を開始しています。" });
       const next = await application.calculate(
         progress => setCalculationProgress(previous => ({
@@ -2397,6 +2421,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
             onRoundingChange={(enabled) => void handleCalculate(enabled)}
+            airports={state.airports}
             vorColumns={vorColumns}
             setVorColumns={setVorColumns}
             outcome={state.outcome}
@@ -2406,7 +2431,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             project={state.project}
             drafts={navLogDrafts}
             editErrors={navLogEditErrors}
-            editStatus={navLogEditStatus}
+            editStatus={(busy && calculationInFlight.current) || (!calculationIsCurrent && navLogEditStatus.kind === "idle")
+              ? { kind: "pending", message: "前回の結果を表示しています。" }
+              : navLogEditStatus}
             onEdit={handleNavLogEdit}
             jsonExport={application.exportProject &&
               <button className="secondary-button" aria-label="プロジェクトJSONをダウンロード" disabled={busy} onClick={() => void handleProjectExport()}>JSON <Download aria-hidden="true" size={17} /></button>}

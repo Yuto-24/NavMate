@@ -388,7 +388,7 @@ def normalize(payload):
             and set(empty) == {"totalCount", "digitalNotam"}
             and type(empty["totalCount"]) in (str, int)
             and empty["totalCount"] in (0, "0")
-            and empty["digitalNotam"] == []
+            and empty["digitalNotam"] in ([], None)
         ):
             return "complete", []
         return "failed", []
@@ -424,7 +424,7 @@ def normalize(payload):
     return ("partial" if partial else "complete"), notices
 
 
-def s2019_snapshot(config, start, end, *, transport=upstream, now=None):
+def s2019_snapshot(config, start, end, *, series=None, transport=upstream, now=None):
     """Fetch a bounded Japan FIR time window; never takes coordinates or user browser input."""
     if config.get("NOTAM_S2019_ENABLED") != "1":
         return {"kind": "disabled"}
@@ -441,6 +441,8 @@ def s2019_snapshot(config, start, end, *, transport=upstream, now=None):
         and start.second == start.microsecond == end.second == end.microsecond == 0
         and end - start <= timedelta(days=2)
     ):
+        return {"kind": "failed"}
+    if series is not None and (not isinstance(series, str) or not re.fullmatch(r"[A-Z]", series)):
         return {"kind": "failed"}
     login = urllib.request.Request(
         LOGIN_URL,
@@ -462,6 +464,8 @@ def s2019_snapshot(config, start, end, *, transport=upstream, now=None):
         "validDatetimeStart": start.strftime("%Y%m%d%H%M"),
         "validDatetimeEnd": end.strftime("%Y%m%d%H%M"),
     }
+    if series is not None:
+        params["series"] = series
     search = urllib.request.Request(
         SEARCH_URL + "?" + urllib.parse.urlencode(params),
         headers={"Cookie": cookie, "Accept": "application/json"},

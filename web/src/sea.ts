@@ -3,6 +3,8 @@ import { GsiDemSource } from "./terrainTransport";
 import type { TerrainKmlInput } from "./terrainKml";
 import { SeaEvaluationCache, seaRegionKey } from "./seaCache";
 
+import { seaPixelClassifier } from "./seaMask";
+
 export interface SeaTerrain {
   complete: boolean;
   evaluated?: boolean;
@@ -10,6 +12,7 @@ export interface SeaTerrain {
   required: number;
   valid: number;
   missing: number;
+  mlit_2021_sea_missing?: number;
   not_acquired: number;
   invalid: number;
   provenance: TerrainProvenance[];
@@ -58,6 +61,8 @@ function combine(parts: SeaTerrain[]): SeaTerrain {
     result.complete &&= part.complete;
     result.evaluated &&= part.evaluated === true;
     for (const field of ["required", "valid", "missing", "not_acquired", "invalid"] as const) result[field] += part[field];
+    if (part.mlit_2021_sea_missing) result.mlit_2021_sea_missing =
+      (result.mlit_2021_sea_missing ?? 0) + part.mlit_2021_sea_missing;
     if (part.maximum_m !== null) result.maximum_m = Math.max(result.maximum_m ?? -Infinity, part.maximum_m);
     for (const item of part.provenance) provenance.set(item.url, item);
   }
@@ -146,14 +151,22 @@ export async function acquireSea(
       }
       const part = emptyTerrain();
       part.required = tile.pixels.length;
+      let isSea: ReturnType<typeof seaPixelClassifier> | undefined;
+      const countMissing = (pixel: number) => {
+        part.missing++;
+        isSea ??= seaPixelClassifier(tile.x, tile.y);
+        if (isSea(pixel)) part.mlit_2021_sea_missing = (part.mlit_2021_sea_missing ?? 0) + 1;
+      };
       if (input.status === "available") {
         part.provenance = [input.provenance];
         for (const pixel of tile.pixels) {
           const value = input.elevations[pixel]!;
-          if (value === null) part.missing++;
+          if (value === null) countMissing(pixel);
           else { part.valid++; part.maximum_m = Math.max(part.maximum_m ?? -Infinity, value); }
         }
         if (options.metrics) options.metrics.evaluatedPixels += tile.pixels.length;
+      } else if (input.status === "missing" && input.reason === "http-404") {
+        for (const pixel of tile.pixels) countMissing(pixel);
       } else part[input.status === "not-acquired" ? "not_acquired" : input.status] = part.required;
       part.complete = part.valid === part.required;
       if (signal.aborted) part.evaluated = false;

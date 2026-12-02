@@ -1,0 +1,13 @@
+{
+  "mode": "proposal",
+  "items": [
+    {
+      "id": "fixed-header",
+      "text": "VOR/DME [識別符号] [局名]",
+      "location": "NAV LOG 固定列の見出し（画面・印刷・PNG）",
+      "purpose": "各列の基準局を識別する",
+      "context": "出発・到着空港に登録された局は変更や削除ができない。同じ局は一列にまとめる。",
+      "constraints": "既存の VOR/DME 表記と共通マスターの識別符号・局名を使用する。簡潔な二段表示。"
+    }
+  ]
+}

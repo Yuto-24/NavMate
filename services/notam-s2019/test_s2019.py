@@ -7,7 +7,7 @@ from http.client import BadStatusLine, IncompleteRead
 from unittest.mock import patch
 
 import s2019
-from probe import summarize
+from probe import probe, summarize
 
 
 def xml(item="0001", end="2612022100EST", scope="AW"):
@@ -263,6 +263,73 @@ class TestTransport(unittest.TestCase):
         self.assertNotIn("N0001/26", json.dumps(summarize(result)))
         for secret in [self.account, "fake fixture password", "demo_sid", "demo_attr"]:
             self.assertNotIn(secret, json.dumps(result))
+
+    def test_probe_reports_only_allowlisted_search_diagnostics(self):
+        echo = {
+            "fir": "RJJJ", "display": "0",
+            "validDatetimeStart": "202612012000", "validDatetimeEnd": "202612022200",
+            "userId": self.account,
+        }
+        cases = [
+            (response("0", data(xml())), {"status": "partial", "search_code": 0,
+                                        "reported_total": 1, "xml_received": 1, "parsed": 1,
+                                        "location_kinds": {"unresolved": 1}}),
+            (response("1", {"totalCount": "0", "digitalNotam": None}),
+             {"status": "partial", "search_code": 1, "reported_total": 0, "parsed": 0, "location_kinds": {}}),
+            (response("14"), {"status": "limited", "search_code": 14}),
+            (response("12"), {"status": "failed", "search_code": 12}),
+            (response("PRIVATE_ERROR"), {"status": "failed"}),
+        ]
+        for payload, expected in cases:
+            payload["query"] = echo
+            payload["error_info"]["error_description"] = "PRIVATE_ERROR"
+            result = probe(
+                self.config, self.start, self.end,
+                transport=lambda req, _: (200, response(0), self.cookies())
+                if req.get_method() == "POST" else (200, payload, Message()),
+            )
+            self.assertEqual(result, {**expected, "query_matches": True, "search_http_status": 200})
+
+        # An echoed date mismatch and different reported/received counts are visible without
+        # logging either the returned query value or any NOTAM.
+        payload = response("0", {"totalCount": "2", "digitalNotam": [xml()]})
+        payload["query"] = {**echo, "validDatetimeEnd": "PRIVATE_VALUE"}
+        result = probe(
+            self.config, self.start, self.end,
+            transport=lambda req, _: (200, response(0), self.cookies())
+            if req.get_method() == "POST" else (200, payload, Message()),
+        )
+        self.assertEqual(result, {"status": "partial", "search_http_status": 200, "search_code": 0,
+                                  "query_matches": False, "reported_total": 2, "xml_received": 1,
+                                  "parsed": 1, "location_kinds": {"unresolved": 1}})
+
+        payload = response("14")
+        payload["query"] = {**echo, "series": "A"}
+        result = probe(
+            self.config, self.start, self.end,
+            transport=lambda req, _: (200, response(0), self.cookies())
+            if req.get_method() == "POST" else (200, payload, Message()),
+        )
+        self.assertEqual(result, {"status": "limited", "search_code": 14, "query_matches": False,
+                                  "search_http_status": 200})
+
+    def test_series_probe_stays_partial_and_checks_series_echo(self):
+        def fetch(req, _):
+            if req.get_method() == "POST":
+                return 200, response(0), self.cookies()
+            sent = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
+            self.assertEqual(sent["series"], ["A"])
+            payload = response("0", data(xml("0002")))
+            payload["query"] = {key: values[0] for key, values in sent.items()}
+            payload["query"]["series"] = "B"
+            return 200, payload, Message()
+
+        result = probe(self.config, self.start, self.end, series="A", transport=fetch)
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(result["query_matches"])
+        self.assertFalse(result["parsed_series_matches"])
+        self.assertEqual(probe(self.config, self.start, self.end, series="A+B", transport=fetch),
+                         {"status": "failed"})
 
     def test_malformed_http_cannot_expose_response_in_exception(self):
         # Protocol exceptions can carry raw response bytes; keep probe output aggregate-only.
