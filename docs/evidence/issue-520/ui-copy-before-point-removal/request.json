@@ -1,0 +1,37 @@
+{
+  "mode": "proposal",
+  "items": [
+    {
+      "id": "folder",
+      "text": "CP正横距離目盛り",
+      "location": "Google Earthで開いたKML内のフォルダー名",
+      "purpose": "CP実位置の地上マーカーや飛行経路と区別する",
+      "context": "Issue #520。計算済みsnapshotのCPごとにPhysical Leg上の正横点を中心とする地表面の左右各3 NM線と1/2/3 NM目盛りを表示。CPの実位置マーカーは別に保持。",
+      "constraints": "意味を変えず簡潔な最終文言を決定してください。数値・単位・プレースホルダーは保持。高度やターン点の新規ルールを追加しない。左右の語も決定。"
+    },
+    {
+      "id": "center",
+      "text": "{name} 正横点（0 NM）",
+      "location": "KMLの地表面の中心Pointの名前",
+      "purpose": "CP自体の場所と異なる計画経路上の中心を示す",
+      "context": "Issue #520。計算済みsnapshotのCPごとにPhysical Leg上の正横点を中心とする地表面の左右各3 NM線と1/2/3 NM目盛りを表示。CPの実位置マーカーは別に保持。",
+      "constraints": "意味を変えず簡潔な最終文言を決定してください。数値・単位・プレースホルダーは保持。高度やターン点の新規ルールを追加しない。左右の語も決定。"
+    },
+    {
+      "id": "distance",
+      "text": "{name} {side} {distance} NM",
+      "location": "KMLの地表面の距離Pointの名前。sideは左または右、distanceは1/2/3",
+      "purpose": "進行方向に対する左右と中心からの距離を示す",
+      "context": "Issue #520。計算済みsnapshotのCPごとにPhysical Leg上の正横点を中心とする地表面の左右各3 NM線と1/2/3 NM目盛りを表示。CPの実位置マーカーは別に保持。",
+      "constraints": "意味を変えず簡潔な最終文言を決定してください。数値・単位・プレースホルダーは保持。高度やターン点の新規ルールを追加しない。左右の語も決定。"
+    },
+    {
+      "id": "axis",
+      "text": "{name} 正横 ±3 NM",
+      "location": "KMLの地表面の距離線Placemarkの名前",
+      "purpose": "中心と六つの目盛りを含む線を示す",
+      "context": "Issue #520。計算済みsnapshotのCPごとにPhysical Leg上の正横点を中心とする地表面の左右各3 NM線と1/2/3 NM目盛りを表示。CPの実位置マーカーは別に保持。",
+      "constraints": "意味を変えず簡潔な最終文言を決定してください。数値・単位・プレースホルダーは保持。高度やターン点の新規ルールを追加しない。左右の語も決定。"
+    }
+  ]
+}

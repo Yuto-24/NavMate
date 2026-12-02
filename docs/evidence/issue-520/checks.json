@@ -1,0 +1,55 @@
+{
+  "recorded_at": "2026-12-02T02:58:18.002237+09:00",
+  "implementation_commit": "3aa29bbb165c066ea1f3dd1794cbc1b502e3c217",
+  "base_commit": "522d463810c6cb6fa256a16421cce1b0612e3b92",
+  "checks": {
+    "typecheck": "passed",
+    "web_build": "passed",
+    "local_build": "passed",
+    "web_application": {
+      "passed": 191
+    },
+    "focused_python": {
+      "passed": 103
+    },
+    "chromium_export": {
+      "passed": 2
+    },
+    "nonroot_permission_checks": {
+      "passed": 2
+    },
+    "kml_cases": {
+      "passed": 5
+    },
+    "ui_copy_records": {
+      "passed": 41
+    },
+    "docker_health": {
+      "status": "ok",
+      "version": "2.7.3"
+    },
+    "ruff_in_supported_docker": "passed",
+    "mypy": "passed: 97 source files",
+    "python_full_suite": {
+      "status": "interrupted",
+      "reason": "User hard deadline: no implementation, tests or writes from 03:00 JST",
+      "collected": 4618,
+      "last_observed_progress": "55%; tests/unit/test_rjfm_inbound_guidance.py",
+      "accepted_as_passed": false
+    },
+    "remaining_shared_checks": "data/schema/package checks after pytest were not reached",
+    "hosted_ci": "not verified; PR not created",
+    "coderabbit": "not requested; PR not created"
+  },
+  "independent_review": {
+    "model": "gpt-6.1-sol",
+    "context": "separate read-only",
+    "required_findings": 0
+  },
+  "pending": [
+    "Complete supported Docker whole-suite and remaining shared checks in a new authorized work window",
+    "Google Earth actual rendering",
+    "User trial and explicit PR approval"
+  ],
+  "prohibited_actions_performed": false
+}
