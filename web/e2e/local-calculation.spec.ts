@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
           message.argumentList[1].value = { weather_mode: "INVALID" };
         }
         if (root.holdNavLogRecalculation && message.type === "APPLY" &&
-            message.argumentList?.[0]?.value === "updateAndRecalculate") {
+            message.argumentList?.[0]?.value === root.holdNavLogRecalculation) {
           root.releaseNavLogRecalculation = () => {
             root.holdNavLogRecalculation = false;
             root.releaseNavLogRecalculation = undefined;
@@ -716,10 +716,14 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await direction.fill("140");
   await direction.press("ArrowUp");
   await direction.press("ArrowUp");
+  for (const ime of [{ isComposing: true, keyCode: 13 }, { isComposing: false, keyCode: 229 }]) {
+    await direction.dispatchEvent("keydown", { key: "Enter", ...ime });
+    await expect(direction).toBeFocused();
+  }
   await expect(direction).toHaveValue("142");
   expect(await overrides()).toEqual([]);
   expect(await groundSpeed.textContent()).toBe(previousTable);
-  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
   await direction.press("Enter");
   await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
   await expect(page.locator(".nav-log-edit-status")).toContainText("前回の結果を表示しています");
@@ -751,7 +755,7 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await speed.focus();
   await expect(speed).toHaveValue(/^\d+$/);
   await speed.fill("23");
-  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
   await speed.blur();
   await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
   await expect(speed).toHaveValue("23");
@@ -764,7 +768,7 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   expect(Number.isInteger(oldTemperature)).toBe(true);
   await temperature.press("ArrowUp");
   await expect(temperature).toHaveValue(String(oldTemperature + 1));
-  await page.evaluate(() => { (window as any).holdNavLogRecalculation = true; });
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "updateAndRecalculate"; });
   await temperature.press("Enter");
   await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
   await expect(temperature).toHaveValue(String(oldTemperature + 1));
@@ -772,4 +776,14 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await page.evaluate(() => (window as any).releaseNavLogRecalculation());
   await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
   expect(await overrides()).toEqual([{ direction_deg_from: null, speed_kt: 23 }]);
+
+  await page.evaluate(() => { (window as any).holdNavLogRecalculation = "calculate"; });
+  await calculate.click();
+  await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
+  await speed.fill("31");
+  await speed.press("Enter");
+  await page.evaluate(() => (window as any).releaseNavLogRecalculation());
+  await expect(page.locator(".nav-log-edit-status-saved")).toBeVisible();
+  await expect(speed).toHaveValue("31");
+  await expect.poll(overrides).toEqual([{ direction_deg_from: null, speed_kt: 31 }]);
 });

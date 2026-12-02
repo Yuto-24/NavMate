@@ -327,7 +327,7 @@ class MsmWeatherProvider:
         lower = max(float(c["lowest_height_m"]) for c in columns)
         upper = min(float(c["highest_height_m"]) for c in columns)
         source = (lower + 1e-6) / FT_TO_M
-        difference = source - request.altitude_ft_msl
+        difference = lower / FT_TO_M - request.altitude_ft_msl
         if source * FT_TO_M <= upper and 0 < difference <= 1_000.0:
             return source
         return None

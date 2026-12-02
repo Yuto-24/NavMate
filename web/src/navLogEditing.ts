@@ -42,13 +42,13 @@ export function draftFromSection(section: NavSection): NavLogEditDraft {
     );
     windSpeedByPhase[phase as FlightPhase] = String(wind.speed_kt ?? "");
   }
-  if (windDirectionByPhase[section.phase] === undefined) {
+  if (!windDirectionByPhase[section.phase]) {
     windDirectionByPhase[section.phase] =
       section.manual_wind_direction_deg === 0
         ? "360"
         : section.manual_wind_direction_deg?.toString() ?? "";
   }
-  if (windSpeedByPhase[section.phase] === undefined) {
+  if (!windSpeedByPhase[section.phase]) {
     windSpeedByPhase[section.phase] = section.manual_wind_speed_kt?.toString() ?? "";
   }
   return {

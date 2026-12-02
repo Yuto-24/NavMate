@@ -272,7 +272,7 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     assert error.value.code not in WEATHER_FAILURES
 
 
-@pytest.mark.parametrize("case", ["near", "far", "missing"])
+@pytest.mark.parametrize("case", ["near", "boundary", "far", "missing"])
 def test_final_temperature_below_msm_floor_uses_aloft_lapse_rate(
     project, requirement, catalog, case,
 ):
@@ -298,12 +298,18 @@ def test_final_temperature_below_msm_floor_uses_aloft_lapse_rate(
         with pytest.raises(ForecastDataError):
             weather.provider.query_batch(run, [request])
         return
+    if case == "boundary":
+        coverage = prepared.check_altitude_coverage(weather.provider._to_query(request))
+        floor_m = max(column["lowest_height_m"] for column in coverage.provenance.trace["columns"])
+        request = request.model_copy(update={"altitude_ft_msl": floor_m / 0.3048 - 1000})
+        boundary_requirement = requirement.model_copy(update={"coverage_requests": (request,)})
+        weather.provider.check_run(run, boundary_requirement)
     actual, = weather.provider.query_batch(run, [request])
     assert actual.kind == WeatherRequestKind.ALOFT_TEMPERATURE
     assert actual.metadata["forecast_run_id"] == run
-    assert actual.metadata["requested_altitude_ft_msl"] == -100
+    assert actual.metadata["requested_altitude_ft_msl"] == request.altitude_ft_msl
     assert actual.metadata["temperature_substitution"] == "MSM_LOWEST_HGT_LAPSE_RATE"
     assert actual.values["temperature_c"] == pytest.approx(
         actual.metadata["reference_temperature_c"] +
-        (actual.metadata["reference_altitude_ft_msl"] + 100) * 2.0 / 1000,
+        (actual.metadata["reference_altitude_ft_msl"] - request.altitude_ft_msl) * 2.0 / 1000,
     )

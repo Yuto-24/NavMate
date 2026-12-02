@@ -3279,20 +3279,8 @@ class CalculationService:
             automatic_wind_speed = (
                 None if wind_weather is None else self._numeric(wind_weather, "wind_speed_kt")
             )
-            phase_manual_wind = wind_source_section.manual_wind_by_phase.get(segment.phase)
-            manual_wind_direction = (
-                phase_manual_wind.direction_deg_from
-                if phase_manual_wind is not None
-                else wind_source_section.manual_wind_direction_deg
-                if segment.phase == wind_source_section.phase
-                else None
-            )
-            manual_wind_speed = (
-                phase_manual_wind.speed_kt
-                if phase_manual_wind is not None
-                else wind_source_section.manual_wind_speed_kt
-                if segment.phase == wind_source_section.phase
-                else None
+            manual_wind_direction, manual_wind_speed = wind_source_section.manual_wind_for_phase(
+                segment.phase
             )
             wind_state = ValueState.AUTO
             if segment.phase == FlightPhase.VISUAL_ARRIVAL:
@@ -3635,21 +3623,7 @@ class CalculationService:
             )
             automatic_speed = CalculationService._numeric(weather, "wind_speed_kt")
             automatic_temperature = CalculationService._numeric(weather, "temperature_c")
-        phase_manual_wind = section.manual_wind_by_phase.get(phase)
-        manual_direction = (
-            phase_manual_wind.direction_deg_from
-            if phase_manual_wind is not None
-            else section.manual_wind_direction_deg
-            if phase == section.phase
-            else None
-        )
-        manual_speed = (
-            phase_manual_wind.speed_kt
-            if phase_manual_wind is not None
-            else section.manual_wind_speed_kt
-            if phase == section.phase
-            else None
-        )
+        manual_direction, manual_speed = section.manual_wind_for_phase(phase)
         direction = manual_direction if manual_direction is not None else automatic_direction
         speed = manual_speed if manual_speed is not None else automatic_speed
         manual_temperature = section.manual_temperature_c_by_phase.get(

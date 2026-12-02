@@ -117,6 +117,32 @@
     },
     "ManualWindOverride": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "direction_deg_from": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "direction_deg_from"
+          ]
+        },
+        {
+          "properties": {
+            "speed_kt": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "speed_kt"
+          ]
+        }
+      ],
       "properties": {
         "direction_deg_from": {
           "anyOf": [

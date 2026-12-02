@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from autonavlog.application.navlog_display import _bearing
 from autonavlog.domain.enums import FlightPhase
-from autonavlog.domain.project import ManualWind, ManualWindOverride
+from autonavlog.domain.project import ManualWind, ManualWindOverride, NavSection
 from autonavlog.web.models import SectionUpdate
 
 
@@ -56,3 +56,20 @@ def test_manual_wind_override_round_trips_one_component(direction, speed):
     override = ManualWindOverride(direction_deg_from=direction, speed_kt=speed)
     assert override.model_dump(mode="json") == {"direction_deg_from": direction, "speed_kt": speed}
     assert ManualWindOverride.model_validate_json(override.model_dump_json()) == override
+
+
+@pytest.mark.parametrize("override,expected", [
+    ({"speed_kt": 0}, (190, 0)),
+    ({"direction_deg_from": 360}, (0, 12)),
+])
+def test_phase_wind_inherits_only_missing_components_of_same_leg(override, expected):
+    section = NavSection(
+        sequence=0, from_node_id="00000000-0000-0000-0000-000000000001",
+        to_node_id="00000000-0000-0000-0000-000000000002", phase=FlightPhase.CLIMB,
+        planned_altitude_ft_msl=5000, manual_wind_direction_deg=190, manual_wind_speed_kt=12,
+        manual_wind_by_phase={FlightPhase.CLIMB: override, FlightPhase.CRUISE: override},
+    )
+    assert section.manual_wind_for_phase(FlightPhase.CLIMB) == expected
+    assert section.manual_wind_for_phase(FlightPhase.CRUISE) == (
+        0 if "direction_deg_from" in override else None, override.get("speed_kt"),
+    )

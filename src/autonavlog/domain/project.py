@@ -126,6 +126,13 @@ class ManualWind(DomainModel):
 
 
 class ManualWindOverride(DomainModel):
+    model_config = ConfigDict(json_schema_extra={
+        "anyOf": [
+            {"required": [field], "properties": {field: {"not": {"type": "null"}}}}
+            for field in ("direction_deg_from", "speed_kt")
+        ],
+    })
+
     direction_deg_from: int | None = Field(default=None, ge=1, le=360)
     speed_kt: float | None = Field(default=None, ge=0, le=200)
 
@@ -180,6 +187,17 @@ class NavSection(DomainModel):
         default_factory=dict
     )
     manual_tas_kt: float | None = Field(default=None, gt=0)
+
+    def manual_wind_for_phase(self, phase: FlightPhase) -> tuple[int | None, float | None]:
+        direction = self.manual_wind_direction_deg if phase == self.phase else None
+        speed = self.manual_wind_speed_kt if phase == self.phase else None
+        override = self.manual_wind_by_phase.get(phase)
+        if override is not None:
+            if override.direction_deg_from is not None:
+                direction = override.direction_deg_from
+            if override.speed_kt is not None:
+                speed = override.speed_kt
+        return direction, speed
 
     def manual_tas_for_phase(self, phase: FlightPhase) -> float | None:
         """Return an override for one effective calculation phase.
