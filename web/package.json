@@ -50,7 +50,6 @@
     "geographiclib-geodesic": "2.2.0",
     "leaflet": "1.9.4",
     "lucide-react": "1.30.0",
-    "polygon-clipping": "0.15.7",
     "pyodide": "0.27.7",
     "react": "19.2.8",
     "react-dom": "19.2.8",

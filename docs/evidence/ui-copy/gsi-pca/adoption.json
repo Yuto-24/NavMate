@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "id": "toggle",
+      "text": "特別管制区（PCA）",
+      "reason": "名称は全地域に共通し、出典は地図上で確認できる。",
+      "response_quote": "`toggle`（地図の空域表示チェックボックス）\n*現行案：`特別管制区（PCA）`*\n\n#### 候補\n1. **`特別管制区（PCA・地理院地図）`**\n2. **`特別管制区（PCA・全国）`**\n3. **`特別管制区（PCA）`**（現行維持）",
+      "source": {
+        "path": "web/src/components/AipAirspace.tsx",
+        "start": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）",
+        "end": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）",
+        "expected": "        <input type=\"checkbox\" checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）"
+      }
+    },
+    {
+      "id": "height",
+      "text": "高度範囲（地理院地図）",
+      "reason": "配信元を明示して宮崎の運用判定値と区別する。",
+      "response_quote": "`height`（各区域のツールチップ）\n*現行案：`地理院地図の高度範囲`*\n\n#### 候補\n1. **`高度範囲（地理院地図）`**\n2. **`地理院地図の高度範囲`**（現行維持）\n3. **`収録高度範囲（地理院地図）`**",
+      "source": {
+        "path": "web/src/components/PcaAirspace.tsx",
+        "start": "          高度範囲（地理院地図） {area.lower}–{area.upper}",
+        "end": "          高度範囲（地理院地図） {area.lower}–{area.upper}",
+        "expected": "          高度範囲（地理院地図） {area.lower}–{area.upper}"
+      }
+    },
+    {
+      "id": "credit",
+      "text": "特別管制区：国土交通省航空局（地理院地図配信）",
+      "reason": "原資料と配信元の役割がわかる。",
+      "response_quote": "`credit`（地図の出典）\n*現行案：`特別管制区：国土交通省航空局・国土地理院`*\n\n#### 候補\n1. **`特別管制区：国土交通省航空局（地理院地図配信）`**\n2. **`特別管制区：国土交通省航空局（配信：国土地理院 地理院地図）`**\n3. **`特別管制区：国土交通省航空局・国土地理院`**（現行維持）",
+      "source": {
+        "path": "web/src/components/Header.tsx",
+        "start": "              <p><a href=\"https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11\" target=\"_blank\" rel=\"noopener noreferrer\">特別管制区：国土交通省航空局（地理院地図配信）</a></p>",
+        "end": "              <p><a href=\"https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11\" target=\"_blank\" rel=\"noopener noreferrer\">特別管制区：国土交通省航空局（地理院地図配信）</a></p>",
+        "expected": "              <p><a href=\"https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11\" target=\"_blank\" rel=\"noopener noreferrer\">特別管制区：国土交通省航空局（地理院地図配信）</a></p>"
+      }
+    }
+  ]
+}

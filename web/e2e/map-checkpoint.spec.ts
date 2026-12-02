@@ -89,7 +89,7 @@ for (const [geometry, selector] of [
   });
 }
 
-test("PCA notice uses converted feet while operational limits, geometry and acquisition feedback remain distinct", async ({ page }, info) => {
+test("PCA overlay uses GSI altitude limits while operational limits, geometry and acquisition feedback remain distinct", async ({ page }, info) => {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -115,11 +115,11 @@ test("PCA notice uses converted feet while operational limits, geometry and acqu
   await page.getByRole("button", { name: "RJFM空域凡例を表示", exact: true }).click();
   await expect(legend).not.toContainText("区画を表示");
   await expect(legend).not.toContainText("民間訓練試験空域 KS4（GSI）");
-  await expect(legend).toContainText("PCA：約656–2,625 ft（200–800 m）");
+  await expect(legend).toContainText("PCA（地理院地図）：700FT–2700FT");
   const boundary = page.locator(".rjfm-pca-boundary");
   await expect(boundary).toHaveAttribute("stroke", "#a45b13");
   await boundary.dispatchEvent("mouseover");
-  await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("原告示高度 約656–2,625 ft（200–800 m）");
+  await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("高度範囲（地理院地図） 700FT–2700FT");
   await expect(page.getByRole("tooltip").filter({ hasText: "宮崎特別管制区（PCA）" })).toContainText("運用判定 656–2,700 ft MSL（利用者承認値）");
   await boundary.dispatchEvent("mouseout");
   await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
