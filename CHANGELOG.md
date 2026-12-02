@@ -2,6 +2,40 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.8.0
+
+### 利用者向け
+
+#### 追加
+- 飛行段階を手動で選ばなくても、経路と高度を入力するだけで上昇・降下の境界（RCA・EOC）を自動計算します。
+- MSMの予報期間を超える飛行計画でも、GSMの配信領域内であれば最大264時間先までNAV LOGを計算できます。
+- Google Earth用のKMLに、上昇・巡航・降下を前方視点で連続再生できる航路ツアーと、チェックポイント正横の1・2・3 NM距離目盛りを追加しました。
+- 地図の右上に、経路全体が見える倍率へ戻すアイコンを追加しました。
+- 地理院地図に収録された特別管制区16区域を表示します。宮崎を含む各区域の境界と高度範囲を確認できます。
+- NAV LOGに出発・到着空港のVOR/DMEを固定表示します。
+- NAV LOGのWINDは、風向と風速を片方だけ手入力できます。片方だけ手入力したWINDを含むProjectは旧版では開けません。
+
+#### 改善
+- 最終VREPから到着空港までの気温は、MSMの最下層を少し下回る場合も、上空の予報をもとに補正します。
+- 数値欄はEnterまたは欄を離れたときに確定します。再計算中も確定した入力値を表示し続けます。
+- 「CPを追加」ボタンを白地・オレンジ枠に変更しました。
+- 計画地図の経路線が計算上の経路に沿うようにしました。
+- 宮崎周辺で、標高の欠損がすべて海域と確認できた場合は、1,000 ft以上の区間SEAを参考記号なしで表示します。
+
+#### 修正
+- 保存済みの経路を開いただけの場合や、編集した値を元に戻した場合は、「新規」「読込」で破棄確認を出さないようにしました。
+- 宮崎特別管制区の地図表示で、宮崎空港標点から半径9 km以内を除いた範囲だけを表示するようにしました。
+
+### 開発者向け
+
+- [#610](https://github.com/Yuto-24/NavMate/pull/610)・[#584](https://github.com/Yuto-24/NavMate/pull/584)・[#598](https://github.com/Yuto-24/NavMate/pull/598)・[#599](https://github.com/Yuto-24/NavMate/pull/599)・[#593](https://github.com/Yuto-24/NavMate/pull/593)・[#595](https://github.com/Yuto-24/NavMate/pull/595)・[#594](https://github.com/Yuto-24/NavMate/pull/594)：飛行段階の自動決定、最終VREPの気温補正とWIND入力、NAV LOGのVOR/DME、海域由来のDEM欠損の扱い、地図の測地線表示と全体表示、破棄確認の条件を変更
+- [#608](https://github.com/Yuto-24/NavMate/pull/608)・[#606](https://github.com/Yuto-24/NavMate/pull/606)：Google Earth用KMLの航路ツアーとCP距離目盛り
+- [#601](https://github.com/Yuto-24/NavMate/pull/601)・[#592](https://github.com/Yuto-24/NavMate/pull/592)：地理院配信の特別管制区と宮崎PCAの除外範囲
+- [#597](https://github.com/Yuto-24/NavMate/pull/597)・[#604](https://github.com/Yuto-24/NavMate/pull/604)・[#605](https://github.com/Yuto-24/NavMate/pull/605)：GSMの定期配信、期限前の補完更新、MSM更新でのRISH空一覧とUTC日付またぎの扱い
+- [#600](https://github.com/Yuto-24/NavMate/pull/600)：変換不要のProjectスキーマ変更を、実版の読み戻し検証で通常公開へ通す判定を追加
+- [#596](https://github.com/Yuto-24/NavMate/pull/596)：Local Updaterのログで、main更新の保留と失敗を区別
+- [#590](https://github.com/Yuto-24/NavMate/pull/590)・[#591](https://github.com/Yuto-24/NavMate/pull/591)・[#603](https://github.com/Yuto-24/NavMate/pull/603)・[#607](https://github.com/Yuto-24/NavMate/pull/607)・[#609](https://github.com/Yuto-24/NavMate/pull/609)：ブラウザ・計算テストの不安定さを解消し、保存済みProjectの復元検証と必須CIの時間を整理
+
 ## 2.7.3
 
 ### 利用者向け
