@@ -624,6 +624,7 @@ and TAF. `clipboard` keeps its existing configuration and two workers.
 巡航区間外の SEA を空欄にする代表ケースと、地形データの専用検証は `test.yml` に残します。
 NAV LOG の PNG、計算後のスクロール、固定列と行の配置は、3端末とも同じケースを別枠の `navlog` で実行します。
 地図では、遠距離の取込直後と編集時の表示範囲、長押しズーム、写真欠損時の背景切替とズーム限界を `map-detail` へ移します。
+VOR Tracking Mode のラベル操作と配置は390 px・1440 pxを `map-detail` で確認します。1100 pxでは計算・保存・復元まで通すため、main の必須Localテストに残します。
 クリップボードの実際のユーザー操作権限、失敗後の入力保護、二重操作の防止、経路確定後の上書き防止は必須に残します。
 main 系の新アプリ公開では同一 SHA の `test.yml` の main push と最新 attempt の必須成功を照合します。保守リリースは既存の信頼済み push 条件を使います。
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。

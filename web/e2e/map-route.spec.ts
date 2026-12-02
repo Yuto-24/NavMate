@@ -553,7 +553,8 @@ test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM
 });
 
 for (const width of [390, 1100, 1440]) {
-  test(`MAP to Planning and NAV LOG: VOR Tracking Mode ${width === 1100 ? "survives reload" : "label and placement"} at ${width}px`, async ({ page }, info) => {
+  const details = width === 1100 ? {} : { tag: "@map-detail" };
+  test(`MAP to Planning and NAV LOG: VOR Tracking Mode ${width === 1100 ? "survives reload" : "label and placement"} at ${width}px`, details, async ({ page }, info) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
