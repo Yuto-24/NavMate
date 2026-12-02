@@ -110,6 +110,45 @@ test("3D KML serializes only the shared projection, escapes names and separates 
   expect(new TextDecoder().decode(exportVerticalProfileKml(profile, false).content)).not.toContain("<description>");
 });
 
+test("Google Earth export flies continuously through a climb, level-off and descent", () => {
+  const point = (t: number, feet: number) => ({ elapsed_seconds: t, distance_nm: t / 60,
+    latitude_deg: 32 + t / 10000, longitude_deg: 131, altitude_ft_msl: feet });
+  const summit = point(600, 4000);
+  const profile = { project_name: "SR22", departure_time: "", markers: [], segments: [
+    { section_id: "a", phase: "CLIMB", sequence: 0, points: [point(0, 1000), summit] },
+    { section_id: "b", phase: "CRUISE", sequence: 1, points: [summit, point(900, 4000)] },
+    { section_id: "c", phase: "DESCENT", sequence: 2, points: [point(900, 4000), point(1200, 1000)] },
+  ] };
+  const text = new TextDecoder().decode(exportVerticalProfileKml(profile, false).content);
+  expect(text).toContain('xmlns:gx="http://www.google.com/kml/ext/2.2"');
+  expect(text).not.toContain("<gx:Wait");
+  let time = 0;
+  const frames = Array.from(text.matchAll(/<gx:FlyTo>(.*?)<\/gx:FlyTo>/gs), ([, frame], i) => {
+    const field = (tag: string) => Number(frame!.match(new RegExp(`<${tag}>([^<]+)</${tag}>`))![1]);
+    const duration = field("gx:duration");
+    if (i > 0) {
+      expect(duration).toBeGreaterThan(0);
+      expect(frame).toContain("<gx:flyToMode>smooth</gx:flyToMode>");
+    }
+    time += duration;
+    return { time, tilt: field("tilt"), altitude: field("altitude"), latitude: field("latitude") };
+  });
+  expect(time).toBeCloseTo(120);
+  expect(frames[0]!.tilt).toBe(97.5);
+  expect(frames.at(-1)!.tilt).toBe(88);
+  const leveling = frames.filter(f => f.time >= 58 && f.time <= 62.1);
+  expect(leveling[0]!.tilt).toBe(97.5);
+  expect(leveling.at(-1)!.tilt).toBe(90);
+  const boundary = leveling.find(f => Math.abs(f.time - 60) < 0.001)!;
+  expect(boundary.altitude).toBeLessThan(4000 * 0.3048 + 1.2);
+  expect(boundary.tilt).toBeCloseTo(93.75);
+  for (let i = 1; i < leveling.length; i++) {
+    expect(leveling[i]!.latitude).toBeGreaterThan(leveling[i - 1]!.latitude);
+    expect(leveling[i]!.altitude).toBeGreaterThanOrEqual(leveling[i - 1]!.altitude);
+    expect(leveling[i]!.tilt).toBeLessThanOrEqual(leveling[i - 1]!.tilt);
+  }
+});
+
 test("missing Browser file save / URL support is explicit, and script URLs are rejected", async () => {
   await expect(browserPlatform.files.save({ name: "result.json", mediaType: "application/json", content: new Uint8Array() })).rejects.toMatchObject({ code: "UNSUPPORTED" });
   expect(() => browserPlatform.openExternalUrl("https://example.com")).toThrow(/外部リンク/);
