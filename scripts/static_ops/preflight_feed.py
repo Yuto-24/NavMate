@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from jma_gpv_weather import MsmClient  # noqa: E402
 from jma_gpv_weather.errors import NoCompatibleRunError  # noqa: E402
-from jma_gpv_weather.msm.spec import parse_listing  # noqa: E402
+from jma_gpv_weather.msm.spec import parse_listing, select_compatible_runs  # noqa: E402
 
 from autonavlog.weather.local_msm import WeatherCatalog  # noqa: E402
 from scripts.prepare_msm_feed import (  # noqa: E402
@@ -23,6 +25,37 @@ from scripts.prepare_msm_feed import (  # noqa: E402
 )
 from scripts.static_ops.operations import fetch  # noqa: E402
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
+
+# Match the whole observed RISH autoindex, including the absence of file rows.
+# A title alone is not proof of absence (wrong directory, error or partial page).
+_EMPTY_RISH_INDEX = """<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+ <head>
+  <title>Index of {path}</title>
+ </head>
+ <body>
+<h1>Index of {path}</h1>
+  <table>
+   <tr><th valign="top"><img src="/icons/blank.gif" alt="[ICO]"></th>
+<th><a href="?C=N;O=D">Name</a></th>
+<th><a href="?C=M;O=A">Last modified</a></th><th><a href="?C=S;O=A">Size</a></th>
+<th><a href="?C=D;O=A">Description</a></th></tr>
+   <tr><th colspan="5"><hr></th></tr>
+<tr><td valign="top"><img src="/icons/back.gif" alt="[PARENTDIR]"></td>
+<td><a href="{parent}">Parent Directory</a></td>
+<td>&nbsp;</td><td align="right">  - </td><td>&nbsp;</td></tr>
+   <tr><th colspan="5"><hr></th></tr>
+</table>
+</body></html>"""
+
+
+def is_empty_rish_index(listing: str, directory_url: str) -> bool:
+    """Recognize only the empty RISH index for the path that was requested."""
+    path = urlsplit(directory_url).path.rstrip("/")
+    parent = path.rpartition("/")[0] + "/"
+    expected = _EMPTY_RISH_INDEX.format(path=path, parent=parent)
+    # Apache writes the table rows on single lines; tolerate whitespace between tags.
+    return re.sub(r">\s+<", "><", listing.strip()) == re.sub(r">\s+<", "><", expected)
 
 
 def preflight(origin: str, now: datetime | None = None) -> dict:
@@ -58,7 +91,7 @@ def preflight_catalog(raw: bytes, now: datetime | None = None) -> dict:
         advertised = set()
         for url, listing in listings.items():
             files = parse_listing(listing, url)
-            if listing.strip() and not files:
+            if listing and not files and not is_empty_rish_index(listing, url):
                 raise ValueError("Unrecognized upstream listing; absence is not confirmed")
             advertised.update(file.run_utc for file in files)
         if any(run > started or run.hour % 3 or run.minute or run.second for run in advertised):
@@ -94,10 +127,14 @@ def preflight_catalog(raw: bytes, now: datetime | None = None) -> dict:
                 "Published latest Run missing from complete upstream discovery") from error
         if latest not in {run.run_utc for run in upstream_complete}:
             raise ValueError("Published latest Run missing from complete upstream discovery")
-        published_complete = client.discover_runs(
-            published_requirements, listings=catalog.listings)
-        if latest not in {run.run_utc for run in published_complete}:
-            raise ValueError("Published latest Run has incomplete catalog coverage")
+        # Only the published Run's initialization directory is relevant to the
+        # retained check. The catalog need not contain today's discovery listing.
+        published_url = client.source.directory_url(latest.date())
+        published_files = parse_listing(catalog.listings.get(published_url, ""), published_url)
+        if not select_compatible_runs(
+            (file for file in published_files if file.run_utc == latest), published_requirements,
+        ):
+            raise NoCompatibleRunError("Published latest Run has incomplete catalog coverage")
         if remaining < 7200:
             raise ValueError(
                 "No new Run and production freshness warning (less than two hours or expired)")
