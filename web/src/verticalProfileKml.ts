@@ -1,6 +1,8 @@
 import type { PlatformFile } from "./platform";
 import type { ProfilePoint, VerticalProfile } from "./types";
 
+import { verticalProfileTour } from "./verticalProfileTour";
+
 export const kmlCopy = {
   download: "Google Earth 用にエクスポート",
   saved: "KMLファイルのダウンロードを開始しました。",
@@ -36,15 +38,16 @@ export function exportVerticalProfileKml(profile: VerticalProfile, stale: boolea
       ? `${marker.reference_longitude_deg},${marker.reference_latitude_deg},0`
       : coordinates(marker.point)}</coordinates></Point></Placemark>`).join("");
   const content = `<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>
 <name>${xml(profile.project_name)}</name>${stale ? `<description>${xml(kmlCopy.stale)}</description>` : ""}
 <Style id="flight"><LineStyle><color>ffff8000</color><width>4</width></LineStyle><PolyStyle><color>4dff8000</color><outline>0</outline></PolyStyle></Style>
 <Style id="boundary"><IconStyle><color>ff00ffff</color><scale>0.7</scale></IconStyle></Style>
 <Style id="reference"><IconStyle><color>ff00ff00</color><scale>0.7</scale></IconStyle></Style>
 ${data({ departure_time: profile.departure_time, stale: String(stale) })}
-<Folder><name>${xml(kmlCopy.flightPath)}</name>${path}</Folder>
-<Folder><name>${xml(kmlCopy.routePoints)}</name>${markers(false)}</Folder>
-<Folder><name>${xml(kmlCopy.checkPoints)}</name>${markers(true)}</Folder>
+${verticalProfileTour(profile, xml(profile.project_name))}
+<Folder id="flightPath"><name>${xml(kmlCopy.flightPath)}</name>${path}</Folder>
+<Folder id="routePoints"><name>${xml(kmlCopy.routePoints)}</name>${markers(false)}</Folder>
+<Folder id="checkPoints"><name>${xml(kmlCopy.checkPoints)}</name>${markers(true)}</Folder>
 </Document></kml>\n`;
   const name = profile.project_name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_").trim().replace(/[. ]+$/, "") || "NavMate";
   return { name: `${name}.kml`, mediaType: "application/vnd.google-earth.kml+xml",
