@@ -161,6 +161,7 @@ function checkedRings(rings: readonly (readonly NotamCoordinate[])[], budget: Bu
     || !samePoint(ring[0]!, ring[ring.length - 1]!))) return null;
   const edges = rings.map(segments);
   const perimeters = edges.map(ring => ring.reduce((sum, edge) => sum + edge.length, 0));
+  if (perimeters.some(p => !Number.isFinite(p) || p === 0 || p > 8_000_000)) return null;
   return validTopology(rings, edges, perimeters, budget) ? { edges, perimeters } : null;
 }
 

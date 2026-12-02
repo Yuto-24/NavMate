@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useId } from "react";
 import { ExternalLink } from "./ExternalLink";
 import { notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type NotamAcquisition } from "../notamFeed";
-import { explainNotam, notamDisplayCopy, notamJst, notamPlace, notamValidityText, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
-import { outsideTime, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow, type NotamResult } from "../notamRoute";
+import { explainNotam, notamDisplayCopy, notamJst, notamListsAirport, notamPlace, notamValidityText, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
+import { type NotamCandidate, type NotamCoordinate, type NotamFlightWindow, type NotamResult } from "../notamRoute";
 import type { AirportOption } from "../types";
 import { useNotamFeed } from "../useNotamFeed";
 import "./NotamPanel.css";
@@ -26,6 +26,10 @@ const unavailable = {
 } as const;
 
 export type SelectedNotam = { name: string; detailId: string; place: NotamPlace };
+type LocateHandlers = {
+  onShow?: (selection: SelectedNotam) => void;
+  onRemove?: (detailId: string) => void;
+};
 type Entry = NotamExportEntry & { reason?: Reason };
 type Report = { items: readonly Entry[]; expires: string | null };
 const noEntries: readonly Entry[] = [];
@@ -49,9 +53,10 @@ function entry(notice: NotamCandidate, acquisition: Extract<NotamAcquisition, { 
     retrieved: acquisition.snapshot.retrievedAtUtc, expires: acquisition.snapshot.expiresAtUtc, reason };
 }
 
-function NotamNotice({ item, onShow }: { item: Entry; onShow?: (selection: SelectedNotam) => void }) {
+function NotamNotice({ item, onShow, onRemove }: { item: Entry } & LocateHandlers) {
   const detailId = useId();
   const { notice, place, reason } = item;
+  useEffect(() => () => onRemove?.(detailId), [detailId, notice, onRemove]);
   const canLocate = place.areas.length || place.points.length || place.reference;
   return <li><details id={detailId}>
     <summary>{notice.id}{reason && <> · {locations[reason]}</>}</summary>
@@ -76,12 +81,12 @@ function NotamNotice({ item, onShow }: { item: Entry; onShow?: (selection: Selec
   </details></li>;
 }
 
-function Notices({ label, items, onShow }: {
-  label: string; items: readonly Entry[]; onShow?: (selection: SelectedNotam) => void;
-}) {
+function Notices({ label, items, onShow, onRemove }: {
+  label: string; items: readonly Entry[];
+} & LocateHandlers) {
   if (!items.length) return null;
   return <ul aria-label={label}>{items.map((item, index) =>
-    <NotamNotice key={`${item.notice.id}:${index}`} item={item} onShow={onShow} />)}</ul>;
+    <NotamNotice key={`${item.notice.id}:${index}`} item={item} onShow={onShow} onRemove={onRemove} />)}</ul>;
 }
 
 function within(acquisition: Extract<NotamAcquisition, { snapshot: unknown }>, flight?: NotamFlightWindow) {
@@ -100,38 +105,41 @@ function statusNotes(state: Extract<NotamAcquisition, { snapshot: unknown }>, st
   </>;
 }
 
-function AirportNotams({ label, airport, endpoint, planned, onShow, onReport }: {
+function AirportNotams({ label, airport, endpoint, planned, returnTime, roundTrip, onShow, onRemove, onReport }: {
   label: string; airport: AirportOption | null; endpoint: string | null; planned?: string;
-  onShow?: (selection: SelectedNotam) => void; onReport: (report: Report) => void;
-}) {
+  returnTime?: string; roundTrip?: boolean; onReport: (report: Report) => void;
+} & LocateHandlers) {
   const [retry, setRetry] = useState(0);
   const acquired = useNotamFeed(endpoint, !!endpoint, retry);
   const snapshot = "snapshot" in acquired ? acquired.snapshot : undefined;
   const now = useSnapshotClock(snapshot?.expiresAtUtc);
   const stale = !!snapshot && notamSnapshotIsStale(snapshot, now);
-  const plannedAt = useMemo(() => planned ? { fromUtc: planned, toUtc: planned } : undefined, [planned]);
-  const covers = "snapshot" in acquired && within(acquired, plannedAt);
+  const times = useMemo(() => [planned, returnTime].filter((time): time is string => !!time),
+    [planned, returnTime]);
+  const known = times.length === (roundTrip ? 2 : 1);
+  const outside = "snapshot" in acquired && times.some(time => !within(acquired, { fromUtc: time, toUtc: time }));
+  const covers = known && !outside;
   const items = useMemo(() => {
     if (!("snapshot" in acquired)) return noEntries;
     const fallback: NotamCoordinate | undefined = airport ? [airport.latitudeDeg, airport.longitudeDeg] : undefined;
     return acquired.snapshot.notices.map(n => entry(n, acquired,
-      airport && n.areaText?.split(/\s+/).includes(airport.icao) ? fallback : undefined))
-      .sort((a, b) => Number(outsideTime(a.notice.validity, plannedAt)) - Number(outsideTime(b.notice.validity, plannedAt)));
-  }, [acquired, airport, plannedAt]);
-  const report = useMemo<Report>(() => !snapshot || stale || (plannedAt && !covers) ? noReport : {
-    expires: snapshot.expiresAtUtc, items: items.filter(item => !outsideTime(item.notice.validity, plannedAt)),
-  }, [covers, items, plannedAt, snapshot, stale]);
+      airport && notamListsAirport(n.areaText, airport.icao) ? fallback : undefined))
+      .sort((a, b) => Number(outsideAirportTimes(a.notice.validity, times)) - Number(outsideAirportTimes(b.notice.validity, times)));
+  }, [acquired, airport, times]);
+  const report = useMemo<Report>(() => !snapshot || stale || outside ? noReport : {
+    expires: snapshot.expiresAtUtc, items: items.filter(item => !known || !outsideAirportTimes(item.notice.validity, times)),
+  }, [outside, items, known, times, snapshot, stale]);
   useEffect(() => { onReport(report); }, [onReport, report]);
   return <section className="notam-airport" aria-label={label}>
     <h4>{label}{airport && ` · ${airport.icao} ${airport.name}`}</h4>
     {!endpoint ? <p role="status">空港を特定できないためNOTAMを取得できません。</p>
       : !("snapshot" in acquired) ? <p role="status">{unavailable[acquired.kind]}</p> : <>
-        <div role="status">{statusNotes(acquired, stale, !!plannedAt && !covers)}
-          {!plannedAt && <div>予定時刻が未確定です。</div>}
+        <div role="status">{statusNotes(acquired, stale, outside)}
+          {!known && <div>予定時刻が未確定です。</div>}
           <div>{!items.length && (stale || !covers || acquired.kind === "partial")
             ? "NOTAM件数は未確認" : `取得できたNOTAM ${items.length}件`}</div></div>
         <p>取得日時：{notamJst(acquired.snapshot.retrievedAtUtc)}</p>
-        <Notices label={`${label}のNOTAM`} items={items} onShow={onShow} />
+        <Notices label={`${label}のNOTAM`} items={items} onShow={onShow} onRemove={onRemove} />
       </>}
     {endpoint && acquired.kind !== "loading" && (!snapshot || stale) &&
       <button type="button" className="secondary-button" onClick={() => setRetry(x => x + 1)}>再取得</button>}
@@ -139,7 +147,7 @@ function AirportNotams({ label, airport, endpoint, planned, onShow, onReport }: 
 }
 
 export function NotamPanel({ endpoint, airports, airportPath, route, flight, departure, source, onOpenExternalUrl,
-  onShow, onReport }: {
+  onShow, onRemove, onReport }: {
   endpoint: string | null;
   airports?: { from: AirportOption | null; to: AirportOption | null };
   airportPath?: (airport: AirportOption | null) => string | null;
@@ -148,9 +156,8 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   departure?: string;
   source: "fixture" | "archive" | "preview" | "live";
   onOpenExternalUrl: (url: string) => void;
-  onShow?: (selection: SelectedNotam) => void;
   onReport?: (items: readonly NotamExportEntry[]) => void;
-}) {
+} & LocateHandlers) {
   const [opened, setOpened] = useState(false);
   const [requested, setRequested] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -168,9 +175,10 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   const review = useMemo(() => screened && "snapshot" in state
     ? screened.review.map(({ notice, result }) => entry(notice, state, undefined,
       result.kind === "manual-review" ? result.reason : undefined)) : noEntries, [screened, state]);
+  const sameAirport = !!(airports?.from && airports.to && airports.from.icao === airports.to.icao);
   const exportItems = useMemo(() => {
     const seen = new Set<string>();
-    const records = [...fromReport.items, ...toReport.items,
+    const records = [...fromReport.items, ...(sameAirport ? [] : toReport.items),
       ...(!stale && !screened?.outsideCoverage ? [...relevant, ...review] : [])];
     return records.filter(item => {
       if (!item.place.areas.length && !item.place.points.length) return false;
@@ -179,10 +187,9 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
       seen.add(key);
       return true;
     });
-  }, [fromReport.items, toReport.items, relevant, review, screened?.outsideCoverage, stale]);
+  }, [fromReport.items, toReport.items, sameAirport, relevant, review, screened?.outsideCoverage, stale]);
   useEffect(() => { onReport?.(exportItems); }, [exportItems, onReport]);
   useEffect(() => () => onReport?.(noEntries), [onReport]);
-  const sameAirport = airports?.from && airports.to && airports.from.icao === airports.to.icao;
 
   return <section className="aip-layer-control notam-panel" aria-label="NOTAM">
     <div className="notam-panel-content">
@@ -193,9 +200,11 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
       <p>飛行前に公式の最新NOTAMを別途確認してください。</p>
       {airports && airportPath && <>
         <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? "出発・目的地空港" : "出発空港"}
-          airport={airports.from} endpoint={airportPath(airports.from)} planned={departure} onShow={onShow} onReport={setFromReport} />
+          airport={airports.from} endpoint={airportPath(airports.from)} planned={departure}
+          roundTrip={sameAirport} returnTime={sameAirport ? flight?.toUtc : undefined}
+          onShow={onShow} onRemove={onRemove} onReport={setFromReport} />
         {!sameAirport && <AirportNotams key={`to:${airports.to?.icao}`} label="目的地空港" airport={airports.to}
-          endpoint={airportPath(airports.to)} planned={flight?.toUtc} onShow={onShow} onReport={setToReport} />}
+          endpoint={airportPath(airports.to)} planned={flight?.toUtc} onShow={onShow} onRemove={onRemove} onReport={setToReport} />}
       </>}
       {endpoint && <details onToggle={event => {
         const open = event.currentTarget.open;
@@ -219,9 +228,9 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
             取得対象期間：{notamJst(snapshot.coverage.fromUtc)} ～ {notamJst(snapshot.coverage.toUtc)}</p>
           {!relevant.length && !review.length && state.kind === "complete" && !stale && !screened.outsideCoverage
             && <p>取得した範囲に経路関連のNOTAMは見つかりませんでした。</p>}
-          <Notices label="経路に関連するNOTAM" items={relevant} onShow={onShow} />
+          <Notices label="経路に関連するNOTAM" items={relevant} onShow={onShow} onRemove={onRemove} />
           {!!review.length && <details><summary>位置などを要確認（{screened.review.length}件）</summary>
-            <Notices label="位置などを要確認のNOTAM" items={review} onShow={onShow} /></details>}
+            <Notices label="位置などを要確認のNOTAM" items={review} onShow={onShow} onRemove={onRemove} /></details>}
         </> : !("snapshot" in state) && <p role="status">{unavailable[state.kind]}</p>)}
       </details>}
     </div>

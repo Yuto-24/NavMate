@@ -63,3 +63,40 @@ test("confirmed route shows both airports, links the original to the map and exp
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
 });
+
+test("a blocked airport feed neither blocks planning nor leaks into the next confirmed route", async ({ page }) => {
+  let oldRequested!: () => void;
+  let releaseOld!: () => void;
+  const started = new Promise<void>(resolve => { oldRequested = resolve; });
+  const hold = new Promise<void>(resolve => { releaseOld = resolve; });
+  await page.route("**/api/notam/airports/RJFM.json", async request => {
+    oldRequested();
+    await hold;
+    await request.continue().catch(() => {});
+  });
+  try {
+    await page.goto("/");
+    await enterImportWorkflow(page);
+    const input = page.locator('input[type=file][accept*=".kml"]').first();
+    await input.setInputFiles("../tests/fixtures/issue_43_golden.kml");
+    await confirmImportedDraft(page);
+    await started;
+    await expect(page.getByRole("region", { name: "出発空港", exact: true })
+      .getByText("NOTAMを取得中", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("DATE", { exact: true })).toBeEditable();
+    page.on("dialog", dialog => void dialog.accept());
+    await page.getByRole("button", { name: "新規", exact: true }).click();
+    await input.setInputFiles({
+      name: "different-route.kml", mimeType: "application/vnd.google-earth.kml+xml",
+      buffer: Buffer.from('<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><LineString>' +
+        '<coordinates>130.71917,31.80333,0 130.855,32.83733,0</coordinates></LineString></Placemark></kml>'),
+    });
+    await confirmImportedDraft(page);
+    await expect(page.getByRole("region", { name: "出発空港", exact: true })
+      .getByText("取得できたNOTAM 2件", { exact: true })).toBeVisible();
+    releaseOld();
+    await expect(page.getByText("DEMO-RJFM-1", { exact: true })).toHaveCount(0);
+  } finally {
+    releaseOld();
+  }
+});

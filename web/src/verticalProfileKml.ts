@@ -35,10 +35,8 @@ function notamFolder(items: readonly NotamExportEntry[]) {
   const tile = ([lat, lon]: NotamCoordinate) => `${lon},${lat},0`;
   const placemarks = items.map(({ notice, place, retrieved, expires, partial }) => {
     const make = (label: string, source: string, geometry: string) => `<Placemark><name>${xml(`${notice.id} · ${label}`)}</name>
-<description>${xml(xml([`有効期間 ${notamValidityText(notice)}`, notice.validity.schedule, notice.altitudeText,
-      partial ? "部分取得" : undefined, "飛行前に公式の最新NOTAMを確認してください。", notice.text].filter(Boolean).join("\n")))}</description>
-<styleUrl>#notamFootprint</styleUrl>${data({ id: notice.id, source, retrieved_at_utc: retrieved, expires_at_utc: expires,
-      partial: String(partial) })}${geometry}</Placemark>`;
+<description>原文と有効期間は親フォルダを参照してください。</description>
+<styleUrl>#notamFootprint</styleUrl>${data({ id: notice.id, source })}${geometry}</Placemark>`;
     const areas = place.areas.map(({ rings, source }) => make(source === "aixm" ? "影響範囲" : notamDisplayCopy.textArea, source,
       `<Polygon><altitudeMode>clampToGround</altitudeMode>${rings.map((ring, i) => {
         const boundary = i ? "innerBoundaryIs" : "outerBoundaryIs";
@@ -50,9 +48,14 @@ function notamFolder(items: readonly NotamExportEntry[]) {
         const oriented = (signedArea > 0) === (i === 0) ? ring : [...ring].reverse();
         return `<${boundary}><LinearRing><coordinates>${oriented.map(tile).join(" ")}</coordinates></LinearRing></${boundary}>`;
       }).join("")}</Polygon>`)).join("");
-    const points = place.points.map(({ at, original }) => make(`${notamDisplayCopy.coordinate} ${original}`, "text-coordinate",
-      `<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${tile(at)}</coordinates></Point>`)).join("");
-    return areas + points;
+    const points = place.points.length ? make(notamDisplayCopy.coordinate, "text-coordinate",
+      `<MultiGeometry>${place.points.map(({ at }) =>
+        `<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${tile(at)}</coordinates></Point>`).join("")}</MultiGeometry>`) : "";
+    const description = [`有効期間 ${notamValidityText(notice)}`, notice.validity.schedule, notice.altitudeText,
+      `取得日時 ${retrieved}`, partial ? "部分取得" : undefined,
+      "飛行前に公式の最新NOTAMを確認してください。", notice.text].filter(Boolean).join("\n");
+    return areas || points ? `<Folder><name>${xml(notice.id)}</name><description>${xml(xml(description))}</description>
+${data({ retrieved_at_utc: retrieved, expires_at_utc: expires, partial: String(partial) })}${areas}${points}</Folder>` : "";
   }).join("");
   return placemarks ? `<Folder id="notam"><name>NOTAM</name>${placemarks}</Folder>` : "";
 }

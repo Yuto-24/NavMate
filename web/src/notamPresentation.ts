@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { validNotamRings, type NotamCandidate, type NotamCoordinate } from "./notamRoute";
+import { outsideTime, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamValidity } from "./notamRoute";
 
 import type { Project } from "./types";
 
@@ -11,7 +11,7 @@ export const notamDisplayCopy = {
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2})?)([NS])[ \\t]*(\\d{5}(?:\\d{2})?)([EW])";
-const boundaryPrefix = /\b(?:AREA\s*:\s*)?BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
+const boundaryPrefix = /(?:^|\n)\s*(?:\d+\.\s*)?(?:EXP FLT )?AREA\s*:?\s+BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
 const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
 const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
 const wgs84 = geographiclib.Geodesic.WGS84;
@@ -28,6 +28,14 @@ export function notamProjectScope(project: Project | null | undefined): string {
   if (!project) return "";
   return JSON.stringify([project.id, project.departure_airport_id, project.destination_airport_id,
     project.planned_departure_time_jst, project.route_nodes.map(node => [node.latitude_deg, node.longitude_deg])]);
+}
+
+export function notamListsAirport(area: string | undefined, icao: string): boolean {
+  return area?.split(/[\s,]+/).includes(icao) ?? false;
+}
+
+export function outsideAirportTimes(validity: NotamValidity, planned: readonly string[]): boolean {
+  return planned.length > 0 && planned.every(time => outsideTime(validity, { fromUtc: time, toUtc: time }));
 }
 
 function dms(value: string, width: number, limit: number, direction: string) {

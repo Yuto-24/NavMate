@@ -343,6 +343,30 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(probe(self.config, self.start, self.end, series="A+B", transport=fetch),
                          {"status": "failed"})
 
+    def test_airport_search_requires_matching_scope_and_never_lists_other_airports(self):
+        def request(payload, expected):
+            def fetch(req, _):
+                if req.get_method() == "POST":
+                    return 200, response(0), self.cookies()
+                sent = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
+                self.assertNotIn("fir", sent)
+                self.assertEqual(sent["location"], ["RJFM"])
+                payload["query"] = {key: values[0] for key, values in sent.items()}
+                payload["query"]["location"] = expected
+                return 200, payload, Message()
+
+            return s2019.s2019_snapshot(
+                self.config, self.start, self.end, airport="RJFM", transport=fetch
+            )
+
+        notice = xml().replace("ZZZZ", "RJFM")
+        self.assertEqual(request(response("0", data(notice)), ["RJFM"])["kind"], "complete")
+        self.assertEqual(request(response("1"), ["RJFM"])["snapshot"]["notices"], [])
+        self.assertEqual(request(response("1"), ["RJFO"]), {"kind": "failed"})
+        unexpected = request(response("0", data(xml())), ["RJFM"])
+        self.assertEqual(unexpected["kind"], "partial")
+        self.assertEqual(unexpected["snapshot"]["notices"], [])
+
     def test_malformed_http_cannot_expose_response_in_exception(self):
         # Protocol exceptions can carry raw response bytes; keep probe output aggregate-only.
         for error in (

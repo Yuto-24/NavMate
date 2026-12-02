@@ -403,9 +403,9 @@
       "response_quote": "#### `notam-34`（保持）\n- **最終候補**：`経路に関連するNOTAM`\n- **理由**：判定により経路への関連が確認された一覧の見出しとして自然で分かりやすいです。\n- **懸念**：特段の懸念はありません。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />",
-        "end": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />",
-        "expected": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} />"
+        "start": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} onRemove={onRemove} />",
+        "end": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} onRemove={onRemove} />",
+        "expected": "          <Notices label=\"経路に関連するNOTAM\" items={relevant} onShow={onShow} onRemove={onRemove} />"
       }
     },
     {
@@ -427,9 +427,9 @@
       "response_quote": "#### `notam-36`（保持）\n- **最終候補**：`位置などを要確認のNOTAM`\n- **理由**：`notam-34`（経路に関連するNOTAM）および `notam-35`（位置などを要確認（〜件））と用語が統一されており、除外できない未確認事項であることが伝わります。\n- **懸念**：特段の懸念はありません。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}",
-        "end": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}",
-        "expected": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} /></details>}"
+        "start": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} onRemove={onRemove} /></details>}",
+        "end": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} onRemove={onRemove} /></details>}",
+        "expected": "            <Notices label=\"位置などを要確認のNOTAM\" items={review} onShow={onShow} onRemove={onRemove} /></details>}"
       }
     }
   ]

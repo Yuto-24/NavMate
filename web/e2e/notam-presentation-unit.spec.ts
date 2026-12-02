@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { explainNotam, notamPlace } from "../src/notamPresentation";
+import { explainNotam, notamListsAirport, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import type { NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -27,6 +27,8 @@ test("text coordinates are points unless an explicit valid boundary is present",
     triangle.replace("BOUNDED BY FLW POINTS", "REPORTED NEAR"),
     triangle + " EXC NORTH SIDE",
     triangle.replace("1311600E", "1318600E"),
+    "AREA BOUNDED BY FLW POINTS 0100N00100E 0100N06100E 6100N00100E",
+    "REFERENCE " + triangle,
     "AREA BOUNDED BY FLW POINTS 3150N13110E 3152N13112E 3150N13112E 3152N13110E",
   ]) {
     expect(notamPlace(fixture(text)).areas).toHaveLength(0);
@@ -49,5 +51,23 @@ test("KML emits separate polygons and original points without changing stale exp
   expect(kml.match(/<Point>/g)).toHaveLength(3);
   expect(kml).toContain("<coordinates>131.16666666666666,31.833333333333332,0</coordinates>");
   expect(kml).toContain("部分取得");
+  expect(kml.split(triangle)).toHaveLength(2);
   expect(new TextDecoder().decode(exportVerticalProfileKml(profile, true, items).content)).not.toContain('id="notam"');
+});
+
+
+test("a combined airport retains a notice applicable to the return only", () => {
+  const { validity } = fixture("AD CLSD");
+  const departure = "2026-12-02T00:00:00Z";
+  const arrival = "2026-12-02T01:30:00Z";
+  expect(outsideAirportTimes(validity, [departure])).toBe(true);
+  expect(outsideAirportTimes(validity, [departure, arrival])).toBe(false);
+});
+
+
+test("airport reference accepts the same comma and whitespace tokens as the origin", () => {
+  expect(notamListsAirport("RJFM,RJFO", "RJFM")).toBe(true);
+  expect(notamListsAirport("RJFM, RJFO", "RJFO")).toBe(true);
+  expect(notamListsAirport("RJFM RJFO", "RJFO")).toBe(true);
+  expect(notamListsAirport("RJFMX", "RJFM")).toBe(false);
 });

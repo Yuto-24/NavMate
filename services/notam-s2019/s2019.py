@@ -499,8 +499,12 @@ def s2019_snapshot(
         if airport is not None:
             if echo.get("fir") not in (None, "") or echo.get("series") not in (None, ""):
                 return {"kind": "failed"}
-            if any(airport not in row.get("areaText", "").split() for row in notices):
+            scoped = [
+                row for row in notices if airport in re.split(r"[\s,]+", row.get("areaText", ""))
+            ]
+            if len(scoped) != len(notices):
                 kind = "partial"
+            notices = scoped
         elif echo.get("location") not in (None, "", []) or (
             series is None and echo.get("series") not in (None, "")
         ) or (series is not None and any(not row["id"].startswith(series) for row in notices)):

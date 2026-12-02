@@ -512,6 +512,9 @@ export function RouteWorkspace({
       map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "start" });
     }
   };
+  const removeNotamSelection = useCallback((detailId: string) => {
+    setNotamSelection(previous => previous?.item.detailId === detailId ? null : previous);
+  }, []);
   const inspectNotam = () => {
     if (!selectedNotam) return;
     const target = document.getElementById(selectedNotam.detailId);
@@ -1001,6 +1004,7 @@ export function RouteWorkspace({
         departure={notamDepartureUtc(project.planned_departure_time_jst)}
         onOpenExternalUrl={onOpenExternalUrl}
         onShow={showNotam}
+        onRemove={removeNotamSelection}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
       {mapBuilder && <RouteStrip {...mapBuilder}>{planningPanel}</RouteStrip>}
