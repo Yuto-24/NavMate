@@ -29,7 +29,7 @@ export function draftFromSection(section: NavSection): NavLogEditDraft {
   for (const [phase, value] of Object.entries(section.manual_temperature_c_by_phase ?? {})) {
     temperatureByPhase[phase as FlightPhase] = String(value);
   }
-  temperatureByPhase[section.phase] = section.manual_temperature_c?.toString() ?? "";
+  temperatureByPhase[section.phase] ??= section.manual_temperature_c?.toString() ?? "";
   for (const [phase, value] of Object.entries(section.manual_tas_kt_by_phase ?? {})) {
     tasByPhase[phase as FlightPhase] = String(value);
   }

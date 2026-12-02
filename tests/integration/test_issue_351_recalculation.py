@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 import pytest
 from test_local_calculation import calculate
@@ -40,7 +41,7 @@ def test_stale_recovery_discards_historical_diagnostics_but_validates_current_ro
         Issue(code=code, severity=IssueSeverity.BLOCKER, message="historical").model_dump(
             mode="json"
         )
-        for code in ("FLIGHT_PHASE_SEQUENCE_INVALID", "RJFM_INBOUND_DIRECT_DISTANCE_SHORTFALL")
+        for code in ("ROUTE_INCOMPLETE", "RJFM_INBOUND_DIRECT_DISTANCE_SHORTFALL")
     ]
     recovery["outcome"]["issues"] = historical
     recovery["project"]["total_usable_fuel_gal"] = 75
@@ -52,38 +53,19 @@ def test_stale_recovery_discards_historical_diagnostics_but_validates_current_ro
     assert restored["outcome"]["issues"] == historical
     assert restored["workingRecovery"]["last_calculation"] == recovery["last_calculation"]
 
-    # A current violation with the same code must still prevent calculation.
-    update = {
-        "flight_date": "2026-09-11",
-        "departure_time_jst": "09:00",
-        "total_usable_fuel_gal": 75,
-        "default_variation_deg_east": 8,
-        "weather_mode": "FTD",
-        "ftd_weather": restored["project"]["ftd_weather"],
-        "sections": [
-            {
-                "section_id": section["id"],
-                "phase": "CLIMB",
-                "planned_altitude_ft_msl": section["planned_altitude_ft_msl"],
-            }
-            for section in restored["project"]["sections"][:2]
-        ],
-    }
-    invalid = json.loads(local.dispatch("updateProject", update))
+    # A genuinely invalid current route still produces its own blocker.
+    invalid_recovery = deepcopy(recovery)
+    start, next_node = invalid_recovery["project"]["route_nodes"][:2]
+    next_node["latitude_deg"] = start["latitude_deg"]
+    next_node["longitude_deg"] = start["longitude_deg"]
+    invalid = json.loads(local.dispatch("bootstrap", invalid_recovery))
     current = next(
-        issue
-        for issue in invalid["readiness"]["issues"]
-        if issue["code"] == "FLIGHT_PHASE_SEQUENCE_INVALID"
+        issue for issue in invalid["readiness"]["issues"] if issue["code"] == "ROUTE_INCOMPLETE"
     )
     assert current["severity"] == "BLOCKER"
-    assert current["sectionId"] == restored["project"]["sections"][1]["id"]
+    assert current["sectionId"] == restored["project"]["sections"][0]["id"]
     assert current["message"] != "historical"
-    update["sections"][1]["phase"] = "CRUISE"
-    repaired = json.loads(local.dispatch("updateProject", update))
-    assert all(
-        issue["code"] != "FLIGHT_PHASE_SEQUENCE_INVALID"
-        for issue in repaired["readiness"]["issues"]
-    )
+    local.dispatch("bootstrap", recovery)
     result = json.loads(local.dispatch("calculate"))
     assert result["readiness"]["calculationIsCurrent"]
     assert result["outcome"]["issues"] == []

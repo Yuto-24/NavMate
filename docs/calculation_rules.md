@@ -60,8 +60,11 @@ ATOなどの空欄は埋めません。四捨五入とRAD反方位の選択を�
 ## Phaseと代表気象
 
 Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います。
+上昇と降下の基準は経路順と到着条件から自動で決まり、Planningで手動選択する項目はありません。
+物理Legと実際の計算区間は一致するとは限りません。実効区間はNAV LOGのRCA・EOCなどで確認できます。
+保存済みProjectにも自動決定を適用します。飛行条件・手入力値は維持し、計算入力が変わった場合は前回結果を保持したまま再計算が必要な状態にします。
 
-初期PhaseがCLIMBとVISUAL ARRIVALの `FROM → VREP → TO`（3地点・2 Physical Leg）経路では、
+`FROM → VREP → TO`（3地点・2 Physical Leg）経路では、
 第1 Legを上昇と降下の共通基準とし、その内部のRCA・EOCでCLIMB・CRUISE・DESCENTの実効区間に分割します。
 手動Phase編集や変針点の追加は不要です。VREPで到着計画高度に到達し、第2 LegをVISUAL ARRIVALとして計算します。
 選択降下率・level-off後60秒・実効CRUISE CASと既存の成立性検証を適用し、不成立ならBlockerにします。

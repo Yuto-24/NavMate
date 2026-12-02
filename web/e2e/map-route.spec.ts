@@ -327,6 +327,8 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.project.route_nodes).toHaveLength(3);
   expect(calculated.project.sections).toHaveLength(2);
   expect(calculated.outcome.check_point_projections).toHaveLength(1);
+  await expect(page.getByRole("button", { name: "飛行段階を編集" })).toHaveCount(0);
+  await expect(page.locator(".timeline-leg").first().locator(".descent-rate-result")).toBeVisible();
   await expect(table).toContainText("RCA");
   await expect(table).toContainText("EOC");
   expect(calculated.outcome.check_point_projections[0].section_id).toBe(calculated.project.sections[0].id);

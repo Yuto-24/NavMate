@@ -145,7 +145,7 @@ class LocalApplication:
         if self.session.project is None:
             raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
         project = self.session.project.model_copy(deep=True)
-        self.app._normalize_rjfm_departure(project)
+        self.app._normalize_planning_route(project)
         plan = self.app.project_service.ui_state(project).arrival_plan
         if (
             plan is None
@@ -181,7 +181,7 @@ class LocalApplication:
         if self.session.project is None or self.session.project.weather_mode != "FORECAST":
             raise WebApplicationError("PROJECT_REQUIRED", "先に経路を確定してください。")
         project = self.session.project.model_copy(deep=True)
-        self.app._normalize_rjfm_departure(project)
+        self.app._normalize_planning_route(project)
         rounding = (
             self.session.rounding_mode if request.rounding_mode is None else request.rounding_mode
         )
@@ -209,7 +209,7 @@ class LocalApplication:
             raise WebApplicationError("FORECAST_BACKUP_STALE", MESSAGES["stale_result"])
         current, starting_mode = self._backup_context
         live_project = self.session.project.model_copy(deep=True)
-        self.app._normalize_rjfm_departure(live_project)
+        self.app._normalize_planning_route(live_project)
         if (
             self.session.rounding_mode != starting_mode
             or request.rounding_mode != current.rounding_mode

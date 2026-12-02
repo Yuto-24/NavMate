@@ -117,24 +117,12 @@ interface RouteWorkspaceProps {
   canConfirmRoute: boolean;
   onAltitudeInputChange: (sectionId: string, value: string) => void;
   onDestinationPatternAltitudeChange: (value: string) => void;
-  onSectionChange: (
-    sectionId: string,
-    changes: Partial<NavSection>,
-    invalidate?: boolean,
-  ) => void;
   onRenameRouteNode: (nodeId: string, name: string) => Promise<void>;
   onRouteUseConfirmedChange: (checked: boolean) => void;
   onPolygonRouteConfirmedChange: (checked: boolean) => void;
   onConfirmRoute: () => void;
   onReplaceCheckPoints: (checkPoints: CheckPointInput[]) => Promise<boolean>;
 }
-
-const phaseLabels: Record<FlightPhase, string> = {
-  CLIMB: "上昇",
-  CRUISE: "巡航",
-  DESCENT: "降下",
-  VISUAL_ARRIVAL: "場周進入",
-};
 
 const altitudeBasisLabels: Record<FlightPhase, string> = {
   CLIMB: "上昇先の巡航高度",
@@ -257,7 +245,6 @@ export function RouteWorkspace({
   canConfirmRoute,
   onAltitudeInputChange,
   onDestinationPatternAltitudeChange,
-  onSectionChange,
   onRenameRouteNode,
   onRouteUseConfirmedChange,
   onPolygonRouteConfirmedChange,
@@ -302,7 +289,6 @@ export function RouteWorkspace({
     try { viewportStorage.setItem(aipPreferenceKey, JSON.stringify(next)); } catch { /* Device storage may be blocked. */ }
   };
   const [pickingCheckPoint, setPickingCheckPoint] = useState(false);
-  const [phaseEditing, setPhaseEditing] = useState(false);
   const [customAltitudeSections, setCustomAltitudeSections] = useState<Record<string, boolean>>({});
   const [legendOpen, setLegendOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -397,7 +383,6 @@ export function RouteWorkspace({
     [altitudeGuidance.sections],
   );
   useEffect(() => {
-    setPhaseEditing(false);
     setNodeNameError(null);
   }, [project?.id]);
   const cancelNodeNameEdit = () => {
@@ -427,69 +412,12 @@ export function RouteWorkspace({
       setNodeNameSaving(false);
     }
   };
-  const isPhaseLocked = useCallback(
-    (section: NavSection): boolean => {
-      const guidance = guidanceBySection.get(section.id);
-      const startNode = nodeById.get(section.from_node_id);
-      return (
-        isFixedAltitudeMode(guidance?.inputMode) ||
-        section.phase === "VISUAL_ARRIVAL" ||
-        startNode?.role === "VISUAL_REPORTING_POINT"
-      );
-    },
-    [guidanceBySection, nodeById],
-  );
-  const currentClimbSection = sections.find((section) => section.phase === "CLIMB") ?? null;
-  const currentDescentSection = sections.find((section) => section.phase === "DESCENT") ?? null;
-  const calculatedDescentRate = outcome?.sections
-    .find((section) => section.phase === "DESCENT")
-    ?.performance_metadata.descent_rate_fpm;
-  const displayedDescentRate =
-    typeof calculatedDescentRate === "number" &&
-    (calculatedDescentRate === 500 || calculatedDescentRate === 1000)
-      ? calculatedDescentRate
-      : null;
-  const fixedClimbExists = Boolean(currentClimbSection && isPhaseLocked(currentClimbSection));
-  const fixedDescentExists = Boolean(currentDescentSection && isPhaseLocked(currentDescentSection));
-  const hasEditablePhaseSections = sections.some((section) => !isPhaseLocked(section));
-  const phaseOptionsForSection = (section: NavSection): FlightPhase[] => {
-    const options: FlightPhase[] = [];
-    const canBeClimb =
-      (!fixedClimbExists || section.phase === "CLIMB") &&
-      (currentDescentSection === null ||
-        section.sequence < currentDescentSection.sequence ||
-        section.phase === "CLIMB");
-    const canBeDescent =
-      (!fixedDescentExists || section.phase === "DESCENT") &&
-      (currentClimbSection === null ||
-        section.sequence > currentClimbSection.sequence ||
-        section.phase === "DESCENT");
-    if (canBeClimb) options.push("CLIMB");
-    options.push("CRUISE");
-    if (canBeDescent) options.push("DESCENT");
-    return options;
-  };
-  const changePhaseBasis = (section: NavSection, nextPhase: FlightPhase) => {
-    if (!phaseEditing || isPhaseLocked(section) || nextPhase === "VISUAL_ARRIVAL") return;
-    if (nextPhase === "CLIMB" || nextPhase === "DESCENT") {
-      const duplicates = sections.filter(
-        (candidate) =>
-          candidate.id !== section.id &&
-          candidate.phase === nextPhase &&
-          !isPhaseLocked(candidate),
-      );
-      duplicates.forEach((candidate) =>
-        onSectionChange(candidate.id, { phase: "CRUISE" }, false),
-      );
-      if (section.phase !== nextPhase || duplicates.length > 0) {
-        onSectionChange(section.id, { phase: nextPhase });
-      }
-      return;
-    }
-    if (section.phase !== "CRUISE") {
-      onSectionChange(section.id, { phase: "CRUISE" });
-    }
-  };
+  const descentZone = calculationIsCurrent
+    ? outcome?.sections.find((section) => section.phase === "DESCENT")
+    : undefined;
+  const descentRate = descentZone?.performance_metadata.descent_rate_fpm;
+  const displayedDescentRate = descentRate === 500 || descentRate === 1000 ? descentRate : null;
+  const descentSectionId = displayedDescentRate === null ? undefined : descentZone?.section_id;
   const checkPoints = useMemo(
     () => (project?.visual_references ?? []).filter((item) => item.role === "CHECK_POINT"),
     [project],
@@ -1077,17 +1005,10 @@ export function RouteWorkspace({
       />}
       {mapBuilder && <RouteStrip {...mapBuilder}>{planningPanel}</RouteStrip>}
       {!mapBuilder && <>
-      {project && phaseEditing && (
-        <div className="phase-edit-note" role="status">
-          CLIMB / DESCENT を別Legへ選ぶと、既存の同Phaseは自動でCRUISEへ戻ります。
-          RCA・EOC・性能・時間・燃料計算が変わるため、計画意図を確認して変更してください。
-        </div>
-      )}
       <div className="route-timeline-heading">
         <strong>経路</strong>
         {project && <div className="route-timeline-actions">
           <span ref={setCheckpointAddSlot} />
-          {hasEditablePhaseSections && <button className="phase-edit-toggle" type="button" disabled={busy} aria-pressed={phaseEditing} onClick={() => setPhaseEditing(v=>!v)}>{phaseEditing ? "飛行段階の編集を完了" : "飛行段階を編集"}</button>}
         </div>}
       </div>
       {project && (
@@ -1146,7 +1067,6 @@ export function RouteWorkspace({
                 Number.isFinite(effectiveAltitude) &&
                 effectiveAltitude > 3000 &&
                 !isCandidateAltitude;
-              const phaseLocked = Boolean(section && isPhaseLocked(section));
               const pointContent = (
                 <div className="route-point-content" id={`route-point-${node.id}`}>
                   <span className="point-index" aria-hidden="true" />
@@ -1320,67 +1240,24 @@ export function RouteWorkspace({
               return (
                 <li key={node.id} className="timeline-stop" data-node-id={node.id} data-node-role={node.role}>
                   <div className={`timeline-node${isVrepAltitude || node.role === "DESTINATION" ? " has-node-altitude" : ""}`}>{pointContent}{(isVrepAltitude || node.role === "DESTINATION") && <div className="timeline-node-altitude">{altitudeControl}</div>}<small className="timeline-node-kind">{index === 0 ? "FROM" : node.role === "DESTINATION" ? "TO" : node.role === "VISUAL_REPORTING_POINT" ? "VREP" : "WP"}</small></div>
-                  <section className={section ? "timeline-leg" : "timeline-arrival"} aria-label={section ? `${node.name}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
+                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}` : "timeline-arrival"} aria-label={section ? `${node.name}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
                     {section && <div className="timeline-leg-metrics">{currentLeg && <><span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span><span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span></>}{currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}</div>}
                     <div className="timeline-leg-controls">
                     {!isVrepAltitude && node.role !== "DESTINATION" && altitudeControl}
-                    <div className={`timeline-phase${isVrepAltitude ? " is-visual-arrival" : ""}`}>
-                      {section && <div className="timeline-altitude-label">飛行段階</div>}
-                      <div className="route-phase-content">
-                        <div className="route-phase-primary">
-                          {section && fixedLabels ? (
-                            <span
-                              className="fixed-phase"
-                              aria-label={`${node.name}出発Legの固定Phase`}
-                            >
-                              {fixedLabels.phase}
-                            </span>
-                          ) : section && phaseLocked ? (
-                            <span
-                              className="phase-locked-value"
-                              aria-label={`${node.name}出発Legの固定Phase`}
-                            >
-                              {phaseLabels[section.phase]}（固定）
-                            </span>
-                          ) : section ? (
-                            <select
-                              className={`table-select phase-select${phaseEditing ? " is-editing" : " is-readonly"}`}
-                              aria-label={`${node.name}出発LegのPhase`}
-                              aria-disabled={!phaseEditing}
-                              tabIndex={phaseEditing ? 0 : -1}
-                              title={
-                                phaseEditing
-                                  ? "CLIMBまたはDESCENTを選ぶと同Phaseの基準Legが移動します。"
-                                  : undefined
-                              }
-                              value={section.phase}
-                              onPointerDown={(event) => {
-                                if (!phaseEditing) event.preventDefault();
-                              }}
-                              onKeyDown={(event) => {
-                                if (!phaseEditing) event.preventDefault();
-                              }}
-                              onChange={(event) =>
-                                changePhaseBasis(section, event.target.value as FlightPhase)
-                              }
-                            >
-                              {phaseOptionsForSection(section).map((phase) => (
-                                <option key={phase} value={phase}>
-                                  {phaseLabels[phase]}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span className="phase-arrival-value">到着</span>
-                          )}
-                        </div>
-                        {section?.phase === "DESCENT" && displayedDescentRate !== null && (
+                    {(fixedLabels || (section && descentSectionId === section.id)) && (
+                      <div className="timeline-phase">
+                        {fixedLabels && (
+                          <span className="fixed-phase" aria-label={`${node.name}出発Legの固定Phase`}>
+                            {fixedLabels.phase}
+                          </span>
+                        )}
+                        {section && descentSectionId === section.id && (
                           <small className="descent-rate-result">
                             計算結果 {displayedDescentRate} fpm
                           </small>
                         )}
                       </div>
-                    </div>
+                    )}
                     </div>
                     {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
                   </section>
