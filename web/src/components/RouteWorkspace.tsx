@@ -46,6 +46,14 @@ import { rjfmCandidateClass, rjfmStatusLabels } from "./RjfmGuidancePanel";
 import { RouteConfirmation } from "./RouteConfirmation";
 import "./RouteWorkspacePhase.css";
 import { localMode } from "../executionMode";
+import { NotamPanel } from "./NotamPanel";
+import { notamFeedPath, notamFlightWindow } from "../notamFeed";
+
+// Neither build mode is an operational feed. Normal builds do not expose the panel.
+const routeNotamSource = import.meta.env.MODE === "notam-preview" ? "fixture"
+  : import.meta.env.MODE === "notam-source-review" ? "archive" : null;
+const routeNotamEndpoint = import.meta.env.MODE === "notam-preview" ? notamFeedPath("/demo/notam.json")
+  : import.meta.env.MODE === "notam-source-review" ? notamFeedPath("/review/notam.json") : null;
 
 function MapAttributionLayout() {
   const map = useMap();
@@ -538,6 +546,10 @@ export function RouteWorkspace({
     [candidate, nodes],
   );
   const showPlanningRoute = !mapBuilder && nodes.length >= 2;
+  const notamRouteKey = useMemo(() => coordinates.map(([lat, lon]) => `${lat},${lon}`).join(";"), [coordinates]);
+  const plannedEteSeconds = calculationIsCurrent ? outcome?.sections.at(-1)?.cumulative_ete_seconds : undefined;
+  const notamDuration = plannedEteSeconds?.adopted_source === "MANUAL" ? plannedEteSeconds.manual_override
+    : plannedEteSeconds?.automatic_value ?? null;
   const planningPaths = useMemo(
     () => showPlanningRoute ? planningRoutePaths(coordinates) : [],
     [coordinates, showPlanningRoute],
@@ -1319,6 +1331,14 @@ export function RouteWorkspace({
             })}
       </ol>
       </>}
+      {routeNotamSource && routeNotamEndpoint && showPlanningRoute && project && <NotamPanel
+        key={`${project.id}:${notamRouteKey}`}
+        route={coordinates}
+        endpoint={routeNotamEndpoint}
+        source={routeNotamSource}
+        flight={notamFlightWindow(project.planned_departure_time_jst, notamDuration)}
+        onOpenExternalUrl={onOpenExternalUrl}
+      />}
       {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} failed={aipFailed} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
       </div><div className="planning-pane-footer">{readinessPanel}</div></div>
     </section>
