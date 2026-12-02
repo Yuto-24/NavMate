@@ -376,9 +376,9 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
     const doc = new DOMParser().parseFromString(text, "application/xml");
     return {
       errors: doc.querySelectorAll("parsererror").length,
-      paths: Array.from(doc.querySelectorAll("Placemark")).filter(p => p.querySelector("LineString"))
-        .map(p => ({ phase: p.querySelector('Data[name="phase"] value')!.textContent,
-          points: p.querySelector("coordinates")!.textContent!.trim().split(/\s+/).map(p => p.split(",").map(Number)) })),
+      paths: Array.from(doc.querySelectorAll('Folder[id="flightPath"] > Placemark'))
+        .map(p => ({ phase: p.querySelector('Data[name="phase"] value')?.textContent ?? null,
+          points: p.querySelector("LineString > coordinates")!.textContent!.trim().split(/\s+/).map(p => p.split(",").map(Number)) })),
       markers: Array.from(doc.querySelectorAll('Data[name="kind"] value')).map(p => p.textContent),
     };
   }, text);
