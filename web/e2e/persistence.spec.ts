@@ -2,6 +2,7 @@ import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedPro
 import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect, chromium, type Page, type BrowserContext } from "@playwright/test";
@@ -104,12 +105,33 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", async
   await calculate(page);
   await save(page, "PR smoke");
   const id = (await working(page)).project.id;
-  await page.reload();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
-  await expect.poll(async () => (await working(page)).project?.id).toBe(id);
   const saved = (await records(page)).find(record => record.id === id);
   expect(saved?.checkpoint?.name).toBe("PR smoke");
   expect(saved?.lastCalculation).toBeTruthy();
+  // Durable records omit derived CUT values for old-client compatibility.
+  // Compare the displayed calculation with its pre-reload working value.
+  const calculated = (await working(page)).last_calculation;
+  const navlog = await readNavLogWithoutSea(page);
+  await page.reload();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect.poll(async () => (await working(page)).project?.id).toBe(id);
+  expect((await working(page)).last_calculation).toEqual(calculated);
+  expect((await records(page)).find(record => record.id === id)?.lastCalculation).toEqual(saved.lastCalculation);
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
+
+  // A same-tab reload can recover entirely from sessionStorage. Also reopen the
+  // named checkpoint without that recovery state to exercise durable storage.
+  await page.evaluate(key => sessionStorage.removeItem(key), sessionKey);
+  await page.reload();
+  await enterImportWorkflow(page);
+  expect((await working(page)).project).toBeNull();
+  await load(page, id);
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  const restored = await working(page);
+  expect(restored.project).toEqual(saved.checkpoint);
+  expect(restored.last_calculation).toEqual(calculated);
+  expect((await records(page)).find(record => record.id === id)?.lastCalculation).toEqual(saved.lastCalculation);
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
 });
 
 test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", async ({ page, context }) => {
