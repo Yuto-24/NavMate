@@ -7,9 +7,9 @@
       "response_quote": "### 1. `window`（見出しの期間表示末尾）\n- **推奨候補（原案採用）**: `(I)`",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "  coverageZone: \"(I)\",",
-        "end": "  coverageZone: \"(I)\",",
-        "expected": "  coverageZone: \"(I)\","
+        "start": "  return <span className=\"notam-meta notam-coverage\"",
+        "end": " : to} (I)",
+        "expected": "  return <span className=\"notam-meta notam-coverage\" role=\"group\" aria-label=\"取得範囲\" title=\"JST\">\n    {from} ～ {from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to} (I)"
       }
     },
     {
@@ -19,9 +19,9 @@
       "response_quote": "### 2. `trial`（保存された実データの試用欄の小さな詳細リンク）\n- **推奨候補（原案採用）**: `試用情報`",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "  trial: \"試用情報\",",
-        "end": "  trial: \"試用情報\",",
-        "expected": "  trial: \"試用情報\","
+        "start": "    {archive && <p",
+        "end": "{copy.archive}</p>}",
+        "expected": "    {archive && <p className=\"notam-trial notam-meta\" role=\"note\" aria-label=\"試用情報\">{copy.archive}</p>}"
       }
     },
     {
@@ -31,9 +31,9 @@
       "response_quote": "### 3. `coverage`（期間表示のアクセス可能な名称）\n- **推奨候補（原案採用）**: `取得範囲`",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "  coverage: \"取得範囲\",",
-        "end": "  coverage: \"取得範囲\",",
-        "expected": "  coverage: \"取得範囲\","
+        "start": "  return <span className=\"notam-meta notam-coverage\"",
+        "end": " : to} (I)",
+        "expected": "  return <span className=\"notam-meta notam-coverage\" role=\"group\" aria-label=\"取得範囲\" title=\"JST\">\n    {from} ～ {from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to} (I)"
       }
     }
   ]

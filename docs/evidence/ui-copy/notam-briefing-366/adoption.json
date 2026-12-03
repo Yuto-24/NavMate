@@ -19,9 +19,9 @@
       "response_quote": "### 2. `original`（未翻訳データの枠名）\n\n* **候補1（推奨）**: `取得項目`\n  * **理由**: 4文字と短く、E 項だけでなく番号・種類・Q・A〜G 相当の項目群であることが自然に伝わる。「原文」と名乗らないため、AIXM 整形値を公式配信文字列そのものと誤認するリスクを構造的に避けられる。\n  * **懸念**: ラベル単体では「英語・未翻訳側」であることが明示されない（ただし直下に英語・コード類が並ぶため実用上は一目で判別できる）。\n* **候補2**: `取得データ`（または `取得データ（未翻訳）`）\n  * **理由**: 構造化データ（AIXM）由来であることが伝わり、公式配信文字列との混同を避けやすい。\n  * **懸念**: `（未翻訳）` まで付けると全 NOTAM に繰り返された際に文字ノイズが増える。`取得データ` 単体はややシステム用語寄り。\n* **候補3**: `原文（取得項目）`（原案）\n  * **理由**: 日本語要約に対する「元の英語側」という対比が直感的。\n  * **懸念**: 「原文」という語自体が公式配信テキストそのまま（AFTN 等の生電文）を連想させ、制約「整形を原配信文字列と誤認させない」に抵触しやすい。各行に繰り返すラベルとしても少し長い。",
       "source": {
         "path": "web/src/components/NotamPanel.tsx",
-        "start": "  original: \"原文\",",
-        "end": "  original: \"原文\",",
-        "expected": "  original: \"原文\","
+        "start": "    <details className=\"notam-notice\"",
+        "end": "<span className=\"notam-original-label\">原文</span>",
+        "expected": "    <details className=\"notam-notice\" open={open}>\n      <summary className=\"notam-row-heading\" onClick={event => { event.preventDefault(); onToggle(location, !open); }}>\n        <strong>{notice.id}</strong>\n        {explanation && <span className=\"notam-explanation\">{explanation}</span>}\n      </summary>\n      {period && <pre className=\"notam-validity\">{period}</pre>}\n      {metadata && <p className=\"notam-meta\">{metadata}</p>}\n      <div className=\"notam-original\" role=\"group\" aria-label=\"原文\">\n        <div className=\"notam-item-line notam-source-head\">\n          <span className=\"notam-original-label\">原文</span>"
       }
     },
     {

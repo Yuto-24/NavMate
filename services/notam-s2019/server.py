@@ -4,6 +4,7 @@ import asyncio
 import csv
 import hmac
 import json
+import multiprocessing
 import os
 import re
 import string
@@ -82,7 +83,14 @@ class UpstreamBudget:
                 self.airports -= bool(airport)
                 self.ready.notify_all()
         try:
-            return upstream(request, limit)
+            # Socket inactivity timeouts restart as bytes arrive. A disposable
+            # process lets us end DNS, header and body reads at the same deadline.
+            with multiprocessing.get_context("spawn").Pool(1) as worker:
+                result = worker.apply_async(upstream, (request, limit))
+                try:
+                    return result.get(timeout=max(0, deadline - time.monotonic()))
+                except multiprocessing.TimeoutError:
+                    return 503, None, {}
         finally:
             with self.ready:
                 self.active = False
@@ -129,17 +137,21 @@ def retrieve(config, airport, start, end, budget):
             encoded = json.dumps(row, ensure_ascii=True, sort_keys=True)
             if encoded in seen:
                 continue
-            if (
-                len(notices) >= MAX_AGGREGATE_RECORDS
-                or size + len(encoded) + 2 > MAX_AGGREGATE_BYTES
-            ):
-                break
+            if size + len(encoded) + 2 > MAX_AGGREGATE_BYTES:
+                continue
             seen.add(encoded)
             notices.append(row)
             size += len(encoded) + 2
+            if len(notices) >= MAX_AGGREGATE_RECORDS:
+                break
+        if len(notices) >= MAX_AGGREGATE_RECORDS:
+            break
     if not received:
         return {"kind": failures[-1] if failures else "failed"}
-    return {"kind": "partial", "snapshot": {"version": 1, "status": "partial", "notices": notices}}
+    snapshot = {"version": 1, "status": "partial", "notices": notices}
+    if failures:
+        snapshot["refreshFailure"] = failures[-1]
+    return {"kind": "partial", "snapshot": snapshot}
 
 
 def requested_window(query):
@@ -177,6 +189,10 @@ def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), a
         try:
             result = await asyncio.to_thread(load, config, airport, start, end, budget)
             if "snapshot" in result:
+                failure = result["snapshot"].get("refreshFailure")
+                if failure and key in cached:
+                    record_failure(key, failure)
+                    return
                 cached[key] = {
                     **result["snapshot"],
                     "retrievedAtUtc": utc_text(now),

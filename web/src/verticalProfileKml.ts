@@ -50,11 +50,14 @@ function notamFolder(items: readonly NotamExportEntry[]) {
     const areas = place.areas.map(({ rings, source, union }) => make(source === "aixm" ? "影響範囲" : notamDisplayCopy.textArea, source,
       union ? `<MultiGeometry>${rings.map(ring => polygon([ring])).join("")}</MultiGeometry>` : polygon(rings),
       union ? "notamBand" : undefined)).join("");
-    const lines = place.lines.map(line => make(notamDisplayCopy.textLine, "text-coordinate-line",
-      `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${line.map(tile).join(" ")}</coordinates></LineString>`)).join("");
-    const points = place.points.length ? make(notamDisplayCopy.coordinate, "text-coordinate",
-      `<MultiGeometry>${place.points.map(({ at }) =>
+    const lines = place.lines.map(line => make(line.source === "text" ? notamDisplayCopy.textLine : "影響範囲", line.source === "text" ? "text-coordinate-line" : "aixm",
+      `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${line.coordinates.map(tile).join(" ")}</coordinates></LineString>`)).join("");
+    const points = [true, false].map(fromText => {
+      const group = place.points.filter(point => !!point.original === fromText);
+      return group.length ? make(fromText ? notamDisplayCopy.coordinate : "影響範囲", fromText ? "text-coordinate" : "aixm",
+      `<MultiGeometry>${group.map(({ at }) =>
         `<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${tile(at)}</coordinates></Point>`).join("")}</MultiGeometry>`) : "";
+    }).join("");
     const description = [`有効期間 ${notamValidityText(notice)}`, notice.validity.schedule, notice.altitudeText,
       `取得日時 ${retrieved}`, partial ? "部分取得" : undefined,
       "飛行前に公式の最新NOTAMを確認してください。", notice.text].filter(Boolean).join("\n");

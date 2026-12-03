@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { calculateForNotam } from "./helpers/notamCalculate";
 import { notamDisplayValidity } from "../src/notamPresentation";
-import { notamDepartureUtc } from "../src/notamFeed";
+import { decodeNotamSnapshot, notamDepartureUtc } from "../src/notamFeed";
 import { outsideTime, type NotamCandidate } from "../src/notamRoute";
 
 test("private NOTAM source review renders an expired archive without making a new upstream request", async ({ page, baseURL }) => {
@@ -22,14 +22,17 @@ test("private NOTAM source review renders an expired archive without making a ne
     await page.route("**/*", route => new URL(route.request().url()).origin === origin.origin
       ? route.continue() : route.abort());
     const fixture = JSON.parse(await readFile(archivePath!, "utf8")) as { notices: NotamCandidate[]; expiresAtUtc: string; status: "complete" | "partial" };
-    expect(fixture.notices.length).toBeGreaterThan(0);
+    const decoded = decodeNotamSnapshot(fixture);
+    if (!("snapshot" in decoded)) throw new Error("Invalid archive");
+    const notices = [...new Map(decoded.snapshot.notices.map(notice => [JSON.stringify(notice), notice])).values()];
+    expect(notices.length).toBeGreaterThan(0);
     const expiration = Date.parse(fixture.expiresAtUtc);
     expect(Number.isFinite(expiration)).toBe(true);
     // Place departure after all known starts. Overlap can then be decided at
     // departure without reproducing the calculated route duration in the test.
-    const lastStart = fixture.notices.reduce((last, n) => Math.max(last, Date.parse(n.validity.startUtc ?? "") || 0), 0);
+    const lastStart = notices.reduce((last, n) => Math.max(last, Date.parse(n.validity.startUtc ?? "") || 0), 0);
     await page.clock.setFixedTime(new Date(Math.max(Date.now(), expiration + 1_000, lastStart)));
-    const candidates = fixture.notices.flatMap(n =>
+    const candidates = notices.flatMap(n =>
       n.location.kind === "geographic" ? n.location.geometries.flatMap(geometry =>
         geometry.kind === "point" && geometry.radiusM > 0 ? [{ geometry, notice: n }] : []) : []);
     const [lat, lon] = candidates[0]?.geometry.at ?? [31.88, 131.05];
@@ -51,10 +54,10 @@ test("private NOTAM source review renders an expired archive without making a ne
     await confirmImportedDraft(page);
     const departure = notamDepartureUtc(await calculateForNotam(page, 1, !candidates.length))!;
     const expired = (notice: NotamCandidate) => outsideTime(notice.validity, { fromUtc: departure, toUtc: departure });
-    const expected = fixture.notices.filter(n => !expired(n) && n.location.kind === "unresolved");
+    const expected = notices.filter(n => !expired(n) && n.location.kind === "unresolved");
     const picked = candidates[0]?.notice;
     if (picked && !expired(picked)) expected.push(picked);
-    const geographyMayAddRows = fixture.notices.some(n => !expired(n) && n.location.kind === "geographic" && n !== picked);
+    const geographyMayAddRows = notices.some(n => !expired(n) && n.location.kind === "geographic" && n !== picked);
     await expect(page.getByRole("note", { name: "試用情報" })).toHaveText("保存データ・運航使用不可");
     await expect(page.locator(".notam-header").getByText("保存データ・運航使用不可")).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
@@ -76,7 +79,7 @@ test("private NOTAM source review renders an expired archive without making a ne
         !notice.source?.f && !notice.source?.g && notice.altitudeText].filter(Boolean).join(" · "),
     });
     const required = expected.map(occurrence);
-    const allowed = fixture.notices.filter(notice => !expired(notice)).map(occurrence);
+    const allowed = notices.filter(notice => !expired(notice)).map(occurrence);
     // Keep private IDs and original text out of locator and assertion diagnostics.
     expect(await visibleEntries.evaluateAll((rows, { required, allowed, geographyMayAddRows }) => {
       const rendered = rows.map(row => ({

@@ -43,15 +43,15 @@ export const NotamMapOverlay = memo(function NotamMapOverlay({ item, imagery, hi
         eventHandlers={eventHandlers}><Tooltip>{name} · {area.source === "text" ? notamDisplayCopy.textArea : "影響範囲"}</Tooltip></Polygon>;
     })}
     {place.lines.map((line, index) => <Polyline key={index} className={`notam-map-line${stateClass}`}
-      positions={line.map(([lat, lon]): [number, number] => [lat, lon])}
+      positions={line.coordinates.map(([lat, lon]): [number, number] => [lat, lon])}
       pathOptions={{ color, weight: highlighted ? 4 : 2, opacity: highlighted ? 1 : 0.65,
         bubblingMouseEvents: false }} eventHandlers={eventHandlers}>
-      <Tooltip>{name} · {notamDisplayCopy.textLine}</Tooltip>
+      <Tooltip>{name} · {line.source === "text" ? notamDisplayCopy.textLine : "影響範囲"}</Tooltip>
     </Polyline>)}
     {place.points.map((point, index) => <CircleMarker key={index} className={`notam-map-point${stateClass}`} center={[point.at[0], point.at[1]]}
       radius={highlighted ? (place.areas.length ? 3 : 6) : 4}
       pathOptions={{ color, weight: highlighted ? 2 : 1.5, opacity: highlighted ? 1 : 0.6,
         fillColor, fillOpacity: highlighted ? 1 : 0.8, bubblingMouseEvents: false }}
-      eventHandlers={eventHandlers}><Tooltip>{name} · {notamDisplayCopy.coordinate} {point.original}</Tooltip></CircleMarker>)}
+      eventHandlers={eventHandlers}><Tooltip>{name} · {point.original ? notamDisplayCopy.coordinate : "影響範囲"} {point.original}</Tooltip></CircleMarker>)}
   </>;
 });

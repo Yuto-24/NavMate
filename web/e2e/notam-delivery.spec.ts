@@ -212,7 +212,14 @@ test("outside coverage is not reported as a clear flight and its collapsed entri
   await page.route(/\/api\/notam\/airports\/RJFM\.json\?.+$/, async route => {
     const base = new URL(route.request().url());
     base.search = "";
-    await route.fulfill({ response: await route.fetch({ url: base.href }) });
+    const response = await route.fetch({ url: base.href });
+    const snapshot = await response.json();
+    for (const notice of snapshot.notices) {
+      if (Date.parse(notice.validity.end.utc) < Date.parse(snapshot.retrievedAtUtc)) continue;
+      notice.validity.end = { kind: "permanent" };
+      if (notice.source) notice.source.c = "PERM";
+    }
+    await route.fulfill({ response, json: snapshot });
   });
   await goldenPlan(page);
   await calculateForNotam(page, 30, true);

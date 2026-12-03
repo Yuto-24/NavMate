@@ -203,7 +203,10 @@ def jp_airspace_circle(root, event, event_ns, fields):
         for item in volume
     ):
         return None
-    surface = unique(volume, tags(AIXM, "horizontalProjection", "Surface"))
+    projection = unique(volume, tags(AIXM, "horizontalProjection"))
+    if projection is None or projection.attrib or len(projection) != 1:
+        return None
+    surface = unique(projection, tags(AIXM, "Surface"))
     if (
         surface is None
         or surface.attrib.get("srsName") != EPSG_4326
@@ -368,10 +371,13 @@ def notam_notices(raw):
         separate_estimate = child(node, tags(event_ns, "estimatedEnd")) in ("YES", "true", "1")
         # A separately flagged estimate supplies no verified fixed end. Retain
         # the source value, but do not use it to exclude or export a notice.
-        unverified_end = separate_estimate and not end_text.endswith(("EST", "PERM"))
+        permanent = child(node, tags(event_ns, "permanent")) in ("YES", "true", "1")
+        unverified_end = (permanent and bool(end_text) and end_text != "PERM") or (
+            separate_estimate and not end_text.endswith(("EST", "PERM"))
+        )
         end = (
             {"kind": "permanent"}
-            if end_text == "PERM"
+            if end_text == "PERM" or (permanent and not end_text)
             else {"kind": "unknown"}
             if unverified_end
             else {"kind": "estimated", "utc": raw_end}

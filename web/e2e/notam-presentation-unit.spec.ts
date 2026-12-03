@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { explainNotam, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, notamTextBoundaries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import type { NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -31,7 +31,8 @@ test("the received header patterns describe activity without inventing a prohibi
   expect(explainNotam(template("OBST LGT U/S"))).toBe("障害物灯は使用不可");
   expect(explainNotam(template("ALL SMALL VFR ACFT ARE STRONGLY REQUESTED TO AVOID FLYING THE AIRSPACE")))
     .toBe("小型VFR機に空域の回避を強く要請");
-  const replaced = fixture("SPOT 91 CLSD\nRMK: TEST REPLACEMENT");
+  expect(explainNotam(fixture("SPOT 91 CLSD\nRMK: CLOSURE APPLIES TO CODE E ACFT ONLY"))).toBeNull();
+  const replaced = fixture("SPOT 91 CLSD");
   replaced.validity = { startUtc: null, end: { kind: "unknown" } };
   replaced.source = { header: "A1234/26 NOTAMR A1233/26" };
   expect(explainNotam(replaced)).toBe("駐機スポット 91 の閉鎖通知");
@@ -65,7 +66,7 @@ test("text coordinates are points unless an explicit valid boundary is present",
   ]) {
     expect(notamPlace(fixture(text)).areas).toHaveLength(0);
     const reference = notamPlace(fixture(text));
-    expect(reference.points.length + reference.lines.flat().length).toBeGreaterThanOrEqual(2);
+    expect(reference.points.length + reference.lines.flatMap(line => line.coordinates).length).toBeGreaterThanOrEqual(2);
   }
   const mention = notamPlace(fixture("OBS NR 3150N13110E"));
   expect(mention.points).toHaveLength(1);
@@ -85,9 +86,9 @@ test("decimal seconds in a PSN form an exact point and invalid positions are rej
   }
 });
 
-function testKml(text: string, stale = false): string {
+function testKml(input: string | NotamCandidate, stale = false): string {
   const profile = { project_name: "plan", departure_time: "2026-12-02T01:00:00Z", segments: [], markers: [] } as unknown as VerticalProfile;
-  const notice = fixture(text);
+  const notice = typeof input === "string" ? fixture(input) : input;
   const items = [{ notice, place: notamPlace(notice), retrieved: "2026-12-02T01:00:00Z",
     expires: "2026-12-02T01:15:00Z", partial: true }];
   return new TextDecoder().decode(exportVerticalProfileKml(profile, stale, items).content);
@@ -104,6 +105,30 @@ test("KML emits the explicit polygon without duplicating its vertices as pins or
   expect(testKml(triangle, true)).not.toContain('id="notam"');
 });
 
+
+test("a following excluded boundary is display-only and a dateline ring closes once", () => {
+  const text = triangle + "\nEXCEPT THE FOLLOWING AREA:\n" + triangle;
+  expect(notamTextBoundaries(text)).toEqual([]);
+  expect(notamPlace(fixture(text)).areas).toHaveLength(1);
+  const ring = notamTextBoundaries("AREA BOUNDED BY FLW POINTS 1000N18000E - 1100N17900E - 1200N18000E - 1000N18000W");
+  expect(ring[0]).toHaveLength(4);
+  expect(ring[0]?.at(-1)).toEqual(ring[0]?.[0]);
+});
+
+test("feed points and lines are available for map and KML without Item E coordinates", () => {
+  const notice = fixture("Synthetic");
+  notice.location = { kind: "geographic", geometries: [
+    { kind: "point", at: [31, 130], radiusM: 0 },
+    { kind: "line", coordinates: [[31, 130], [31, 131]] },
+  ] };
+  const place = notamPlace(notice);
+  expect(place.points).toEqual([{ at: [31, 130] }]);
+  expect(place.lines[0]).toEqual({ source: "aixm", coordinates: [[31, 130], [31, 131]] });
+  const kml = testKml(notice);
+  expect(kml).toContain("<Point>");
+  expect(kml).toContain("<LineString>");
+  expect(kml).not.toContain("text-coordinate");
+});
 
 test("a combined airport retains a notice applicable to the return only", () => {
   const { validity } = fixture("AD CLSD");
@@ -135,7 +160,7 @@ test("backtracking boundary is a line and a valid coordinate block before metada
     + " - 315806N1310901E - 315806N1310906E";
   const tail = "\n(TEST-SHI IN TEST-KEN)\nWT: 1KG";
   const line = notamPlace(fixture(heading + backtracking + tail));
-  expect(line.lines[0]).toHaveLength(6);
+  expect(line.lines[0]?.coordinates).toHaveLength(6);
   expect(line.areas).toHaveLength(0);
   expect(line.points).toHaveLength(0);
   const kml = testKml(heading + backtracking + tail);

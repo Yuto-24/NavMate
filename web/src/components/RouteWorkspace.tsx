@@ -532,7 +532,7 @@ export function RouteWorkspace({
     if (!map) return;
     const coordinates: [number, number][] = [
       ...item.place.areas.flatMap(area => area.rings.flatMap(ring => ring.map(([lat, lon]): [number, number] => [lat, lon]))),
-      ...item.place.lines.flatMap(line => line.map(([lat, lon]): [number, number] => [lat, lon])),
+      ...item.place.lines.flatMap(line => line.coordinates.map(([lat, lon]): [number, number] => [lat, lon])),
       ...item.place.points.map(({ at }): [number, number] => [at[0], at[1]]),
     ];
     if (!item.place.areas.length && coordinates.length === 1) {

@@ -106,7 +106,8 @@ function location(value: unknown): NotamLocation {
     const reason = unresolvedReasons.find(r => r === value.reason) ?? "unsupported";
     return { kind: "unresolved", reason };
   }
-  if (value.kind !== "geographic" || !Array.isArray(value.geometries) || value.geometries.length > 16)
+  if (value.kind !== "geographic" || ("positiveOnly" in value && typeof value.positiveOnly !== "boolean")
+    || !Array.isArray(value.geometries) || value.geometries.length > 16)
     return { kind: "unresolved", reason: "unsupported" };
   const geometries = value.geometries.map(geometry);
   if (!geometries.every((g): g is NotamGeometry => g !== null)) return { kind: "unresolved", reason: "unsupported" };

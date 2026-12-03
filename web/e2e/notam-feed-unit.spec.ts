@@ -52,6 +52,7 @@ test("NOTAM malformed records block complete status, but unsupported geography r
       field,
       { ...field, id: "MISSING", location: null },
       { ...field, id: "AXIS", location: { kind: "geographic", geometries: [{ kind: "point", at: [130, 31], radiusM: 0 }] } },
+      { ...field, id: "FLAG", location: { ...field.location, positiveOnly: "true" } },
       { ...field, id: "BAD", text: null },
     ],
   });
@@ -61,6 +62,7 @@ test("NOTAM malformed records block complete status, but unsupported geography r
   expect(screened.relevant.map(x => x.notice.id)).toEqual(["TEST-1"]);
   expect(screened.review.map(x => [x.notice.id, x.result])).toEqual([
     ["MISSING", { kind: "manual-review", reason: "missing" }], ["AXIS", { kind: "manual-review", reason: "unsupported" }],
+    ["FLAG", { kind: "manual-review", reason: "unsupported" }],
   ]);
   expect(notamSnapshotIsStale(response.snapshot, Date.parse(retrievedAtUtc))).toBe(false);
   expect(notamSnapshotIsStale(response.snapshot, Date.parse(expiresAtUtc))).toBe(true);

@@ -10,7 +10,6 @@ import "./NotamPanel.css";
 
 const copy = {
   heading: "NOTAM",
-  original: "原文",
   map: "の位置を地図で表示",
   airport: "空港不明",
   route: "経路沿い",
@@ -24,9 +23,6 @@ const copy = {
   source: "航空局SWIM",
   demo: "架空データ・運航使用不可",
   archive: "保存データ・運航使用不可",
-  trial: "試用情報",
-  coverage: "取得範囲",
-  coverageZone: "(I)",
 } as const;
 
 export type LocatedNotam = { name: string; detailId: string; place: NotamPlace; notice: NotamCandidate };
@@ -38,8 +34,8 @@ const emptyReport: SectionReport = { exportable: [], located: [] };
 function Coverage({ window }: { window: NotamFlightWindow }) {
   const from = notamJst(window.fromUtc).replace(/ JST$/, "");
   const to = notamJst(window.toUtc).replace(/ JST$/, "");
-  return <span className="notam-meta notam-coverage" role="group" aria-label={copy.coverage} title="JST">
-    {from} ～ {from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to} {copy.coverageZone}
+  return <span className="notam-meta notam-coverage" role="group" aria-label="取得範囲" title="JST">
+    {from} ～ {from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to} (I)
   </span>;
 }
 
@@ -140,9 +136,9 @@ function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
       </summary>
       {period && <pre className="notam-validity">{period}</pre>}
       {metadata && <p className="notam-meta">{metadata}</p>}
-      <div className="notam-original" role="group" aria-label={copy.original}>
+      <div className="notam-original" role="group" aria-label="原文">
         <div className="notam-item-line notam-source-head">
-          <span className="notam-original-label">{copy.original}</span>
+          <span className="notam-original-label">原文</span>
           {src && <span className="notam-received-header">{src.header}</span>}
           {src?.q && <span className="notam-received-q">Q) {src.q}</span>}
         </div>
@@ -207,11 +203,15 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
     if (open) onSelect(item);
   };
   const keyed = useMemo(() => {
-    const seen = new Map<string, number>();
-    return items.map(item => {
-      const count = seen.get(item.rowKey) ?? 0;
-      seen.set(item.rowKey, count + 1);
-      return count ? { ...item, rowKey: `${item.rowKey}-${count}` } : item;
+    const counts = new Map<string, number>();
+    for (const { rowKey } of items) counts.set(rowKey, (counts.get(rowKey) ?? 0) + 1);
+    const seen = new Set<string>();
+    return items.flatMap(item => {
+      if (counts.get(item.rowKey) === 1) return [item];
+      const rowKey = item.rowKey + "-" + encodeURIComponent(JSON.stringify(item.notice));
+      if (seen.has(rowKey)) return [];
+      seen.add(rowKey);
+      return [{ ...item, rowKey }];
     });
   }, [items]);
   const snapshot = "snapshot" in acquired ? acquired.snapshot : undefined;
@@ -233,7 +233,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
     : snapshot.refreshing ? copy.loading
     : snapshot.refreshFailure ? copy.failed
     : noMatches ? copy.zero
-    : (!flight || grouped?.uncovered || stale || (acquired.kind === "partial" && !active.length))
+    : (!flight || grouped?.uncovered || stale || (acquired.kind === "partial" && !active.length && !grouped?.reference.length))
       ? (grouped?.reference.length ? null : copy.unconfirmed)
       : acquired.kind === "partial" ? copy.partial : null;
   const canRetry = retry && (!snapshot ? acquired.kind !== "loading" : stale && !snapshot.refreshing);
@@ -300,11 +300,10 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   const state = useNotamFeed(firPath, !!firPath, attempt);
   const fir = useMemo(() => {
     if (!("snapshot" in state)) return noEntries;
-    // Filter geography first and drop dates that are provably outside the flight in the display groups.
-    const result = screenNotamSnapshot(state, route, undefined);
+    const result = screenNotamSnapshot(state, route, flight);
     return [...result.relevant.map(({ notice }) => entry(notice, state)),
       ...result.review.map(({ notice }) => entry(notice, state, true))];
-  }, [state, route]);
+  }, [state, route, flight]);
   const sameAirport = !!(airports?.from && airports.to && airports.from.icao === airports.to.icao);
   const reports = useMemo(() => [fromItems, ...(sameAirport ? [] : [toItems]), firItems],
     [fromItems, toItems, sameAirport, firItems]);
@@ -338,7 +337,7 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
       {source !== "live" && !archive && <span className="notam-meta">{copy.demo}</span>}
       <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>{copy.source}<LinkIcon size={13} aria-hidden="true" /></ExternalLink>
     </header>
-    {archive && <p className="notam-trial notam-meta" role="note" aria-label={copy.trial}>{copy.archive}</p>}
+    {archive && <p className="notam-trial notam-meta" role="note" aria-label="試用情報">{copy.archive}</p>}
     {airports && airportPath && <>
       <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? "出発・目的地空港" : "出発空港"}
         airport={airports.from} endpoint={airportPath(airports.from)} planned={departure}

@@ -122,6 +122,19 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(notice["source"]["c"], "2612022100 EST")
         self.assertEqual(notice["validity"]["end"], {"kind": "unknown"})
 
+    def test_permanent_flag_conflicts_with_fixed_end(self):
+        raw = xml(end="2612022100").replace("</e:effectiveEnd>",
+            "</e:effectiveEnd><e:permanent>YES</e:permanent>")
+        [notice] = s2019.notam_notices(raw)
+        self.assertEqual(notice["validity"]["end"], {"kind": "unknown"})
+
+    def test_second_horizontal_projection_cannot_confirm_a_circle(self):
+        raw = jp_circle().replace("</a:horizontalProjection>",
+            '</a:horizontalProjection><a:horizontalProjection '
+            'xmlns:x="http://www.w3.org/1999/xlink" x:href="#other"/>')
+        [notice] = s2019.notam_notices(raw)
+        self.assertEqual(notice["location"]["kind"], "unresolved")
+
     def test_airport_and_perm(self):
         _, notices = s2019.normalize(response("0", data(xml(end="PERM", scope="A"))))
         self.assertEqual(notices[0]["location"]["reason"], "aerodrome")

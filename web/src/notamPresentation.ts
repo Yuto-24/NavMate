@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { outsideTime, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamValidity } from "./notamRoute";
+import { outsideTime, samePoint, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamValidity } from "./notamRoute";
 
 import type { Project } from "./types";
 
@@ -23,8 +23,8 @@ const wgs84 = geographiclib.Geodesic.WGS84;
 
 export type NotamPlace = {
   areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text"; union?: true }[];
-  points: { at: NotamCoordinate; original: string }[];
-  lines: NotamCoordinate[][];
+  points: { at: NotamCoordinate; original?: string }[];
+  lines: { coordinates: readonly NotamCoordinate[]; source: "aixm" | "text" }[];
 };
 
 export type NotamExportEntry = { notice: NotamCandidate; place: NotamPlace; retrieved: string; expires: string; partial: boolean };
@@ -55,7 +55,7 @@ function position(match: RegExpMatchArray): NotamCoordinate | null {
 
 type TextPosition = { at: NotamCoordinate; offset: number };
 type TextFootprint =
-  | { kind: "boundary"; positions: TextPosition[] }
+  | { kind: "boundary"; positions: TextPosition[]; excluded: boolean }
   | { kind: "band" | "circle"; positions: TextPosition[]; radiusM: number };
 
 function coordinateList(text: string, offset: number): TextPosition[] | null {
@@ -105,7 +105,8 @@ function textFootprints(text: string): TextFootprint[] {
     if (!head) return [];
     const positions = coordinateList(body.slice(head[0].length), contentOffset + head[0].length);
     if (!positions) return [];
-    if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions }] : [];
+    if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions,
+      excluded: start > 0 && geometryQualifier.test(lines[start - 1]![0]) && /\b(?:FLW|FOLLOWING|BELOW)\b/i.test(lines[start - 1]![0]) }] : [];
     if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return [];
     const radiusM = Number(head[1]) * (head[2]?.toUpperCase() === "NM" ? 1852 : 1);
     return radiusM > 0 && radiusM <= 500_000 ? [{ kind: band ? "band" : "circle", positions, radiusM }] : [];
@@ -117,13 +118,14 @@ function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | n
   const ring = [...path];
   const first = ring[0]!;
   const last = ring.at(-1)!;
-  if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+  if (samePoint(first, last)) ring[ring.length - 1] = first;
+  else ring.push(first);
   return validNotamRings([ring]) ? ring : null;
 }
 
 export function notamTextBoundaries(text: string): NotamCoordinate[][] {
   return textFootprints(text).flatMap(footprint => {
-    const ring = footprint.kind === "boundary" && closedBoundary(footprint.positions.map(({ at }) => at));
+    const ring = footprint.kind === "boundary" && !footprint.excluded && closedBoundary(footprint.positions.map(({ at }) => at));
     return ring ? [ring] : [];
   });
 }
@@ -183,9 +185,14 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
     if (at) points.push({ at, original: match[0], offset: match.index });
   }
   const areas: NotamPlace["areas"] = [];
+  const feedPoints: NotamPlace["points"] = [];
+  const lines: NotamPlace["lines"] = [];
   const officialCircles: { at: NotamCoordinate; radiusM: number }[] = [];
   let hasOfficialPolygon = false;
   if (notice.location.kind === "geographic") for (const geometry of notice.location.geometries) {
+    if (geometry.kind === "point" && geometry.radiusM === 0) feedPoints.push({ at: geometry.at });
+    if (geometry.kind === "line" && geometry.coordinates.length >= 2)
+      lines.push({ coordinates: geometry.coordinates, source: "aixm" });
     if (geometry.kind === "polygon" && validNotamRings(geometry.rings)) {
       areas.push({ rings: geometry.rings, source: "aixm" });
       hasOfficialPolygon = true;
@@ -195,7 +202,6 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
       officialCircles.push(geometry);
     }
   }
-  const lines: NotamCoordinate[][] = [];
   const drawn = new Set<number>();
   let textVertexBudget = 10_000;
   if (!hasOfficialPolygon) for (const footprint of textFootprints(notice.text)) {
@@ -220,11 +226,11 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
       if (!path.some(([lat, lon]) => lat !== path[0]![0] || lon !== path[0]![1])) continue;
       const ring = closedBoundary(path);
       if (ring) areas.push({ rings: [ring], source: "text" });
-      else lines.push(path);
+      else lines.push({ coordinates: path, source: "text" });
     }
     for (const { offset } of footprint.positions) drawn.add(offset);
   }
-  return { areas, lines, points: points.filter(({ offset }) => !drawn.has(offset)).map(({ at, original }) => ({ at, original })) };
+  return { areas, lines, points: [...feedPoints, ...points.filter(({ offset }) => !drawn.has(offset)).map(({ at, original }) => ({ at, original }))] };
 }
 
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";
@@ -284,7 +290,7 @@ export function explainNotam(notice: NotamCandidate): string | null {
   else {
     const statement = inlineMedevac ? heading.replace(/ EXC MEDEVAC\.?$/, "") : heading;
     const spot = /^SPOT ([A-Z]?[0-9]{1,3}[A-Z]?) CLSD\.?$/.exec(statement);
-    if (spot && (!body.length || /^RMK\s*:/.test(body[0]!) || remarkMedevac)) {
+    if (spot && (!body.length || (body.length === 1 && remarkMedevac))) {
       summary = explanationCopy.spot(spot[1]!);
       closure = true;
     } else if (!body.length) {

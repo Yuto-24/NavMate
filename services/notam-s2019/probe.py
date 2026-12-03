@@ -54,8 +54,9 @@ def probe(config, start, end, *, series=None, transport=upstream):
             series_matches = (
                 echoed_series in (None, "") if series is None else echoed_series == series
             )
-            diagnostics["query_matches"] = series_matches and all(
-                echo.get(key) == sent[key][0] for key in QUERY_KEYS
+            diagnostics["query_matches"] = (
+                series_matches and echo.get("location") in (None, "", [])
+                and all(echo.get(key) == sent[key][0] for key in QUERY_KEYS)
             )
         data = payload.get("data")
         if isinstance(data, list) and len(data) == 1:

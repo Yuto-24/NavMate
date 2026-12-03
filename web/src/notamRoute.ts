@@ -49,7 +49,7 @@ function validCoordinate([lat, lon]: NotamCoordinate): boolean {
   return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180;
 }
 
-function samePoint(a: NotamCoordinate, b: NotamCoordinate): boolean {
+export function samePoint(a: NotamCoordinate, b: NotamCoordinate): boolean {
   return a[0] === b[0] && (a[1] === b[1] || Math.abs(a[1] - b[1]) === 360 || Math.abs(a[0]) === 90);
 }
 
