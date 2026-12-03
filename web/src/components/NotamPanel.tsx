@@ -174,9 +174,9 @@ function groupNotams(items: readonly Entry[], snapshot: FeedSnapshot, flight: No
   return { active, reference, uncovered, stale };
 }
 
-function NotamSection({ title, label, acquired, items, flight, retry, savedPreview, onShow, onReport }: {
+function NotamSection({ title, label, acquired, items, flight, retry, savedPreview, collapsible, onShow, onReport }: {
   title: string; label: string; acquired: ReturnType<typeof useNotamFeed>;
-  items: readonly Entry[]; flight?: NotamFlightWindow; retry?: () => void; savedPreview?: boolean;
+  items: readonly Entry[]; flight?: NotamFlightWindow; retry?: () => void; savedPreview?: boolean; collapsible?: boolean;
   onShow: OnShow; onReport: (report: SectionReport) => void;
 }) {
   const sectionId = useId();
@@ -202,17 +202,26 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
       ? (grouped?.reference.length ? null : copy.unconfirmed)
       : acquired.kind === "partial" ? copy.partial : null;
   const canRetry = retry && (!snapshot ? acquired.kind !== "loading" : stale && !snapshot.refreshing);
-  return <section className="notam-group" aria-label={label}>
-    <header className="notam-group-header">
-      <h4>{title}</h4>
-      {status && <span className="notam-status" role="status">{status}</span>}
-      {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
-    </header>
+  const controls = <>
+    {status && <span className="notam-status" role="status">{status}</span>}
+    {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
+  </>;
+  const lists = <>
     <Notices label={copy.heading} items={active} sectionId={sectionId} onShow={onShow} />
     {!!grouped?.reference.length && <div className="notam-reference">
       <h5>{copy.reference}（{grouped.reference.length}件）</h5>
       <Notices label={copy.reference} items={grouped.reference} sectionId={sectionId} onShow={onShow} />
     </div>}
+  </>;
+  return <section className="notam-group" aria-label={label}>
+    {collapsible ? <details className="notam-airport-group" open>
+      <summary><h4>{title}</h4></summary>
+      {(status || canRetry) && <div className="notam-group-header">{controls}</div>}
+      {lists}
+    </details> : <>
+      <header className="notam-group-header"><h4>{title}</h4>{controls}</header>
+      {lists}
+    </>}
   </section>;
 }
 
@@ -231,7 +240,7 @@ function AirportNotams({ label, airport, endpoint, planned, returnTime, flight, 
       outsideAirportEvents: outsideAirportTimes(n.validity, times),
     })).sort((a, b) => Number(a.outsideAirportEvents) - Number(b.outsideAirportEvents));
   }, [acquired, planned, returnTime]);
-  return <NotamSection title={airport?.icao ?? copy.airport} label={label}
+  return <NotamSection title={airport?.icao ?? copy.airport} label={label} collapsible
     acquired={acquired} items={items} flight={flight} savedPreview={savedPreview} retry={endpoint ? () => setAttempt(x => x + 1) : undefined}
     onReport={onReport} onShow={onShow} />;
 }

@@ -28,6 +28,8 @@
   border-block-start: 1px solid var(--border, #d5dfe3);
 }
 .notam-group-header { margin-bottom: 0.12rem; }
+.notam-airport-group > summary { width: fit-content; cursor: pointer; }
+.notam-airport-group > summary > h4 { display: inline; }
 .notam-list { list-style: none; padding: 0; }
 
 .notam-row {

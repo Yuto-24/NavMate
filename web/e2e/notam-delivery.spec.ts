@@ -39,6 +39,11 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   const to = page.getByRole("region", { name: "目的地空港", exact: true });
   const fir = page.getByRole("region", { name: "経路沿い", exact: true });
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
+  const fromAirport = from.locator("details.notam-airport-group");
+  const toAirport = to.locator("details.notam-airport-group");
+  await expect(fromAirport).toHaveJSProperty("open", true);
+  await expect(toAirport).toHaveJSProperty("open", true);
+  await expect(fir.locator("details.notam-airport-group")).toHaveCount(0);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
@@ -98,7 +103,13 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
     return Math.hypot(pin.x + pin.width / 2 - map.x - map.width / 2,
       pin.y + pin.height / 2 - map.y - map.height / 2);
   })).toBeLessThan(12);
+  await fromAirport.locator("summary").click();
+  await expect(fromAirport).toHaveJSProperty("open", false);
+  await expect(toAirport).toHaveJSProperty("open", true);
+  await expect(coordinate).toBeHidden();
+  await expect(point).toBeInViewport();
   await point.click();
+  await expect(fromAirport).toHaveJSProperty("open", true);
   await expect(coordinate).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(yBeforePin);
   await area.getByRole("button", { name: /の位置を地図で表示/ }).click();
