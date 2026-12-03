@@ -143,6 +143,7 @@ test("#355 startup reload recovers after asset failure and preserves saved Proje
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
   await tas.fill("999");
+  await tas.press("Enter");
   await expect(tas).toHaveAttribute("aria-invalid", "true");
   const before = await working(page);
   const saved = await records(page);
@@ -671,11 +672,14 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
       : page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
     const originalValue = await field.inputValue();
     await field.fill(operation === "updateProject" ? "76" : "120");
+    if (operation === "updateAndRecalculate") await field.press("Enter");
+    await expect.poll(() => page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     await page.evaluate(() => (window as any).projectEdits.runTimers());
     await expect.poll(() => page.evaluate(() => Boolean((window as any).projectEdits.release))).toBe(true);
     // A second input is still queued while the first worker request is held.
     await field.fill(operation === "updateProject" ? "72" : "125");
-    expect(await page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
+    if (operation === "updateAndRecalculate") await field.press("Enter");
+    await expect.poll(() => page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     page.once("dialog", dialog => dialog.accept());
     const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
     await openProjectMenu(page);
@@ -927,7 +931,10 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     const clockTime = new Date("2026-09-11T03:00:00Z");
     await target.clock.install({ time: clockTime });
     await target.clock.pauseAt(new Date(clockTime.getTime() + 1000));
-    await target.locator('.nav-log-table input[aria-label$="手動気温"]').first().fill("-12");
+    // Commit before clicking export so the input's blur cannot move the button mid-click.
+    const manualTemperature = target.locator('.nav-log-table input[aria-label$="手動気温"]').first();
+    await manualTemperature.fill("-12");
+    await manualTemperature.press("Enter");
     const editedDownload = target.waitForEvent("download");
     await target.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
     const edited = JSON.parse(readFileSync((await (await editedDownload).path())!, "utf8"));
