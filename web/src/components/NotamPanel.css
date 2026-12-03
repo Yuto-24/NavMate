@@ -78,7 +78,7 @@
 .notam-original pre { margin-block: 0.12rem; }
 
 .notam-reference { padding-top: 0.15rem; }
-.notam-reference > summary { width: fit-content; cursor: pointer; }
+.notam-reference > h5 { margin: 0; font-size: inherit; }
 
 @media (max-width: 700px) {
   #route-map-frame { scroll-margin-top: 4rem; }

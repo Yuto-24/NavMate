@@ -58,11 +58,10 @@ test("private NOTAM source review renders an expired archive without making a ne
     await expect(page.getByText("保存データ・運航使用不可", { exact: true })).toBeVisible();
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
-    const summary = region.locator("details > summary");
+    const summary = region.locator(".notam-reference > h5");
     if (expected.length || geographyMayAddRows) {
       await expect(summary.or(region.getByText("確認不可", { exact: true }))).toBeVisible();
       if (expected.length) await expect(summary).toBeVisible();
-      if (await summary.isVisible()) await summary.click();
     } else {
       await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
       await expect(summary).toHaveCount(0);
@@ -133,12 +132,12 @@ for (const withOverlappingDuplicate of [false, true]) {
     await calculateForNotam(page, 1, true);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     if (withOverlappingDuplicate) {
-      await region.getByText("要確認（1件）", { exact: true }).click();
+      await expect(region.getByRole("heading", { name: "要確認（1件）" })).toBeVisible();
       await expect(region.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();
       await expect(region.getByText(`C) ${iso(-1)}`, { exact: true })).toHaveCount(0);
     } else {
       await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
-      await expect(region.locator("details, li")).toHaveCount(0);
+      await expect(region.locator(".notam-reference, li")).toHaveCount(0);
     }
   });
 }

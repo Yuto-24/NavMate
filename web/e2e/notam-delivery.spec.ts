@@ -114,9 +114,6 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
   const reference = from.getByText("要確認（2件）", { exact: true });
   await expect(reference).toBeVisible();
-  await expect(from.getByText("DEMO-UNKNOWN-TIME", { exact: true })).toBeHidden();
-  await expect(from.getByText("DEMO-REVERSED-TIME", { exact: true })).toBeHidden();
-  await reference.click();
   await expect(from.getByText("DEMO-UNKNOWN-TIME", { exact: true })).toBeVisible();
   await expect(from.getByText("DEMO-REVERSED-TIME", { exact: true })).toBeVisible();
 
@@ -129,7 +126,7 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   expect(kml).not.toContain("DEMO-REVERSED-TIME");
 });
 
-test("outside coverage is not reported as a clear flight and its entries start folded", async ({ page }) => {
+test("outside coverage is not reported as a clear flight and its entries are visible without an extra action", async ({ page }) => {
   await goldenPlan(page);
   await calculateForNotam(page, 30, true);
   const from = page.getByRole("region", { name: "出発空港", exact: true });
@@ -137,8 +134,6 @@ test("outside coverage is not reported as a clear flight and its entries start f
   await expect(from.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
   await expect(from.getByText("要確認（2件）")).toBeVisible();
-  await expect(from.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeHidden();
-  await from.getByText("要確認（2件）").click();
   await expect(from.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
 });
 

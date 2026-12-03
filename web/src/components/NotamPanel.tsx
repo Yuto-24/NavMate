@@ -196,10 +196,10 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
       {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
     </header>
     <Notices label={copy.heading} items={active} onShow={onShow} onRemove={onRemove} />
-    {!!grouped?.reference.length && <details className="notam-reference">
-      <summary>{copy.reference}（{grouped.reference.length}件）</summary>
+    {!!grouped?.reference.length && <div className="notam-reference">
+      <h5>{copy.reference}（{grouped.reference.length}件）</h5>
       <Notices label={copy.reference} items={grouped.reference} onShow={onShow} onRemove={onRemove} />
-    </details>}
+    </div>}
   </section>;
 }
 

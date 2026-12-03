@@ -46,9 +46,7 @@ test("the calculated corridor opens confirmed matches and groups uncertainty sep
   const source = page.getByRole("group", { name: "原文" }).first();
   await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
   await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
-  await expect(page.getByText("MANUAL CHECK", { exact: true })).toBeHidden();
-  await expect(page.getByText("CHECK VALIDITY", { exact: true })).toBeHidden();
-  await page.getByText("要確認（2件）", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "要確認（2件）" })).toBeVisible();
   await expect(page.getByText("MANUAL CHECK", { exact: true })).toBeVisible();
   await expect(page.getByText("CHECK VALIDITY", { exact: true })).toBeVisible();
   await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);
