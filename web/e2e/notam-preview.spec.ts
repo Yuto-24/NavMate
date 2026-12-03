@@ -39,8 +39,10 @@ test("the calculated corridor opens confirmed matches and groups uncertainty sep
   const input = page.locator('input[type=file][accept*=".kml"]').first();
   await input.setInputFiles("../tests/fixtures/issue_43_golden.kml");
   await confirmImportedDraft(page);
-  await expect(page.getByRole("region", { name: "NOTAM", exact: true })).toHaveCount(0);
-  expect(requests).toBe(0);
+  const panel = page.getByRole("region", { name: "NOTAM", exact: true });
+  await expect(panel.getByRole("heading", { name: "要確認（3件）" })).toBeVisible();
+  await expect(panel.getByText("MANUAL CHECK", { exact: true })).toBeVisible();
+  expect(requests).toBe(1);
   await calculateForNotam(page, 1, true);
   await expect(page.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
   const source = page.getByRole("group", { name: "原文" }).first();

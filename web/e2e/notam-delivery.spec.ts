@@ -1,28 +1,34 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { calculateForNotam } from "./helpers/notamCalculate";
 
-async function goldenPlan(page: Page) {
+async function goldenPlan(page: Page, beforeConfirm?: () => Promise<void>) {
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('input[type=file][accept*=".kml"]').first()
     .setInputFiles("../tests/fixtures/issue_43_golden.kml");
+  await beforeConfirm?.();
   await confirmImportedDraft(page);
 }
 
 const panel = (page: Page) => page.getByRole("region", { name: "NOTAM", exact: true });
 
-test("a calculated route shows vertical original-text rows directly below the airspace controls", async ({ page }, info) => {
+test("route confirmation opens NOTAMs before calculation and calculation narrows the same feed", async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 950 });
-  const requests = new Set<string>();
+  const requests = new Map<string, number>();
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/notam/")) requests.add(path);
+    if (path.startsWith("/api/notam/")) requests.set(path, (requests.get(path) ?? 0) + 1);
   });
-  await goldenPlan(page);
-  await expect(panel(page)).toHaveCount(0);
-  expect(requests.size).toBe(0);
+  await goldenPlan(page, async () => {
+    await expect(panel(page)).toHaveCount(0);
+    expect(requests.size).toBe(0);
+  });
+  const preflight = page.getByRole("region", { name: "出発空港", exact: true });
+  await expect(preflight.getByRole("list", { name: "要確認" }).getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
+  await expect(preflight.getByText("該当なし", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
   await calculateForNotam(page, 1, true);
   await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByText("適用条件は原文で要確認。", { exact: true })).toHaveCount(0);
@@ -42,7 +48,7 @@ test("a calculated route shows vertical original-text rows directly below the ai
   await expect(fir.getByText("DEMO-RJJJ-2", { exact: true })).toBeVisible();
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
-  expect(requests.size).toBe(3);
+  expect([...requests.values()]).toEqual([1, 1, 1]);
 
   expect(await panel(page).evaluate(el => {
     const map = document.querySelector("#route-map-frame")!;
@@ -139,16 +145,19 @@ test("outside coverage is not reported as a clear flight and its entries are vis
 
 test("a blocked airport feed does not delay NAV LOG or leak into a different route", async ({ page }) => {
   let releaseOld!: () => void;
+  const settled = new Set<Request>();
+  page.on("requestfinished", request => settled.add(request));
+  page.on("requestfailed", request => settled.add(request));
   const hold = new Promise<void>(resolve => { releaseOld = resolve; });
   await page.route("**/api/notam/airports/RJFM.json", async request => {
     await hold;
     await request.continue().catch(() => {});
   });
   try {
-    await goldenPlan(page);
     const requested = page.waitForRequest("**/api/notam/airports/RJFM.json");
+    await goldenPlan(page);
+    const oldRequest = await requested;
     await calculateForNotam(page, 1, true);
-    await requested;
     await expect(page.getByRole("region", { name: "出発空港", exact: true })
       .getByText("取得中", { exact: true })).toBeVisible();
     page.on("dialog", dialog => void dialog.accept());
@@ -161,8 +170,12 @@ test("a blocked airport feed does not delay NAV LOG or leak into a different rou
     });
     await confirmImportedDraft(page);
     await expect(page.getByLabel("DATE", { exact: true })).toBeEditable();
+    const replacement = page.getByRole("region", { name: "出発空港", exact: true });
+    await expect(replacement.getByRole("heading", { name: "RJFK", exact: true })).toBeVisible();
+    await expect(replacement.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
     releaseOld();
-    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => settled.has(oldRequest)).toBe(true);
+    await expect(panel(page).getByText("DEMO-RJFM-1 NOTAMN", { exact: true })).toHaveCount(0);
   } finally {
     releaseOld();
   }

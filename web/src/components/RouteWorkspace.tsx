@@ -1267,7 +1267,7 @@ export function RouteWorkspace({
       </ol>
       </>}
       {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} failed={aipFailed} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
-      {routeNotamSource && calculationIsCurrent && showPlanningRoute && project && notamKey && <NotamPanel
+      {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
         key={notamKey}
         route={coordinates}
         endpoint={routeNotamEndpoint}

@@ -54,13 +54,15 @@ export function notamAirportReview(snapshotDir) {
         || fromRepository === ".." || isAbsolute(fromRepository))) {
         throw new Error("Airport NOTAM snapshots must be outside the repository");
       }
-      const host = `127.0.0.1:${server.config.server.port}`;
+      const port = server.config.server.port;
+      const loopbackHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith("/api/notam/")) return next();
         const match = /^\/api\/notam\/airports\/(RJFM|RJFU)\.json$/.exec(req.url);
         const fetchSite = req.headers["sec-fetch-site"];
         const origin = req.headers.origin;
-        if (!match || req.method !== "GET" || req.headers.host !== host
+        const host = req.headers.host;
+        if (!match || req.method !== "GET" || !loopbackHosts.has(host)
           || (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none")
           || (origin && origin !== `http://${host}`)) {
           res.writeHead(404).end();

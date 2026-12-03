@@ -2041,8 +2041,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const viewportScope = application.auth?.getState().account
     ? localAccountScope(application.auth.getState().account!.account_id) : "anonymous";
   const buildingRoute = Boolean(editingRouteProjectId) || !state?.project;
-  const notamReport = !buildingRoute && notamData?.scope === notamProjectScope(state?.project)
-    ? notamData?.items ?? [] : [];
   const pendingImportedDraft = pendingImportDraft && state && selectedCandidate
     ? importCandidateToMapDraft(selectedCandidate, state.airports) : null;
   const importPreview = pendingImportedDraft && pendingImportedDraft.status !== "invalid" ? pendingImportedDraft.points : null;
@@ -2146,6 +2144,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
+    ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
   const showCalculatedRoutePoints = !buildingRoute && calculationIsCurrent && !hasCalculationBlocker;
   const currentRjfmGuidance = calculationIsCurrent
