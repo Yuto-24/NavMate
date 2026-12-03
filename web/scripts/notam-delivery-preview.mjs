@@ -16,11 +16,13 @@ export function notamDeliveryPreview() {
         const now = Date.now();
         const iso = (delta) => new Date(now + delta).toISOString();
         const hour = 3600000;
+        // Reacquiring a synthetic NOTAM does not change its original B/C items.
+        const validityAt = (delta) => new Date(Math.floor(now / (24 * hour)) * 24 * hour + delta).toISOString();
         const notice = (id, text, areaText) => ({
           id, text, areaText,
           source: { header: `${id} NOTAMN`, q: "RJJJ/QXXXX/IV/NBO/A/000/999/3153N13126E005",
-            ...(areaText && { a: areaText }), b: iso(-12 * hour), c: iso(48 * hour) },
-          validity: { startUtc: iso(-12 * hour), end: { kind: "fixed", utc: iso(48 * hour) } },
+            ...(areaText && { a: areaText }), b: validityAt(-12 * hour), c: validityAt(48 * hour) },
+          validity: { startUtc: validityAt(-12 * hour), end: { kind: "fixed", utc: validityAt(48 * hour) } },
           location: { kind: "unresolved", reason: areaText ? "aerodrome" : "unsupported" },
         });
         const nearCorridor = { kind: "geographic", geometries: [{ kind: "point", at: [31.85, 131.3], radiusM: 0 }] };
@@ -33,7 +35,7 @@ export function notamDeliveryPreview() {
           notice(`DEMO-${airport}-2`,
             "OBST DAY MARKING ERASED\nPSN: 315330.25N1312601.50E ELEV: 250FT AMSL", airport),
           { ...notice(`DEMO-${airport}-3`, "TWY B CLSD NEAR 315300N1312600E", airport),
-            validity: { startUtc: iso(-12 * hour), end: { kind: "fixed", utc: iso(-8 * hour) } } },
+            validity: { startUtc: validityAt(-12 * hour), end: { kind: "fixed", utc: validityAt(-8 * hour) } } },
         ] : [
           { ...notice("DEMO-RJJJ-1", "AREA BOUNDED BY FLW POINTS 315000N1311000E - 315100N1312000E - 314800N1311600E", ""), location: nearCorridor },
           { ...notice("DEMO-RJJJ-2", "OBS REPORTED NEAR 315100N1311800E", ""), location: nearCorridor },

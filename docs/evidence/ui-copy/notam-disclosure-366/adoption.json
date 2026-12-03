@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "notice-summary",
+      "text": "{notice.id}",
+      "reason": "候補1を採用し、ブラウザ標準の開閉マークと既存の番号・説明だけを表示する。",
+      "response_quote": "### `notice-summary`（通知ごとの折りたたみ見出し）\n\n#### 候補1（第一候補）：追加文言なし（通知番号＋既存の短い説明のみ）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "      <summary className=\"notam-row-heading\" onClick={event => { event.preventDefault(); onToggle(location, !open); }}>",
+        "end": "      </summary>",
+        "expected": "      <summary className=\"notam-row-heading\" onClick={event => { event.preventDefault(); onToggle(location, !open); }}>\n        <strong>{notice.id}</strong>\n        {explanation && <span className=\"notam-explanation\">{explanation}</span>}\n      </summary>"
+      }
+    }
+  ]
+}

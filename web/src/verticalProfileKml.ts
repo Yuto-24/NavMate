@@ -34,11 +34,10 @@ function notamFolder(items: readonly NotamExportEntry[]) {
   if (!items.length) return "";
   const tile = ([lat, lon]: NotamCoordinate) => `${lon},${lat},0`;
   const placemarks = items.map(({ notice, place, retrieved, expires, partial }) => {
-    const make = (label: string, source: string, geometry: string) => `<Placemark><name>${xml(`${notice.id} · ${label}`)}</name>
+    const make = (label: string, source: string, geometry: string, style = "notamFootprint") => `<Placemark><name>${xml(`${notice.id} · ${label}`)}</name>
 <description>原文と有効期間は親フォルダを参照してください。</description>
-<styleUrl>#notamFootprint</styleUrl>${data({ id: notice.id, source })}${geometry}</Placemark>`;
-    const areas = place.areas.map(({ rings, source }) => make(source === "aixm" ? "影響範囲" : notamDisplayCopy.textArea, source,
-      `<Polygon><altitudeMode>clampToGround</altitudeMode>${rings.map((ring, i) => {
+<styleUrl>#${style}</styleUrl>${data({ id: notice.id, source })}${geometry}</Placemark>`;
+    const polygon = (rings: NotamExportEntry["place"]["areas"][number]["rings"]) => `<Polygon><altitudeMode>clampToGround</altitudeMode>${rings.map((ring, i) => {
         const boundary = i ? "innerBoundaryIs" : "outerBoundaryIs";
         const vertices = ring.map(([lat, lon]) => [lat, ((lon - ring[0]![1] + 540) % 360) - 180] as const);
         const signedArea = vertices.slice(1).reduce((sum, [lat, lon], index) => {
@@ -47,7 +46,10 @@ function notamFolder(items: readonly NotamExportEntry[]) {
         }, 0);
         const oriented = (signedArea > 0) === (i === 0) ? ring : [...ring].reverse();
         return `<${boundary}><LinearRing><coordinates>${oriented.map(tile).join(" ")}</coordinates></LinearRing></${boundary}>`;
-      }).join("")}</Polygon>`)).join("");
+      }).join("")}</Polygon>`;
+    const areas = place.areas.map(({ rings, source, union }) => make(source === "aixm" ? "影響範囲" : notamDisplayCopy.textArea, source,
+      union ? `<MultiGeometry>${rings.map(ring => polygon([ring])).join("")}</MultiGeometry>` : polygon(rings),
+      union ? "notamBand" : undefined)).join("");
     const lines = place.lines.map(line => make(notamDisplayCopy.textLine, "text-coordinate-line",
       `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${line.map(tile).join(" ")}</coordinates></LineString>`)).join("");
     const points = place.points.length ? make(notamDisplayCopy.coordinate, "text-coordinate",
@@ -94,7 +96,7 @@ export function exportVerticalProfileKml(profile: VerticalProfile, stale: boolea
 <Style id="boundary"><IconStyle><color>ff00ffff</color><scale>0.7</scale></IconStyle></Style>
 <Style id="reference"><IconStyle><color>ff00ff00</color><scale>0.7</scale></IconStyle></Style>
 <Style id="ruler"><LineStyle><color>ff00d7ff</color><width>2</width></LineStyle></Style>
-${notam ? '<Style id="notamFootprint"><LineStyle><color>ff1947b2</color><width>3</width></LineStyle><PolyStyle><color>441947b2</color></PolyStyle></Style>' : ""}
+${notam ? '<Style id="notamFootprint"><LineStyle><color>ff005156</color><width>3</width></LineStyle><PolyStyle><color>6613edf6</color></PolyStyle></Style><Style id="notamBand"><PolyStyle><color>6613edf6</color><outline>0</outline></PolyStyle></Style>' : ""}
 ${data({ departure_time: profile.departure_time, stale: String(stale) })}
 ${verticalProfileTour(profile, xml(profile.project_name))}
 <Folder id="flightPath"><name>${xml(kmlCopy.flightPath)}</name>${path}</Folder>

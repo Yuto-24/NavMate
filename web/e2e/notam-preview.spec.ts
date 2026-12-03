@@ -24,7 +24,7 @@ const feed = () => {
   };
 };
 
-test("the calculated corridor opens confirmed matches and groups uncertainty separately", async ({ page }) => {
+test("the calculated corridor lists confirmed matches and groups uncertainty separately", async ({ page }) => {
   let requests = 0;
   await page.route("**/demo/notam.json", async route => {
     requests++;
@@ -41,16 +41,19 @@ test("the calculated corridor opens confirmed matches and groups uncertainty sep
   await confirmImportedDraft(page);
   const panel = page.getByRole("region", { name: "NOTAM", exact: true });
   await expect(panel.getByRole("heading", { name: "要確認（3件）" })).toBeVisible();
-  await expect(panel.getByText("MANUAL CHECK", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
+  await expect(panel.getByText("MANUAL CHECK", { exact: true })).toBeHidden();
   expect(requests).toBe(1);
   await calculateForNotam(page, 1, true);
-  await expect(page.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
-  const source = page.getByRole("group", { name: "原文" }).first();
+  const confirmed = panel.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: "TEST-A" });
+  await confirmed.locator("summary").click();
+  const source = confirmed.getByRole("group", { name: "原文" });
+  await expect(source.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
   await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
   await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "要確認（2件）" })).toBeVisible();
-  await expect(page.getByText("MANUAL CHECK", { exact: true })).toBeVisible();
-  await expect(page.getByText("CHECK VALIDITY", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-TIME", { exact: true })).toBeVisible();
   await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);
   expect(requests).toBe(1);
 });

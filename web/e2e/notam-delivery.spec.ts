@@ -28,7 +28,14 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     expect(requests.size).toBe(0);
   });
   const preflight = page.getByRole("region", { name: "出発空港", exact: true });
-  await expect(preflight.getByRole("list", { name: "要確認" }).getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
+  const preflightRow = preflight.getByRole("list", { name: "要確認" }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
+  await expect(preflightRow.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
+  await expect(preflightRow.locator(".notam-original")).toBeHidden();
+  await preflightRow.locator("summary").click();
+  await expect(preflightRow.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
+  await preflightRow.locator("summary").click();
+  await expect(preflightRow.locator(".notam-original")).toBeHidden();
+  await preflightRow.locator("summary").click();
   await expect(preflight.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
   await expect(page.locator(".notam-map-point:not(.is-selected)").first()).toBeVisible();
@@ -48,12 +55,13 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
-  const source = from.getByRole("group", { name: "原文" }).first();
+  const firstNotice = from.locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
+  await expect(firstNotice.locator(".notam-notice")).toHaveJSProperty("open", true);
+  const source = firstNotice.getByRole("group", { name: "原文" });
   await expect(source.getByText("DEMO-RJFM-1 NOTAMR A1233/26", { exact: true })).toBeVisible();
   await expect(source.getByText(/^Q\) RJJJ\//)).toBeVisible();
   await expect(source.getByText("A) RJFM", { exact: true })).toBeVisible();
   await expect(source.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeInViewport();
-  const firstNotice = from.locator(".notam-row").first();
   expect(await firstNotice.locator(".notam-validity").textContent()).toMatch(
     /^FROM: [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2} JST\nTO  : [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2} JST$/);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true }).getByText("DEMO-RJFM-1 NOTAMR A1233/26", { exact: true })).toBeVisible();
@@ -91,11 +99,27 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
   await page.locator(".notam-map-area:not(.is-selected)").click();
   await expect(area).toBeFocused();
-  await expect(page.locator(".notam-map-area.is-selected")).toBeVisible();
+  await expect(area.locator(".notam-notice")).toHaveJSProperty("open", true);
+  const selectedArea = page.locator(".notam-map-area.is-selected");
+  await expect(selectedArea).toHaveAttribute("fill", "#3779ff");
+  await expect(selectedArea).toHaveAttribute("stroke", "#0046bf");
+  await expect(selectedArea).not.toHaveAttribute("stroke-dasharray", /.+/);
+  await page.getByLabel("背景地図").selectOption("imagery");
+  await expect(selectedArea).toHaveAttribute("fill", "#f6ed13");
+  await expect(selectedArea).toHaveAttribute("stroke", "#f6ed13");
+  await expect(selectedArea).not.toHaveAttribute("stroke-dasharray", /.+/);
+  await page.getByLabel("背景地図").selectOption("map");
+  await expect(selectedArea).toHaveAttribute("stroke", "#0046bf");
   await expect(page.locator(".notam-map-point:not(.is-selected)").first()).toBeVisible();
 
   const coordinate = from.locator(".notam-row").filter({ hasText: /DEMO-.+-2/ });
   await expect(coordinate.getByText("障害物の昼間標識が消失", { exact: true })).toBeVisible();
+  await expect(coordinate.locator(".notam-original")).toBeHidden();
+  await coordinate.locator("summary").focus();
+  await coordinate.locator("summary").press("Enter");
+  await expect(coordinate.locator(".notam-original")).toBeVisible();
+  await expect(page.locator(".notam-map-point.is-selected")).toBeVisible();
+  await expect(page.locator(".notam-map-area.is-selected")).toHaveCount(0);
   const yBeforePin = await page.evaluate(() => window.scrollY);
   const localTiles = page.locator('#route-map-frame img.leaflet-tile[src*="/15/"]');
   await expect(localTiles).toHaveCount(0);
@@ -109,7 +133,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     return Math.hypot(pin.x + pin.width / 2 - map.x - map.width / 2,
       pin.y + pin.height / 2 - map.y - map.height / 2);
   })).toBeLessThan(12);
-  await fromAirport.locator("summary").click();
+  await fromAirport.locator(":scope > summary").click();
   await expect(fromAirport).toHaveJSProperty("open", false);
   await expect(toAirport).toHaveJSProperty("open", true);
   await expect(coordinate).toBeHidden();
@@ -184,7 +208,7 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   expect(kml).not.toContain("DEMO-REVERSED-TIME");
 });
 
-test("outside coverage is not reported as a clear flight and its entries are visible without an extra action", async ({ page }) => {
+test("outside coverage is not reported as a clear flight and its collapsed entries remain listed", async ({ page }) => {
   await page.route(/\/api\/notam\/airports\/RJFM\.json\?.+$/, async route => {
     const base = new URL(route.request().url());
     base.search = "";
@@ -199,7 +223,7 @@ test("outside coverage is not reported as a clear flight and its entries are vis
   await expect(from.getByText("要確認（2件）")).toBeVisible();
   await expect(panel(page).locator(".notam-header .notam-coverage")).toHaveCount(0);
   await expect(from.getByRole("group", { name: "取得範囲" })).toBeVisible();
-  await expect(from.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
+  await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
 });
 
 test("a blocked airport feed does not delay NAV LOG or leak into a different route", async ({ page }) => {
@@ -232,7 +256,7 @@ test("a blocked airport feed does not delay NAV LOG or leak into a different rou
     await expect(page.getByLabel("DATE", { exact: true })).toBeEditable();
     const replacement = page.getByRole("region", { name: "出発空港", exact: true });
     await expect(replacement.getByRole("heading", { name: "RJFK", exact: true })).toBeVisible();
-    await expect(replacement.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
+    await expect(replacement.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
     releaseOld();
     await expect.poll(() => settled.has(oldRequest)).toBe(true);
     await expect(panel(page).getByText("DEMO-RJFM-1 NOTAMR A1233/26", { exact: true })).toHaveCount(0);

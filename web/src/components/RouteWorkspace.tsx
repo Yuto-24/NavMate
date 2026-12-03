@@ -48,7 +48,7 @@ import { RouteConfirmation } from "./RouteConfirmation";
 import "./RouteWorkspacePhase.css";
 import { localMode } from "../executionMode";
 import { NotamPanel, scrollToNotam, type LocatedNotam } from "./NotamPanel";
-import { NotamMapOverlay } from "./NotamMapOverlay";
+import { NotamBandOutline, NotamMapOverlay } from "./NotamMapOverlay";
 import { notamProjectScope, type NotamExportEntry } from "../notamPresentation";
 import { notamAirportPath, notamDepartureUtc, notamFeedPath, notamFirPath, notamFlightWindow } from "../notamFeed";
 
@@ -264,7 +264,7 @@ export function RouteWorkspace({
     try { return viewportStorage.getItem("autonavlog.map-background.v1") === "imagery" ? "imagery" : "map"; }
     catch { return "map"; }
   });
-  const imageryAirspace = !airportReview && localMode && mapBackground === "imagery";
+  const imageryAirspace = localMode && mapBackground === "imagery";
   const pcaColor = imageryAirspace ? pcaColors.imagery : pcaColors.standard;
   const [aip, setAip] = useState<AipAirspace | null>(null);
   const [aipFailed, setAipFailed] = useState(false);
@@ -511,7 +511,7 @@ export function RouteWorkspace({
   }, [notamKey]);
   const mapNotams = notamKey && notamLayers?.key === notamKey ? notamLayers.items : undefined;
   const selectedNotam = notamSelection?.key === notamKey
-    ? mapNotams?.find(item => item.detailId === notamSelection.item.detailId && item.notice === notamSelection.item.notice)
+    ? mapNotams?.find(item => item.detailId === notamSelection.item.detailId && item.notice.id === notamSelection.item.notice.id)
     : undefined;
   const mapShapes = useMemo(() => {
     const shapes = new Map<string, LocatedNotam>();
@@ -523,9 +523,11 @@ export function RouteWorkspace({
     }
     return [...shapes.values()].filter(item => item !== selectedNotam);
   }, [mapNotams, selectedNotam]);
+  const selectNotam = (item: LocatedNotam) => {
+    if (notamKey) setNotamSelection({ key: notamKey, item });
+  };
   const showNotam = (item: LocatedNotam) => {
-    if (!notamKey) return;
-    setNotamSelection({ key: notamKey, item });
+    selectNotam(item);
     const map = mapRef.current;
     if (!map) return;
     const coordinates: [number, number][] = [
@@ -555,6 +557,8 @@ export function RouteWorkspace({
     setNotamSelection({ key: notamKey, item });
     const airport = target.closest<HTMLDetailsElement>("details.notam-airport-group");
     if (airport) airport.open = true;
+    const details = target.querySelector<HTMLDetailsElement>("details.notam-notice");
+    if (details && !details.open) details.querySelector("summary")?.click();
     scrollToNotam(target, "nearest");
     target.focus({ preventScroll: true });
   }, [notamKey]);
@@ -717,7 +721,7 @@ export function RouteWorkspace({
         className={`map-frame${fullscreen ? " is-fullscreen" : ""}${pickingCheckPoint ? " is-picking-checkpoint" : ""}${checkpointPickerActive ? " is-notam-click-through" : ""}${imageryAirspace ? " is-imagery" : ""}`}
       >
         <div className="map-toolbar">
-      {localMode && !airportReview && <label className="map-background-picker">
+      {localMode && <label className="map-background-picker">
         <span>背景地図</span>
         <select value={mapBackground} onChange={(event) => {
           const value = event.target.value;
@@ -755,14 +759,15 @@ export function RouteWorkspace({
           className="route-map"
           aria-label="飛行経路地図"
         >
-          {!airportReview && <MapBackground imagery={imageryAirspace} />}
+          <MapBackground imagery={imageryAirspace} />
           <MapAttributionLayout />
           {routeNotamSource && <>
+            <NotamBandOutline imagery={imageryAirspace} />
             <Pane name="notam-visible" style={{ zIndex: 410 }}>
-              {mapShapes.map(item => <NotamMapOverlay key={item.detailId} item={item} onInspect={inspectNotam} />)}
+              {mapShapes.map(item => <NotamMapOverlay key={item.detailId} item={item} imagery={imageryAirspace} onInspect={inspectNotam} />)}
             </Pane>
             <Pane name="notam-selected" style={{ zIndex: 411 }}>
-              {selectedNotam && <NotamMapOverlay item={selectedNotam} highlighted onInspect={inspectNotam} />}
+              {selectedNotam && <NotamMapOverlay key={selectedNotam.detailId} item={selectedNotam} imagery={imageryAirspace} highlighted onInspect={inspectNotam} />}
             </Pane>
           </>}
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
@@ -1311,6 +1316,7 @@ export function RouteWorkspace({
         departure={notamDepartureUtc(project.planned_departure_time_jst)}
         onOpenExternalUrl={onOpenExternalUrl}
         onShow={showNotam}
+        onSelect={selectNotam}
         onMapReport={reportMapNotams}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}

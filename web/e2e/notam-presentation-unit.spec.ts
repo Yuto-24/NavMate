@@ -181,3 +181,68 @@ test("an official circle does not duplicate the same text circle or suppress a s
   expect(place.areas.map(area => area.source)).toEqual(["aixm", "text"]);
   expect(place.points).toHaveLength(0);
 });
+
+test("standalone and AIRSPACE radius clauses convert nautical miles without leaving point markers", () => {
+  for (const prefix of ["", "AIRSPACE: "]) {
+    const shape = notamPlace(fixture(prefix + "RADIUS 4NM CENTER 345000N1361000E\n(US NAVY FACILITY IN TEST)"));
+    expect(shape.points).toHaveLength(0);
+    expect(shape.areas).toHaveLength(1);
+    expect((shape.areas[0]!.rings[0]![0]![0] - (34 + 50 / 60)) * 110_940).toBeCloseTo(7408, -1);
+  }
+});
+
+test("numbered flight areas and multiple bounded areas stay separate despite multiline positions and metadata", () => {
+  const first = "345000N1361000E - 345100N1361200E -\n 344900N1361200E - 345000N1361000E";
+  const second = "344500N1361500E - 344600N1361700E - 344400N1361700E - 344500N1361500E";
+  const numbered = `1.FLT AREA : BOUNDED BY FLW POINTS\n${first}\n(APRX QTE/066DEG 3.6NM FM RJXX ARP)\n2.NUMBER: 15\n3.WX COND: VMC ONLY`;
+  expect(notamPlace(fixture(numbered)).areas).toHaveLength(1);
+  expect(notamPlace(fixture(numbered)).points).toHaveLength(0);
+  const both = `(1)AREA: BOUNDED BY FLW POINTS\n${first}\n(2)AREA: BOUNDED BY FLW POINTS\n${second}`;
+  const shape = notamPlace(fixture(both));
+  expect(shape.areas.map(area => area.rings[0]?.length)).toEqual([4, 4]);
+  expect(shape.points).toHaveLength(0);
+  expect(testKml(both).match(/<Polygon>/g)).toHaveLength(2);
+});
+
+test("a line band keeps its per-side width, flat endpoints and each independent center circle", () => {
+  const text = "(1)AREA: 362M EITHER SIDE OF A LINE 340000N1360000E - 340600N1360000E -\n"
+    + "340700N1360600E\n(2)AREA: RADIUS 270M CENTER THE FLW POINTS\n"
+    + "340000N1360100E 340100N1360200E\n340200N1360300E";
+  const shape = notamPlace(fixture(text));
+  expect(shape.points).toHaveLength(0);
+  expect(shape.lines).toHaveLength(0);
+  expect(shape.areas).toHaveLength(4);
+  const band = shape.areas[0]!;
+  expect(band.union).toBe(true);
+  expect(band.rings).toHaveLength(3);
+  const rightStart = band.rings[0]![0]!;
+  expect(rightStart[0]).toBeCloseTo(34, 6);
+  expect((rightStart[1] - 136) * 92_380).toBeCloseTo(362, 0);
+  expect(testKml(text).match(/<Polygon>/g)).toHaveLength(6);
+});
+
+test("wrapped boundaries still work and a wrapped excluded radius never becomes a separate circle", () => {
+  const wrapped = triangle.replace("AREA ", "AREA\n");
+  expect(notamPlace(fixture(wrapped)).areas).toHaveLength(1);
+  for (const circle of ["RADIUS 1NM CENTER 315000N1311500E", "AREA: RADIUS 1NM CENTER 315000N1311500E"]) {
+    expect(notamPlace(fixture(wrapped + "\nEXCEPT\n" + circle)).areas).toHaveLength(0);
+    expect(notamPlace(fixture(circle + "\nEXCEPT\n" + wrapped)).areas).toHaveLength(0);
+    expect(notamPlace(fixture(wrapped + "\nEXC.\n" + circle)).areas).toHaveLength(0);
+  }
+});
+
+test("generated footprints respect the vertex limit across numbered clauses", () => {
+  const centers = Array.from({ length: 64 }, (_, i) => `${340000 + Math.floor(i / 2)}N136${i % 2 ? "1000" : "1100"}E`).join(" ");
+  const shape = notamPlace(fixture(`(1)AREA: RADIUS 270M CENTER THE FLW POINTS ${centers}\n(2)AREA: RADIUS 270M CENTER THE FLW POINTS ${centers}`));
+  expect(shape.areas).toHaveLength(64);
+  expect(shape.points).toHaveLength(64);
+});
+
+test("a short straight band has no disk bulge behind its first fix", () => {
+  const shape = notamPlace(fixture("AREA: 362M EITHER SIDE OF A LINE 340000N1360000E - 340001N1360000E - 340005N1360000E"));
+  expect(shape.areas[0]?.rings).toHaveLength(2);
+  expect(Math.min(...shape.areas[0]!.rings.flat().map(([lat]) => lat))).toBeCloseTo(34, 6);
+  const kml = testKml("AREA: 362M EITHER SIDE OF A LINE 340000N1360000E - 340001N1360000E - 340005N1360000E");
+  expect(kml).toMatch(/<Style id="notamBand">.*?<outline>0<\/outline>/);
+  expect(kml).toContain("<styleUrl>#notamBand</styleUrl>");
+});

@@ -10,17 +10,19 @@ export const notamDisplayCopy = {
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2}(?:\\.\\d{1,6})?)?)([NS])[ \\t]*(\\d{5}(?:\\d{2}(?:\\.\\d{1,6})?)?)([EW])";
-const boundaryPrefix = /(?:^|\n)\s*(?:\d+\.\s*)?(?:EXP FLT )?AREA\s*:?\s+BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
+const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.)\s*)?(?:(?:(?:EXP\s+)?FLT\s+)?AREA|AIRSPACE)(?:\s*:\s*|\s+(?=BOUNDED BY )|\s*$)/i;
 const geometryQualifier = /\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)\b/i;
+const danglingQualifier = /^\s*\(?\s*(?:EXC|EXCEPT|EXCLUDING|EXCLUDED|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)[\s.:;)]*$/i;
 const isGeometryMetadata = (line: string) =>
-  /^\s*(?:WT|NUMBER|FLT TIME|CONTACT INFORMATION)\s*:/i.test(line)
-  || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN)[A-Z0-9 ,.-]*\)\s*$/i.test(line));
+  /^\s*(?:\d+\.\s*)?(?:WT|NUMBER|FLT TIME|CONTACT INFORMATION|WX COND)\s*:/i.test(line)
+  || /^\s*\(APRX QTE\/\d{1,3}DEG\s+\d+(?:\.\d+)?NM\s+FM\s+[A-Z]{4}\s+ARP\)\s*$/i.test(line)
+  || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN)[A-Z0-9 ,.-]*|FACILITY IN [A-Z -]+)\)\s*$/i.test(line));
 const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
 const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
 const wgs84 = geographiclib.Geodesic.WGS84;
 
 export type NotamPlace = {
-  areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text" }[];
+  areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text"; union?: true }[];
   points: { at: NotamCoordinate; original: string }[];
   lines: NotamCoordinate[][];
 };
@@ -51,30 +53,63 @@ function position(match: RegExpMatchArray): NotamCoordinate | null {
   return lat === null || lon === null ? null : [lat, lon];
 }
 
-function boundaryCoordinates(text: string): NotamCoordinate[] | null {
-  if (geometryQualifier.test(text)) return null;
-  const tail = boundaryPrefix.exec(text)?.[1]?.trim();
-  if (!tail) return null;
-  const lines = tail.split(/\r?\n/);
-  const metadataAt = lines.findIndex(isGeometryMetadata);
-  if (metadataAt >= 0 && !lines.slice(metadataAt).every(line => !line.trim() || isGeometryMetadata(line))) return null;
-  const matcher = new RegExp(`^${coordinatePattern}`, "i");
-  const ring: NotamCoordinate[] = [];
-  let rest = (metadataAt < 0 ? lines : lines.slice(0, metadataAt)).join("\n").trim().replace(/\.$/, "");
-  while (rest && ring.length <= 64) {
-    const head = matcher.exec(rest);
-    const point = head && position(head);
-    if (!point) return null;
-    ring.push(point);
-    rest = rest.slice(head[0].length);
-    if (!rest) break;
-    const separator = /^(?:\s*[-,]\s*|\s+)/.exec(rest);
-    if (!separator) return null;
-    rest = rest.slice(separator[0].length);
-    if (!rest) return null;
+type TextPosition = { at: NotamCoordinate; offset: number };
+type TextFootprint =
+  | { kind: "boundary"; positions: TextPosition[] }
+  | { kind: "band" | "circle"; positions: TextPosition[]; radiusM: number };
+
+function coordinateList(text: string, offset: number): TextPosition[] | null {
+  const positions: TextPosition[] = [];
+  let end = 0;
+  for (const match of text.matchAll(new RegExp(coordinatePattern, "gi"))) {
+    const between = text.slice(end, match.index);
+    if (!(positions.length ? /^(?:\s*[-,]\s*|\s+)$/ : /^\s*$/).test(between)) return null;
+    const at = position(match);
+    if (!at || positions.length >= 64) return null;
+    positions.push({ at, offset: offset + match.index });
+    end = match.index + match[0].length;
   }
-  return !rest && ring.length >= 2 && ring.length <= 64
-    && ring.some(([lat, lon]) => lat !== ring[0]![0] || lon !== ring[0]![1]) ? ring : null;
+  return positions.length && /^\s*\.?\s*$/.test(text.slice(end)) ? positions : null;
+}
+
+const boundaryHead = /^BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*/i;
+const circleHead = /^RADIUS\s+(\d+(?:\.\d+)?)\s*(NM|M)\s+CENTER\s+(?:(THE (?:FLW|FOLLOWING) POINTS)\s*:?\s*)?/i;
+const bandHead = /^(\d+(?:\.\d+)?)\s*(NM|M)\s+EITHER SIDE OF (?:A )?LINE\s*:?\s*/i;
+
+function textFootprints(text: string): TextFootprint[] {
+  const lines = [...text.matchAll(/[^\r\n]+/g)];
+  const starts = lines.flatMap((line, i) => areaStart.test(line[0]) ? [i] : []);
+  // Inside an explicit area a bare RADIUS line may qualify or exclude part
+  // of that area. Treat it as standalone only when there is no area heading.
+  if (!starts.length) {
+    const standalone = lines.findIndex(line => /^\s*RADIUS\s+/i.test(line[0]));
+    if (standalone >= 0) starts.push(standalone);
+  }
+  if (!starts.length || lines.some(line => danglingQualifier.test(line[0]))
+    || lines.slice(0, starts[0]).some(line => geometryQualifier.test(line[0]))) return [];
+  return starts.slice(0, 64).flatMap((start, i): TextFootprint[] => {
+    const clause = lines.slice(start, starts[i + 1]);
+    const first = clause[0]!;
+    const firstOffset = first.index!;
+    const metadataAt = clause.findIndex((line, j) => j > 0 && isGeometryMetadata(line[0]));
+    if (metadataAt >= 0 && !clause.slice(metadataAt).every(line => !line[0].trim() || isGeometryMetadata(line[0]))) return [];
+    const last = clause[metadataAt < 0 ? clause.length - 1 : metadataAt - 1]!;
+    const bodyOffset = firstOffset + (areaStart.exec(first[0])?.[0].length ?? first[0].match(/^\s*/)?.[0].length ?? 0);
+    const raw = text.slice(bodyOffset, last.index! + last[0].length);
+    const body = raw.trimStart();
+    const contentOffset = bodyOffset + raw.length - body.length;
+    const boundary = boundaryHead.exec(body);
+    const circle = circleHead.exec(body);
+    const band = bandHead.exec(body);
+    const head = boundary ?? circle ?? band;
+    if (!head) return [];
+    const positions = coordinateList(body.slice(head[0].length), contentOffset + head[0].length);
+    if (!positions) return [];
+    if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions }] : [];
+    if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return [];
+    const radiusM = Number(head[1]) * (head[2]?.toUpperCase() === "NM" ? 1852 : 1);
+    return radiusM > 0 && radiusM <= 500_000 ? [{ kind: band ? "band" : "circle", positions, radiusM }] : [];
+  });
 }
 
 function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | null {
@@ -86,42 +121,55 @@ function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | n
   return validNotamRings([ring]) ? ring : null;
 }
 
-export function notamTextBoundary(text: string): NotamCoordinate[] | null {
-  const coordinates = boundaryCoordinates(text);
-  return coordinates ? closedBoundary(coordinates) : null;
-}
-
-function rangeCircle(at: NotamCoordinate, radiusM: number): NotamCoordinate[] {
-  const ring: NotamCoordinate[] = Array.from({ length: 144 }, (_, i) => {
-    const point = wgs84.Direct(at[0], at[1], -i * 2.5, radiusM);
-    return [point.lat2!, point.lon2!];
+export function notamTextBoundaries(text: string): NotamCoordinate[][] {
+  return textFootprints(text).flatMap(footprint => {
+    const ring = footprint.kind === "boundary" && closedBoundary(footprint.positions.map(({ at }) => at));
+    return ring ? [ring] : [];
   });
-  ring.push(ring[0]!);
-  return ring;
 }
 
-function textCircles(text: string): { at: NotamCoordinate; radiusM: number; offset: number }[] {
-  const rule = new RegExp(`^\\s*(?:\\(\\d+\\)\\s*)?AREA\\s*:\\s*RADIUS\\s+(\\d+(?:\\.\\d+)?)\\s*(NM|M)\\s+CENTER\\s+(${coordinatePattern})\\s*$`, "i");
-  const areaStart = /^\s*(?:\(\d+\)\s*)?AREA\s*:/i;
-  const lines = [...text.matchAll(/[^\r\n]+/g)];
-  const firstArea = lines.findIndex(line => areaStart.test(line[0]));
-  if (firstArea < 0 || lines.slice(0, firstArea).some(line => geometryQualifier.test(line[0]))) return [];
-  const sections: RegExpMatchArray[][] = [];
-  for (const line of lines.slice(firstArea)) {
-    if (areaStart.test(line[0])) sections.push([line]);
-    else if (sections.length) sections.at(-1)!.push(line);
+function direct([lat, lon]: NotamCoordinate, azimuth: number, meters: number): NotamCoordinate {
+  const point = wgs84.Direct(lat, lon, azimuth, meters);
+  return [point.lat2!, point.lon2!];
+}
+
+function rangeCircle(at: NotamCoordinate, radiusM: number, steps = 144): NotamCoordinate[] {
+  const ring = Array.from({ length: steps }, (_, i) => direct(at, -i * 360 / steps, radiusM));
+  return [...ring, ring[0]!];
+}
+
+// Flat ends at the first and last fixes. Each turn adds only the outer
+// sector between the two strips. All parts wind the same way for map fill.
+function rangeBand(path: NotamCoordinate[], radiusM: number, budget: number): NotamCoordinate[][] {
+  const rings: NotamCoordinate[][] = [];
+  const segments = path.slice(1).map((end, i) => wgs84.Inverse(path[i]![0], path[i]![1], end[0], end[1]));
+  if (segments.some(edge => !edge.s12 || edge.s12 > 1_000_000)) return [];
+  const steps = segments.map(edge => Math.ceil(edge.s12! / 10_000));
+  const turns = segments.slice(1).flatMap((next, i) => {
+    const incoming = segments[i]!.azi2!;
+    const delta = ((next.azi1! - incoming + 540) % 360) - 180;
+    return Math.abs(delta) < 1e-5 ? [] : [{ at: path[i + 1]!, delta,
+      first: incoming - Math.sign(delta) * 90, steps: Math.ceil(Math.abs(delta) / 10) }];
+  });
+  if (steps.reduce((sum, n) => sum + 2 * n + 3, 0) + turns.reduce((sum, turn) => sum + turn.steps + 3, 0) > budget) return [];
+  for (const [i, edge] of segments.entries()) {
+    const [lat, lon] = path[i]!;
+    const n = steps[i]!;
+    const left: NotamCoordinate[] = [], right: NotamCoordinate[] = [];
+    for (let j = 0; j <= n; j++) {
+      const step = wgs84.Direct(lat, lon, edge.azi1!, j / n * edge.s12!);
+      const at = [step.lat2!, step.lon2!] as const;
+      left.push(direct(at, step.azi2! - 90, radiusM));
+      right.push(direct(at, step.azi2! + 90, radiusM));
+    }
+    rings.push([...right, ...left.reverse(), right[0]!]);
   }
-  const circles: { at: NotamCoordinate; radiusM: number; offset: number }[] = [];
-  for (const [head, ...rest] of sections) {
-    const match = rule.exec(head![0]);
-    if (!match || !rest.every(line => !line[0].trim() || isGeometryMetadata(line[0]))) continue;
-    const center = coordinateToken.exec(match[3]!);
-    const at = center && position(center);
-    const radiusM = Number(match[1]) * (match[2]!.toUpperCase() === "NM" ? 1852 : 1);
-    if (at && radiusM > 0 && radiusM <= 500_000) circles.push({ at, radiusM, offset: head!.index! + head![0].lastIndexOf(match[3]!) });
-    if (circles.length === 64) break;
+  for (const turn of turns) {
+    const arc = Array.from({ length: turn.steps + 1 }, (_, i) =>
+      direct(turn.at, turn.first + turn.delta * i / turn.steps, radiusM));
+    rings.push([turn.at, ...(turn.delta > 0 ? arc.reverse() : arc), turn.at]);
   }
-  return circles;
+  return rings;
 }
 
 export function hasNotamLocation(place: NotamPlace): boolean {
@@ -148,26 +196,35 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
     }
   }
   const lines: NotamCoordinate[][] = [];
-  const drawnCoordinates = new Set<string>();
-  const drawnCenters = new Set<number>();
-  if (!hasOfficialPolygon) for (const { at, radiusM, offset } of textCircles(notice.text)) {
-    const duplicate = officialCircles.some(official => Math.abs(official.radiusM - radiusM) <= 1
-      && wgs84.Inverse(official.at[0], official.at[1], at[0], at[1]).s12! <= 1);
-    if (!duplicate) areas.push({ rings: [rangeCircle(at, radiusM)], source: "text" });
-    drawnCenters.add(offset);
-  }
-  if (!hasOfficialPolygon && !officialCircles.length) {
-    const path = boundaryCoordinates(notice.text);
-    if (path) {
+  const drawn = new Set<number>();
+  let textVertexBudget = 10_000;
+  if (!hasOfficialPolygon) for (const footprint of textFootprints(notice.text)) {
+    const path = footprint.positions.map(({ at }) => at);
+    if (footprint.kind === "circle") {
+      if (path.length * 145 > textVertexBudget) continue;
+      textVertexBudget -= path.length * 145;
+      for (const at of path) {
+        const duplicate = officialCircles.some(official => Math.abs(official.radiusM - footprint.radiusM) <= 1
+          && wgs84.Inverse(official.at[0], official.at[1], at[0], at[1]).s12! <= 1);
+        if (!duplicate) areas.push({ rings: [rangeCircle(at, footprint.radiusM)], source: "text" });
+      }
+    } else if (officialCircles.length) continue;
+    else if (footprint.kind === "band") {
+      const rings = rangeBand(path, footprint.radiusM, textVertexBudget);
+      if (!rings.length) continue;
+      textVertexBudget -= rings.reduce((sum, ring) => sum + ring.length, 0);
+      areas.push({ rings, source: "text", union: true });
+    } else {
+      if (path.length + 1 > textVertexBudget) continue;
+      textVertexBudget -= path.length + 1;
+      if (!path.some(([lat, lon]) => lat !== path[0]![0] || lon !== path[0]![1])) continue;
       const ring = closedBoundary(path);
       if (ring) areas.push({ rings: [ring], source: "text" });
       else lines.push(path);
-      for (const at of path) drawnCoordinates.add(at.join(","));
     }
+    for (const { offset } of footprint.positions) drawn.add(offset);
   }
-  return { areas, lines, points: points
-    .filter(({ at, offset }) => !drawnCenters.has(offset) && !drawnCoordinates.has(at.join(",")))
-    .map(({ at, original }) => ({ at, original })) };
+  return { areas, lines, points: points.filter(({ offset }) => !drawn.has(offset)).map(({ at, original }) => ({ at, original })) };
 }
 
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";

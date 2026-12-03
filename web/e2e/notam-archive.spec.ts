@@ -85,7 +85,7 @@ test("private NOTAM source review renders an expired archive without making a ne
         bounds: Array.from(row.querySelectorAll(".notam-item-line > span"), span => span.textContent ?? "")
           .filter(text => /^(B|C)\)/.test(text)).join("\n"),
         period: row.querySelector(".notam-validity")?.textContent ?? "",
-        metadata: row.querySelector(".notam-description > p.notam-meta")?.textContent ?? "",
+        metadata: row.querySelector(".notam-notice > p.notam-meta")?.textContent ?? "",
       }));
       const take = (items: typeof rendered, item: typeof rendered[number]) => {
         const at = items.findIndex(row => row.id === item.id && row.text === item.text
@@ -136,7 +136,9 @@ for (const withOverlappingDuplicate of [false, true]) {
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     if (withOverlappingDuplicate) {
       await expect(region.getByRole("heading", { name: "要確認（1件）" })).toBeVisible();
-      await expect(region.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();
+      const row = region.locator(".notam-row").filter({ hasText: "DEMO-PAST" });
+      await row.locator("summary").click();
+      await expect(row.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();
       await expect(region.getByText(`C) ${iso(-1)}`, { exact: true })).toHaveCount(0);
     } else {
       await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
