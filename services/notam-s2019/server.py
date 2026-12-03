@@ -9,6 +9,7 @@ import re
 import string
 import threading
 import time
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from s2019 import s2019_snapshot, session_header, upstream, utc_text
 
 MAX_AGGREGATE_BYTES = 8 * 1024 * 1024
 MAX_AGGREGATE_RECORDS = 5000
+MAX_CACHED_WINDOWS = 16
 
 
 def airport_catalog():
@@ -140,18 +142,38 @@ def retrieve(config, airport, start, end, budget):
     return {"kind": "partial", "snapshot": {"version": 1, "status": "partial", "notices": notices}}
 
 
+def requested_window(query):
+    if not query:
+        return None
+    match = re.fullmatch(rb"from=([0-9]{10})&to=([0-9]{10})", query)
+    if not match:
+        raise ValueError("Invalid NOTAM window")
+    encoded = tuple(i.decode("ascii") for i in match.groups())
+    start, end = (datetime.strptime(i, "%Y%m%d%H").replace(tzinfo=UTC) for i in encoded)
+    if (tuple(i.strftime("%Y%m%d%H") for i in (start, end)) != encoded
+            or not timedelta(0) < end - start <= timedelta(days=2)):
+        raise ValueError("Invalid NOTAM window")
+    return start, end
+
+
 def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), airports=None):
     config = os.environ if config is None else config
     airports = airport_catalog() if airports is None else airports
-    cached = {}
+    cached = OrderedDict()
     pending = {}
-    failed = {}
+    failed = OrderedDict()
     raw_budget = config.get("NOTAM_S2019_DAILY_LIMIT", "")
     budget = UpstreamBudget(int(raw_budget) if re.fullmatch(r"[1-9]\d{0,5}", raw_budget) else 0)
 
-    async def update(key, airport, now):
-        start = now.replace(second=0, microsecond=0)
-        end = start + timedelta(hours=24)
+    def record_failure(key, kind):
+        failed[key] = (clock() + timedelta(minutes=1), kind)
+        failed.move_to_end(key)
+        while len(failed) > MAX_CACHED_WINDOWS:
+            failed.popitem(last=False)
+
+    async def update(key, airport, now, window):
+        base = now.replace(second=0, microsecond=0)
+        start, end = window or (base, base + timedelta(hours=24))
         try:
             result = await asyncio.to_thread(load, config, airport, start, end, budget)
             if "snapshot" in result:
@@ -161,11 +183,14 @@ def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), a
                     "expiresAtUtc": utc_text(now + timedelta(minutes=15 if airport else 30)),
                     "coverage": {"fromUtc": utc_text(start), "toUtc": utc_text(end)},
                 }
+                cached.move_to_end(key)
+                while len(cached) > MAX_CACHED_WINDOWS:
+                    cached.popitem(last=False)
                 failed.pop(key, None)
             else:
-                failed[key] = (clock() + timedelta(minutes=1), result["kind"])
+                record_failure(key, result["kind"])
         except Exception:
-            failed[key] = (clock() + timedelta(minutes=1), "failed")
+            record_failure(key, "failed")
         finally:
             pending.pop(key, None)
 
@@ -177,7 +202,11 @@ def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), a
             return reply(403, {"status": "failed"})
         airport = name if scope == "airports" and name in airports else None
         fir = scope == "fir" and name == "RJJJ"
-        if request["query_string"] or not (airport or fir):
+        if not (airport or fir):
+            return reply(404, {"status": "failed"})
+        try:
+            window = requested_window(request["query_string"])
+        except ValueError:
             return reply(404, {"status": "failed"})
         if (
             config.get("NOTAM_S2019_ENABLED") != "1"
@@ -185,10 +214,14 @@ def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), a
             != "1"
         ):
             return reply(503, {"status": "failed"})
-        key = (scope, name)
+        key = (scope, name, window)
         now = clock()
+        for expired_key, problem in tuple(failed.items()):
+            if now >= problem[0]:
+                del failed[expired_key]
         snapshot = cached.get(key)
         if snapshot and utc_text(now) < snapshot["expiresAtUtc"]:
+            cached.move_to_end(key)
             return reply(200, snapshot)
         problem = failed.get(key)
         if problem and now < problem[0]:
@@ -204,7 +237,7 @@ def create_app(config=None, *, load=retrieve, clock=lambda: datetime.now(UTC), a
                     if snapshot
                     else reply(429, {"status": "limited"})
                 )
-            pending[key] = asyncio.create_task(update(key, airport, now))
+            pending[key] = asyncio.create_task(update(key, airport, now, window))
         return (
             reply(200, {**snapshot, "refreshing": True})
             if snapshot

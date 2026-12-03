@@ -55,7 +55,8 @@ test("private NOTAM source review renders an expired archive without making a ne
     const picked = candidates[0]?.notice;
     if (picked && !expired(picked)) expected.push(picked);
     const geographyMayAddRows = fixture.notices.some(n => !expired(n) && n.location.kind === "geographic" && n !== picked);
-    await expect(page.getByText("保存データ・運航使用不可", { exact: true })).toBeVisible();
+    await expect(page.getByRole("note", { name: "試用情報" })).toHaveText("保存データ・運航使用不可");
+    await expect(page.locator(".notam-header").getByText("保存データ・運航使用不可")).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
     const summary = region.locator(".notam-reference > h5");

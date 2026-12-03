@@ -7,8 +7,12 @@ export function notamDeliveryPreview() {
     name: "navmate-notam-delivery-preview",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const path = /^\/api\/notam\/(?:airports\/([A-Z]{4})|fir\/(RJJJ))\.json$/.exec(req.url ?? "");
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const path = /^\/api\/notam\/(?:airports\/([A-Z]{4})|fir\/(RJJJ))\.json$/.exec(url.pathname);
         if (req.method !== "GET" || !path) return next();
+        const window = /^\?from=([0-9]{10})&to=([0-9]{10})$/.exec(url.search);
+        if (url.search && !window) { res.writeHead(404).end(); return; }
+        const isoHour = utc => `${utc.slice(0, 4)}-${utc.slice(4, 6)}-${utc.slice(6, 8)}T${utc.slice(8, 10)}:00:00.000Z`;
         const now = Date.now();
         const iso = (delta) => new Date(now + delta).toISOString();
         const hour = 3600000;
@@ -37,7 +41,8 @@ export function notamDeliveryPreview() {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
         res.end(JSON.stringify({ version: 1, status: airport ? "complete" : "partial", retrievedAtUtc: iso(0),
-          expiresAtUtc: iso(0.25 * hour), coverage: { fromUtc: iso(-24 * hour), toUtc: iso(24 * hour) }, notices: demo }));
+          expiresAtUtc: iso(0.25 * hour), coverage: window ? { fromUtc: isoHour(window[1]), toUtc: isoHour(window[2]) }
+            : { fromUtc: iso(-24 * hour), toUtc: iso(24 * hour) }, notices: demo }));
       });
     },
   };

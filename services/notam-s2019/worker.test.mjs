@@ -9,7 +9,8 @@ test("relay forwards only allowed paths and replaces browser headers with the or
   let calls = 0;
   globalThis.fetch = async (url, options) => {
     calls++;
-    assert.equal(String(url), "https://origin.example.invalid/api/notam/airports/RJFM.json");
+    const query = calls === 1 ? "" : "?from=2026120223&to=2026120303";
+    assert.equal(String(url), "https://origin.example.invalid/api/notam/airports/RJFM.json" + query);
     assert.deepEqual(options.headers, { Authorization: "Bearer fixture" });
     assert.equal(options.redirect, "error");
     return new Response('{"status":"loading"}', { status: 202, headers: { "Set-Cookie": "hidden" } });
@@ -22,4 +23,7 @@ test("relay forwards only allowed paths and replaces browser headers with the or
   assert.equal(result.status, 202);
   assert.equal(result.headers.get("Retry-After"), "3");
   assert.equal(result.headers.get("Set-Cookie"), null);
+  assert.equal((await worker.fetch(new Request(path + "?from=2026120223&to=2026120303"), env)).status, 202);
+  assert.equal((await worker.fetch(new Request(path + "?from=2026120223&to=2026120303&route=hidden"), env)).status, 404);
+  assert.equal(calls, 2);
 });

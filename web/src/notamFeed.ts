@@ -7,7 +7,7 @@ export function notamAirportPath(code: string | undefined): string | null {
   return code && /^[A-Z]{4}$/.test(code) ? `/api/notam/airports/${code}.json` : null;
 }
 export function notamRequestMaxWait(path: string): number {
-  return path === notamFirPath ? 100_000 : 25_000;
+  return path.split("?")[0] === notamFirPath ? 100_000 : 25_000;
 }
 
 export const notamSourceUrl = "https://top.swim.mlit.go.jp/swim/servicedetails/S2019";
@@ -46,6 +46,22 @@ function utc(value: unknown): value is string {
 /** Disabled by default. Never sends a route or upstream credentials to the source. */
 export function notamFeedPath(value: unknown): string | null {
   return typeof value === "string" && /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.json$/.test(value) ? value : null;
+}
+
+const hourMs = 3_600_000;
+const timedPath = /^\/api\/notam\/(?:airports\/[A-Z]{4}|fir\/RJJJ)\.json$/;
+const hourlyQuery = /^(\/api\/notam\/(?:airports\/[A-Z]{4}|fir\/RJJJ)\.json)\?from=[0-9]{10}&to=[0-9]{10}$/;
+
+export function notamPaddedPath(path: string | null, flight: NotamFlightWindow | undefined): string | null {
+  if (!path || !flight || !timedPath.test(path)) return path;
+  const departure = Date.parse(flight.fromUtc);
+  const arrival = Date.parse(flight.toUtc);
+  if (!Number.isFinite(departure) || !Number.isFinite(arrival) || arrival <= departure) return path;
+  const from = Math.floor(departure / hourMs) * hourMs - hourMs;
+  const to = Math.ceil(arrival / hourMs) * hourMs + hourMs;
+  if (to - from > 48 * hourMs) return null;
+  const encode = (value: number) => new Date(value).toISOString().slice(0, 13).replace(/[-T]/g, "");
+  return `${path}?from=${encode(from)}&to=${encode(to)}`;
 }
 
 export function notamDepartureUtc(localDeparture: string): string | undefined {
@@ -181,7 +197,8 @@ async function readJson(response: Response, byteLimit: number): Promise<unknown>
 export async function fetchNotamSnapshot(
   endpoint: string, signal: AbortSignal, fetcher: typeof fetch = fetch,
 ): Promise<NotamAcquisition> {
-  const safePath = notamFeedPath(endpoint);
+  const timed = hourlyQuery.exec(endpoint);
+  const safePath = timed ? endpoint : notamFeedPath(endpoint);
   if (!safePath) return { kind: "failed" };
   try {
     const response = await fetcher(safePath, { credentials: "omit", cache: "no-store", redirect: "error", signal });
@@ -194,7 +211,7 @@ export async function fetchNotamSnapshot(
       if (response.status === 401 || response.status === 403) return { kind: "auth-required" };
       return { kind: response.status === 429 ? "limited" : "failed" };
     }
-    const fir = safePath === notamFirPath;
+    const fir = (timed?.[1] ?? safePath) === notamFirPath;
     return decodeNotamSnapshot(await readJson(response, fir ? 8 * 1024 * 1024 : maxBodyBytes), fir);
   } catch { return { kind: "failed" }; }
 }

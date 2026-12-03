@@ -3,7 +3,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const unavailable = (status) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
-    if (request.method !== "GET" || url.search
+    if (request.method !== "GET" || (url.search && !/^\?from=[0-9]{10}&to=[0-9]{10}$/.test(url.search))
       || !/^\/api\/notam\/(?:airports\/[A-Z]{4}|fir\/RJJJ)\.json$/.test(url.pathname)) return unavailable(404);
     if (!env.NOTAM_ORIGIN || !env.NOTAM_ORIGIN_TOKEN) return unavailable(503);
     try {
@@ -11,7 +11,7 @@ export default {
       if (origin.protocol !== "https:" || origin.username || origin.password || origin.origin === url.origin) {
         return unavailable(503);
       }
-      const response = await fetch(new URL(url.pathname, origin), {
+      const response = await fetch(new URL(url.pathname + url.search, origin), {
         headers: { Authorization: `Bearer ${env.NOTAM_ORIGIN_TOKEN}` },
         redirect: "error", signal: AbortSignal.timeout(8000),
       });

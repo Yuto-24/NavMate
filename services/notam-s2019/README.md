@@ -14,17 +14,17 @@
 
 日本語の説明はLLMを使わず、閉鎖・灯火、無人航空機、滑空、障害物、空域回避要請など、定型で判別できる内容を短く表示します。NOTAMの有効期間は日本時間のFROM・TOで表示し、D項の個別スケジュールを自動判定しません。[ICAO NOTAM項目の説明](https://www.icao.int/sites/default/files/sp-files/ESAF/Documents/ICAO-IATA-EURO%20CONTROL%202017/FINAL%20%20PDF%20PAPERS/DP-3%20A-%20%20PANS-AIM%201st%20Edition.pdf#page=98)「原文」にはE項だけでなく、S2019がAIXMで返した番号・種別とQ・A〜Gの取得できた項目を整形して表示します。欠けた値を推測せず、公式の配信電文そのものではありません。[AIXM EventとNOTAM各項の対応](https://swim-eurocontrol.atlassian.net/wiki/spaces/DNOTAM/pages/220791506/NOTAM%2Bmapping%2Bto%2BEvent%2Bextension%2Bobjects)
 
-位置ピンはNOTAMから点や面を特定できた場合だけ表示します。E項のPSNなどに度分秒で記載された位置は、秒に小数があっても点として扱います。一覧に表示されていて位置を特定できるNOTAMは、未選択でも地図に表示します。選択したものを強調し、単一点は中央に置いて拡大、面は輪郭全体が見えるように拡大します。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。公式の最新NOTAMの確認に代わるものではありません。
+位置ピンはNOTAMから点・線・面を特定できた場合だけ表示します。本文に境界の座標列がある場合、面が成立すれば面、辺の重複などで成立しなければ記載順の線として扱います。個別のAREAに明記された半径と中心からは、個別の参考円を描きます。E項のPSNなどに度分秒で記載された位置は、秒に小数があっても点として扱います。一覧に表示されていて位置を特定できるNOTAMは、未選択でも地図に表示します。選択したものを強調し、単一点は中央に置いて拡大、面は輪郭全体が見えるように拡大します。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。公式の最新NOTAMの確認に代わるものではありません。
 
 ## サーバーと試用
 
-- 取得サービスはリポジトリの空港カタログでICAOコードを確認する。空港ごと15分、福岡FIRは30分のメモリ内共有キャッシュ。閲覧要求で更新を開始し、取得対象は開始時点から先24時間。Webから経路、時刻、ProjectやSWIM認証情報を送らない
+- 取得サービスはリポジトリの空港カタログでICAOコードを確認する。空港ごと15分、福岡FIRは30分のメモリ内共有キャッシュ。閲覧要求で更新を開始し、未計算時は取得開始から先24時間を取得する。計算後は出発を前の正時に、到着を次の正時に丸め、それぞれさらに1時間広げた時間帯を取得する。広げた範囲が48時間を超える場合は取得しない。全対象の取得範囲が同じときはNOTAM見出し、異なるときは各対象の見出しに日時を表示する。Webは丸めたUTCの2時刻だけを同一オリジンに渡し、経路、詳細な予定時刻、ProjectやSWIM認証情報は送らない。同じ地点・時間帯はキャッシュで共有し、同時取得・日次上限は従来と同じ
 - 取得サービスは `uvicorn --app-dir services/notam-s2019 server:create_app --factory --host 127.0.0.1 --port 4196 --no-access-log` で起動できる。キャッシュ・上流利用枠を共有するため、1インスタンス・1 workerで動かす
 - 本番での利用は別途承認後に行う。Webの同一オリジン `/api/notam/*` のみに中継Workerを割り当て、Workerの `NOTAM_ORIGIN` を信頼済みHTTPSオリジンに固定する。Workerと取得サービスに同じ `NOTAM_ORIGIN_TOKEN` を秘密として注入する。公開の前に承認済み日次利用上限を `NOTAM_S2019_DAILY_LIMIT` に設定する。未設定時は上流へ通信しない
 - 取得サービスの `NOTAM_AIRPORT_FEED_ENABLED` とWebの `VITE_NOTAM_AIRPORTS`、FIR用の `NOTAM_FIR_FEED_ENABLED` と `VITE_NOTAM_FIR` は独立。両側で同じ対象に `1` を設定して初めて接続する。公開条件・空港検索の照合を終えた対象だけを有効化する。FIRはさらに網羅性を確認する
-- 架空データの隔離試用はLocal資産の生成後、Webで `VITE_CALCULATION_MODE=local npx vite --mode notam-delivery-preview --host 127.0.0.1 --port 4194` を実行する。通常ビルドは試用データを配信しない。Google Earthの受入は `playwright.notam-delivery.config.ts` の出力KMLを実際に開き、面、点、既存ツアーを確認する
+- 架空データの隔離試用はLocal資産の生成後、Webで `VITE_CALCULATION_MODE=local npx vite --mode notam-delivery-preview --host 127.0.0.1 --port 4194` を実行する。通常ビルドは試用データを配信しない。Google Earthの受入は `playwright.notam-delivery.config.ts` の出力KMLを実際に開き、面、線、点、既存ツアーを確認する
 
-- RJFM・RJFUの取得済みデータの試用は、`NAVMATE_NOTAM_REVIEW_DIR` に非公開のスナップショットディレクトリを指定し、Local資産を用意してから `VITE_CALCULATION_MODE=local npx vite --mode notam-airport-review --host 127.0.0.1 --port 4195` で起動する。`RJFM.json` と `RJFU.json` だけを同一オリジンに配信する。認証情報や取得データはリポジトリに置かない。試用では保存時点での表示を再現し、上流に再問い合わせしない。位置確認で外部の地図タイルを取得しない。運航には使用できず、Google Earth出力にも試用NOTAMを含めない
+- RJFM・RJFUの取得済みデータの試用は、`NAVMATE_NOTAM_REVIEW_DIR` に非公開のスナップショットディレクトリを指定し、Local資産を用意してから `VITE_CALCULATION_MODE=local npx vite --mode notam-airport-review --host 127.0.0.1 --port 4195` で起動する。`RJFM.json` と `RJFU.json` だけを同一オリジンに配信する。認証情報や取得データはリポジトリに置かない。試用では保存時点での表示を再現し、保存した取得範囲を一覧見出しに表示する。上流には再問い合わせしない。位置確認で外部の地図タイルを取得しない。運航には使用できず、Google Earth出力にも試用NOTAMを含めない
 
 ## 検証
 

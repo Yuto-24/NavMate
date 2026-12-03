@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useId } from "react";
 import { ExternalLink as LinkIcon, MapPin } from "lucide-react";
 import { ExternalLink } from "./ExternalLink";
-import { notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type FeedSnapshot, type NotamAcquisition } from "../notamFeed";
-import { explainNotam, notamPlace, notamDisplayValidity, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
+import { notamPaddedPath, notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type FeedSnapshot, type NotamAcquisition } from "../notamFeed";
+import { explainNotam, hasNotamLocation, notamPlace, notamDisplayValidity, notamJst, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
 import { outsideTime, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow } from "../notamRoute";
 import type { AirportOption } from "../types";
 import { useNotamFeed } from "../useNotamFeed";
@@ -24,20 +24,31 @@ const copy = {
   source: "航空局SWIM",
   demo: "架空データ・運航使用不可",
   archive: "保存データ・運航使用不可",
+  trial: "試用情報",
+  coverage: "取得範囲",
+  coverageZone: "(I)",
 } as const;
 
 export type LocatedNotam = { name: string; detailId: string; place: NotamPlace; notice: NotamCandidate };
 type OnShow = (selection: LocatedNotam) => void;
 type Entry = NotamExportEntry & { rowIndex: number; needsReview?: boolean; outsideAirportEvents?: boolean };
-type SectionReport = { exportable: readonly Entry[]; located: readonly LocatedNotam[] };
+type SectionReport = { exportable: readonly Entry[]; located: readonly LocatedNotam[]; coverage?: NotamFlightWindow };
 const emptyReport: SectionReport = { exportable: [], located: [] };
+
+function Coverage({ window }: { window: NotamFlightWindow }) {
+  const from = notamJst(window.fromUtc).replace(/ JST$/, "");
+  const to = notamJst(window.toUtc).replace(/ JST$/, "");
+  return <span className="notam-meta notam-coverage" role="group" aria-label={copy.coverage} title="JST">
+    {from} ～ {from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to} {copy.coverageZone}
+  </span>;
+}
 
 function locate(item: Entry, sectionId: string): LocatedNotam {
   return { name: item.notice.id, detailId: `${sectionId}-${item.rowIndex}`, place: item.place, notice: item.notice };
 }
 
 function hasLocation(item: Entry) {
-  return item.place.areas.length > 0 || item.place.points.length > 0;
+  return hasNotamLocation(item.place);
 }
 type SnapshotResult = Extract<NotamAcquisition, { snapshot: FeedSnapshot }>;
 const noEntries: readonly Entry[] = [];
@@ -168,15 +179,15 @@ function groupNotams(items: readonly Entry[], snapshot: FeedSnapshot, flight: No
     const reversed = !!startUtc && "utc" in end && Date.parse(end.utc) < Date.parse(startUtc);
     if (reversed) reference.push(item);
     else if (outsideTime(item.notice.validity, flight)) continue;
-    else if (uncovered || stale || !flight || item.needsReview || !startUtc || end.kind === "unknown") reference.push(item);
+    else if (uncovered || stale || snapshot.refreshing || !flight || item.needsReview || !startUtc || end.kind === "unknown") reference.push(item);
     else active.push(item);
   }
   return { active, reference, uncovered, stale };
 }
 
-function NotamSection({ title, label, acquired, items, flight, retry, savedPreview, collapsible, onShow, onReport }: {
+function NotamSection({ title, label, acquired, items, flight, retry, savedPreview, collapsible, showLocalPeriod, onShow, onReport }: {
   title: string; label: string; acquired: ReturnType<typeof useNotamFeed>;
-  items: readonly Entry[]; flight?: NotamFlightWindow; retry?: () => void; savedPreview?: boolean; collapsible?: boolean;
+  items: readonly Entry[]; flight?: NotamFlightWindow; retry?: () => void; savedPreview?: boolean; collapsible?: boolean; showLocalPeriod?: boolean;
   onShow: OnShow; onReport: (report: SectionReport) => void;
 }) {
   const sectionId = useId();
@@ -190,11 +201,12 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const report = useMemo<SectionReport>(() => grouped ? {
     exportable: grouped.active.filter(item => !item.outsideAirportEvents),
     located: [...grouped.active, ...grouped.reference].filter(hasLocation).map(item => locate(item, sectionId)),
-  } : emptyReport, [grouped, sectionId]);
+    coverage: snapshot?.coverage,
+  } : emptyReport, [grouped, sectionId, snapshot]);
   useEffect(() => { onReport(report); }, [onReport, report]);
   const noMatches = !active.length && !grouped?.reference.length && !grouped?.uncovered && !stale
     && !!flight && acquired.kind === "complete" && !snapshot?.refreshing && !snapshot?.refreshFailure;
-  const status = !snapshot ? (acquired.kind === "loading" ? copy.loading : retry ? copy.failed : null)
+  const status = !snapshot ? (acquired.kind === "loading" ? copy.loading : acquired.kind === "idle" ? null : copy.failed)
     : snapshot.refreshing ? copy.loading
     : snapshot.refreshFailure ? copy.failed
     : noMatches ? copy.zero
@@ -202,6 +214,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
       ? (grouped?.reference.length ? null : copy.unconfirmed)
       : acquired.kind === "partial" ? copy.partial : null;
   const canRetry = retry && (!snapshot ? acquired.kind !== "loading" : stale && !snapshot.refreshing);
+  const coverage = showLocalPeriod && snapshot && <Coverage window={snapshot.coverage} />;
   const controls = <>
     {status && <span className="notam-status" role="status">{status}</span>}
     {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
@@ -215,23 +228,24 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   </>;
   return <section className="notam-group" aria-label={label}>
     {collapsible ? <details className="notam-airport-group" open>
-      <summary><h4>{title}</h4></summary>
+      <summary><h4>{title}</h4>{coverage}</summary>
       {(status || canRetry) && <div className="notam-group-header">{controls}</div>}
       {lists}
     </details> : <>
-      <header className="notam-group-header"><h4>{title}</h4>{controls}</header>
+      <header className="notam-group-header"><h4>{title}</h4>{coverage}{controls}</header>
       {lists}
     </>}
   </section>;
 }
 
-function AirportNotams({ label, airport, endpoint, planned, returnTime, flight, savedPreview, onShow, onReport }: {
+function AirportNotams({ label, airport, endpoint, planned, returnTime, flight, fetchWindow, savedPreview, showLocalPeriod, onShow, onReport }: {
   label: string; airport: AirportOption | null; endpoint: string | null; planned?: string;
-  returnTime?: string; flight?: NotamFlightWindow; savedPreview?: boolean;
+  returnTime?: string; flight?: NotamFlightWindow; fetchWindow?: NotamFlightWindow; savedPreview?: boolean; showLocalPeriod?: boolean;
   onShow: OnShow; onReport: (report: SectionReport) => void;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const acquired = useNotamFeed(endpoint, !!endpoint, attempt);
+  const path = notamPaddedPath(endpoint, fetchWindow);
+  const acquired = useNotamFeed(path, !!path, attempt);
   const items = useMemo(() => {
     if (!("snapshot" in acquired)) return noEntries;
     const times = [planned, returnTime].filter((time): time is string => !!time);
@@ -241,7 +255,7 @@ function AirportNotams({ label, airport, endpoint, planned, returnTime, flight, 
     })).sort((a, b) => Number(a.outsideAirportEvents) - Number(b.outsideAirportEvents));
   }, [acquired, planned, returnTime]);
   return <NotamSection title={airport?.icao ?? copy.airport} label={label} collapsible
-    acquired={acquired} items={items} flight={flight} savedPreview={savedPreview} retry={endpoint ? () => setAttempt(x => x + 1) : undefined}
+    acquired={endpoint && !path ? { kind: "failed" } : acquired} items={items} flight={flight} showLocalPeriod={showLocalPeriod} savedPreview={savedPreview} retry={path ? () => setAttempt(x => x + 1) : undefined}
     onReport={onReport} onShow={onShow} />;
 }
 
@@ -258,7 +272,9 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   const [fromItems, setFromItems] = useState(emptyReport);
   const [toItems, setToItems] = useState(emptyReport);
   const [firItems, setFirItems] = useState(emptyReport);
-  const state = useNotamFeed(endpoint, !!endpoint, attempt);
+  const fetchWindow = source === "live" || source === "preview" ? flight : undefined;
+  const firPath = notamPaddedPath(endpoint, fetchWindow);
+  const state = useNotamFeed(firPath, !!firPath, attempt);
   const fir = useMemo(() => {
     if (!("snapshot" in state)) return noEntries;
     // Filter geography first and drop dates that are provably outside the flight in the display groups.
@@ -269,13 +285,20 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   const sameAirport = !!(airports?.from && airports.to && airports.from.icao === airports.to.icao);
   const reports = useMemo(() => [fromItems, ...(sameAirport ? [] : [toItems]), firItems],
     [fromItems, toItems, sameAirport, firItems]);
+  const expected = [airportPath?.(airports?.from ?? null) ? fromItems : null,
+    !sameAirport && airportPath?.(airports?.to ?? null) ? toItems : null, endpoint ? firItems : null]
+    .filter(report => report !== null);
+  const first = expected[0]?.coverage;
+  const period = first && expected.every(({ coverage }) =>
+    coverage?.fromUtc === first.fromUtc && coverage.toUtc === first.toUtc) ? first : undefined;
+  const archive = source === "archive" || source === "airport-review";
   const mapItems = useMemo(() => reports.flatMap(report => report.located), [reports]);
   useEffect(() => { onMapReport(mapItems); }, [mapItems, onMapReport]);
   useEffect(() => () => onMapReport([]), [onMapReport]);
   const exportItems = useMemo(() => {
     const seen = new Set<string>();
     return reports.flatMap(report => report.exportable).filter(item => {
-      if (!item.place.areas.length && !item.place.points.length) return false;
+      if (!hasNotamLocation(item.place)) return false;
       const key = JSON.stringify(item.notice);
       if (seen.has(key)) return false;
       seen.add(key);
@@ -288,19 +311,21 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   return <section id="calculation-notam" className="notam-panel" aria-label={copy.heading} tabIndex={-1}>
     <header className="notam-header">
       <h3>{copy.heading}</h3>
-      {source !== "live" && <span className="notam-meta">{source === "archive" || source === "airport-review" ? copy.archive : copy.demo}</span>}
+      {period && <Coverage window={period} />}
+      {source !== "live" && !archive && <span className="notam-meta">{copy.demo}</span>}
       <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>{copy.source}<LinkIcon size={13} aria-hidden="true" /></ExternalLink>
     </header>
+    {archive && <p className="notam-trial notam-meta" role="note" aria-label={copy.trial}>{copy.archive}</p>}
     {airports && airportPath && <>
       <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? "出発・目的地空港" : "出発空港"}
         airport={airports.from} endpoint={airportPath(airports.from)} planned={departure}
-        returnTime={sameAirport ? flight?.toUtc : undefined} flight={flight} savedPreview={source === "airport-review"}
+        returnTime={sameAirport ? flight?.toUtc : undefined} flight={flight} fetchWindow={fetchWindow} showLocalPeriod={!period} savedPreview={source === "airport-review"}
         onShow={onShow} onReport={setFromItems} />
       {!sameAirport && <AirportNotams key={`to:${airports.to?.icao}`} label="目的地空港" airport={airports.to}
-        endpoint={airportPath(airports.to)} planned={flight?.toUtc} flight={flight} savedPreview={source === "airport-review"}
+        endpoint={airportPath(airports.to)} planned={flight?.toUtc} flight={flight} fetchWindow={fetchWindow} showLocalPeriod={!period} savedPreview={source === "airport-review"}
         onShow={onShow} onReport={setToItems} />}
     </>}
-    {endpoint && <NotamSection title={copy.route} label={copy.route} acquired={state} items={fir} flight={flight}
-      retry={() => setAttempt(value => value + 1)} onShow={onShow} onReport={setFirItems} />}
+    {endpoint && <NotamSection title={copy.route} label={copy.route} acquired={firPath ? state : { kind: "failed" }} items={fir} flight={flight} showLocalPeriod={!period}
+      retry={firPath ? () => setAttempt(value => value + 1) : undefined} onShow={onShow} onReport={setFirItems} />}
   </section>;
 }

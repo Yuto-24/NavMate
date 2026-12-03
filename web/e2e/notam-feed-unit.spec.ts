@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { decodeNotamSnapshot, fetchNotamSnapshot, notamFeedPath, notamFlightWindow, notamSnapshotIsStale,
+import { decodeNotamSnapshot, fetchNotamSnapshot, notamFeedPath, notamFlightWindow, notamPaddedPath, notamSnapshotIsStale,
   screenNotamSnapshot } from "../src/notamFeed";
 import type { NotamCoordinate } from "../src/notamRoute";
 
@@ -93,4 +93,20 @@ test("received items are optional and keep their source formatting separate from
   expect(result.snapshot.notices[1]?.source).not.toHaveProperty("d");
   expect(result.snapshot.notices[1]?.source).not.toHaveProperty("f");
   expect(result.snapshot.notices[2]?.source).toBeUndefined();
+});
+
+test("NOTAM flight requests floor and ceil the hour then pad both ends by an hour", async () => {
+  const path = "/api/notam/airports/RJFM.json";
+  const sample = notamFlightWindow("2026-12-03T09:10", 63 * 60);
+  expect(notamPaddedPath(path, sample)).toBe(`${path}?from=2026120223&to=2026120303`);
+  const onTheHour = notamFlightWindow("2026-12-03T10:00", 3600);
+  const expected = `${path}?from=2026120300&to=2026120303`;
+  expect(notamPaddedPath(path, onTheHour)).toBe(expected);
+  expect(notamPaddedPath(path, notamFlightWindow("2026-12-03T10:00", 46 * 3600))).not.toBeNull();
+  expect(notamPaddedPath(path, notamFlightWindow("2026-12-03T10:00", 46 * 3600 + 1))).toBeNull();
+  expect(notamPaddedPath("/review/notam.json", sample)).toBe("/review/notam.json");
+  expect(await fetchNotamSnapshot(expected, signal, async url => {
+    expect(url).toBe(expected);
+    return Response.json(fixture);
+  })).toMatchObject({ kind: "complete" });
 });

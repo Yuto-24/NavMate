@@ -14,11 +14,12 @@ async function goldenPlan(page: Page, beforeConfirm?: () => Promise<void>) {
 
 const panel = (page: Page) => page.getByRole("region", { name: "NOTAM", exact: true });
 
-test("route confirmation opens NOTAMs before calculation and calculation narrows the same feed", async ({ page }, info) => {
+test("route confirmation opens NOTAMs before calculation and acquisition switches to an hourly window", async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 950 });
   const requests = new Map<string, number>();
   page.on("request", request => {
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname + url.search;
     if (path.startsWith("/api/notam/")) requests.set(path, (requests.get(path) ?? 0) + 1);
   });
   await goldenPlan(page, async () => {
@@ -60,7 +61,12 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   await expect(fir.getByText("DEMO-RJJJ-2", { exact: true })).toBeVisible();
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
-  expect([...requests.values()]).toEqual([1, 1, 1]);
+  await expect.poll(() => requests.size).toBe(6);
+  const queried = [...requests.keys()].filter(path => path.includes("?"));
+  expect(queried).toHaveLength(3);
+  expect(new Set(queried.map(path => path.split("?")[1])).size).toBe(1);
+  expect([...requests.values()]).toEqual([1, 1, 1, 1, 1, 1]);
+  await expect(panel(page).locator(".notam-header .notam-coverage")).toContainText("(I)");
 
   expect(await panel(page).evaluate(el => {
     const map = document.querySelector("#route-map-frame")!;
@@ -148,7 +154,7 @@ test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) 
 });
 
 test("KML omits unknown or inconsistent validity and airport notices outside the airport event", async ({ page }) => {
-  await page.route("**/api/notam/airports/RJFM.json", async route => {
+  await page.route(/\/api\/notam\/airports\/RJFM\.json(?:\?.*)?$/, async route => {
     const response = await route.fetch();
     const body = await response.json();
     const iso = (minutes: number) => new Date(Date.parse(body.retrievedAtUtc) + minutes * 60_000).toISOString();
@@ -179,6 +185,11 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
 });
 
 test("outside coverage is not reported as a clear flight and its entries are visible without an extra action", async ({ page }) => {
+  await page.route(/\/api\/notam\/airports\/RJFM\.json\?.+$/, async route => {
+    const base = new URL(route.request().url());
+    base.search = "";
+    await route.fulfill({ response: await route.fetch({ url: base.href }) });
+  });
   await goldenPlan(page);
   await calculateForNotam(page, 30, true);
   const from = page.getByRole("region", { name: "出発空港", exact: true });
@@ -186,6 +197,8 @@ test("outside coverage is not reported as a clear flight and its entries are vis
   await expect(from.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
   await expect(from.getByText("要確認（2件）")).toBeVisible();
+  await expect(panel(page).locator(".notam-header .notam-coverage")).toHaveCount(0);
+  await expect(from.getByRole("group", { name: "取得範囲" })).toBeVisible();
   await expect(from.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
 });
 
@@ -195,7 +208,7 @@ test("a blocked airport feed does not delay NAV LOG or leak into a different rou
   page.on("requestfinished", request => settled.add(request));
   page.on("requestfailed", request => settled.add(request));
   const hold = new Promise<void>(resolve => { releaseOld = resolve; });
-  await page.route("**/api/notam/airports/RJFM.json", async request => {
+  await page.route(/\/api\/notam\/airports\/RJFM\.json(?:\?.*)?$/, async request => {
     await hold;
     await request.continue().catch(() => {});
   });

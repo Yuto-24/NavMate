@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "id": "window",
+      "text": "(I)",
+      "reason": "本人指定を採用。同日だけ日付を省略し、日をまたぐ場合は両日付を表示。",
+      "response_quote": "### 1. `window`（見出しの期間表示末尾）\n- **推奨候補（原案採用）**: `(I)`",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  coverageZone: \"(I)\",",
+        "end": "  coverageZone: \"(I)\",",
+        "expected": "  coverageZone: \"(I)\","
+      }
+    },
+    {
+      "id": "trial",
+      "text": "試用情報",
+      "reason": "注意書きをNOTAM見出しの外に常時表示し、試用情報はその読み上げ用の名前として採用する。",
+      "response_quote": "### 2. `trial`（保存された実データの試用欄の小さな詳細リンク）\n- **推奨候補（原案採用）**: `試用情報`",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  trial: \"試用情報\",",
+        "end": "  trial: \"試用情報\",",
+        "expected": "  trial: \"試用情報\","
+      }
+    },
+    {
+      "id": "coverage",
+      "text": "取得範囲",
+      "reason": "各NOTAMの有効期間と区別するため、全体の取得範囲に名前を付ける。",
+      "response_quote": "### 3. `coverage`（期間表示のアクセス可能な名称）\n- **推奨候補（原案採用）**: `取得範囲`",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  coverage: \"取得範囲\",",
+        "end": "  coverage: \"取得範囲\",",
+        "expected": "  coverage: \"取得範囲\","
+      }
+    }
+  ]
+}

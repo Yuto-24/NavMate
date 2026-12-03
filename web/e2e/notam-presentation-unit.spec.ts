@@ -52,7 +52,7 @@ test("multiline qualifiers cannot be dropped from known headings", () => {
 
 test("text coordinates are points unless an explicit valid boundary is present", () => {
   const shape = notamPlace(fixture(triangle));
-  expect(shape.points.map(point => point.original)).toEqual(["315000N1311000E", "315100N1312000E", "314800N1311600E"]);
+  expect(shape.points).toHaveLength(0);
   expect(shape.areas).toHaveLength(1);
   expect(shape.areas[0]?.rings[0]?.at(0)).toEqual(shape.areas[0]?.rings[0]?.at(-1));
   for (const text of [
@@ -64,11 +64,12 @@ test("text coordinates are points unless an explicit valid boundary is present",
     "AREA BOUNDED BY FLW POINTS 3150N13110E 3152N13112E 3150N13112E 3152N13110E",
   ]) {
     expect(notamPlace(fixture(text)).areas).toHaveLength(0);
-    expect(notamPlace(fixture(text)).points.length).toBeGreaterThanOrEqual(2);
+    const reference = notamPlace(fixture(text));
+    expect(reference.points.length + reference.lines.flat().length).toBeGreaterThanOrEqual(2);
   }
   const mention = notamPlace(fixture("OBS NR 3150N13110E"));
   expect(mention.points).toHaveLength(1);
-  expect(notamPlace(fixture("AD CLSD"))).toEqual({ areas: [], points: [] });
+  expect(notamPlace(fixture("AD CLSD"))).toEqual({ areas: [], lines: [], points: [] });
 });
 
 test("decimal seconds in a PSN form an exact point and invalid positions are rejected", () => {
@@ -84,19 +85,23 @@ test("decimal seconds in a PSN form an exact point and invalid positions are rej
   }
 });
 
-test("KML emits separate polygons and original points without changing stale export", () => {
+function testKml(text: string, stale = false): string {
   const profile = { project_name: "plan", departure_time: "2026-12-02T01:00:00Z", segments: [], markers: [] } as unknown as VerticalProfile;
-  const notice = fixture(triangle);
+  const notice = fixture(text);
   const items = [{ notice, place: notamPlace(notice), retrieved: "2026-12-02T01:00:00Z",
     expires: "2026-12-02T01:15:00Z", partial: true }];
-  const kml = new TextDecoder().decode(exportVerticalProfileKml(profile, false, items).content);
+  return new TextDecoder().decode(exportVerticalProfileKml(profile, stale, items).content);
+}
+
+test("KML emits the explicit polygon without duplicating its vertices as pins or changing stale export", () => {
+  const kml = testKml(triangle);
   expect(kml).toContain('<Folder id="notam">');
   expect(kml).toContain("<Polygon>");
-  expect(kml.match(/<Point>/g)).toHaveLength(3);
-  expect(kml).toContain("<coordinates>131.16666666666666,31.833333333333332,0</coordinates>");
+  expect(kml).not.toContain("<Point>");
+  expect(kml).toContain("<coordinates>131.16666666666666,31.833333333333332,0 ");
   expect(kml).toContain("部分取得");
   expect(kml.split(triangle)).toHaveLength(2);
-  expect(new TextDecoder().decode(exportVerticalProfileKml(profile, true, items).content)).not.toContain('id="notam"');
+  expect(testKml(triangle, true)).not.toContain('id="notam"');
 });
 
 
@@ -122,4 +127,57 @@ test("validity displays full JST dates across year boundaries and distinguishes 
   expect(notamDisplayValidity(notice)).toBe("FROM: 2026/12/31 23:30 JST\nTO  : 2027/01/01 00:00 JST (EST)");
   notice.validity.end = { kind: "permanent" };
   expect(notamDisplayValidity(notice)).toBe("FROM: 2026/12/31 23:30 JST\nTO  : PERM");
+});
+
+test("backtracking boundary is a line and a valid coordinate block before metadata stays a polygon", () => {
+  const heading = "UNMANNED ACFT:\nAREA: BOUNDED BY FLW POINTS\n";
+  const backtracking = "315806N1310906E - 315806N1310902E - 315805N1310858E - 315806N1310858E"
+    + " - 315806N1310901E - 315806N1310906E";
+  const tail = "\n(TEST-SHI IN TEST-KEN)\nWT: 1KG";
+  const line = notamPlace(fixture(heading + backtracking + tail));
+  expect(line.lines[0]).toHaveLength(6);
+  expect(line.areas).toHaveLength(0);
+  expect(line.points).toHaveLength(0);
+  const kml = testKml(heading + backtracking + tail);
+  expect(kml).toContain("<LineString>");
+  expect(kml).not.toMatch(/<Polygon>|<Point>/);
+  const polygon = notamPlace(fixture(heading + "315700N1310906E - 315800N1310902E - 315805N1310758E" + tail));
+  expect(polygon.areas).toHaveLength(1);
+  expect(polygon.lines).toHaveLength(0);
+});
+
+test("numbered AREA clauses create independent stated-radius circles", () => {
+  const text = "UNMANNED ACFT:\n(1)AREA: RADIUS 310M CENTER 315845N1310919E"
+    + "\n(2)AREA: RADIUS 120M CENTER 315918N1310856E\n(TEST-SHI)\nWT: 1KG\nCONTACT INFORMATION: NOT AVBL";
+  const shape = notamPlace(fixture(text));
+  expect(shape.areas.map(a => a.source)).toEqual(["text", "text"]);
+  expect(shape.points).toHaveLength(0);
+  expect(testKml(text).match(/<Polygon>/g)).toHaveLength(2);
+  const distanceM = (a: number, b: number) => (b - a) * 110_900;
+  expect(distanceM(31 + 58 / 60 + 45 / 3600, shape.areas[0]!.rings[0]![0]![0])).toBeCloseTo(310, 0);
+  expect(distanceM(31 + 59 / 60 + 18 / 3600, shape.areas[1]!.rings[0]![0]![0])).toBeCloseTo(120, 0);
+});
+
+test("unsupported circle continuation leaves its center as a point but preserves an independent valid sibling", () => {
+  const place = notamPlace(fixture("UNMANNED ACFT:\n(1)AREA: RADIUS 310M CENTER 315845N1310919E"
+    + "\nNORTH OF A RIVER\n(2)AREA: RADIUS 120M CENTER 315918N1310856E"));
+  expect(place.areas.map(area => area.source)).toEqual(["text"]);
+  expect(place.points.map(point => point.original)).toEqual(["315845N1310919E"]);
+});
+
+test("an exclusion that mentions a locality is not metadata, even if two clauses share a center", () => {
+  const place = notamPlace(fixture("UNMANNED ACFT:\n(1)AREA: RADIUS 310M CENTER 315845N1310919E"
+    + "\n(EXCEPT TEST-SHI)\n(2)AREA: RADIUS 120M CENTER 315845N1310919E"));
+  expect(place.areas.map(area => area.source)).toEqual(["text"]);
+  expect(place.points.map(point => point.original)).toEqual(["315845N1310919E"]);
+});
+
+test("an official circle does not duplicate the same text circle or suppress a second text circle", () => {
+  const notice = fixture("UNMANNED ACFT:\n(1)AREA: RADIUS 310M CENTER 315845N1310919E"
+    + "\n(2)AREA: RADIUS 120M CENTER 315918N1310856E");
+  notice.location = { kind: "geographic", geometries: [{ kind: "point", radiusM: 310,
+    at: [31 + 58 / 60 + 45 / 3600, 131 + 9 / 60 + 19 / 3600] }] };
+  const place = notamPlace(notice);
+  expect(place.areas.map(area => area.source)).toEqual(["aixm", "text"]);
+  expect(place.points).toHaveLength(0);
 });

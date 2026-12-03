@@ -90,4 +90,6 @@
   .notam-pin { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: 2.75rem; height: 2.75rem; }
 }
 
-#route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point) { pointer-events: none; }
+#route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point, .notam-map-line) { pointer-events: none; }
+
+.notam-airport-group > summary .notam-coverage { margin-inline-start: 0.55rem; }

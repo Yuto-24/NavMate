@@ -6,10 +6,15 @@ import type { Project } from "./types";
 export const notamDisplayCopy = {
   coordinate: "本文記載座標（点）",
   textArea: "本文から作図（参考）",
+  textLine: "本文の座標線（参考）",
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2}(?:\\.\\d{1,6})?)?)([NS])[ \\t]*(\\d{5}(?:\\d{2}(?:\\.\\d{1,6})?)?)([EW])";
 const boundaryPrefix = /(?:^|\n)\s*(?:\d+\.\s*)?(?:EXP FLT )?AREA\s*:?\s+BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
+const geometryQualifier = /\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)\b/i;
+const isGeometryMetadata = (line: string) =>
+  /^\s*(?:WT|NUMBER|FLT TIME|CONTACT INFORMATION)\s*:/i.test(line)
+  || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN)[A-Z0-9 ,.-]*\)\s*$/i.test(line));
 const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
 const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
 const wgs84 = geographiclib.Geodesic.WGS84;
@@ -17,6 +22,7 @@ const wgs84 = geographiclib.Geodesic.WGS84;
 export type NotamPlace = {
   areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text" }[];
   points: { at: NotamCoordinate; original: string }[];
+  lines: NotamCoordinate[][];
 };
 
 export type NotamExportEntry = { notice: NotamCandidate; place: NotamPlace; retrieved: string; expires: string; partial: boolean };
@@ -45,13 +51,16 @@ function position(match: RegExpMatchArray): NotamCoordinate | null {
   return lat === null || lon === null ? null : [lat, lon];
 }
 
-export function notamTextBoundary(text: string): NotamCoordinate[] | null {
-  if (/\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE)\b/i.test(text)) return null;
-  const tail = boundaryPrefix.exec(text)?.[1]?.trim().replace(/\.$/, "");
+function boundaryCoordinates(text: string): NotamCoordinate[] | null {
+  if (geometryQualifier.test(text)) return null;
+  const tail = boundaryPrefix.exec(text)?.[1]?.trim();
   if (!tail) return null;
+  const lines = tail.split(/\r?\n/);
+  const metadataAt = lines.findIndex(isGeometryMetadata);
+  if (metadataAt >= 0 && !lines.slice(metadataAt).every(line => !line.trim() || isGeometryMetadata(line))) return null;
   const matcher = new RegExp(`^${coordinatePattern}`, "i");
   const ring: NotamCoordinate[] = [];
-  let rest = tail;
+  let rest = (metadataAt < 0 ? lines : lines.slice(0, metadataAt)).join("\n").trim().replace(/\.$/, "");
   while (rest && ring.length <= 64) {
     const head = matcher.exec(rest);
     const point = head && position(head);
@@ -64,36 +73,101 @@ export function notamTextBoundary(text: string): NotamCoordinate[] | null {
     rest = rest.slice(separator[0].length);
     if (!rest) return null;
   }
-  if (rest || ring.length < 3 || ring.length > 64) return null;
+  return !rest && ring.length >= 2 && ring.length <= 64
+    && ring.some(([lat, lon]) => lat !== ring[0]![0] || lon !== ring[0]![1]) ? ring : null;
+}
+
+function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | null {
+  if (path.length < 3) return null;
+  const ring = [...path];
   const first = ring[0]!;
   const last = ring.at(-1)!;
   if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
   return validNotamRings([ring]) ? ring : null;
 }
 
+export function notamTextBoundary(text: string): NotamCoordinate[] | null {
+  const coordinates = boundaryCoordinates(text);
+  return coordinates ? closedBoundary(coordinates) : null;
+}
+
+function rangeCircle(at: NotamCoordinate, radiusM: number): NotamCoordinate[] {
+  const ring: NotamCoordinate[] = Array.from({ length: 144 }, (_, i) => {
+    const point = wgs84.Direct(at[0], at[1], -i * 2.5, radiusM);
+    return [point.lat2!, point.lon2!];
+  });
+  ring.push(ring[0]!);
+  return ring;
+}
+
+function textCircles(text: string): { at: NotamCoordinate; radiusM: number; offset: number }[] {
+  const rule = new RegExp(`^\\s*(?:\\(\\d+\\)\\s*)?AREA\\s*:\\s*RADIUS\\s+(\\d+(?:\\.\\d+)?)\\s*(NM|M)\\s+CENTER\\s+(${coordinatePattern})\\s*$`, "i");
+  const areaStart = /^\s*(?:\(\d+\)\s*)?AREA\s*:/i;
+  const lines = [...text.matchAll(/[^\r\n]+/g)];
+  const firstArea = lines.findIndex(line => areaStart.test(line[0]));
+  if (firstArea < 0 || lines.slice(0, firstArea).some(line => geometryQualifier.test(line[0]))) return [];
+  const sections: RegExpMatchArray[][] = [];
+  for (const line of lines.slice(firstArea)) {
+    if (areaStart.test(line[0])) sections.push([line]);
+    else if (sections.length) sections.at(-1)!.push(line);
+  }
+  const circles: { at: NotamCoordinate; radiusM: number; offset: number }[] = [];
+  for (const [head, ...rest] of sections) {
+    const match = rule.exec(head![0]);
+    if (!match || !rest.every(line => !line[0].trim() || isGeometryMetadata(line[0]))) continue;
+    const center = coordinateToken.exec(match[3]!);
+    const at = center && position(center);
+    const radiusM = Number(match[1]) * (match[2]!.toUpperCase() === "NM" ? 1852 : 1);
+    if (at && radiusM > 0 && radiusM <= 500_000) circles.push({ at, radiusM, offset: head!.index! + head![0].lastIndexOf(match[3]!) });
+    if (circles.length === 64) break;
+  }
+  return circles;
+}
+
+export function hasNotamLocation(place: NotamPlace): boolean {
+  return place.areas.length > 0 || place.points.length > 0 || place.lines.length > 0;
+}
+
 export function notamPlace(notice: NotamCandidate): NotamPlace {
-  const points: NotamPlace["points"] = [];
+  const points: (NotamPlace["points"][number] & { offset: number })[] = [];
   for (const match of notice.text.matchAll(tokens())) {
     const at = coordinateToken.test(match[0]) && position(match);
-    if (at) points.push({ at, original: match[0] });
+    if (at) points.push({ at, original: match[0], offset: match.index });
   }
   const areas: NotamPlace["areas"] = [];
+  const officialCircles: { at: NotamCoordinate; radiusM: number }[] = [];
+  let hasOfficialPolygon = false;
   if (notice.location.kind === "geographic") for (const geometry of notice.location.geometries) {
-    if (geometry.kind === "polygon" && validNotamRings(geometry.rings)) areas.push({ rings: geometry.rings, source: "aixm" });
+    if (geometry.kind === "polygon" && validNotamRings(geometry.rings)) {
+      areas.push({ rings: geometry.rings, source: "aixm" });
+      hasOfficialPolygon = true;
+    }
     if (geometry.kind === "point" && geometry.radiusM > 0 && geometry.radiusM <= 500_000) {
-      const ring: NotamCoordinate[] = Array.from({ length: 144 }, (_, i) => {
-        const point = wgs84.Direct(geometry.at[0], geometry.at[1], -i * 2.5, geometry.radiusM);
-        return [point.lat2!, point.lon2!];
-      });
-      ring.push(ring[0]!);
-      areas.push({ rings: [ring], source: "aixm" });
+      areas.push({ rings: [rangeCircle(geometry.at, geometry.radiusM)], source: "aixm" });
+      officialCircles.push(geometry);
     }
   }
-  if (!areas.length) {
-    const ring = notamTextBoundary(notice.text);
-    if (ring) areas.push({ rings: [ring], source: "text" });
+  const lines: NotamCoordinate[][] = [];
+  const drawnCoordinates = new Set<string>();
+  const drawnCenters = new Set<number>();
+  if (!hasOfficialPolygon) for (const { at, radiusM, offset } of textCircles(notice.text)) {
+    const duplicate = officialCircles.some(official => Math.abs(official.radiusM - radiusM) <= 1
+      && wgs84.Inverse(official.at[0], official.at[1], at[0], at[1]).s12! <= 1);
+    if (!duplicate) areas.push({ rings: [rangeCircle(at, radiusM)], source: "text" });
+    drawnCenters.add(offset);
   }
-  return { areas, points };
+  if (!hasOfficialPolygon && !officialCircles.length) {
+    const path = boundaryCoordinates(notice.text);
+    if (path) {
+      const ring = closedBoundary(path);
+      if (ring) areas.push({ rings: [ring], source: "text" });
+      else lines.push(path);
+      for (const at of path) drawnCoordinates.add(at.join(","));
+    }
+  }
+  return { areas, lines, points: points
+    .filter(({ at, offset }) => !drawnCenters.has(offset) && !drawnCoordinates.has(at.join(",")))
+    .map(({ at, original }) => ({ at, original })) };
 }
 
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";

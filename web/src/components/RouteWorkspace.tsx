@@ -530,6 +530,7 @@ export function RouteWorkspace({
     if (!map) return;
     const coordinates: [number, number][] = [
       ...item.place.areas.flatMap(area => area.rings.flatMap(ring => ring.map(([lat, lon]): [number, number] => [lat, lon]))),
+      ...item.place.lines.flatMap(line => line.map(([lat, lon]): [number, number] => [lat, lon])),
       ...item.place.points.map(({ at }): [number, number] => [at[0], at[1]]),
     ];
     if (!item.place.areas.length && coordinates.length === 1) {
@@ -538,7 +539,7 @@ export function RouteWorkspace({
       map.setView(coordinates[0]!, Math.max(15, map.getZoom()), { animate: false });
     } else if (coordinates.length) {
       const bounds = latLngBounds(coordinates);
-      const maxZoom = item.place.areas.length ? 15 : 13;
+      const maxZoom = item.place.areas.length || item.place.lines.length ? 15 : 13;
       if (map.getZoom() < maxZoom || !map.getBounds().pad(-0.12).contains(bounds)) {
         map.fitBounds(bounds, { maxZoom, padding: [24, 24], animate: false });
       }
