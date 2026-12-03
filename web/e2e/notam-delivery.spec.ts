@@ -77,9 +77,19 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   const coordinate = from.locator(".notam-row").filter({ hasText: /DEMO-.+-2/ });
   await expect(coordinate.getByText("障害物の昼間標識が消失", { exact: true })).toBeVisible();
   const yBeforePin = await page.evaluate(() => window.scrollY);
+  const localTiles = page.locator('#route-map-frame img.leaflet-tile[src*="/15/"]');
+  await expect(localTiles).toHaveCount(0);
   await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
-  await expect(page.locator(".notam-map-point")).toBeVisible();
-  await page.locator(".notam-map-point").click();
+  const point = page.locator(".notam-map-point");
+  await expect(point).toBeVisible();
+  await expect(localTiles.first()).toBeAttached();
+  expect(await point.evaluate(el => {
+    const pin = el.getBoundingClientRect();
+    const map = el.closest(".leaflet-container")!.getBoundingClientRect();
+    return Math.hypot(pin.x + pin.width / 2 - map.x - map.width / 2,
+      pin.y + pin.height / 2 - map.y - map.height / 2);
+  })).toBeLessThan(12);
+  await point.click();
   await expect(coordinate).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(yBeforePin);
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });

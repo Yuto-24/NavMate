@@ -513,10 +513,15 @@ export function RouteWorkspace({
       ...item.place.areas.flatMap(area => area.rings.flatMap(ring => ring.map(([lat, lon]): [number, number] => [lat, lon]))),
       ...item.place.points.map(({ at }): [number, number] => [at[0], at[1]]),
     ];
-    if (coordinates.length) {
+    if (!item.place.areas.length && coordinates.length === 1) {
+      // Center a single location at a local scale even when it was already in view.
+      // Do not zoom out of a closer view the user has chosen.
+      map.setView(coordinates[0]!, Math.max(15, map.getZoom()), { animate: false });
+    } else if (coordinates.length) {
       const bounds = latLngBounds(coordinates);
-      if (!map.getBounds().pad(-0.12).contains(bounds)) {
-        map.fitBounds(bounds, { maxZoom: 13, padding: [24, 24], animate: false });
+      const maxZoom = 13;
+      if (map.getZoom() < maxZoom || !map.getBounds().pad(-0.12).contains(bounds)) {
+        map.fitBounds(bounds, { maxZoom, padding: [24, 24], animate: false });
       }
     }
     if (window.matchMedia("(max-width: 700px)").matches) {
