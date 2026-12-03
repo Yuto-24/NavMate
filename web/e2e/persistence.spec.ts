@@ -931,7 +931,10 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     const clockTime = new Date("2026-09-11T03:00:00Z");
     await target.clock.install({ time: clockTime });
     await target.clock.pauseAt(new Date(clockTime.getTime() + 1000));
-    await target.locator('.nav-log-table input[aria-label$="手動気温"]').first().fill("-12");
+    // Commit before clicking export so the input's blur cannot move the button mid-click.
+    const manualTemperature = target.locator('.nav-log-table input[aria-label$="手動気温"]').first();
+    await manualTemperature.fill("-12");
+    await manualTemperature.press("Enter");
     const editedDownload = target.waitForEvent("download");
     await target.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
     const edited = JSON.parse(readFileSync((await (await editedDownload).path())!, "utf8"));
