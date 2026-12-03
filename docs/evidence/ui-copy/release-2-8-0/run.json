@@ -1,0 +1,27 @@
+{
+  "tool": "agy",
+  "requested_model": "gemini-4-carbon-medium",
+  "model_identity_note": "Requested model only; backend identity is not independently verified.",
+  "started_at": "2026-12-03T05:05:26.258703+00:00",
+  "command": [
+    "agy",
+    "--model",
+    "gemini-4-carbon-medium",
+    "--mode",
+    "plan",
+    "--sandbox",
+    "--output-format",
+    "json",
+    "--print",
+    "<prompt.txt>"
+  ],
+  "status": "response-received",
+  "returncode": 0,
+  "finished_at": "2026-12-03T05:06:55.276463+00:00",
+  "sha256": {
+    "request.json": "b2a5de8c4304f3d3aaec5a38d9dd9cc17feb3349aedc8eb491af291bc2b788db",
+    "prompt.txt": "de9ea88a518fc284d555429c30fe9e058bf244060e6e371d25f5da0efd0428bb",
+    "stdout.json": "b2964edecdbb131c32b7000b26ae1fd639eb5a0ee24237131dd2157161679de2",
+    "stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
