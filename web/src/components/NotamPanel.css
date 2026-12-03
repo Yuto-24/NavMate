@@ -87,3 +87,5 @@
   .notam-description:has(.notam-pin) { position: relative; padding-inline-end: 2.75rem; }
   .notam-pin { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: 2.75rem; height: 2.75rem; }
 }
+
+#route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point) { pointer-events: none; }

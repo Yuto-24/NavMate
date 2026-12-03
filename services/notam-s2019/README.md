@@ -14,7 +14,7 @@
 
 日本語の説明はLLMを使わず、閉鎖・灯火、無人航空機、滑空、障害物、空域回避要請など、定型で判別できる内容を短く表示します。NOTAMの有効期間は日本時間のFROM・TOで表示し、D項の個別スケジュールを自動判定しません。[ICAO NOTAM項目の説明](https://www.icao.int/sites/default/files/sp-files/ESAF/Documents/ICAO-IATA-EURO%20CONTROL%202017/FINAL%20%20PDF%20PAPERS/DP-3%20A-%20%20PANS-AIM%201st%20Edition.pdf#page=98)「原文」にはE項だけでなく、S2019がAIXMで返した番号・種別とQ・A〜Gの取得できた項目を整形して表示します。欠けた値を推測せず、公式の配信電文そのものではありません。[AIXM EventとNOTAM各項の対応](https://swim-eurocontrol.atlassian.net/wiki/spaces/DNOTAM/pages/220791506/NOTAM%2Bmapping%2Bto%2BEvent%2Bextension%2Bobjects)
 
-位置ピンはNOTAMから点や面を特定できた場合だけ表示します。E項のPSNなどに度分秒で記載された位置は、秒に小数があっても点として扱います。単一点のピンを選ぶと地点を中央に置いて拡大し、すでに近い縮尺ならそのままにします。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。公式の最新NOTAMの確認に代わるものではありません。
+位置ピンはNOTAMから点や面を特定できた場合だけ表示します。E項のPSNなどに度分秒で記載された位置は、秒に小数があっても点として扱います。一覧に表示されていて位置を特定できるNOTAMは、未選択でも地図に表示します。選択したものを強調し、単一点は中央に置いて拡大、面は輪郭全体が見えるように拡大します。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。公式の最新NOTAMの確認に代わるものではありません。
 
 ## サーバーと試用
 

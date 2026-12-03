@@ -23,12 +23,15 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   });
   await goldenPlan(page, async () => {
     await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator(".notam-map-point, .notam-map-area")).toHaveCount(0);
     expect(requests.size).toBe(0);
   });
   const preflight = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(preflight.getByRole("list", { name: "要確認" }).getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
   await expect(preflight.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
+  await expect(page.locator(".notam-map-point:not(.is-selected)").first()).toBeVisible();
+  await expect(page.locator(".notam-map-area:not(.is-selected)")).toHaveCount(1);
   await calculateForNotam(page, 1, true);
   await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByText("適用条件は原文で要確認。", { exact: true })).toHaveCount(0);
@@ -74,13 +77,19 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   })).toBe(true);
   await page.screenshot({ path: info.outputPath("notam-desktop.png") });
 
+  const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
+  await page.locator(".notam-map-area:not(.is-selected)").click();
+  await expect(area).toBeFocused();
+  await expect(page.locator(".notam-map-area.is-selected")).toBeVisible();
+  await expect(page.locator(".notam-map-point:not(.is-selected)").first()).toBeVisible();
+
   const coordinate = from.locator(".notam-row").filter({ hasText: /DEMO-.+-2/ });
   await expect(coordinate.getByText("障害物の昼間標識が消失", { exact: true })).toBeVisible();
   const yBeforePin = await page.evaluate(() => window.scrollY);
   const localTiles = page.locator('#route-map-frame img.leaflet-tile[src*="/15/"]');
   await expect(localTiles).toHaveCount(0);
   await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
-  const point = page.locator(".notam-map-point");
+  const point = page.locator(".notam-map-point.is-selected");
   await expect(point).toBeVisible();
   await expect(localTiles.first()).toBeAttached();
   expect(await point.evaluate(el => {
@@ -92,9 +101,8 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   await point.click();
   await expect(coordinate).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(yBeforePin);
-  const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
   await area.getByRole("button", { name: /の位置を地図で表示/ }).click();
-  await expect(page.locator(".notam-map-area")).toBeVisible();
+  await expect(page.locator(".notam-map-area.is-selected")).toBeVisible();
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Google Earth", exact: true }).click();
@@ -107,13 +115,25 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
 
   await page.setViewportSize({ width: 390, height: 850 });
   await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
-  await expect(page.locator(".notam-map-point")).toBeInViewport();
-  await page.locator(".notam-map-point").click();
+  await expect(point).toBeInViewport();
+  await point.click();
   await expect(coordinate).toBeFocused();
   await expect(coordinate).toBeInViewport();
   await expect(coordinate.locator(".notam-original pre")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
+});
+
+test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) => {
+  await goldenPlan(page);
+  const overlay = page.locator(".notam-map-area:not(.is-selected)");
+  await expect(overlay).toBeVisible();
+  await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
+  await expect(overlay).toHaveCSS("pointer-events", "none");
+  const box = await overlay.boundingBox();
+  if (!box) throw new Error("Expected a visible passive polygon");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator(".checkpoint-form").getByRole("textbox", { name: /^名称(?:\s|$)/ })).toBeFocused();
 });
 
 test("KML omits unknown or inconsistent validity and airport notices outside the airport event", async ({ page }) => {
@@ -178,6 +198,7 @@ test("a blocked airport feed does not delay NAV LOG or leak into a different rou
     page.on("dialog", dialog => void dialog.accept());
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator(".notam-map-point, .notam-map-area")).toHaveCount(0);
     await page.locator('input[type=file][accept*=".kml"]').first().setInputFiles({
       name: "different-route.kml", mimeType: "application/vnd.google-earth.kml+xml",
       buffer: Buffer.from('<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><LineString>' +
