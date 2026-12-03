@@ -10,9 +10,11 @@
 
 ## 飛行計画での表示
 
-NAV LOG作成後、MAPとNAV LOGの間に、出発空港、目的地空港、経路沿いのNOTAMが並びます。取得は計算・保存を待たせず、飛行時間に関係し得る取得済み項目は開いた状態で表示します。適用期間が飛行時間と重ならないものは「飛行時間外」に、取得範囲が飛行時間を覆わない場合や、鮮度・期間・経路との位置関係を確認できない情報は「適用未確認・参考」に分け、初期状態では閉じておきます。
+NAV LOG作成後、MAP横の操作欄で「空域表示」の直下に、出発・目的地のICAOコードと経路沿いのNOTAMが並びます。取得は計算・保存を待たせません。該当するNOTAMは初めから開き、明らかに飛行時間外のものは表示しません。期間・位置・取得範囲などの理由で適用を確定できないものは「要確認」にまとめます。取得範囲が不足している場合は「該当なし」と扱いません。
 
-説明はLLMを使わず、決められた閉鎖・灯火の定型文だけを日本語にします。本文を同時に表示します。本文記載座標は点、境界と判断できるものは面として地図に出します。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。本文から作図した面、S2019の図形、空港の参照位置は区別します。公式の最新NOTAMの確認に代わるものではありません。
+日本語の説明はLLMを使わず、閉鎖・灯火などの定型文に限定します。「原文」にはE項だけでなく、S2019がAIXMで返した番号・種別とQ・A〜Gの取得できた項目を整形して表示します。欠けた値を推測せず、公式の配信電文そのものではありません。[AIXM EventとNOTAM各項の対応](https://swim-eurocontrol.atlassian.net/wiki/spaces/DNOTAM/pages/220791506/NOTAM%2Bmapping%2Bto%2BEvent%2Bextension%2Bobjects)
+
+位置ピンはNOTAMから点や面を特定できた場合だけ表示します。Google Earthへの出力は飛行時間に該当するものに限り、空港NOTAMは離着陸予定時刻で確認します。公式の最新NOTAMの確認に代わるものではありません。
 
 ## サーバーと試用
 
@@ -21,6 +23,8 @@ NAV LOG作成後、MAPとNAV LOGの間に、出発空港、目的地空港、経
 - 本番での利用は別途承認後に行う。Webの同一オリジン `/api/notam/*` のみに中継Workerを割り当て、Workerの `NOTAM_ORIGIN` を信頼済みHTTPSオリジンに固定する。Workerと取得サービスに同じ `NOTAM_ORIGIN_TOKEN` を秘密として注入する。公開の前に承認済み日次利用上限を `NOTAM_S2019_DAILY_LIMIT` に設定する。未設定時は上流へ通信しない
 - 取得サービスの `NOTAM_AIRPORT_FEED_ENABLED` とWebの `VITE_NOTAM_AIRPORTS`、FIR用の `NOTAM_FIR_FEED_ENABLED` と `VITE_NOTAM_FIR` は独立。両側で同じ対象に `1` を設定して初めて接続する。公開条件・空港検索の照合を終えた対象だけを有効化する。FIRはさらに網羅性を確認する
 - 架空データの隔離試用はLocal資産の生成後、Webで `VITE_CALCULATION_MODE=local npx vite --mode notam-delivery-preview --host 127.0.0.1 --port 4194` を実行する。通常ビルドは試用データを配信しない。Google Earthの受入は `playwright.notam-delivery.config.ts` の出力KMLを実際に開き、面、点、既存ツアーを確認する
+
+- RJFM・RJFUの取得済みデータの試用は、`NAVMATE_NOTAM_REVIEW_DIR` に非公開のスナップショットディレクトリを指定し、Local資産を用意してから `VITE_CALCULATION_MODE=local npx vite --mode notam-airport-review --host 127.0.0.1 --port 4195` で起動する。`RJFM.json` と `RJFU.json` だけを同一オリジンに配信する。認証情報や取得データはリポジトリに置かない。試用では保存時点での表示を再現し、上流に再問い合わせしない。位置確認で外部の地図タイルを取得しない。運航には使用できず、Google Earth出力にも試用NOTAMを含めない
 
 ## 検証
 
@@ -61,7 +65,7 @@ python3 services/notam-s2019/probe.py --start YYYY-MM-DDTHH:MMZ --end YYYY-MM-DD
 
 - 同じ有効期間でA〜Zを各1回検索できた。全件取得の方法として採用する前に、シリーズ条件で福岡FIRの対象全体を網羅できるか、NOF・複数FIR・シリーズの例外があるかを一次資料または提供元で確認する。公式の結果との照合、上限が残る区分の扱い、境界時刻、取得中の更新・重複・解除／置換の扱いも未確定。確認が終わるまでは、全シリーズの応答があっても部分取得のままにする
 - ブラウザからSWIMへ直接問い合わせない。承認済みサーバーで期限切れ時にまとめて取得し、利用条件に適合した結果だけを同一オリジンから配信する
-- `notam-source-review` は隔離環境専用。過去データの表示と期限切れの警告を、私的なファイルから再生して確認できる。検証時は `NAVMATE_NOTAM_ARCHIVE_PATH` に正規化済みの取得結果、`NAVMATE_NOTAM_ARCHIVE_RESULTS` にアクセス制限された出力先を指定し、`playwright.notam-archive.config.ts` を実行する。本番資産には含めない
+- `notam-source-review` は隔離環境専用。過去データの表示と期限切れ時の要確認への分類を、私的なファイルから再生して確認できる。検証時は `NAVMATE_NOTAM_ARCHIVE_PATH` に正規化済みの取得結果、`NAVMATE_NOTAM_ARCHIVE_RESULTS` にアクセス制限された出力先を指定し、`playwright.notam-archive.config.ts` を実行する。本番資産には含めない
 
 
 ## 検証記録の保護

@@ -1,3 +1,6 @@
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+
 // Synthetic responses for the isolated Vite preview only. No upstream requests.
 export function notamDeliveryPreview() {
   return {
@@ -10,7 +13,10 @@ export function notamDeliveryPreview() {
         const iso = (delta) => new Date(now + delta).toISOString();
         const hour = 3600000;
         const notice = (id, text, areaText) => ({
-          id, text, areaText, validity: { startUtc: iso(-12 * hour), end: { kind: "fixed", utc: iso(48 * hour) } },
+          id, text, areaText,
+          source: { header: `${id} NOTAMN`, q: "RJJJ/QXXXX/IV/NBO/A/000/999/3153N13126E005",
+            ...(areaText && { a: areaText }), b: iso(-12 * hour), c: iso(48 * hour) },
+          validity: { startUtc: iso(-12 * hour), end: { kind: "fixed", utc: iso(48 * hour) } },
           location: { kind: "unresolved", reason: areaText ? "aerodrome" : "unsupported" },
         });
         const nearCorridor = { kind: "geographic", geometries: [{ kind: "point", at: [31.85, 131.3], radiusM: 0 }] };
@@ -28,6 +34,47 @@ export function notamDeliveryPreview() {
         res.setHeader("Cache-Control", "no-store");
         res.end(JSON.stringify({ version: 1, status: airport ? "complete" : "partial", retrievedAtUtc: iso(0),
           expiresAtUtc: iso(0.25 * hour), coverage: { fromUtc: iso(-24 * hour), toUtc: iso(24 * hour) }, notices: demo }));
+      });
+    },
+  };
+}
+
+// Today’s private airport snapshots are never bundled or exposed by the ordinary dev mode.
+export function notamAirportReview(snapshotDir) {
+  return {
+    name: "navmate-notam-airport-review",
+    async configureServer(server) {
+      if (server.config.server.host !== "127.0.0.1" || !snapshotDir) {
+        throw new Error("Airport NOTAM review requires a snapshot directory and IPv4 loopback");
+      }
+      const repository = await realpath(resolve(server.config.root, ".."));
+      const directory = await realpath(snapshotDir);
+      const fromRepository = relative(repository, directory);
+      if (!(fromRepository.startsWith(".." + sep)
+        || fromRepository === ".." || isAbsolute(fromRepository))) {
+        throw new Error("Airport NOTAM snapshots must be outside the repository");
+      }
+      const host = `127.0.0.1:${server.config.server.port}`;
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith("/api/notam/")) return next();
+        const match = /^\/api\/notam\/airports\/(RJFM|RJFU)\.json$/.exec(req.url);
+        const fetchSite = req.headers["sec-fetch-site"];
+        const origin = req.headers.origin;
+        if (!match || req.method !== "GET" || req.headers.host !== host
+          || (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none")
+          || (origin && origin !== `http://${host}`)) {
+          res.writeHead(404).end();
+          return;
+        }
+        try {
+          const requested = join(directory, match[1] + ".json");
+          const file = await realpath(requested);
+          if (file !== requested) { res.writeHead(404).end(); return; }
+          const data = await readFile(file);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "private, no-store" }).end(data);
+        } catch {
+          res.writeHead(404).end();
+        }
       });
     },
   };

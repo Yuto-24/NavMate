@@ -18,9 +18,12 @@ export type NotamValidity = {
   schedule?: string;
 };
 
+export type NotamSource = { header: string } & Partial<Record<"q" | "a" | "b" | "c" | "d" | "f" | "g", string>>;
+
 export type NotamCandidate = {
   id: string;
   text: string;
+  source?: NotamSource;
   areaText?: string;
   altitudeText?: string;
   validity: NotamValidity;

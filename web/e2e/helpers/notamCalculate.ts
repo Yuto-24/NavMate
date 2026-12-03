@@ -18,4 +18,5 @@ export async function calculateForNotam(page: Page, hoursAhead = 1, golden = fal
   }
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
+  return local.slice(0, 16);
 }

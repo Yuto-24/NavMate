@@ -86,6 +86,30 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(notice["location"], {"kind": "unresolved", "reason": "unsupported"})
         self.assertNotIn("fixture@example.invalid", json.dumps(notices))
 
+    def test_received_items_are_not_derived_from_normalized_validity(self):
+        raw = xml().replace("<e:type>N</e:type>", "<e:type>R</e:type>"
+            "<e:referredSeries>A</e:referredSeries><e:referredNumber>0012</e:referredNumber>"
+            "<e:referredYear>2026</e:referredYear><e:affectedFIR>RJJJ</e:affectedFIR>"
+            "<e:selectionCode>QXXXX</e:selectionCode><e:traffic>IV</e:traffic>"
+            "<e:purpose>NBO</e:purpose><e:minimumFL>000</e:minimumFL>"
+            "<e:maximumFL>100</e:maximumFL><e:coordinates>3153N13126E</e:coordinates>")
+        _, [notice] = s2019.normalize(response("0", data(raw)))
+        self.assertIsNone(notice["validity"]["startUtc"])
+        self.assertEqual(notice["source"], {
+            "header": "N0001/26 NOTAMR A0012/26",
+            "q": "RJJJ/QXXXX/IV/NBO/AW/000/100/3153N13126E001",
+            "a": "ZZZZ", "b": "2612012100", "c": "2612022100EST",
+            "d": "H24", "f": "SFC", "g": "FL100",
+        })
+
+    def test_separate_estimate_preserves_source_without_a_fixed_end(self):
+        raw = xml(end="2612022100").replace(
+            "</e:effectiveEnd>", "</e:effectiveEnd><e:estimatedEnd>YES</e:estimatedEnd>"
+        )
+        _, [notice] = s2019.normalize(response("0", data(raw)))
+        self.assertEqual(notice["source"]["c"], "2612022100 EST")
+        self.assertEqual(notice["validity"]["end"], {"kind": "unknown"})
+
     def test_airport_and_perm(self):
         _, notices = s2019.normalize(response("0", data(xml(end="PERM", scope="A"))))
         self.assertEqual(notices[0]["location"]["reason"], "aerodrome")

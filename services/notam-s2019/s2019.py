@@ -272,6 +272,41 @@ def jp_airspace_circle(root, event, event_ns, fields):
     }
 
 
+def notam_source(node, event_ns, fields, identity):
+    """Retain received NOTAM item values, not derived validity or geometry."""
+    def read(name):
+        return child(node, tags(event_ns, name))
+
+    kind = fields["type"]
+    kind = f"NOTAM{kind}" if kind in {"N", "R", "C"} else kind
+    reference = ""
+    if kind in {"NOTAMR", "NOTAMC"}:
+        series, number, year = (read(f"referred{key}") for key in ("Series", "Number", "Year"))
+        if (re.fullmatch(r"[A-Z]", series) and re.fullmatch(r"[0-9]{4}", number)
+                and re.fullmatch(r"(?:20)?[0-9]{2}", year)):
+            reference = f"{series}{number}/{year[-2:]}"
+    source = {"header": " ".join(filter(None, (identity, kind, reference)))}
+    q = [read(key) for key in ("affectedFIR", "selectionCode", "traffic", "purpose", "scope",
+                               "minimumFL", "maximumFL", "coordinates", "radius")]
+    if any(q):
+        # Empty slots keep received qualifiers in their proper position. Never
+        # supply defaults or take a qualifier from the request scope.
+        source["q"] = "/".join((*q[:-2], q[-2] + q[-1] if all(q[-2:]) else q[-2] or q[-1]))
+    source.update({item: fields[name] for item, name in (
+        ("a", "location"), ("b", "effectiveStart"), ("c", "effectiveEnd"),
+        ("d", "schedule"), ("f", "lowerLimit"), ("g", "upperLimit"),
+    ) if fields[name]})
+    # N/R/C applicability is handled independently. Source flags supplement
+    # C only if the existing value does not already express that flag.
+    if read("permanent") in ("YES", "true", "1") and "c" not in source:
+        source["c"] = "PERM"
+    if read("estimatedEnd") in ("YES", "true", "1") and "c" in source \
+            and not source["c"].endswith(("EST", "PERM")):
+        source["c"] += " EST"
+    # A malformed optional field must not erase the bounded E text.
+    return {key: value for key, value in source.items() if len(value) <= 2048}
+
+
 def notam_notices(raw):
     if (
         not isinstance(raw, str)
@@ -330,9 +365,15 @@ def notam_notices(raw):
         identity = f"{tag[0]}{tag[1]}/{tag[2][-2:]}"
         end_text = fields["effectiveEnd"]
         raw_end = timestamp(re.sub(r"\s*EST$", "", end_text))
+        separate_estimate = child(node, tags(event_ns, "estimatedEnd")) in ("YES", "true", "1")
+        # A separately flagged estimate supplies no verified fixed end. Retain
+        # the source value, but do not use it to exclude or export a notice.
+        unverified_end = separate_estimate and not end_text.endswith(("EST", "PERM"))
         end = (
             {"kind": "permanent"}
             if end_text == "PERM"
+            else {"kind": "unknown"}
+            if unverified_end
             else {"kind": "estimated", "utc": raw_end}
             if raw_end and end_text.endswith("EST")
             else {"kind": "fixed", "utc": raw_end}
@@ -364,6 +405,7 @@ def notam_notices(raw):
         yield {
             "id": identity,
             "text": original,
+            "source": notam_source(node, event_ns, fields, identity),
             "areaText": fields["location"],
             "altitudeText": " – ".join(filter(None, (fields["lowerLimit"], fields["upperLimit"]))),
             "validity": {

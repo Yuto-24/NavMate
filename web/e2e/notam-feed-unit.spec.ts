@@ -80,3 +80,17 @@ test("NOTAM planned flight window uses valid JST, rolls date and needs an availa
   expect(notamFlightWindow("2026-12-02T02:01:00Z", 3900)).toBeUndefined();
   expect(notamFlightWindow("2026-12-02T02:01:00+09:00", null)).toBeUndefined();
 });
+
+test("received items are optional and keep their source formatting separate from normalized validity", () => {
+  const source = { header: "A0001/26 NOTAMN", q: "RJJJ/QXXXX", a: "RJFM", b: "2612010100",
+    c: "2612030100 EST", d: "DAILY 0100-0300", f: "SFC", g: "FL100" };
+  const result = decodeNotamSnapshot({ ...fixture, notices: [
+    { ...field, source }, { ...field, source: { ...source, d: 2, f: "x".repeat(2049) } }, field,
+  ] });
+  if (!("snapshot" in result)) throw new Error("bad fixture");
+  expect(result.snapshot.notices[0]?.source).toEqual(source);
+  expect(result.snapshot.notices[0]?.validity).toEqual(result.snapshot.notices[2]?.validity);
+  expect(result.snapshot.notices[1]?.source).not.toHaveProperty("d");
+  expect(result.snapshot.notices[1]?.source).not.toHaveProperty("f");
+  expect(result.snapshot.notices[2]?.source).toBeUndefined();
+});

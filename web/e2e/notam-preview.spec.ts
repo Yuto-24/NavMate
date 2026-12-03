@@ -13,7 +13,7 @@ const feed = () => {
     coverage: { fromUtc: iso(-2 * 86_400_000), toUtc: iso(30 * 86_400_000) },
     notices: [
       { id: "TEST-A", text: "TEST NOTAM ORIGINAL\nUNTRUSTED TEXT <strong>AS TEXT</strong>", validity,
-        areaText: "DEMO AREA", altitudeText: "SFC–1000 FT",
+        areaText: "DEMO AREA", altitudeText: "SFC–1000 FT", source: { header: "TEST-A NOTAMN", f: "SFC", g: "1000 FT" },
         location: { kind: "geographic", geometries: [{ kind: "point", at: [31.87722, 131.44861], radiusM: 0 }] } },
       { id: "TEST-B", text: "MANUAL CHECK", validity, location: { kind: "unresolved", reason: "wide-area" } },
       { id: "TEST-TIME", text: "CHECK VALIDITY", validity: { startUtc: null, end: { kind: "unknown" } },
@@ -43,10 +43,12 @@ test("the calculated corridor opens confirmed matches and groups uncertainty sep
   expect(requests).toBe(0);
   await calculateForNotam(page, 1, true);
   await expect(page.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
-  await expect(page.locator(".notam-row").filter({ hasText: "TEST-A" }).locator(".notam-meta")).toContainText("SFC–1000 FT");
+  const source = page.getByRole("group", { name: "原文" }).first();
+  await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
+  await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
   await expect(page.getByText("MANUAL CHECK", { exact: true })).toBeHidden();
   await expect(page.getByText("CHECK VALIDITY", { exact: true })).toBeHidden();
-  await page.getByText("適用未確認・参考（2件）", { exact: true }).click();
+  await page.getByText("要確認（2件）", { exact: true }).click();
   await expect(page.getByText("MANUAL CHECK", { exact: true })).toBeVisible();
   await expect(page.getByText("CHECK VALIDITY", { exact: true })).toBeVisible();
   await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);

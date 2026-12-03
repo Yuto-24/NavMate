@@ -14,8 +14,5 @@ export function NotamMapOverlay({ selected, onInspect }: { selected: SelectedNot
     {place.points.map((point, index) => <CircleMarker key={index} center={[point.at[0], point.at[1]]} radius={6}
       pathOptions={{ color: "#b24719", fillOpacity: 0.8, bubblingMouseEvents: false, className: "notam-map-point" }}
       eventHandlers={eventHandlers}><Tooltip>{name} · {notamDisplayCopy.coordinate} {point.original}</Tooltip></CircleMarker>)}
-    {place.reference && <CircleMarker center={[place.reference[0], place.reference[1]]} radius={8}
-      pathOptions={{ color: "#374151", dashArray: "3 3", fill: false, bubblingMouseEvents: false }}
-      eventHandlers={eventHandlers}><Tooltip>{name} · {notamDisplayCopy.airportReference}</Tooltip></CircleMarker>}
   </>;
 }

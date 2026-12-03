@@ -6,8 +6,6 @@ import type { Project } from "./types";
 export const notamDisplayCopy = {
   coordinate: "本文記載座標（点）",
   textArea: "本文から作図（参考）",
-  airportReference: "空港位置（参考）",
-  review: "適用条件は原文で要確認。",
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2})?)([NS])[ \\t]*(\\d{5}(?:\\d{2})?)([EW])";
@@ -19,7 +17,6 @@ const wgs84 = geographiclib.Geodesic.WGS84;
 export type NotamPlace = {
   areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text" }[];
   points: { at: NotamCoordinate; original: string }[];
-  reference?: NotamCoordinate;
 };
 
 export type NotamExportEntry = { notice: NotamCandidate; place: NotamPlace; retrieved: string; expires: string; partial: boolean };
@@ -28,10 +25,6 @@ export function notamProjectScope(project: Project | null | undefined): string {
   if (!project) return "";
   return JSON.stringify([project.id, project.departure_airport_id, project.destination_airport_id,
     project.planned_departure_time_jst, project.route_nodes.map(node => [node.latitude_deg, node.longitude_deg])]);
-}
-
-export function notamListsAirport(area: string | undefined, icao: string): boolean {
-  return area?.split(/[\s,]+/).includes(icao) ?? false;
 }
 
 export function outsideAirportTimes(validity: NotamValidity, planned: readonly string[]): boolean {
@@ -78,7 +71,7 @@ export function notamTextBoundary(text: string): NotamCoordinate[] | null {
   return validNotamRings([ring]) ? ring : null;
 }
 
-export function notamPlace(notice: NotamCandidate, reference?: NotamCoordinate): NotamPlace {
+export function notamPlace(notice: NotamCandidate): NotamPlace {
   const points: NotamPlace["points"] = [];
   for (const match of notice.text.matchAll(tokens())) {
     const at = coordinateToken.test(match[0]) && position(match);
@@ -100,7 +93,7 @@ export function notamPlace(notice: NotamCandidate, reference?: NotamCoordinate):
     const ring = notamTextBoundary(notice.text);
     if (ring) areas.push({ rings: [ring], source: "text" });
   }
-  return { areas, points, ...(!areas.length && !points.length && reference ? { reference } : {}) };
+  return { areas, points };
 }
 
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";
@@ -113,15 +106,15 @@ const summaries: ReadonlyArray<readonly [RegExp, (match: RegExpMatchArray) => st
     m => `滑走路 ${m[1]} の${m[2] === "EDGE" ? "滑走路灯" : "中心線灯"}は使用不可。`],
 ];
 
-export function explainNotam(notice: NotamCandidate): string {
+export function explainNotam(notice: NotamCandidate): string | null {
   if (notice.validity.schedule || !notice.validity.startUtc
-    || !["fixed", "permanent"].includes(notice.validity.end.kind)) return notamDisplayCopy.review;
+    || !["fixed", "permanent"].includes(notice.validity.end.kind)) return null;
   const text = notice.text.trim().replace(/[ \t]+/g, " ").toUpperCase();
   for (const [pattern, render] of summaries) {
     const match = pattern.exec(text);
     if (match) return render(match);
   }
-  return notamDisplayCopy.review;
+  return null;
 }
 
 const time = new Intl.DateTimeFormat("ja-JP", {
@@ -137,4 +130,24 @@ export function notamValidityText(notice: NotamCandidate) {
   return `${startUtc ? notamJst(startUtc) : "不明"} ～ ${
     end.kind === "fixed" || end.kind === "estimated" ? notamJst(end.utc) + (end.kind === "estimated" ? "（EST）" : "")
       : end.kind === "permanent" ? "PERM" : "不明"}`;
+}
+
+// Keep the reading aid local and compact; the received UTC values stay in the source block.
+export function notamCompactValidity(notice: NotamCandidate): string | null {
+  const { startUtc, end } = notice.validity;
+  if (!startUtc) {
+    if (notice.source?.c) return null;
+    if (end.kind === "permanent") return "PERM";
+    return "utc" in end ? `–${notamJst(end.utc)}${end.kind === "estimated" ? " (EST)" : ""}` : null;
+  }
+  if (end.kind === "unknown") return notice.source?.b ? null : `${notamJst(startUtc)}–`;
+  const local = (value: string) => new Date(Date.parse(value) + 9 * 60 * 60 * 1000).toISOString();
+  const start = local(startUtc);
+  const day = (value: string, short = false) => value.slice(short ? 5 : 0, 10).replaceAll("-", "/");
+  if (end.kind === "permanent") return `${day(start)} ${start.slice(11, 16)} JST〜PERM`;
+  if (!("utc" in end)) return null;
+  const finish = local(end.utc);
+  const sameDay = start.slice(0, 10) === finish.slice(0, 10);
+  const sameYear = start.slice(0, 4) === finish.slice(0, 4);
+  return `${day(start, sameYear)} ${start.slice(11, 16)}–${sameDay ? "" : day(finish, sameYear) + " "}${finish.slice(11, 16)} JST${end.kind === "estimated" ? " (EST)" : ""}`;
 }

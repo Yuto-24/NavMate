@@ -1,6 +1,6 @@
 import { notamTextBoundary } from "./notamPresentation";
 import { assessNotamRoute, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow,
-  type NotamGeometry, type NotamLocation, type NotamResult, type NotamValidity } from "./notamRoute";
+  type NotamGeometry, type NotamLocation, type NotamResult, type NotamSource, type NotamValidity } from "./notamRoute";
 
 export const notamFirPath = "/api/notam/fir/RJJJ.json";
 export function notamAirportPath(code: string | undefined): string | null {
@@ -109,6 +109,16 @@ function validity(value: unknown): NotamValidity {
   return { startUtc, end, ...(typeof value.schedule === "string" && { schedule: value.schedule }) };
 }
 
+function receivedSource(value: unknown): NotamSource | undefined {
+  if (!object(value) || typeof value.header !== "string" || !value.header.trim() || value.header.length > 2048) return undefined;
+  const source: NotamSource = { header: value.header };
+  for (const key of ["q", "a", "b", "c", "d", "f", "g"] as const) {
+    const item = value[key];
+    if (typeof item === "string" && item.trim() && item.length <= 2048) source[key] = item;
+  }
+  return source;
+}
+
 /** The normalized boundary is internal. No real notices are included in the application. */
 export function decodeNotamSnapshot(value: unknown, fir = false): NotamAcquisition {
   if (!object(value) || value.version !== 1 || (value.status !== "complete" && value.status !== "partial")
@@ -125,7 +135,9 @@ export function decodeNotamSnapshot(value: unknown, fir = false): NotamAcquisiti
       partial = true;
       continue;
     }
+    const source = receivedSource(candidate.source);
     notices.push({
+      ...(source && { source }),
       id: candidate.id, text: candidate.text,
       ...(typeof candidate.areaText === "string" && { areaText: candidate.areaText.slice(0, 300) }),
       ...(typeof candidate.altitudeText === "string" && { altitudeText: candidate.altitudeText.slice(0, 300) }),

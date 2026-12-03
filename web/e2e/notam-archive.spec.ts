@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { calculateForNotam } from "./helpers/notamCalculate";
-import type { NotamCandidate } from "../src/notamRoute";
+import { notamCompactValidity } from "../src/notamPresentation";
+import { notamDepartureUtc } from "../src/notamFeed";
+import { outsideTime, type NotamCandidate } from "../src/notamRoute";
 
 test("private NOTAM source review renders an expired archive without making a new upstream request", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
@@ -21,12 +23,15 @@ test("private NOTAM source review renders an expired archive without making a ne
       ? route.continue() : route.abort());
     const fixture = JSON.parse(await readFile(archivePath!, "utf8")) as { notices: NotamCandidate[]; expiresAtUtc: string; status: "complete" | "partial" };
     expect(fixture.notices.length).toBeGreaterThan(0);
+    const expiration = Date.parse(fixture.expiresAtUtc);
+    expect(Number.isFinite(expiration)).toBe(true);
+    // Place departure after all known starts. Overlap can then be decided at
+    // departure without reproducing the calculated route duration in the test.
+    const lastStart = fixture.notices.reduce((last, n) => Math.max(last, Date.parse(n.validity.startUtc ?? "") || 0), 0);
+    await page.clock.setFixedTime(new Date(Math.max(Date.now(), expiration + 1_000, lastStart)));
     const candidates = fixture.notices.flatMap(n =>
       n.location.kind === "geographic" ? n.location.geometries.flatMap(geometry =>
         geometry.kind === "point" && geometry.radiusM > 0 ? [{ geometry, notice: n }] : []) : []);
-    if (!candidates.length) {
-      expect(fixture.notices.every(n => n.location.kind === "unresolved")).toBe(true);
-    }
     const [lat, lon] = candidates[0]?.geometry.at ?? [31.88, 131.05];
     let requestCount = 0;
     await page.route(url => url.origin === origin.origin && url.pathname === "/review/notam.json", async route => {
@@ -36,9 +41,6 @@ test("private NOTAM source review renders an expired archive without making a ne
     });
     // Keep the source input entirely in this private run: no screenshots, trace,
     // checks that print dispatch data, or archived notice text in source control.
-    const expiration = Date.parse(fixture.expiresAtUtc);
-    expect(Number.isFinite(expiration)).toBe(true);
-    await page.clock.setFixedTime(new Date(Math.max(Date.now(), expiration + 1_000)));
     await page.locator('input[type=file][accept*=".kml"]').first().setInputFiles(!candidates.length
       ? "../tests/fixtures/issue_43_golden.kml" : {
       name: "private-review-route.kml", mimeType: "application/vnd.google-earth.kml+xml",
@@ -47,22 +49,54 @@ test("private NOTAM source review renders an expired archive without making a ne
         </LineString></Placemark></kml>`),
     });
     await confirmImportedDraft(page);
-    await calculateForNotam(page, 1, !candidates.length);
+    const departure = notamDepartureUtc(await calculateForNotam(page, 1, !candidates.length))!;
+    const expired = (notice: NotamCandidate) => outsideTime(notice.validity, { fromUtc: departure, toUtc: departure });
+    const expected = fixture.notices.filter(n => !expired(n) && n.location.kind === "unresolved");
+    const picked = candidates[0]?.notice;
+    if (picked && !expired(picked)) expected.push(picked);
+    const geographyMayAddRows = fixture.notices.some(n => !expired(n) && n.location.kind === "geographic" && n !== picked);
     await expect(page.getByText("保存データ・運航使用不可", { exact: true })).toBeVisible();
-    await expect(page.getByText("鮮度未確認", { exact: true })).toBeVisible();
-    if (fixture.status === "partial") await expect(page.getByText("部分取得", { exact: true })).toBeVisible();
-    await expect(page.getByRole("list", { name: "経路沿いのNOTAM", exact: true })).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
-    for (const group of await region.locator("details > summary").all()) await group.click();
+    await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
+    const summary = region.locator("details > summary");
+    if (expected.length || geographyMayAddRows) {
+      await expect(summary.or(region.getByText("確認不可", { exact: true }))).toBeVisible();
+      if (expected.length) await expect(summary).toBeVisible();
+      if (await summary.isVisible()) await summary.click();
+    } else {
+      await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
+      await expect(summary).toHaveCount(0);
+    }
     const visibleEntries = region.locator("li");
-    const selected = candidates[0]?.notice ?? fixture.notices[0]!;
-    if (!candidates.length) expect(await visibleEntries.count()).toBe(fixture.notices.length);
+    const occurrence = (notice: NotamCandidate) => ({
+      id: notice.id, text: notice.source ? `E) ${notice.text}` : notice.text,
+      bounds: [notice.source?.b && `B) ${notice.source.b}`, notice.source?.c && `C) ${notice.source.c}`].filter(Boolean).join("\n"),
+      metadata: [notamCompactValidity(notice), !notice.source?.d && notice.validity.schedule,
+        !notice.source?.f && !notice.source?.g && notice.altitudeText].filter(Boolean).join(" · "),
+    });
+    const required = expected.map(occurrence);
+    const allowed = fixture.notices.filter(notice => !expired(notice)).map(occurrence);
     // Keep private IDs and original text out of locator and assertion diagnostics.
-    expect(await visibleEntries.evaluateAll((rows, notice) => rows.some(row => {
-      const original = row.querySelector("pre");
-      return row.querySelector("strong")?.textContent === notice.id
-        && !!original?.getClientRects().length && original.textContent === notice.text;
-    }), { id: selected.id, text: selected.text })).toBe(true);
+    expect(await visibleEntries.evaluateAll((rows, { required, allowed, geographyMayAddRows }) => {
+      const rendered = rows.map(row => ({
+        id: row.querySelector("strong")?.textContent ?? "",
+        text: row.querySelector("pre")?.textContent ?? "",
+        bounds: Array.from(row.querySelectorAll(".notam-item-line > span"), span => span.textContent ?? "")
+          .filter(text => /^(B|C)\)/.test(text)).join("\n"),
+        metadata: row.querySelector(".notam-meta")?.textContent ?? "",
+      }));
+      const take = (items: typeof rendered, item: typeof rendered[number]) => {
+        const at = items.findIndex(row => row.id === item.id && row.text === item.text
+          && row.bounds === item.bounds && row.metadata === item.metadata);
+        if (at < 0) return false;
+        items.splice(at, 1);
+        return true;
+      };
+      const matched = rendered.slice();
+      return (geographyMayAddRows || rendered.length === required.length)
+        && required.every(item => take(matched, item))
+        && rendered.every(item => take(allowed, item));
+    }, { required, allowed, geographyMayAddRows })).toBe(true);
     expect(requestCount).toBe(1);
   } catch {
     // JSON parsing and locator diagnostics may contain private notice text.
@@ -72,3 +106,39 @@ test("private NOTAM source review renders an expired archive without making a ne
     await page.close().catch(() => {});
   }
 });
+
+for (const withOverlappingDuplicate of [false, true]) {
+  test(withOverlappingDuplicate
+    ? "an expired duplicate does not substitute for the overlapping archive occurrence"
+    : "a synthetic archive with no notices overlapping the flight does not show an all-clear", async ({ page }) => {
+    const now = Date.now();
+    const iso = (hours: number) => new Date(now + hours * 3600_000).toISOString();
+    const notice = {
+      id: "DEMO-PAST", text: "FICTIONAL NOTICE",
+      location: { kind: "unresolved", reason: "wide-area" },
+    };
+    const until = (hours: number) => ({
+      ...notice, validity: { startUtc: iso(-4), end: { kind: "fixed", utc: iso(hours) } },
+      source: { header: "DEMO-PAST NOTAMN", b: iso(-4), c: iso(hours) },
+    });
+    await page.route("**/review/notam.json", route => route.fulfill({ json: {
+      version: 1, status: "complete", retrievedAtUtc: iso(-5), expiresAtUtc: iso(-4),
+      coverage: { fromUtc: iso(-5), toUtc: iso(24) },
+      notices: withOverlappingDuplicate ? [until(-1), until(8)] : [until(-1)],
+    } }));
+    await page.goto("/");
+    await enterImportWorkflow(page);
+    await page.locator('input[type=file][accept*=".kml"]').first().setInputFiles("../tests/fixtures/issue_43_golden.kml");
+    await confirmImportedDraft(page);
+    await calculateForNotam(page, 1, true);
+    const region = page.getByRole("region", { name: "経路沿い", exact: true });
+    if (withOverlappingDuplicate) {
+      await region.getByText("要確認（1件）", { exact: true }).click();
+      await expect(region.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();
+      await expect(region.getByText(`C) ${iso(-1)}`, { exact: true })).toHaveCount(0);
+    } else {
+      await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
+      await expect(region.locator("details, li")).toHaveCount(0);
+    }
+  });
+}

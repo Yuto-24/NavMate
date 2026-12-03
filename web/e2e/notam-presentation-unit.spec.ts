@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { explainNotam, notamListsAirport, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, notamCompactValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import type { NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -12,10 +12,10 @@ const triangle = "AREA BOUNDED BY FLW POINTS 315000N1311000E - 315100N1312000E -
 
 test("rule-based explanation only recognizes the whole unqualified statement", () => {
   expect(explainNotam(fixture("RWY 09/27 CLSD"))).toBe("滑走路 09/27 は閉鎖。");
-  expect(explainNotam(fixture("RWY 09/27 CLSD EXC MEDEVAC"))).toContain("原文で要確認");
+  expect(explainNotam(fixture("RWY 09/27 CLSD EXC MEDEVAC"))).toBeNull();
   const scheduled = fixture("TWY B1 CLSD");
   scheduled.validity.schedule = "DAILY 0200-0300";
-  expect(explainNotam(scheduled)).toContain("原文で要確認");
+  expect(explainNotam(scheduled)).toBeNull();
 });
 
 test("text coordinates are points unless an explicit valid boundary is present", () => {
@@ -34,10 +34,9 @@ test("text coordinates are points unless an explicit valid boundary is present",
     expect(notamPlace(fixture(text)).areas).toHaveLength(0);
     expect(notamPlace(fixture(text)).points.length).toBeGreaterThanOrEqual(2);
   }
-  const mention = notamPlace(fixture("OBS NR 3150N13110E"), [31, 131]);
+  const mention = notamPlace(fixture("OBS NR 3150N13110E"));
   expect(mention.points).toHaveLength(1);
-  expect(mention.reference).toBeUndefined();
-  expect(notamPlace(fixture("AD CLSD"), [31, 131]).reference).toEqual([31, 131]);
+  expect(notamPlace(fixture("AD CLSD"))).toEqual({ areas: [], points: [] });
 });
 
 test("KML emits separate polygons and original points without changing stale export", () => {
@@ -64,10 +63,10 @@ test("a combined airport retains a notice applicable to the return only", () => 
   expect(outsideAirportTimes(validity, [departure, arrival])).toBe(false);
 });
 
-
-test("airport reference accepts the same comma and whitespace tokens as the origin", () => {
-  expect(notamListsAirport("RJFM,RJFO", "RJFM")).toBe(true);
-  expect(notamListsAirport("RJFM, RJFO", "RJFO")).toBe(true);
-  expect(notamListsAirport("RJFM RJFO", "RJFO")).toBe(true);
-  expect(notamListsAirport("RJFMX", "RJFM")).toBe(false);
+test("legacy notices keep an available validity bound without filling the unknown side", () => {
+  const notice = fixture("AD CLSD");
+  expect(notamCompactValidity({ ...notice, validity: { ...notice.validity, startUtc: null } }))
+    .toBe("–2026/12/02 11:00 JST");
+  expect(notamCompactValidity({ ...notice, validity: { ...notice.validity, end: { kind: "unknown" } } }))
+    .toBe("2026/12/02 10:00 JST–");
 });
