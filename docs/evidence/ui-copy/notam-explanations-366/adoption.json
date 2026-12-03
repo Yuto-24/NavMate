@@ -147,7 +147,7 @@
     {
       "id": "zone",
       "text": "JST",
-      "reason": "原文のUTCと読み替え表示の時刻が混同されないよう、FROM・TOに隣接させる。",
+      "reason": "本人指定に従い、FROMとTOの各行に数値時刻を表示する場合だけJSTを付記する。",
       "response_quote": "### 13. `zone`\n- **候補**: `JST`（原案維持）",
       "source": {
         "path": "web/src/notamPresentation.ts",

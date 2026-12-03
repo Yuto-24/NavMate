@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useId } from "react";
 import { ExternalLink as LinkIcon, MapPin } from "lucide-react";
 import { ExternalLink } from "./ExternalLink";
 import { notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type FeedSnapshot, type NotamAcquisition } from "../notamFeed";
-import { explainNotam, notamPlace, notamDisplayValidity, notamPeriodCopy, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
+import { explainNotam, notamPlace, notamDisplayValidity, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
 import { outsideTime, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow } from "../notamRoute";
 import type { AirportOption } from "../types";
 import { useNotamFeed } from "../useNotamFeed";
@@ -123,10 +123,7 @@ function NotamNotice({ item, onShow, onRemove }: { item: Entry } & LocateHandler
         </button>}
       </div>
       {explanation && <p className="notam-explanation">{explanation}</p>}
-      {period && <div className="notam-period">
-        <pre className="notam-validity">{period}</pre>
-        <span className="notam-meta">{notamPeriodCopy.zone}</span>
-      </div>}
+      {period && <pre className="notam-validity">{period}</pre>}
       {metadata && <p className="notam-meta">{metadata}</p>}
     </div>
     <div className="notam-original" role="group" aria-label={copy.original}>

@@ -8,7 +8,7 @@ export const notamDisplayCopy = {
   textArea: "本文から作図（参考）",
 } as const;
 
-const coordinatePattern = "(\\d{4}(?:\\d{2})?)([NS])[ \\t]*(\\d{5}(?:\\d{2})?)([EW])";
+const coordinatePattern = "(\\d{4}(?:\\d{2}(?:\\.\\d{1,6})?)?)([NS])[ \\t]*(\\d{5}(?:\\d{2}(?:\\.\\d{1,6})?)?)([EW])";
 const boundaryPrefix = /(?:^|\n)\s*(?:\d+\.\s*)?(?:EXP FLT )?AREA\s*:?\s+BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*(.*)$/is;
 const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
 const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
@@ -99,11 +99,11 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";
 const runwayLabel = `(${runway}(?:/${runway})?)`;
 const summaries: ReadonlyArray<readonly [RegExp, (match: RegExpMatchArray) => string]> = [
-  [/^AD CLSD\.?$/, () => "空港は閉鎖。"],
-  [new RegExp(`^RWY ${runwayLabel} CLSD\\.?$`), m => `滑走路 ${m[1]} は閉鎖。`],
-  [/^TWY ([A-Z][0-9]{0,2}) CLSD\.?$/, m => `誘導路 ${m[1]} は閉鎖。`],
+  [/^AD CLSD\.?$/, () => "空港は閉鎖"],
+  [new RegExp(`^RWY ${runwayLabel} CLSD\\.?$`), m => `滑走路 ${m[1]} は閉鎖`],
+  [/^TWY ([A-Z][0-9]{0,2}) CLSD\.?$/, m => `誘導路 ${m[1]} は閉鎖`],
   [new RegExp(`^RWY ${runwayLabel} (EDGE|CL) LGT U/S\\.?$`),
-    m => `滑走路 ${m[1]} の${m[2] === "EDGE" ? "滑走路灯" : "中心線灯"}は使用不可。`],
+    m => `滑走路 ${m[1]} の${m[2] === "EDGE" ? "滑走路灯" : "中心線灯"}は使用不可`],
 ];
 
 const explanationCopy = {
@@ -117,6 +117,7 @@ const explanationCopy = {
   avoid: "小型VFR機に空域の回避を強く要請",
   schedule: "時間指定あり（D項）",
   medevac: "医療搬送便を除く",
+  separator: " ／ ",
 } as const;
 
 // A line can be a known notification heading without making the remaining
@@ -169,7 +170,7 @@ export function explainNotam(notice: NotamCandidate): string | null {
   if (!summary || (qualifiedLines.length && !closure)) return null;
   if (qualifiedLines.length) conditions.push(explanationCopy.medevac);
   if (notice.validity.schedule || notice.source?.d) conditions.push(explanationCopy.schedule);
-  return [summary.replace(/。$/, ""), ...conditions].join("。") + "。";
+  return [summary, ...conditions].join(explanationCopy.separator);
 }
 
 const time = new Intl.DateTimeFormat("ja-JP", {
@@ -177,7 +178,7 @@ const time = new Intl.DateTimeFormat("ja-JP", {
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 export function notamJst(value: string) {
-  return `${time.format(new Date(value))} JST`;
+  return `${time.format(new Date(value))} ${notamPeriodCopy.zone}`;
 }
 
 export function notamValidityText(notice: NotamCandidate) {
@@ -197,8 +198,8 @@ export const notamPeriodCopy = {
 export function notamDisplayValidity(notice: NotamCandidate): string | null {
   const { startUtc, end } = notice.validity;
   if (!startUtc && end.kind === "unknown") return null;
-  const from = startUtc ? time.format(new Date(startUtc)) : "—";
+  const from = startUtc ? notamJst(startUtc) : "—";
   const to = end.kind === "permanent" ? "PERM" : "utc" in end
-    ? time.format(new Date(end.utc)) + (end.kind === "estimated" ? " (EST)" : "") : "—";
+    ? notamJst(end.utc) + (end.kind === "estimated" ? " (EST)" : "") : "—";
   return `${notamPeriodCopy.from} ${from}\n${notamPeriodCopy.to} ${to}`;
 }

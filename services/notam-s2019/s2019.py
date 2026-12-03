@@ -387,10 +387,11 @@ def notam_notices(raw):
             if re.fullmatch(r"[A-Z]{4}", fields["location"]) and fields["scope"] == "A"
             else "unsupported"
         )
-        # Replacement/cancellation timing is not verified. Null validity for C/R or
-        # uncertain time prevents silently dropping replacements and cancellations.
+        # Use each new or replacement notice's own verified bounds. Do not
+        # infer what it supersedes or give a cancellation an operative window.
         start = timestamp(fields["effectiveStart"])
-        regular = fields["type"] in ("N", "NOTAMN") and not contradicts_validity(
+        message_type = fields["type"]
+        has_validity = message_type in ("N", "NOTAMN", "R", "NOTAMR") and not contradicts_validity(
             root,
             event,
             event_ns,
@@ -399,7 +400,7 @@ def notam_notices(raw):
         )
         location = (
             jp_airspace_circle(root, event, event_ns, fields)
-            if len(nodes) == 1 and regular
+            if len(nodes) == 1 and has_validity and message_type in ("N", "NOTAMN")
             else None
         )
         yield {
@@ -409,8 +410,8 @@ def notam_notices(raw):
             "areaText": fields["location"],
             "altitudeText": " – ".join(filter(None, (fields["lowerLimit"], fields["upperLimit"]))),
             "validity": {
-                "startUtc": start if regular else None,
-                "end": end if regular else {"kind": "unknown"},
+                "startUtc": start if has_validity else None,
+                "end": end if has_validity else {"kind": "unknown"},
                 **({"schedule": fields["schedule"]} if fields["schedule"] else {}),
             },
             "location": location or {"kind": "unresolved", "reason": reason},

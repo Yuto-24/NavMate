@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "zone",
+      "text": "JST",
+      "reason": "本人指定どおりFROM・TOそれぞれの実時刻の直後にJSTを置く。見込みのEST表記は括弧付きで残す。",
+      "response_quote": "### 1. `zone`（NOTAMのFROM/TO各行・時刻直後の表記）\n\n#### 候補1: `JST`（見込み時は `JST (EST)`）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  zone: \"JST\",",
+        "end": "  zone: \"JST\",",
+        "expected": "  zone: \"JST\","
+      }
+    },
+    {
+      "id": "summary-separator",
+      "text": " ／ ",
+      "reason": "句点を省き、条件と例外があるときのみ候補1の短い区切りを使う。",
+      "response_quote": "### 2. `summary-separator`（日本語要点の本文と条件の区切り：2案）\n\n#### 案1: ` ／ `（全角スラッシュ＋前後半角スペース）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  separator: \" ／ \",",
+        "end": "  separator: \" ／ \",",
+        "expected": "  separator: \" ／ \","
+      }
+    }
+  ]
+}

@@ -22,8 +22,12 @@ export function notamDeliveryPreview() {
         const nearCorridor = { kind: "geographic", geometries: [{ kind: "point", at: [31.85, 131.3], radiusM: 0 }] };
         const airport = path[1];
         const demo = airport ? [
-          notice(`DEMO-${airport}-1`, "RWY 09/27 CLSD", airport),
-          notice(`DEMO-${airport}-2`, "LIGHT TEST NEAR 315300N1312600E", airport),
+          (() => {
+            const n = notice(`DEMO-${airport}-1`, "RWY 09/27 CLSD", airport);
+            return { ...n, source: { ...n.source, header: `${n.id} NOTAMR A1233/26` } };
+          })(),
+          notice(`DEMO-${airport}-2`,
+            "OBST DAY MARKING ERASED\nPSN: 315330.25N1312601.50E ELEV: 250FT AMSL", airport),
           { ...notice(`DEMO-${airport}-3`, "TWY B CLSD NEAR 315300N1312600E", airport),
             validity: { startUtc: iso(-12 * hour), end: { kind: "fixed", utc: iso(-8 * hour) } } },
         ] : [
