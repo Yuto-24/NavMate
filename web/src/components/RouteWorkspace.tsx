@@ -11,6 +11,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   CircleMarker,
   MapContainer,
+  Pane,
   Polygon,
   Polyline,
   Tooltip,
@@ -46,6 +47,31 @@ import { rjfmCandidateClass, rjfmStatusLabels } from "./RjfmGuidancePanel";
 import { RouteConfirmation } from "./RouteConfirmation";
 import "./RouteWorkspacePhase.css";
 import { localMode } from "../executionMode";
+import { NotamPanel, scrollToNotam, type LocatedNotam } from "./NotamPanel";
+import { NotamBandOutline, NotamMapOverlay } from "./NotamMapOverlay";
+import { notamProjectScope, type NotamExportEntry } from "../notamPresentation";
+import { notamAirportPath, notamDepartureUtc, notamFeedPath, notamFirPath, notamFlightWindow } from "../notamFeed";
+
+const deliveryPreview = import.meta.env.MODE === "notam-delivery-preview";
+const airportReview = import.meta.env.MODE === "notam-airport-review";
+const reviewViewport = new Map<string, string>();
+const airportReviewViewport: KeyValueStorage = {
+  getItem: key => reviewViewport.get(key) ?? null,
+  setItem: (key, value) => { reviewViewport.set(key, value); },
+  removeItem: key => { reviewViewport.delete(key); },
+};
+const liveAirports = import.meta.env.VITE_NOTAM_AIRPORTS === "1";
+const liveFir = import.meta.env.VITE_NOTAM_FIR === "1";
+const routeNotamSource = import.meta.env.MODE === "notam-preview" ? "fixture"
+  : airportReview ? "airport-review" : import.meta.env.MODE === "notam-source-review" ? "archive"
+  : deliveryPreview ? "preview" : liveAirports || liveFir ? "live" : null;
+const routeNotamEndpoint = airportReview ? null : routeNotamSource === "fixture" ? notamFeedPath("/demo/notam.json")
+  : routeNotamSource === "archive" ? notamFeedPath("/review/notam.json")
+  : deliveryPreview || liveFir ? notamFirPath : null;
+
+function airportNotamPath(airport: AirportOption | null) {
+  return notamAirportPath(airport?.icao);
+}
 
 function MapAttributionLayout() {
   const map = useMap();
@@ -69,6 +95,8 @@ function MapAttributionLayout() {
 
 interface RouteWorkspaceProps {
   planningPanel?: ReactNode;
+  notamAirports?: { from: AirportOption | null; to: AirportOption | null };
+  onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
   readinessPanel?: ReactNode;
   mapBuilder?: MapRouteBuilderProps;
   onEditRoute?: () => void;
@@ -203,6 +231,7 @@ function CheckPointMapPicker({
 }
 
 export function RouteWorkspace({
+  notamAirports, onNotamExport,
   planningPanel, readinessPanel,
   mapBuilder, onEditRoute, viewportStorage, viewportScope, preserveRouteViewport,
   onOpenExternalUrl,
@@ -465,6 +494,76 @@ export function RouteWorkspace({
     [candidate, nodes],
   );
   const showPlanningRoute = !mapBuilder && nodes.length >= 2;
+  const checkpointPickerActive = !busy && !mapBuilder && (pickingCheckPoint || pickedCoordinate !== null || Boolean(checkPointDraft.id));
+  const notamRouteKey = useMemo(() => coordinates.map(([lat, lon]) => `${lat},${lon}`).join(";"), [coordinates]);
+  const plannedEteSeconds = calculationIsCurrent ? outcome?.sections.at(-1)?.cumulative_ete_seconds : undefined;
+  const notamDuration = plannedEteSeconds?.adopted_source === "MANUAL" ? plannedEteSeconds.manual_override
+    : plannedEteSeconds?.automatic_value ?? null;
+  const notamKey = project && !mapBuilder
+    ? `${project.id}:${project.departure_airport_id}:${project.destination_airport_id}:${notamRouteKey}` : null;
+  const notamScope = notamProjectScope(project);
+  const reportNotams = useCallback((items: readonly NotamExportEntry[]) => onNotamExport?.(notamScope, items),
+    [notamScope, onNotamExport]);
+  const [notamSelection, setNotamSelection] = useState<{ key: string; item: LocatedNotam } | null>(null);
+  const [notamLayers, setNotamLayers] = useState<{ key: string; items: readonly LocatedNotam[] } | null>(null);
+  const reportMapNotams = useCallback((items: readonly LocatedNotam[]) => {
+    if (notamKey) setNotamLayers({ key: notamKey, items });
+  }, [notamKey]);
+  const mapNotams = notamKey && notamLayers?.key === notamKey ? notamLayers.items : undefined;
+  const selectedNotam = notamSelection?.key === notamKey
+    ? mapNotams?.find(item => item.detailId === notamSelection.item.detailId && item.notice.id === notamSelection.item.notice.id)
+    : undefined;
+  const mapShapes = useMemo(() => {
+    const shapes = new Map<string, LocatedNotam>();
+    for (const item of mapNotams ?? []) {
+      // Airport and FIR feeds can carry the same notice. Keep one visible
+      // shape, but let a pin from either row point back to the selected row.
+      const key = JSON.stringify([item.name, item.place]);
+      if (!shapes.has(key) || item === selectedNotam) shapes.set(key, item);
+    }
+    return [...shapes.values()].filter(item => item !== selectedNotam);
+  }, [mapNotams, selectedNotam]);
+  const selectNotam = (item: LocatedNotam) => {
+    if (notamKey) setNotamSelection({ key: notamKey, item });
+  };
+  const showNotam = (item: LocatedNotam) => {
+    selectNotam(item);
+    const map = mapRef.current;
+    if (!map) return;
+    const coordinates: [number, number][] = [
+      ...item.place.areas.flatMap(area => area.rings.flatMap(ring => ring.map(([lat, lon]): [number, number] => [lat, lon]))),
+      ...item.place.lines.flatMap(line => line.coordinates.map(([lat, lon]): [number, number] => [lat, lon])),
+      ...item.place.points.map(({ at }): [number, number] => [at[0], at[1]]),
+    ];
+    if (!item.place.areas.length && coordinates.length === 1) {
+      // Center a single location at a local scale even when it was already in view.
+      // Do not zoom out of a closer view the user has chosen.
+      map.setView(coordinates[0]!, Math.max(15, map.getZoom()), { animate: false });
+    } else if (coordinates.length) {
+      const bounds = latLngBounds(coordinates);
+      const maxZoom = item.place.areas.length || item.place.lines.length ? 15 : 13;
+      if (map.getZoom() < maxZoom || !map.getBounds().pad(-0.12).contains(bounds)) {
+        map.fitBounds(bounds, { maxZoom, padding: [24, 24], animate: false });
+      }
+    }
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "start" });
+    }
+  };
+  const inspectNotam = useCallback((item: LocatedNotam) => {
+    if (!notamKey) return;
+    const target = document.getElementById(item.detailId);
+    if (!target) return;
+    setNotamSelection({ key: notamKey, item });
+    const airport = target.closest<HTMLDetailsElement>("details.notam-airport-group");
+    if (airport) airport.open = true;
+    const details = target.querySelector<HTMLDetailsElement>("details.notam-notice");
+    if (details && !details.open) details.querySelector("summary")?.click();
+    scrollToNotam(target, "nearest");
+    target.focus({ preventScroll: true });
+  }, [notamKey]);
+  const notamFlight = useMemo(() => project ? notamFlightWindow(project.planned_departure_time_jst, notamDuration)
+    : undefined, [project?.planned_departure_time_jst, notamDuration]);
   const planningPaths = useMemo(
     () => showPlanningRoute ? planningRoutePaths(coordinates) : [],
     [coordinates, showPlanningRoute],
@@ -619,7 +718,7 @@ export function RouteWorkspace({
         role={fullscreen ? "dialog" : undefined}
         aria-modal={fullscreen || undefined}
         aria-label={fullscreen ? "全画面の経路地図" : undefined}
-        className={`map-frame${fullscreen ? " is-fullscreen" : ""}${pickingCheckPoint ? " is-picking-checkpoint" : ""}${localMode && mapBackground === "imagery" ? " is-imagery" : ""}`}
+        className={`map-frame${fullscreen ? " is-fullscreen" : ""}${pickingCheckPoint ? " is-picking-checkpoint" : ""}${checkpointPickerActive ? " is-notam-click-through" : ""}${imageryAirspace ? " is-imagery" : ""}`}
       >
         <div className="map-toolbar">
       {localMode && <label className="map-background-picker">
@@ -660,8 +759,17 @@ export function RouteWorkspace({
           className="route-map"
           aria-label="飛行経路地図"
         >
-          <MapBackground imagery={localMode && mapBackground === "imagery"} />
+          <MapBackground imagery={imageryAirspace} />
           <MapAttributionLayout />
+          {routeNotamSource && <>
+            <NotamBandOutline imagery={imageryAirspace} />
+            <Pane name="notam-visible" style={{ zIndex: 410 }}>
+              {mapShapes.map(item => <NotamMapOverlay key={item.detailId} item={item} imagery={imageryAirspace} onInspect={inspectNotam} />)}
+            </Pane>
+            <Pane name="notam-selected" style={{ zIndex: 411 }}>
+              {selectedNotam && <NotamMapOverlay key={selectedNotam.detailId} item={selectedNotam} imagery={imageryAirspace} highlighted onInspect={inspectNotam} />}
+            </Pane>
+          </>}
           {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && <PcaAirspace color={pcaColor} reference={rjfmMapReference} />}
           {trainingAirspace.polygons.map((airspace) => (
@@ -863,8 +971,8 @@ export function RouteWorkspace({
             </CircleMarker>
           )}
           {mapBuilder && <MapDraftLayers {...mapBuilder} />}
-          <MapViewport storage={viewportStorage} scope={viewportScope} projectId={project?.id ?? null} coordinates={fitCoordinates} preserveViewport={preserveRouteViewport} importFitCoordinates={mapBuilder?.importFitCoordinates} />
-          <CheckPointMapPicker active={!busy && !mapBuilder && (pickingCheckPoint || pickedCoordinate !== null || Boolean(checkPointDraft.id))} onPick={handleMapPick} />
+          <MapViewport storage={airportReview ? airportReviewViewport : viewportStorage} scope={viewportScope} projectId={project?.id ?? null} coordinates={fitCoordinates} preserveViewport={preserveRouteViewport} importFitCoordinates={mapBuilder?.importFitCoordinates} />
+          <CheckPointMapPicker active={checkpointPickerActive} onPick={handleMapPick} />
           {!mapBuilder && !project && <FitBounds
             coordinates={fitCoordinates}
             signature={coordinateSignature}
@@ -1197,6 +1305,21 @@ export function RouteWorkspace({
       </ol>
       </>}
       {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} failed={aipFailed} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
+      {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
+        key={notamKey}
+        route={coordinates}
+        endpoint={routeNotamEndpoint}
+        airports={deliveryPreview || airportReview || liveAirports ? notamAirports : undefined}
+        airportPath={airportNotamPath}
+        source={routeNotamSource}
+        flight={notamFlight}
+        departure={notamDepartureUtc(project.planned_departure_time_jst)}
+        onOpenExternalUrl={onOpenExternalUrl}
+        onShow={showNotam}
+        onSelect={selectNotam}
+        onMapReport={reportMapNotams}
+        onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
+      />}
       </div><div className="planning-pane-footer">{readinessPanel}</div></div>
     </section>
   );

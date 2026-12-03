@@ -1,3 +1,6 @@
+import { focusCalculatedNotam } from "./components/NotamPanel";
+import { notamProjectScope } from "./notamPresentation";
+import type { NotamExportEntry } from "./notamPresentation";
 import { seaCruiseCautions } from "./seaDisplay";
 import { TransientMessage } from "./components/TransientMessage";
 import { StartupRoute } from "./components/StartupRoute";
@@ -167,6 +170,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
   useEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
   const [navLogDrafts, setNavLogDrafts] = useState<NavLogEditDrafts>({});
+  const [notamData, setNotamData] = useState<{ scope: string; items: readonly NotamExportEntry[] } | null>(null);
+  const reportNotams = useCallback((scope: string, items: readonly NotamExportEntry[]) => {
+    setNotamData({ scope, items });
+  }, []);
   const [navLogEditErrors, setNavLogEditErrors] = useState<NavLogEditErrors>({});
   const [navLogEditVersion, setNavLogEditVersion] = useState(0);
   const [draftAutosaveVersion, setDraftAutosaveVersion] = useState(0);
@@ -580,11 +587,19 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   useLayoutEffect(() => {
     if (!state?.outcome || state.outcome !== scrollToCalculatedNavLogRef.current) return;
     scrollToCalculatedNavLogRef.current = null;
+    let stopReviewFocus: (() => void) | undefined;
     const frame = window.requestAnimationFrame(() => {
-      navLogRef.current?.focus({ preventScroll: true });
-      navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const review = document.getElementById("calculation-notam");
+      if (review) stopReviewFocus = focusCalculatedNotam(review);
+      else {
+        navLogRef.current?.focus({ preventScroll: true });
+        navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     });
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      stopReviewFocus?.();
+    };
   }, [state?.outcome]);
 
   useLayoutEffect(() => {
@@ -2129,6 +2144,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
+    ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
   const showCalculatedRoutePoints = !buildingRoute && calculationIsCurrent && !hasCalculationBlocker;
   const currentRjfmGuidance = calculationIsCurrent
@@ -2246,6 +2263,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
 
         <RouteWorkspace
+          notamAirports={{
+            from: state.airports.find(airport => airport.id === state.project?.departure_airport_id) ?? null,
+            to: state.airports.find(airport => airport.id === state.project?.destination_airport_id) ?? null,
+          }}
+          onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
           {editingRouteProjectId && <button className="secondary-button" disabled={busy} onClick={() => {
             if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
@@ -2406,9 +2428,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
                   () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
-                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent)),
+                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
+                    notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></button>
+              {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
+                || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
+                {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
+                  ? "NOTAM位置データは含まれません。経路は出力できます。"
+                  : `NOTAM位置データ ${notamReport.length}件を含めます。`}
+              </p>}
               {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
                 <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
                   {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}

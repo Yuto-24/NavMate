@@ -1,0 +1,59 @@
+import { expect, test } from "@playwright/test";
+import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
+import { calculateForNotam } from "./helpers/notamCalculate";
+
+const feed = () => {
+  const now = Date.now();
+  const iso = (offset: number) => new Date(now + offset).toISOString();
+  const validity = { startUtc: iso(-86_400_000), end: { kind: "estimated", utc: iso(30 * 86_400_000) } };
+  return {
+    version: 1, status: "complete",
+    retrievedAtUtc: iso(-60_000),
+    expiresAtUtc: iso(1_800_000),
+    coverage: { fromUtc: iso(-2 * 86_400_000), toUtc: iso(30 * 86_400_000) },
+    notices: [
+      { id: "TEST-A", text: "TEST NOTAM ORIGINAL\nUNTRUSTED TEXT <strong>AS TEXT</strong>", validity,
+        areaText: "DEMO AREA", altitudeText: "SFC–1000 FT", source: { header: "TEST-A NOTAMN", f: "SFC", g: "1000 FT" },
+        location: { kind: "geographic", geometries: [{ kind: "point", at: [31.87722, 131.44861], radiusM: 0 }] } },
+      { id: "TEST-B", text: "MANUAL CHECK", validity, location: { kind: "unresolved", reason: "wide-area" } },
+      { id: "TEST-TIME", text: "CHECK VALIDITY", validity: { startUtc: null, end: { kind: "unknown" } },
+        location: { kind: "geographic", geometries: [{ kind: "point", at: [31.87722, 131.44861], radiusM: 0 }] } },
+      { id: "TEST-C", text: "FAR AWAY", validity,
+        location: { kind: "geographic", geometries: [{ kind: "point", at: [32.83733, 130.855], radiusM: 0 }] } },
+    ],
+  };
+};
+
+test("the calculated corridor lists confirmed matches and groups uncertainty separately", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/demo/notam.json", async route => {
+    requests++;
+    expect(new URL(route.request().url()).search).toBe("");
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().headers()).not.toHaveProperty("authorization");
+    expect(route.request().headers()).not.toHaveProperty("cookie");
+    return route.fulfill({ json: feed() });
+  });
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  const input = page.locator('input[type=file][accept*=".kml"]').first();
+  await input.setInputFiles("../tests/fixtures/issue_43_golden.kml");
+  await confirmImportedDraft(page);
+  const panel = page.getByRole("region", { name: "NOTAM", exact: true });
+  await expect(panel.getByRole("heading", { name: "要確認（3件）" })).toBeVisible();
+  await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
+  await expect(panel.getByText("MANUAL CHECK", { exact: true })).toBeHidden();
+  expect(requests).toBe(1);
+  await calculateForNotam(page, 1, true);
+  const confirmed = panel.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: "TEST-A" });
+  await confirmed.locator("summary").click();
+  const source = confirmed.getByRole("group", { name: "原文" });
+  await expect(source.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
+  await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
+  await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "要確認（2件）" })).toBeVisible();
+  await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-TIME", { exact: true })).toBeVisible();
+  await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);
+  expect(requests).toBe(1);
+});

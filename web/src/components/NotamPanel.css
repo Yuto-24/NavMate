@@ -1,0 +1,96 @@
+.notam-panel {
+  min-width: 0;
+  margin: 0.35rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border, #d5dfe3);
+  border-radius: 0.45rem;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  scroll-margin-top: 4rem;
+}
+.notam-panel :is(h3, h4, p, ul, pre) { margin: 0; }
+.notam-panel h3 { font-size: 1rem; }
+.notam-panel h4 { font-size: inherit; letter-spacing: 0.025em; }
+
+.notam-header,
+.notam-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.55rem;
+}
+.notam-header a { display: inline-flex; align-items: center; gap: 0.25rem; margin-inline-start: auto; color: var(--brand-accent, #166453); }
+.notam-group {
+  margin-top: 0.4rem;
+  padding-block-start: 0.35rem;
+  border-block-start: 1px solid var(--border, #d5dfe3);
+}
+.notam-group-header { margin-bottom: 0.12rem; }
+.notam-airport-group > summary { width: fit-content; cursor: pointer; }
+.notam-airport-group > summary > h4 { display: inline; }
+.notam-list { list-style: none; padding: 0; }
+
+.notam-row { position: relative; padding: 0.28rem 0; }
+.notam-row + .notam-row { border-block-start: 1px solid var(--border, #d5dfe3); }
+.notam-row:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+.notam-row-heading { cursor: pointer; min-height: 2.25rem; align-content: center; }
+.notam-row:has(.notam-pin) .notam-row-heading { padding-inline-end: 2.35rem; }
+.notam-explanation { margin-inline-start: 0.45rem; }
+.notam-notice[open] > .notam-original { margin-block-start: 0.22rem; }
+.notam-validity { font: 0.9em/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
+.notam-meta, .notam-status { font-size: 0.85em; color: var(--slate-600, #485661); }
+
+.notam-pin,
+.notam-retry {
+  color: var(--brand-accent, #166453);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.notam-pin {
+  position: absolute;
+  inset-block-start: 0.28rem;
+  inset-inline-end: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 0.35rem;
+}
+.notam-pin:hover, .notam-pin:focus-visible { background: color-mix(in srgb, currentColor 10%, transparent); }
+.notam-retry { padding: 0 0.25rem; text-decoration: underline; }
+
+.notam-original {
+  min-width: 0;
+  padding: 0.28rem 0.5rem;
+  border-inline-start: 2px solid #91a5ae;
+  border-radius: 0.2rem;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font: 0.925em/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.notam-original-label { font: 600 0.85em/1.2 system-ui, sans-serif; }
+.notam-received-header { font-weight: 650; }
+.notam-source-head { align-items: baseline; }
+.notam-item-line { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
+.notam-original :is(pre, .notam-received-q, .notam-item-line) { font: inherit; white-space: pre-wrap; }
+.notam-original pre { margin-block: 0.12rem; }
+
+.notam-reference { padding-top: 0.15rem; }
+.notam-reference > h5 { margin: 0; font-size: inherit; }
+
+@media (max-width: 700px) {
+  #route-map-frame { scroll-margin-top: 4rem; }
+  .notam-panel { padding-inline: 0.5rem; }
+  .notam-row:has(.notam-pin) .notam-row-heading { min-height: 2.75rem; padding-inline-end: 2.85rem; }
+  .notam-pin { width: 2.75rem; height: 2.75rem; }
+}
+
+#route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point, .notam-map-line) { pointer-events: none; }
+
+.notam-airport-group > summary .notam-coverage { margin-inline-start: 0.55rem; }
+
+.notam-map-band { filter: url(#notam-band); }
+.notam-map-band.is-selected { filter: url(#notam-band-selected); }

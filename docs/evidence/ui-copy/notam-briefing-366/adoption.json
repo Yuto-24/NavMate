@@ -1,0 +1,184 @@
+{
+  "items": [
+    {
+      "id": "heading",
+      "text": "NOTAM",
+      "reason": "標準のNOTAMを採用。提案Aを採用し、左の番号と説明、右の取得項目の順に読み、狭い幅は上下に積む。",
+      "response_quote": "### 1. `heading`（全体見出し＋配置案）\n\n* **候補1（推奨）**: `NOTAM`",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  heading: \"NOTAM\",",
+        "end": "  heading: \"NOTAM\",",
+        "expected": "  heading: \"NOTAM\","
+      }
+    },
+    {
+      "id": "original",
+      "text": "原文",
+      "reason": "縦並び案のGemini提案と、原文を明確に区別したいという要望に合わせ、原文の2文字だけを残す。",
+      "response_quote": "### 2. `original`（未翻訳データの枠名）\n\n* **候補1（推奨）**: `取得項目`\n  * **理由**: 4文字と短く、E 項だけでなく番号・種類・Q・A〜G 相当の項目群であることが自然に伝わる。「原文」と名乗らないため、AIXM 整形値を公式配信文字列そのものと誤認するリスクを構造的に避けられる。\n  * **懸念**: ラベル単体では「英語・未翻訳側」であることが明示されない（ただし直下に英語・コード類が並ぶため実用上は一目で判別できる）。\n* **候補2**: `取得データ`（または `取得データ（未翻訳）`）\n  * **理由**: 構造化データ（AIXM）由来であることが伝わり、公式配信文字列との混同を避けやすい。\n  * **懸念**: `（未翻訳）` まで付けると全 NOTAM に繰り返された際に文字ノイズが増える。`取得データ` 単体はややシステム用語寄り。\n* **候補3**: `原文（取得項目）`（原案）\n  * **理由**: 日本語要約に対する「元の英語側」という対比が直感的。\n  * **懸念**: 「原文」という語自体が公式配信テキストそのまま（AFTN 等の生電文）を連想させ、制約「整形を原配信文字列と誤認させない」に抵触しやすい。各行に繰り返すラベルとしても少し長い。",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "    <details className=\"notam-notice\"",
+        "end": "<span className=\"notam-original-label\">原文</span>",
+        "expected": "    <details className=\"notam-notice\" open={open}>\n      <summary className=\"notam-row-heading\" onClick={event => { event.preventDefault(); onToggle(location, !open); }}>\n        <strong>{notice.id}</strong>\n        {explanation && <span className=\"notam-explanation\">{explanation}</span>}\n      </summary>\n      {period && <pre className=\"notam-validity\">{period}</pre>}\n      {metadata && <p className=\"notam-meta\">{metadata}</p>}\n      <div className=\"notam-original\" role=\"group\" aria-label=\"原文\">\n        <div className=\"notam-item-line notam-source-head\">\n          <span className=\"notam-original-label\">原文</span>"
+      }
+    },
+    {
+      "id": "map",
+      "text": "の位置を地図で表示",
+      "reason": "提案の番号付きアクセス名を採用。画面上は位置ピンだけとする。",
+      "response_quote": "### 3. `map`（位置ピンのアクセス可能名）\n\n* **候補1（推奨）**: `地図で位置を表示`（可能なら番号付与：`A1234/26 の位置を地図で表示`）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  map: \"の位置を地図で表示\",",
+        "end": "  map: \"の位置を地図で表示\",",
+        "expected": "  map: \"の位置を地図で表示\","
+      }
+    },
+    {
+      "id": "airport",
+      "text": "空港不明",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 4. `airport`（空港コードを特定できない見出し）\n\n* **候補1（推奨）**: `空港不明`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  airport: \"空港不明\",",
+        "end": "  airport: \"空港不明\",",
+        "expected": "  airport: \"空港不明\","
+      }
+    },
+    {
+      "id": "route",
+      "text": "経路沿い",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 5. `route`（経路グループ見出し）\n\n* **候補1（推奨）**: `経路沿い`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  route: \"経路沿い\",",
+        "end": "  route: \"経路沿い\",",
+        "expected": "  route: \"経路沿い\","
+      }
+    },
+    {
+      "id": "reference",
+      "text": "要確認",
+      "reason": "確認が必要な項目の見出しと件数に使う。本人指定に従い、一覧は折りたたまない。明らかに飛行時間外の項目は含めない。",
+      "response_quote": "### 6. `reference`（時間・位置を確定できない通知の折りたたみ）\n\n* **候補1（推奨）**: `要確認（件数）`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  reference: \"要確認\",",
+        "end": "  reference: \"要確認\",",
+        "expected": "  reference: \"要確認\","
+      }
+    },
+    {
+      "id": "unconfirmed",
+      "text": "確認不可",
+      "reason": "提案の短い確認不可を採用。表示できる参考行がない時だけ使い、未読や該当なしと区別する。",
+      "response_quote": "### 7. `unconfirmed`（通常行も参考行もなく確認できないグループ）\n\n* **候補1（推奨）**: `確認できません`（短さ最優先なら `確認不可`）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  unconfirmed: \"確認不可\",",
+        "end": "  unconfirmed: \"確認不可\",",
+        "expected": "  unconfirmed: \"確認不可\","
+      }
+    },
+    {
+      "id": "partial",
+      "text": "一部取得",
+      "reason": "関連項目が表示されていて取得の全部を保証できない場合に使う。",
+      "response_quote": "### 8. `partial`（通知はあるが取得不完全なグループの状態語）\n\n* **候補1（推奨）**: `一部取得`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  partial: \"一部取得\",",
+        "end": "  partial: \"一部取得\",",
+        "expected": "  partial: \"一部取得\","
+      }
+    },
+    {
+      "id": "zero",
+      "text": "該当なし",
+      "reason": "完全に取得でき、対象期間内で、該当・要確認がともにない場合だけ表示する。",
+      "response_quote": "### 9. `zero`（完全・期間内・該当通知なし）\n\n* **候補1（推奨）**: `該当なし`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  zero: \"該当なし\",",
+        "end": "  zero: \"該当なし\",",
+        "expected": "  zero: \"該当なし\","
+      }
+    },
+    {
+      "id": "loading",
+      "text": "取得中",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 10. `loading`（取得中の短い状態）\n\n* **候補1（推奨）**: `取得中`（原案、必要に応じてアイコンや `…` 併用）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  loading: \"取得中\",",
+        "end": "  loading: \"取得中\",",
+        "expected": "  loading: \"取得中\","
+      }
+    },
+    {
+      "id": "failed",
+      "text": "取得できません",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 11. `failed`（取得失敗の短い状態）\n\n* **候補1（推奨）**: `取得できません`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  failed: \"取得できません\",",
+        "end": "  failed: \"取得できません\",",
+        "expected": "  failed: \"取得できません\","
+      }
+    },
+    {
+      "id": "retry",
+      "text": "再取得",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 12. `retry`（失敗・期限切れ時の操作）\n\n* **候補1（推奨）**: `再取得`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  retry: \"再取得\",",
+        "end": "  retry: \"再取得\",",
+        "expected": "  retry: \"再取得\","
+      }
+    },
+    {
+      "id": "source",
+      "text": "航空局SWIM",
+      "reason": "提案の短い表示に外部リンクのアイコンを併用する。",
+      "response_quote": "### 13. `source`（公式確認ページへの外部リンク）\n\n* **候補1（推奨）**: `航空局SWIM`（原案＋外部リンクアイコン `↗` 等の視覚手がかり推奨）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  source: \"航空局SWIM\",",
+        "end": "  source: \"航空局SWIM\",",
+        "expected": "  source: \"航空局SWIM\","
+      }
+    },
+    {
+      "id": "demo",
+      "text": "架空データ・運航使用不可",
+      "reason": "提案の短い表現を採用し、同じ場所で長い補足文を重ねない。",
+      "response_quote": "### 14. `demo`（架空試用だけのヘッダー表示）\n\n* **候補1（推奨）**: `架空データ・運航使用不可`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  demo: \"架空データ・運航使用不可\",",
+        "end": "  demo: \"架空データ・運航使用不可\",",
+        "expected": "  demo: \"架空データ・運航使用不可\","
+      }
+    },
+    {
+      "id": "archive",
+      "text": "保存データ・運航使用不可",
+      "reason": "試用情報の中に置き、保存スナップショットをリアルタイム運航用と混同させない。見出しには取得範囲だけを表示する。",
+      "response_quote": "### 15. `archive`（保存した実データの隔離試用表示）\n\n* **候補1（推奨）**: `保存データ・運航使用不可`（原案）",
+      "source": {
+        "path": "web/src/components/NotamPanel.tsx",
+        "start": "  archive: \"保存データ・運航使用不可\",",
+        "end": "  archive: \"保存データ・運航使用不可\",",
+        "expected": "  archive: \"保存データ・運航使用不可\","
+      }
+    }
+  ]
+}

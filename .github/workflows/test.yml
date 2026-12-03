@@ -86,6 +86,8 @@ jobs:
           tests/integration/check_publish_github_release.py
           tests/unit/test_supported_runtime_contract.py
           tests/unit/test_version.py::test_version_is_the_only_release_version_source
+      - name: Check S2019 acquisition with synthetic data and no network
+        run: python -m unittest discover -s services/notam-s2019
       - name: Select Project compatibility check
         id: project-compatibility
         if: github.event_name == 'push' && hashFiles('data/schemas/project-compatibility.json') != ''
@@ -301,6 +303,7 @@ jobs:
           node --test web/scripts/check-account-sync-partition.test.mjs
           node web/scripts/check-account-sync-partition.mjs
       - run: npm --prefix web run test:application
+      - run: node --test services/notam-s2019/worker.test.mjs
       - run: npm --prefix web run test:static-artifact
       - run: npm --prefix web run test:release-notes
       - run: npm --prefix web run typecheck
