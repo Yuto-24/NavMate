@@ -1,0 +1,160 @@
+{
+  "items": [
+    {
+      "id": "unmanned",
+      "text": "無人航空機の飛行",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 1. `unmanned`\n- **候補**: `無人航空機の飛行`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  unmanned: \"無人航空機の飛行\",",
+        "end": "  unmanned: \"無人航空機の飛行\",",
+        "expected": "  unmanned: \"無人航空機の飛行\","
+      }
+    },
+    {
+      "id": "bvlos",
+      "text": "無人航空機の目視外飛行（固定翼）",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 2. `bvlos`\n- **候補**: `無人航空機の目視外飛行（固定翼）`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  bvlos: \"無人航空機の目視外飛行（固定翼）\",",
+        "end": "  bvlos: \"無人航空機の目視外飛行（固定翼）\",",
+        "expected": "  bvlos: \"無人航空機の目視外飛行（固定翼）\","
+      }
+    },
+    {
+      "id": "gliding",
+      "text": "パラグライダー・ハンググライダーの飛行",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 3. `gliding`\n- **候補**: `パラグライダー・ハンググライダーの飛行`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  gliding: \"パラグライダー・ハンググライダーの飛行\",",
+        "end": "  gliding: \"パラグライダー・ハンググライダーの飛行\",",
+        "expected": "  gliding: \"パラグライダー・ハンググライダーの飛行\","
+      }
+    },
+    {
+      "id": "vmc",
+      "text": "有視界気象状態（VMC）のみ",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 4. `vmc`\n- **候補**: `有視界気象状態（VMC）のみ`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  vmc: \"有視界気象状態（VMC）のみ\",",
+        "end": "  vmc: \"有視界気象状態（VMC）のみ\",",
+        "expected": "  vmc: \"有視界気象状態（VMC）のみ\","
+      }
+    },
+    {
+      "id": "marking",
+      "text": "障害物の昼間標識が消失",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 5. `marking`\n- **候補**: `障害物の昼間標識が消失`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  marking: \"障害物の昼間標識が消失\",",
+        "end": "  marking: \"障害物の昼間標識が消失\",",
+        "expected": "  marking: \"障害物の昼間標識が消失\","
+      }
+    },
+    {
+      "id": "obstacleLight",
+      "text": "障害物灯は使用不可",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 6. `obstacleLight`\n- **候補**: `障害物灯は使用不可`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  obstacleLight: \"障害物灯は使用不可\",",
+        "end": "  obstacleLight: \"障害物灯は使用不可\",",
+        "expected": "  obstacleLight: \"障害物灯は使用不可\","
+      }
+    },
+    {
+      "id": "spot",
+      "text": "の閉鎖通知",
+      "reason": "閉鎖通知という表現を採用し、備考が付く場合も現在の閉鎖や終日閉鎖を断定しない。",
+      "response_quote": "### 7. `spot`\n- **候補**: `駐機スポット {spot} 閉鎖の通知`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  spot: (id: string) => `駐機スポット ${id} の閉鎖通知`,",
+        "end": "  spot: (id: string) => `駐機スポット ${id} の閉鎖通知`,",
+        "expected": "  spot: (id: string) => `駐機スポット ${id} の閉鎖通知`,"
+      }
+    },
+    {
+      "id": "avoid",
+      "text": "小型VFR機に空域の回避を強く要請",
+      "reason": "飛行禁止との違いを保つ候補を採用し、回避対象が空域であることを加えた。",
+      "response_quote": "### 8. `avoid`\n- **候補**: `小型VFR機に飛行回避を強く要請`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  avoid: \"小型VFR機に空域の回避を強く要請\",",
+        "end": "  avoid: \"小型VFR機に空域の回避を強く要請\",",
+        "expected": "  avoid: \"小型VFR機に空域の回避を強く要請\","
+      }
+    },
+    {
+      "id": "schedule",
+      "text": "時間指定あり（D項）",
+      "reason": "D項を解釈したと見せず、適用時間の条件の存在だけを伝える。",
+      "response_quote": "### 9. `schedule`\n- **候補**: `時間指定あり（D項）`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  schedule: \"時間指定あり（D項）\",",
+        "end": "  schedule: \"時間指定あり（D項）\",",
+        "expected": "  schedule: \"時間指定あり（D項）\","
+      }
+    },
+    {
+      "id": "medevac",
+      "text": "医療搬送便を除く",
+      "reason": "提案された短い表現を採用し、原文の定型表現で確定できる内容に限った。",
+      "response_quote": "### 10. `medevac`\n- **候補**: `医療搬送便を除く`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  medevac: \"医療搬送便を除く\",",
+        "end": "  medevac: \"医療搬送便を除く\",",
+        "expected": "  medevac: \"医療搬送便を除く\","
+      }
+    },
+    {
+      "id": "from",
+      "text": "FROM:",
+      "reason": "本人指定の書式のまま、TOと等幅で表示する。",
+      "response_quote": "### 11. `from`\n- **候補**: `FROM:`（原案維持・指定固定）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  from: \"FROM:\",",
+        "end": "  from: \"FROM:\",",
+        "expected": "  from: \"FROM:\","
+      }
+    },
+    {
+      "id": "to",
+      "text": "TO  :",
+      "reason": "本人指定の空白を含めて保持し、終端が見込みまたは恒久の場合も区別する。",
+      "response_quote": "### 12. `to`\n- **候補**: `TO  :`（原案維持・指定固定）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  to: \"TO  :\",",
+        "end": "  to: \"TO  :\",",
+        "expected": "  to: \"TO  :\","
+      }
+    },
+    {
+      "id": "zone",
+      "text": "JST",
+      "reason": "原文のUTCと読み替え表示の時刻が混同されないよう、FROM・TOに隣接させる。",
+      "response_quote": "### 13. `zone`\n- **候補**: `JST`（原案維持）",
+      "source": {
+        "path": "web/src/notamPresentation.ts",
+        "start": "  zone: \"JST\",",
+        "end": "  zone: \"JST\",",
+        "expected": "  zone: \"JST\","
+      }
+    }
+  ]
+}

@@ -106,15 +106,70 @@ const summaries: ReadonlyArray<readonly [RegExp, (match: RegExpMatchArray) => st
     m => `滑走路 ${m[1]} の${m[2] === "EDGE" ? "滑走路灯" : "中心線灯"}は使用不可。`],
 ];
 
+const explanationCopy = {
+  unmanned: "無人航空機の飛行",
+  bvlos: "無人航空機の目視外飛行（固定翼）",
+  gliding: "パラグライダー・ハンググライダーの飛行",
+  vmc: "有視界気象状態（VMC）のみ",
+  marking: "障害物の昼間標識が消失",
+  obstacleLight: "障害物灯は使用不可",
+  spot: (id: string) => `駐機スポット ${id} の閉鎖通知`,
+  avoid: "小型VFR機に空域の回避を強く要請",
+  schedule: "時間指定あり（D項）",
+  medevac: "医療搬送便を除く",
+} as const;
+
+// A line can be a known notification heading without making the remaining
+// free text, applicability or time schedule eligible for automatic interpretation.
 export function explainNotam(notice: NotamCandidate): string | null {
-  if (notice.validity.schedule || !notice.validity.startUtc
-    || !["fixed", "permanent"].includes(notice.validity.end.kind)) return null;
-  const text = notice.text.trim().replace(/[ \t]+/g, " ").toUpperCase();
-  for (const [pattern, render] of summaries) {
-    const match = pattern.exec(text);
-    if (match) return render(match);
+  if (/(?:^|\s)NOTAMC(?:\s|$)/i.test(notice.source?.header ?? "")) return null;
+  const lines = notice.text.trim().toUpperCase().split(/\r?\n/)
+    .map(line => line.trim().replace(/[ \t]+/g, " ")).filter(Boolean);
+  const [heading = "", ...body] = lines;
+  const qualifier = /\b(?:EXC|EXCEPT\w*|EXCLUD\w*|EXEMPT\w*|UNLESS|PPR|OTHER THAN|SUBJECT TO|PROVIDED THAT)\b/;
+  const qualifiedLines = lines.filter(line => qualifier.test(line));
+  const inlineMedevac = !body.length && / EXC MEDEVAC\.?$/.test(heading);
+  const remarkMedevac = body.some(line => /^(?:RMK\s*:\s*)?EXC MEDEVAC\.?$/.test(line));
+  if (qualifiedLines.length && (qualifiedLines.length !== 1 || !(inlineMedevac || remarkMedevac))) return null;
+  let summary: string | undefined;
+  let closure = false;
+  const conditions: string[] = [];
+  if (heading === "UNMANNED ACFT:") summary = explanationCopy.unmanned;
+  else if (heading === "BEYOND VISUAL LINE OF SIGHT UNMANNED ACFT(FIXED WING):") summary = explanationCopy.bvlos;
+  else if (heading === "PARA-GLD AND HANG-GLD FLT:") {
+    summary = explanationCopy.gliding;
+    const weather = /^(?:\d+\.\s*)?WX COND\s*:/;
+    const weatherIndex = body.findIndex(line => weather.test(line));
+    if (weatherIndex >= 0) {
+      const vmcOnly = /^(?:\d+\.\s*)?WX COND\s*:\s*VMC ONLY\.?$/;
+      const contact = /^(?:\d+\.\s*)?RMK\s*:\s*CTC (?:TWR|ATC)\.?$/;
+      if (!vmcOnly.test(body[weatherIndex]!) || !body.slice(weatherIndex + 1).every(line => contact.test(line))) return null;
+      conditions.push(explanationCopy.vmc);
+    }
+  } else if (/^OBST DAY MARKING ERASED\.?$/.test(heading)) summary = explanationCopy.marking;
+  else if (/^OBST LGT U\/S\.?$/.test(heading)) summary = explanationCopy.obstacleLight;
+  else if (heading === "ALL SMALL VFR ACFT ARE STRONGLY REQUESTED TO AVOID FLYING THE AIRSPACE") summary = explanationCopy.avoid;
+  else {
+    const statement = inlineMedevac ? heading.replace(/ EXC MEDEVAC\.?$/, "") : heading;
+    const spot = /^SPOT ([A-Z]?[0-9]{1,3}[A-Z]?) CLSD\.?$/.exec(statement);
+    if (spot && (!body.length || /^RMK\s*:/.test(body[0]!) || remarkMedevac)) {
+      summary = explanationCopy.spot(spot[1]!);
+      closure = true;
+    } else if (!body.length) {
+      for (const [pattern, render] of summaries) {
+        const match = pattern.exec(statement);
+        if (match) {
+          summary = render(match);
+          closure = statement.replace(/\.$/, "").endsWith(" CLSD");
+          break;
+        }
+      }
+    }
   }
-  return null;
+  if (!summary || (qualifiedLines.length && !closure)) return null;
+  if (qualifiedLines.length) conditions.push(explanationCopy.medevac);
+  if (notice.validity.schedule || notice.source?.d) conditions.push(explanationCopy.schedule);
+  return [summary.replace(/。$/, ""), ...conditions].join("。") + "。";
 }
 
 const time = new Intl.DateTimeFormat("ja-JP", {
@@ -132,22 +187,18 @@ export function notamValidityText(notice: NotamCandidate) {
       : end.kind === "permanent" ? "PERM" : "不明"}`;
 }
 
-// Keep the reading aid local and compact; the received UTC values stay in the source block.
-export function notamCompactValidity(notice: NotamCandidate): string | null {
+export const notamPeriodCopy = {
+  from: "FROM:",
+  to: "TO  :",
+  zone: "JST",
+} as const;
+
+// Use normalized validity only. Raw UTC values in B/C stay separate.
+export function notamDisplayValidity(notice: NotamCandidate): string | null {
   const { startUtc, end } = notice.validity;
-  if (!startUtc) {
-    if (notice.source?.c) return null;
-    if (end.kind === "permanent") return "PERM";
-    return "utc" in end ? `–${notamJst(end.utc)}${end.kind === "estimated" ? " (EST)" : ""}` : null;
-  }
-  if (end.kind === "unknown") return notice.source?.b ? null : `${notamJst(startUtc)}–`;
-  const local = (value: string) => new Date(Date.parse(value) + 9 * 60 * 60 * 1000).toISOString();
-  const start = local(startUtc);
-  const day = (value: string, short = false) => value.slice(short ? 5 : 0, 10).replaceAll("-", "/");
-  if (end.kind === "permanent") return `${day(start)} ${start.slice(11, 16)} JST〜PERM`;
-  if (!("utc" in end)) return null;
-  const finish = local(end.utc);
-  const sameDay = start.slice(0, 10) === finish.slice(0, 10);
-  const sameYear = start.slice(0, 4) === finish.slice(0, 4);
-  return `${day(start, sameYear)} ${start.slice(11, 16)}–${sameDay ? "" : day(finish, sameYear) + " "}${finish.slice(11, 16)} JST${end.kind === "estimated" ? " (EST)" : ""}`;
+  if (!startUtc && end.kind === "unknown") return null;
+  const from = startUtc ? time.format(new Date(startUtc)) : "—";
+  const to = end.kind === "permanent" ? "PERM" : "utc" in end
+    ? time.format(new Date(end.utc)) + (end.kind === "estimated" ? " (EST)" : "") : "—";
+  return `${notamPeriodCopy.from} ${from}\n${notamPeriodCopy.to} ${to}`;
 }

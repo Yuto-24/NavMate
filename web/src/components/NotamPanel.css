@@ -41,6 +41,8 @@
 .notam-row:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
 .notam-row-heading { min-height: 1.5rem; justify-content: space-between; }
 .notam-explanation { font-weight: 600; }
+.notam-period { display: flex; align-items: start; gap: 0.45rem; }
+.notam-validity { font: 0.9em/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
 .notam-meta, .notam-status { font-size: 0.85em; color: var(--slate-600, #485661); }
 
 .notam-pin,

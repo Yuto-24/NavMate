@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { calculateForNotam } from "./helpers/notamCalculate";
-import { notamCompactValidity } from "../src/notamPresentation";
+import { notamDisplayValidity } from "../src/notamPresentation";
 import { notamDepartureUtc } from "../src/notamFeed";
 import { outsideTime, type NotamCandidate } from "../src/notamRoute";
 
@@ -70,7 +70,8 @@ test("private NOTAM source review renders an expired archive without making a ne
     const occurrence = (notice: NotamCandidate) => ({
       id: notice.id, text: notice.source ? `E) ${notice.text}` : notice.text,
       bounds: [notice.source?.b && `B) ${notice.source.b}`, notice.source?.c && `C) ${notice.source.c}`].filter(Boolean).join("\n"),
-      metadata: [notamCompactValidity(notice), !notice.source?.d && notice.validity.schedule,
+      period: notamDisplayValidity(notice) ?? "",
+      metadata: [!notice.source?.d && notice.validity.schedule,
         !notice.source?.f && !notice.source?.g && notice.altitudeText].filter(Boolean).join(" · "),
     });
     const required = expected.map(occurrence);
@@ -79,14 +80,15 @@ test("private NOTAM source review renders an expired archive without making a ne
     expect(await visibleEntries.evaluateAll((rows, { required, allowed, geographyMayAddRows }) => {
       const rendered = rows.map(row => ({
         id: row.querySelector("strong")?.textContent ?? "",
-        text: row.querySelector("pre")?.textContent ?? "",
+        text: row.querySelector(".notam-original pre")?.textContent ?? "",
         bounds: Array.from(row.querySelectorAll(".notam-item-line > span"), span => span.textContent ?? "")
           .filter(text => /^(B|C)\)/.test(text)).join("\n"),
-        metadata: row.querySelector(".notam-meta")?.textContent ?? "",
+        period: row.querySelector(".notam-validity")?.textContent ?? "",
+        metadata: row.querySelector(".notam-description > p.notam-meta")?.textContent ?? "",
       }));
       const take = (items: typeof rendered, item: typeof rendered[number]) => {
         const at = items.findIndex(row => row.id === item.id && row.text === item.text
-          && row.bounds === item.bounds && row.metadata === item.metadata);
+          && row.bounds === item.bounds && row.period === item.period && row.metadata === item.metadata);
         if (at < 0) return false;
         items.splice(at, 1);
         return true;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { explainNotam, notamCompactValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import type { NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -10,12 +10,44 @@ const fixture = (text: string): NotamCandidate => ({
 });
 const triangle = "AREA BOUNDED BY FLW POINTS 315000N1311000E - 315100N1312000E - 314800N1311600E";
 
-test("rule-based explanation only recognizes the whole unqualified statement", () => {
+test("rule-based explanations preserve known exceptions and flag separate schedules", () => {
   expect(explainNotam(fixture("RWY 09/27 CLSD"))).toBe("滑走路 09/27 は閉鎖。");
-  expect(explainNotam(fixture("RWY 09/27 CLSD EXC MEDEVAC"))).toBeNull();
+  expect(explainNotam(fixture("RWY 09/27 CLSD EXC MEDEVAC"))).toBe("滑走路 09/27 は閉鎖。医療搬送便を除く。");
+  expect(explainNotam(fixture("RWY 09/27 CLSD EXC PPR"))).toBeNull();
+  expect(explainNotam(fixture("RWY 09/27 NOT CLSD"))).toBeNull();
+  expect(explainNotam(fixture("RWY 09/27 CLSD\nEXC PPR"))).toBeNull();
   const scheduled = fixture("TWY B1 CLSD");
   scheduled.validity.schedule = "DAILY 0200-0300";
-  expect(explainNotam(scheduled)).toBeNull();
+  expect(explainNotam(scheduled)).toBe("誘導路 B1 は閉鎖。時間指定あり（D項）。");
+});
+
+test("the received header patterns describe activity without inventing a prohibition or time", () => {
+  const template = (head: string) => fixture(head + "\nAREA: RADIUS 150M CENTER 3400N13500E");
+  expect(explainNotam(template("UNMANNED ACFT:"))).toBe("無人航空機の飛行。");
+  expect(explainNotam(template("BEYOND VISUAL LINE OF SIGHT UNMANNED ACFT(FIXED WING):"))).toBe("無人航空機の目視外飛行（固定翼）。");
+  expect(explainNotam(fixture("PARA-GLD AND HANG-GLD FLT:\n3.WX COND  : VMC ONLY")))
+    .toBe("パラグライダー・ハンググライダーの飛行。有視界気象状態（VMC）のみ。");
+  expect(explainNotam(template("OBST DAY MARKING ERASED"))).toBe("障害物の昼間標識が消失。");
+  expect(explainNotam(template("OBST LGT U/S"))).toBe("障害物灯は使用不可。");
+  expect(explainNotam(template("ALL SMALL VFR ACFT ARE STRONGLY REQUESTED TO AVOID FLYING THE AIRSPACE")))
+    .toBe("小型VFR機に空域の回避を強く要請。");
+  const replaced = fixture("SPOT 91 CLSD\nRMK: TEST REPLACEMENT");
+  replaced.validity = { startUtc: null, end: { kind: "unknown" } };
+  replaced.source = { header: "A1234/26 NOTAMR A1233/26" };
+  expect(explainNotam(replaced)).toBe("駐機スポット 91 の閉鎖通知。");
+  expect(explainNotam({ ...replaced, source: { header: "A1234/26 NOTAMC A1233/26" } })).toBeNull();
+  expect(explainNotam(template("POTENTIAL UNMANNED ACFT:"))).toBeNull();
+});
+
+test("multiline qualifiers cannot be dropped from known headings", () => {
+  expect(explainNotam(fixture("SPOT 91 CLSD\nRMK: EXC MEDEVAC")))
+    .toBe("駐機スポット 91 の閉鎖通知。医療搬送便を除く。");
+  expect(explainNotam(fixture("SPOT 91 CLSD\nRMK: EXC PPR"))).toBeNull();
+  expect(explainNotam(fixture("ALL SMALL VFR ACFT ARE STRONGLY REQUESTED TO AVOID FLYING THE AIRSPACE\nEXC HEL"))).toBeNull();
+  const head = "PARA-GLD AND HANG-GLD FLT:\n3.WX COND: VMC ONLY";
+  expect(explainNotam(fixture(head + "\n4.RMK: CTC TWR")))
+    .toBe("パラグライダー・ハンググライダーの飛行。有視界気象状態（VMC）のみ。");
+  expect(explainNotam(fixture(head + "\n4.WX COND: IMC OK"))).toBeNull();
 });
 
 test("text coordinates are points unless an explicit valid boundary is present", () => {
@@ -65,8 +97,16 @@ test("a combined airport retains a notice applicable to the return only", () => 
 
 test("legacy notices keep an available validity bound without filling the unknown side", () => {
   const notice = fixture("AD CLSD");
-  expect(notamCompactValidity({ ...notice, validity: { ...notice.validity, startUtc: null } }))
-    .toBe("–2026/12/02 11:00 JST");
-  expect(notamCompactValidity({ ...notice, validity: { ...notice.validity, end: { kind: "unknown" } } }))
-    .toBe("2026/12/02 10:00 JST–");
+  expect(notamDisplayValidity({ ...notice, validity: { ...notice.validity, startUtc: null } }))
+    .toBe("FROM: —\nTO  : 2026/12/02 11:00");
+  expect(notamDisplayValidity({ ...notice, validity: { ...notice.validity, end: { kind: "unknown" } } }))
+    .toBe("FROM: 2026/12/02 10:00\nTO  : —");
+});
+
+test("validity displays full JST dates across year boundaries and distinguishes EST and PERM", () => {
+  const notice = fixture("AD CLSD");
+  notice.validity = { startUtc: "2026-12-31T14:30:00Z", end: { kind: "estimated", utc: "2026-12-31T15:00:00Z" } };
+  expect(notamDisplayValidity(notice)).toBe("FROM: 2026/12/31 23:30\nTO  : 2027/01/01 00:00 (EST)");
+  notice.validity.end = { kind: "permanent" };
+  expect(notamDisplayValidity(notice)).toBe("FROM: 2026/12/31 23:30\nTO  : PERM");
 });

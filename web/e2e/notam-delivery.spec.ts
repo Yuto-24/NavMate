@@ -44,7 +44,11 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   await expect(source.getByText(/^Q\) RJJJ\//)).toBeVisible();
   await expect(source.getByText("A) RJFM", { exact: true })).toBeVisible();
   await expect(source.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeInViewport();
-  await expect(from.locator(".notam-row").first().getByRole("button")).toHaveCount(0);
+  const firstNotice = from.locator(".notam-row").first();
+  expect(await firstNotice.locator(".notam-validity").textContent()).toMatch(
+    /^FROM: [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2}\nTO  : [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2}$/);
+  await expect(firstNotice.getByText("JST", { exact: true })).toBeVisible();
+  await expect(firstNotice.getByRole("button")).toHaveCount(0);
   await expect(fir.getByText("DEMO-RJJJ-2", { exact: true })).toBeVisible();
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
@@ -96,7 +100,7 @@ test("route confirmation opens NOTAMs before calculation and calculation narrows
   await page.locator(".notam-map-point").click();
   await expect(coordinate).toBeFocused();
   await expect(coordinate).toBeInViewport();
-  await expect(coordinate.locator("pre")).toBeVisible();
+  await expect(coordinate.locator(".notam-original pre")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
 });
