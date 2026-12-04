@@ -1,0 +1,213 @@
+import { expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
+import { test } from "./helpers/localArtifact";
+import { expectPlanningLayout } from "./helpers/planningLayout";
+
+test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", async ({ page }) => {
+  await page.context().route("**/api/**", route => route.abort());
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  const panel = page.locator(".wx-profile");
+  await expect(panel).toHaveCount(0);
+  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+  await confirmImportedDraft(page);
+
+  const chart = panel.locator("figure");
+  await expect(chart).toBeVisible();
+  await expect(chart).toHaveAttribute("data-profile-kind", "preview");
+  await expect(chart.locator(".wx-profile-marker")).toHaveCount(0);
+  await expect(chart.getByRole("img", { name: "経路の距離と高度" })).toBeVisible();
+  await expect(panel.getByText("表示条件", { exact: true })).toHaveCount(0);
+  await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "dashed");
+  for (const width of [390, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectPlanningLayout(page, width);
+    expect(await panel.evaluate(element => {
+      const workspace = element.closest(".route-workspace")!;
+      const map = workspace.querySelector(".map-frame")!.getBoundingClientRect();
+      const pane = workspace.querySelector(".planning-pane")!.getBoundingClientRect();
+      const graph = element.getBoundingClientRect();
+      const plot = element.querySelector("svg")!.getBoundingClientRect();
+      return graph.top >= map.bottom - 1 && graph.width >= Math.max(map.width, pane.width) - 1 &&
+        (innerWidth <= 700 ? graph.bottom <= pane.top + 1 :
+          graph.top >= pane.bottom - 1 && Math.abs(graph.bottom - innerHeight) <= 12 && plot.height >= 220);
+    })).toBe(true);
+  }
+
+  await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
+  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
+  await expect(chart.locator("svg")).toContainText("09:00");
+  await page.getByLabel("気象モード").selectOption("FTD");
+  await page.getByLabel("地上風向 ° FROM").fill("360");
+  await page.getByLabel("地上風速 kt").fill("15");
+  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
+  await page.getByLabel("5,000 ft風速 kt").fill("30");
+  await expect(chart.getByText("FTD 風", { exact: true })).toBeVisible();
+  await expect(chart).toContainText("270° / 30.0 kt");
+  await expect(chart).not.toContainText("未接続");
+  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
+    const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
+    await input.fill(altitude!);
+    await input.blur();
+  }
+  await expect(chart.locator("polyline title").filter({ hasText: "7,500 ft MSL" })).toHaveCount(1);
+  await expect(chart).toHaveAttribute("data-profile-kind", "preview");
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
+  await expect(chart.locator(".wx-profile-marker").filter({ hasText: "EOC" })).toHaveCount(1);
+  await expect(chart.getByText("計算後（参考）", { exact: true })).toBeVisible();
+  await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "solid");
+  const values = chart.getByRole("table", { name: "断面図の距離・高度・通過時刻" });
+  await expect(values.getByRole("row").filter({ hasText: "出発" })).toContainText("2026/09/11 09:00");
+  await expect(values.getByRole("row").filter({ hasText: "EOC" })).toContainText("2026/09/11");
+  await page.getByLabel("ETD JST", { exact: true }).fill("10:30");
+  await expect(chart).toHaveAttribute("data-profile-kind", "preview");
+  await expect(chart.locator("svg")).toContainText("10:30");
+  await expect(chart.locator(".wx-profile-marker")).toHaveCount(0);
+});
+
+test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", async ({ page }) => {
+  const fixture = resolve("../tests/fixtures/msm-portable");
+  const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
+  let requests = 0;
+  let payloads = 0;
+  await page.context().route("**/weather/msm/catalog.json", route => {
+    requests++;
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      ...catalog, generated_at: new Date(Date.now() - 1000).toISOString(),
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }) });
+  });
+  await page.context().route("**/weather/msm/*.npz", route => {
+    payloads++;
+    return route.fulfill({
+      contentType: "application/octet-stream",
+      body: readFileSync(resolve(fixture, new URL(route.request().url()).pathname.split("/").at(-1)!)),
+    });
+  });
+  await page.addInitScript(() => {
+    const endpoint = window as unknown as { wxQueries: { run: string | null }[] };
+    endpoint.wxQueries = [];
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      postMessage(message: { path?: string[]; argumentList?: { value: { run: string | null } }[] },
+        transfer?: Transferable[]) {
+        if (message.path?.[0] === "getWxProfile" && message.argumentList?.[0]) {
+          endpoint.wxQueries.push(message.argumentList[0].value);
+        }
+        super.postMessage(message, transfer ?? []);
+      }
+    };
+  });
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+  await confirmImportedDraft(page);
+  const editable = ["RJFM", "米ノ津", "玉名"].map(name =>
+    page.getByLabel(`${name}出発Legの計画高度`, { exact: true }));
+  for (const field of editable) { await field.fill(""); await field.blur(); await expect(field).toHaveValue(""); }
+  await page.getByLabel("DATE", { exact: true }).fill("2026-09-16");
+  await page.getByLabel("ETD JST", { exact: true }).fill("12:00");
+  const panel = page.locator(".wx-profile");
+  await expect.poll(() => requests).toBeGreaterThan(0);
+  await expect(panel).toBeVisible();
+  const chart = panel.locator("figure");
+  await expect(chart).toHaveAttribute("data-profile-kind", "preview");
+  await expect(page.locator(".nav-log-table")).toHaveCount(0);
+  await expect.poll(async () => chart.locator(".wx-profile-forecast-wind").count())
+    .toBeGreaterThan(0);
+  expect(payloads).toBeGreaterThan(0);
+  expect(await chart.locator(".wx-profile-waypoint").count()).toBeGreaterThan(3);
+  await expect(chart.getByText("雲は未対応", { exact: true })).toBeVisible();
+  const winds = chart.getByRole("table", { name: "予報風（kt）" });
+  await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
+  await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "11000", exact: true }) }).first()).toContainText("kt");
+  await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "1000", exact: true }) }).last()).toContainText("kt");
+  const plotted = await chart.locator(".wx-profile-forecast-wind").allTextContents();
+  const distances = await chart.locator(".wx-profile-forecast-wind").evaluateAll(winds =>
+    [...new Set(winds.map(wind => Number(wind.getAttribute("data-distance-nm"))))]);
+  expect(distances.length).toBeGreaterThan(1);
+  expect(plotted).toHaveLength(distances.length * 11);
+  expect(distances.every(distance => distance > 0)).toBe(true);
+  expect(new Set(plotted).size).toBeGreaterThan(8);
+  const total = requests;
+  await editable[1]!.fill("7500");
+  await expect(chart.locator("polyline title").filter({ hasText: "7,500 ft MSL" })).toHaveCount(1);
+  expect(await chart.locator(".wx-profile-forecast-wind").allTextContents()).toEqual(plotted);
+  expect(requests).toBe(total);
+  await expect(chart.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20260915210000 UTC/);
+  await page.getByLabel("ETD JST", { exact: true }).fill("12:30");
+  await expect(chart.locator(".wx-profile-forecast-wind")).toHaveCount(0);
+  await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
+  await editable[0]!.fill("6500");
+  await editable[2]!.fill("6500");
+  await editable[2]!.blur();
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
+  await expect(chart.locator(".wx-profile-forecast-wind")).toHaveCount(plotted.length);
+  await expect(chart.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20260915210000 UTC/);
+  const lastQuery = () => page.evaluate(() => (window as unknown as {
+    wxQueries: { run: string | null; stations: { time: string }[] }[];
+  }).wxQueries.at(-1));
+  await expect.poll(async () => (await lastQuery())?.run).toBe("20260915210000");
+  await page.getByLabel("ETD JST", { exact: true }).fill("12:45");
+  await expect(chart).toHaveAttribute("data-profile-kind", "preview");
+  await expect.poll(async () => (await lastQuery())?.run).toBeNull();
+  await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
+});
+
+test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", async ({ page }) => {
+  const fixture = resolve("../tests/fixtures/msm-portable");
+  const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  let hold = false;
+  let held = 0;
+  await page.context().route("**/weather/msm/catalog.json", async route => {
+    // Hold two chart fetches as ETD changes, then allow the independent
+    // calculation's catalogue request through.
+    const shouldWait = hold && held < 2;
+    if (shouldWait) { held++; await pending; }
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      ...catalog, generated_at: new Date(Date.now() - 1000).toISOString(),
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }) }).catch(error => { if (!shouldWait) throw error; });
+  });
+  await page.context().route("**/weather/msm/*.npz", route => route.fulfill({
+    contentType: "application/octet-stream",
+    body: readFileSync(resolve(fixture, new URL(route.request().url()).pathname.split("/").at(-1)!)),
+  }));
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
+  await confirmImportedDraft(page);
+  const date = page.getByLabel("DATE", { exact: true });
+  const etd = page.getByLabel("ETD JST", { exact: true });
+  hold = true;
+  await date.fill("2026-09-16");
+  await etd.fill("12:00");
+  const panel = page.locator(".wx-profile");
+  try {
+    await expect.poll(() => held).toBeGreaterThan(0);
+    await expect(panel.getByText("WX を取得しています", { exact: true })).toBeVisible();
+    await etd.fill("12:15");
+    // Reaches the next catalog before either held route is released.
+    await expect.poll(() => held).toBe(2);
+    for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
+      const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
+      await input.fill(altitude!);
+      await input.blur();
+    }
+    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+    await expect(page.locator(".nav-log-table")).toBeVisible();
+    await expect(panel.locator("figure")).toHaveAttribute("data-profile-kind", "calculated");
+    await expect(panel.locator(".wx-profile-forecast-wind").first()).toBeVisible();
+  } finally {
+    finish();
+  }
+});

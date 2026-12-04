@@ -71,6 +71,9 @@
 .planning-pane-footer .status-actions button{min-height:44px;padding:6px;font-size:12px}
 .readiness-toggle{font-size:11px;white-space:normal;min-height:44px}
 }
+.planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }
+.planning-pane-footer .status-actions { min-width:max-content; }
+.planning-pane-footer .status-actions button { white-space:nowrap; }
 .planning-pane .plan-category{font-size:11px;font-weight:650;color:#52616a;letter-spacing:.03em;margin:7px 0 0;padding-top:7px;border-top:1px solid #dde4e8}
 .planning-pane .plan-category:first-child{border:0;padding-top:0;margin-top:0}
 .planning-pane .fuel-input-row,.planning-pane .endpoint-row{border-top:0;padding-top:0}
@@ -313,3 +316,23 @@
 }
 
 .planning-pane .loading-screen { min-height:0; height:auto; padding:12px; }
+
+
+/* Keep WX in view without making the route editor or right-hand pane taller. */
+@media (min-width: 701px) {
+ .app-workspace > .route-workspace.has-wx-profile {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
+  height: max(546px, calc(100dvh - 55px));
+  row-gap: 6px;
+ }
+}
+@media (max-width: 700px) {
+ .route-workspace.has-wx-profile > .planning-pane { order: 2; }
+}
+
+@media (min-width: 701px) {
+ .app-workspace > .route-workspace.has-wx-profile:has(> .wx-profile--compact) {
+  grid-template-rows: minmax(320px, 2.29fr) minmax(206px, 1fr);
+ }
+}

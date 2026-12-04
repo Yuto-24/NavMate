@@ -98,6 +98,7 @@ interface RouteWorkspaceProps {
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
   readinessPanel?: ReactNode;
+  weatherProfile?: ReactNode;
   mapBuilder?: MapRouteBuilderProps;
   onEditRoute?: () => void;
   viewportStorage: KeyValueStorage;
@@ -232,7 +233,7 @@ function CheckPointMapPicker({
 
 export function RouteWorkspace({
   notamAirports, onNotamExport,
-  planningPanel, readinessPanel,
+  planningPanel, readinessPanel, weatherProfile,
   mapBuilder, onEditRoute, viewportStorage, viewportScope, preserveRouteViewport,
   onOpenExternalUrl,
   checkPointDraft, setCheckPointDraft, nodeNameDraft: nodeDraft, setNodeNameDraft: setNodeDraft,
@@ -701,7 +702,7 @@ export function RouteWorkspace({
   }, []);
 
   return (
-    <section className={`route-workspace${mapBuilder ? " is-route-building" : ""}`} aria-label="経路地図とLeg設定"
+    <section className={`route-workspace${mapBuilder ? " is-route-building" : weatherProfile ? " has-wx-profile" : ""}`} aria-label="経路地図とLeg設定"
       onClickCapture={(event) => {
         const link = event.target instanceof Element
           ? event.target.closest<HTMLAnchorElement>("a[data-airspace-source]")
@@ -1321,6 +1322,7 @@ export function RouteWorkspace({
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
       </div><div className="planning-pane-footer">{readinessPanel}</div></div>
+      {weatherProfile}
     </section>
   );
 }

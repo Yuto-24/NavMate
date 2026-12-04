@@ -15,6 +15,9 @@ const calculationPhaseMessages = {
   calculation: "経路と条件をもとに計算しています。",
 };
 
+type ApplicationClient = Pick<LocalClient, "request" | "dispose"> &
+  Partial<Pick<LocalClient, "getWxProfile">>;
+
 export class LocalApplication implements AutoNavLogApplication {
   readonly startup = new StartupProgressStore();
   readonly checkpointLoads = true;
@@ -24,6 +27,10 @@ export class LocalApplication implements AutoNavLogApplication {
   private tafCache = new Map<string, TafAcquisition>();
   private tafGeneration = 0;
   private tafResults = new WeakMap<WebState, { generation: number; saved: boolean }>();
+
+  getWxProfile(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult> {
+    return this.client?.getWxProfile?.(input, signal) ?? Promise.resolve({ error: { code: "WX_UNAVAILABLE" } });
+  }
 
   private applyTaf(state: WebState, acquisition: TafAcquisition) {
     return this.request<WebState | null>("applyDestinationTaf", {
@@ -53,13 +60,13 @@ export class LocalApplication implements AutoNavLogApplication {
   }
   private generation = 0;
   private pendingBackup?: AbortController;
-  private client: Pick<LocalClient, "request" | "dispose"> | undefined;
+  private client: ApplicationClient | undefined;
   private readonly repository: LocalProjectRepository;
   private tokens = new Map<string, string>();
   private listedTokens = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();
   constructor(createRepository: LocalProjectRepositoryFactory,
-    private readonly createClient: () => Pick<LocalClient, "request" | "dispose"> = () => new LocalClient(),
+    private readonly createClient: () => ApplicationClient = () => new LocalClient(),
     readonly auth?: AuthProvider,
     private readonly backup: BackupTransport = new ForecastBackupTransport()) {
     this.repository = createRepository(record => this.request<LocalProjectRecord>("validateRecord", record), undefined,

@@ -1,0 +1,121 @@
+import { expect, test } from "@playwright/test";
+import type { AltitudeGuidance, NavSection, ProfilePoint, RouteNode, VerticalProfile } from "../src/types";
+import { wxDewPointField } from "../src/wxDewPointPreview";
+import {
+  calculatedWxRouteProfile, previewWxRouteProfile, wxElapsedSecondsAtDistance, wxFtdWindAtAltitude,
+} from "../src/wxRouteProfile";
+
+function node(id: string, sequence: number, longitude: number): RouteNode {
+  return {
+    id, sequence, name: id, latitude_deg: 0, longitude_deg: longitude,
+    role: "WAYPOINT", name_source: "USER", source: "USER",
+  };
+}
+
+function section(from: string, to: string, phase: NavSection["phase"] = "CRUISE"): NavSection {
+  return {
+    id: from, sequence: 1, from_node_id: from, to_node_id: to, phase, planned_altitude_ft_msl: 6500,
+    manual_wind_direction_deg: null, manual_wind_speed_kt: null, manual_temperature_c: null, manual_tas_kt: null,
+  };
+}
+
+const route = { route_nodes: [node("B", 2, 1), node("A", 1, 0), node("C", 3, 2)],
+  sections: [section("A", "B"), section("B", "C")] };
+const inputs = { project: route, guidance: [], altitudeInputs: {}, flightDate: "2026-12-02", departureTimeJst: "09:00" };
+
+test("WX dew point shading and the 3 C contour use the same mesh without bridging missing levels", () => {
+  const level = (height_ft_msl: number, spread_c: number | null) => ({ height_ft_msl, spread_c });
+  const left = { levels: [level(1000, 2), level(2000, 4), level(3000, null), level(4000, 2)] };
+  const right = { levels: [level(1100, 2), level(2100, 4), level(3100, 4), level(4100, 4)] };
+  const { shading, contour } = wxDewPointField([left, right]);
+  expect(shading.length).toBeGreaterThan(2);
+  expect(shading.flatMap(b => b.points).every(p => p.altitude <= 2100)).toBe(true);
+  expect(contour).toHaveLength(2);
+  expect(contour.flat().every(p => p.spread === 3)).toBe(true);
+  expect(contour.flat()).toEqual(expect.arrayContaining([
+    { station: 0, altitude: 1500, spread: 3 }, { station: 1, altitude: 1600, spread: 3 },
+  ]));
+  expect(wxDewPointField([left]).shading).toEqual([]);
+});
+
+test("WX preview uses physical WGS84 distance and 150 kt JST timing without calculating", () => {
+  const profile = previewWxRouteProfile(inputs)!;
+  expect(profile.kind).toBe("preview");
+  expect(profile.distanceNm).toBeCloseTo(120.2154, 3);
+  expect(profile.departureMs).toBe(Date.UTC(2026, 11, 2));
+  expect(profile.elapsedSeconds).toBeCloseTo(120.2154 * 24, 2);
+  expect(wxElapsedSecondsAtDistance(profile, 50)).toBe(1200);
+  const changed = previewWxRouteProfile({ ...inputs, flightDate: "2026-12-03", departureTimeJst: "12:30" })!;
+  expect(changed.departureMs).toBe(Date.UTC(2026, 11, 3, 3, 30));
+  expect(changed.lines).toEqual(profile.lines);
+  expect(previewWxRouteProfile({ ...inputs, departureTimeJst: "" })!.departureMs).toBeNull();
+  expect(previewWxRouteProfile({ ...inputs, flightDate: "2026-02-29" })!.departureMs).toBeNull();
+});
+
+test("WX preview uses live altitude, leaves missing inputs blank and does not fabricate arrival paths", () => {
+  const changed = previewWxRouteProfile({ ...inputs,
+    project: { ...route, sections: [section("A", "B"), section("B", "C", "VISUAL_ARRIVAL")] },
+    altitudeInputs: { A: "", B: "1500" },
+  })!;
+  expect(changed.lines).toHaveLength(1);
+  expect(changed.lines[0]).toEqual([{
+    distanceNm: expect.closeTo(60.1077, 3), altitudeFtMsl: 1500, elapsedSeconds: expect.closeTo(1442.585, 2),
+  }]);
+  expect(changed).not.toHaveProperty("markers");
+  expect(previewWxRouteProfile({ ...inputs, altitudeInputs: { A: "4321", B: " " } })!.lines).toEqual([]);
+  expect(previewWxRouteProfile({ ...inputs, altitudeInputs: { A: "4400" } })!.lines[0]![0]!.altitudeFtMsl).toBe(4400);
+});
+
+test("WX preview distinguishes fixed level and boundary-only guidance", () => {
+  const guidance = [
+    { sectionId: "A", inputMode: "RJFM_PARENT_CONTAINS_UMK_FIXED", fixedAltitudeFtMsl: 4500 },
+    { sectionId: "B", inputMode: "RJFM_UMK_TO_OMARU_FIXED", fixedAltitudeFtMsl: 4500 },
+  ] as AltitudeGuidance["sections"];
+  const value = previewWxRouteProfile({ ...inputs, altitudeInputs: { A: "6700", B: "6700" }, guidance })!;
+  expect(value.lines).toHaveLength(1);
+  expect(value.lines[0]![0]).toMatchObject({ distanceNm: expect.closeTo(60.1077, 3), altitudeFtMsl: 4500 });
+  expect(value.lines[0]![1]).toMatchObject({ distanceNm: expect.closeTo(120.2154, 3), altitudeFtMsl: 4500 });
+});
+
+function projected(distance_nm: number, elapsed_seconds: number, altitude_ft_msl = 4500): ProfilePoint {
+  return { distance_nm, elapsed_seconds, altitude_ft_msl, latitude_deg: 0, longitude_deg: 0 };
+}
+
+test("calculated WX only uses the canonical path, timing and selected Forecast Run", () => {
+  const visual: VerticalProfile = {
+    project_name: "test", departure_time: "2026-12-02T12:30:00+09:00",
+    segments: [
+      { section_id: "A", sequence: 1, phase: "CLIMB", points: [projected(0, 0, 50), projected(50, 900)] },
+      { section_id: "B", sequence: 2, phase: "DESCENT", points: [projected(60, 1000), projected(105, 2000, 250)] },
+    ],
+    markers: ["RCA", "EOC", "CHECK_POINT"].map(kind => ({
+      kind, name: kind, point: projected(50, 900), reference_latitude_deg: null, reference_longitude_deg: null,
+    })),
+  };
+  const run = { selected_forecast_model: "GSM" as const, selected_forecast_run_id: "20261202000000" };
+  const profile = calculatedWxRouteProfile(visual, run, "FORECAST");
+  expect(profile).toMatchObject({
+    kind: "calculated", forecast: { model: "GSM", runId: "20261202000000" },
+    distanceNm: 105, elapsedSeconds: 2000, departureMs: Date.UTC(2026, 11, 2, 3, 30),
+    markers: [{ kind: "RCA" }, { kind: "EOC" }],
+  });
+  expect(wxElapsedSecondsAtDistance(profile!, 25)).toBe(450);
+  expect(wxElapsedSecondsAtDistance(profile!, 55)).toBeNull();
+  expect(wxElapsedSecondsAtDistance(profile!, 105)).toBe(2000);
+  expect(calculatedWxRouteProfile(visual, { ...run, selected_forecast_run_id: null }, "FORECAST")).toBeNull();
+  expect(calculatedWxRouteProfile(visual, run, "FTD")).toMatchObject({ kind: "calculated", forecast: null });
+});
+
+test("FTD wind interpolates vectors instead of bearings, clamps, and preserves calm", () => {
+  const settings = {
+    surface_wind: { direction_deg_from: 360, speed_kt: 20 },
+    wind_at_5000_ft: { direction_deg_from: 270, speed_kt: 20 },
+  };
+  const middle = wxFtdWindAtAltitude(settings, 2500);
+  expect(middle.directionFrom).toBeCloseTo(315, 8);
+  expect(middle.speedKt).toBeCloseTo(Math.sqrt(200), 8);
+  expect(wxFtdWindAtAltitude(settings, -200).speedKt).toBeCloseTo(20, 8);
+  expect(wxFtdWindAtAltitude(settings, 9000).directionFrom).toBeCloseTo(270, 8);
+  expect(wxFtdWindAtAltitude({ ...settings, wind_at_5000_ft: { direction_deg_from: 180, speed_kt: 20 } }, 2500))
+    .toMatchObject({ directionFrom: null, speedKt: expect.closeTo(0, 9) });
+});

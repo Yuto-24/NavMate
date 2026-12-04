@@ -166,7 +166,12 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   expect(warmProgress).toContain(70);
   expect(warmProgress).toEqual([...warmProgress].sort((a, b) => a - b));
   expect(downloads.filter(url => url.endsWith(".npz"))).toHaveLength(1);
-  expect(downloads.filter(url => url.endsWith("catalog.json"))).toHaveLength(2);
+  // NAV LOG still checks the live catalog on both calculations; the newly
+  // confirmed (unpinned) route can start one lightweight WX availability
+  // check as well. Its exact scheduling is not an asset transfer regression.
+  const catalogDownloads = downloads.filter(url => url.endsWith("catalog.json")).length;
+  expect(catalogDownloads).toBeGreaterThanOrEqual(2);
+  expect(catalogDownloads).toBeLessThanOrEqual(3);
   await page.evaluate(async () => { for (const key of await caches.keys())
     if (key.startsWith("autonavlog.weather.")) await caches.delete(key); });
   await page.reload();
