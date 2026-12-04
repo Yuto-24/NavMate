@@ -12,6 +12,7 @@ import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
 import { canConfirmMapDraft, validMapDraft, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
+import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
 import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AlertCircle, CheckCircle2, Download, ExternalLink, X } from "lucide-react";
@@ -782,7 +783,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             durableToken: next.workingRecovery.durableToken,
             repositoryRecovery: next.workingRecovery.repositoryRecovery,
           } : previous.workingRecovery,
-          savedProjects: next.savedProjects, storageWarning: next.storageWarning,
+          savedProjects: next.savedProjects, unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning,
         } : previous);
     };
     try {
@@ -1863,7 +1864,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       if (epoch !== lifecycle.current) return;
       // Refresh only the list; raw planning values and MAP drafts stay on screen.
       setState(current => current ? { ...current, savedProjects: next.savedProjects,
-        storageWarning: next.storageWarning } : current);
+        unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning } : current);
     }, { errorKey: "project-import", success: "Projectを追加しました。保存済み一覧から開けます。" });
   };
 
@@ -2164,7 +2165,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         return true;
       }} onChange={() => {
         if (application.refreshProjects) void application.refreshProjects().then(next => {
-          setState(current => current ? { ...current, savedProjects: next.savedProjects, storageWarning: next.storageWarning } : current);
+          setState(current => current ? { ...current, savedProjects: next.savedProjects, unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning } : current);
         }).catch(() => {});
       }} onResolved={async id => {
         const epoch = lifecycle.current;
@@ -2258,9 +2259,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </div>
 
-      {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
-
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
+        <div className="workspace-storage-notices">
+          {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
+          <ProjectRecoveryList sync={application.sync} unavailableProjects={state.unavailableProjects} />
+        </div>
 
         <RouteWorkspace
           notamAirports={{

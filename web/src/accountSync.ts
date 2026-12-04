@@ -16,6 +16,7 @@ export type SyncCommit = { committed: true } | { committed: false; conflicts: Sy
 // Versions are opaque CAS identities, independent of explicit Save revisions.
 export interface AccountSyncRepository {
   list(): Promise<SyncProject[]>;
+  get?(id: string): Promise<SyncProject | null>;
   commit(mutations: SyncMutation[]): Promise<SyncCommit>;
   subscribe(changed: () => void, failed: (error: unknown) => void): () => void;
   dispose(): void;
@@ -25,6 +26,7 @@ export interface SyncStatus {
   conflicts: { id: string; name: string }[];
   imports: { id: string; name: string }[];
   undo: { id: string; name: string; until: number }[];
+  unreadableCloud?: string[];
   notice?: string;
   generation: number;
 }
@@ -32,6 +34,7 @@ export interface AccountSyncControl {
   getState(): SyncStatus;
   subscribe(listener: () => void): () => void;
   resolve(id: string, choice: ConflictChoice): Promise<string>;
+  retrieve?(id: string): Promise<boolean>;
   undo(id: string): Promise<void>;
   importLatest(id: string, name: string | null): Promise<void>;
 }
