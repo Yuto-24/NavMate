@@ -79,3 +79,16 @@ for (const operation of ["resolve", "import"] as const) test("draft guard preced
   await expect(page.locator(".account-sync-dialog")).not.toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "Projectの再読み込みに失敗しました" })).toBeVisible();
 });
+
+test("#621 individual retrieval preserves the other project warning", async ({ page }) => {
+  await page.goto("/e2e/auth-harness/sync-control.html?operation=retrieve");
+  const safe = page.getByRole("group", { name: "試用A" });
+  const protectedItem = page.getByRole("group", { name: "試用B" });
+  await expect(protectedItem.getByRole("button")).toHaveCount(0);
+  const retry = safe.getByRole("button", { name: "このプロジェクトを再取得" });
+  await retry.click();
+  await expect(safe.getByRole("status")).toContainText("再取得できませんでした");
+  await retry.click();
+  await expect(safe).toHaveCount(0);
+  await expect(protectedItem).toBeVisible();
+});

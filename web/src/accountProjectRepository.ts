@@ -1,3 +1,4 @@
+import { atProjectStage, invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
 import { ApplicationError } from "./application";
 import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext } from "./localProjectRepository";
 import { deletionState, type SyncProject, type SyncMutation, type ConflictChoice } from "./accountSync";
@@ -22,6 +23,18 @@ const signature = (rows: Row[]) => JSON.stringify(rows.map(row => [
   row.sync?.conflict?.version, row.sync?.dirty, row.sync?.group, row.sync?.sent?.value.version,
 ]));
 
+function confirmedActive(row: Row) {
+  const sync = row.sync;
+  return !!sync && sync.dirty === false && !sync.sent && !sync.conflict && !sync.importPending &&
+    sync.value?.deletion === "ACTIVE" && sync.value.id === row.id &&
+    typeof sync.baseVersion === "string" && !!sync.baseVersion && sync.value.version === sync.baseVersion &&
+    Number.isSafeInteger(sync.baseRevision) && sync.baseRevision > 0 && sync.value.revision === sync.baseRevision;
+}
+function sameConfirmedVersion(row: Row | undefined, value: SyncProject) {
+  return !!row && confirmedActive(row) && row.id === value.id && value.deletion === "ACTIVE" &&
+    row.sync!.baseRevision === value.revision && row.sync!.baseVersion === value.version;
+}
+
 // Account namespace keeps the existing #124 record and transaction store. Sync
 // metadata is outside the domain record and is never passed to Python or UI.
 export class AccountProjectRepository extends IndexedDbProjectRepository {
@@ -44,9 +57,14 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   }
   private async decode(row: Row): Promise<LocalProjectRecord> {
     const { sync: _sync, ...record } = row;
-    const valid = await this.validate(record);
-    this.context?.assertActive();
-    return valid;
+    try {
+      const valid = await this.validate(record);
+      this.context?.assertActive();
+      return valid;
+    } catch (error) {
+      this.forgetSummary(row.id);
+      throw error;
+    }
   }
   private async change<T>(action: (store: IDBObjectStore, rows: Row[]) => T) {
     return this.safe(() => this.transaction("readwrite", (store, rows) => action(store, rows as Row[])), true);
@@ -74,7 +92,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     const rows = await this.rows();
     return this.listRows(rows.filter(row =>
       !(row.sync?.importPending && this.importCollision(row, rows)) &&
-      (!row.sync || deletionState(row.sync.value) === "ACTIVE")), row => this.decode(row));
+      (!row.sync || deletionState(row.sync.value) === "ACTIVE")), row => this.decode(row), confirmedActive);
   }
   async read(id: string, remember = true) {
     const row = await this.readRow<Row>(id);
@@ -187,8 +205,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   }
   async status() {
     const rows = await this.rows();
-    return { conflicts: rows.filter(row => row.sync?.conflict).map(row => ({ id: row.id, name: row.draft.name || "Latest" })),
-      undo: rows.filter(row => row.sync && deletionState(row.sync.value) === "PENDING_DELETE").map(row => ({ id: row.id, name: row.draft.name || "Latest", until: row.sync!.value.undoUntil! })) };
+    return { conflicts: rows.filter(row => row.sync?.conflict).map(row => ({ id: row.id, name: row.draft?.name || "Latest" })),
+      undo: rows.filter(row => row.sync && deletionState(row.sync.value) === "PENDING_DELETE").map(row => ({ id: row.id, name: row.draft?.name || "Latest", until: row.sync!.value.undoUntil! })) };
   }
   private importCollision(row: Row, rows: Row[]) {
     return rows.some(other => other.id !== row.id && !other.checkpoint && other.sync &&
@@ -263,25 +281,68 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       return true;
     });
   }
-  async receive(remote: SyncProject[], { allowInvalidActive = false } = {}) {
+  private async invalidLocalCopy(row: Row) {
+    try { await this.decode(row); return false; }
+    catch (error) {
+      this.context?.assertActive();
+      reportProjectFailure("local-read", error);
+      return invalidProjectRecord(error);
+    }
+  }
+  private async cloudRecord(value: SyncProject) {
+    return atProjectStage("cloud-validation", async () => {
+      const record = await this.validate(value.record);
+      if (value.id !== record.id) throw new ApplicationError("保存データの内容が不正です。", "LOCAL_PROJECT_RECORD_INVALID");
+      return { ...value, record };
+    });
+  }
+
+  // Both paths compare the confirmed envelope and the editor's token inside the IDB write transaction.
+  private repair(store: IDBObjectStore, current: Row | undefined, observed: Row, value: SyncProject) {
+    if (!current || current.token !== observed.token || !sameConfirmedVersion(current, value)) return false;
+    store.put({ ...value.record, sync: { ...current.sync!, value } });
+    return true;
+  }
+  async retrieve(id: string, fetch: () => Promise<SyncProject | null>, stillCurrent: () => boolean) {
+    const observed = await this.readRow<Row>(id);
+    if (!observed || !confirmedActive(observed) || !await this.invalidLocalCopy(observed)) return false;
+    const remote = await atProjectStage("cloud-fetch", fetch);
+    this.context?.assertActive();
+    if (!remote || !sameConfirmedVersion(observed, remote)) return false;
+    const value = await this.cloudRecord(remote);
+    return atProjectStage("receive-write", () => this.safe(() => this.transaction("readwrite", (store, rows) =>
+      stillCurrent() && this.repair(store, rows[0] as Row | undefined, observed, value), id), true));
+  }
+
+  async receive(remote: SyncProject[], { allowInvalidActive = false, stillCurrent = () => true }: { allowInvalidActive?: boolean; stillCurrent?: () => boolean } = {}) {
     const validated: SyncProject[] = [];
     const unreadable = new Set<string>();
+    const snapshot = new Map((await this.rows()).map(row => [row.id, row]));
+    const repairs = new Map<string, Row>();
     for (const value of remote) {
       try {
-        const record = await this.validate(value.record);
-        if (value.id !== record.id) throw unavailable();
-        validated.push({ ...value, record });
+        validated.push(await this.cloudRecord(value));
+        const old = snapshot.get(value.id);
+        if (old && sameConfirmedVersion(old, value) && await this.invalidLocalCopy(old)) repairs.set(value.id, old);
       } catch (error) {
         // A malformed active record must not hide other Projects. A tombstone
         // or infrastructure failure is not safe to ignore.
         if (!allowInvalidActive || value.deletion !== "ACTIVE" ||
-          !(error instanceof ApplicationError) || error.code !== "LOCAL_PROJECT_RECORD_INVALID") throw error;
+          !invalidProjectRecord(error)) throw error;
         unreadable.add(value.id);
       }
     }
-    await this.change((store, rows) => {
+    const repaired = await atProjectStage("receive-write", () => this.change((store, rows) => {
+      const ids: string[] = [];
       for (const value of validated) {
         const old = rows.find(row => row.id === value.id);
+        if (old && !old.sync) continue; // No confirmed base for this pre-sync local copy.
+        const observed = snapshot.get(value.id);
+        if (observed?.sync && value.revision <= observed.sync.baseRevision) {
+          const candidate = repairs.get(value.id);
+          if (candidate && stillCurrent() && this.repair(store, old, candidate, value)) ids.push(value.id);
+          continue;
+        }
         if (old?.sync && value.revision <= old.sync.baseRevision) continue;
         if (old?.sync && deletionState(old.sync.value) === "DELETED" && deletionState(value) === "DELETED") {
           // Independent expiry writes have the same terminal meaning. Adopt the
@@ -301,8 +362,9 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
           store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value, dirty: false, group: crypto.randomUUID() } });
         }
       }
-    });
-    return unreadable;
+      return ids;
+    }));
+    return { unreadable, repaired };
   }
   async acknowledge(mutations: SyncMutation[]) {
     await this.change((store, rows) => {

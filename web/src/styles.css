@@ -216,6 +216,14 @@ h1, h2, h3, p { margin-top: 0; }
   font-size: 13px;
 }
 
+.project-recovery-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+  overflow-wrap: anywhere;
+}
 .message-bar span { flex: 1; }
 .message-error { color: var(--red-700); background: var(--red-50); border-color: #f1b8b2; }
 .message-success { color: var(--green-700); background: #f0faf4; border-color: #b9dfc7; }

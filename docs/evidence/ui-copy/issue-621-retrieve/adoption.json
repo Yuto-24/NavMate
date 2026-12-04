@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "retrieve",
+      "text": "このプロジェクトを再取得",
+      "reason": "本人指定の文言で1件の操作を示す。対象名とボタンを同じ行に置き、狭い画面では折り返す。",
+      "response_quote": "### `retrieve`\n- **現行案（利用者指定）**: `このプロジェクトを再取得`",
+      "source": {
+        "path": "web/src/components/ProjectRecoveryList.tsx",
+        "start": "    {item.canRetrieve && sync?.retrieve && <button type=\"button\" disabled={pending}",
+        "end": "      onClick={retrieve}>このプロジェクトを再取得</button>}",
+        "expected": "    {item.canRetrieve && sync?.retrieve && <button type=\"button\" disabled={pending}\n      onClick={retrieve}>このプロジェクトを再取得</button>}"
+      }
+    },
+    {
+      "id": "failed",
+      "text": "再取得できませんでした。端末のデータは保持されています。",
+      "reason": "どの取得段階が失敗しても、端末のデータを保持するため。再試行できる対象には同じボタンが残る。",
+      "response_quote": "### `failed`\n- **現行案**: `再取得できませんでした。端末のデータは保持されています。`",
+      "source": {
+        "path": "web/src/components/ProjectRecoveryList.tsx",
+        "start": "    {failed && <span role=\"status\">再取得できませんでした。端末のデータは保持されています。</span>}",
+        "end": "    {failed && <span role=\"status\">再取得できませんでした。端末のデータは保持されています。</span>}",
+        "expected": "    {failed && <span role=\"status\">再取得できませんでした。端末のデータは保持されています。</span>}"
+      }
+    },
+    {
+      "id": "cloud",
+      "text": "同期先で読み込めないプロジェクト（{id}）",
+      "reason": "端末の検証エラーと同期先の検証エラーを見分けられ、項目名を確認できない場合も対象を示せる。",
+      "response_quote": "### `cloud`\n- **現行案**: `同期先で読み込めないプロジェクト（{id}）`",
+      "source": {
+        "path": "web/src/components/ProjectRecoveryList.tsx",
+        "start": "    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>",
+        "end": "      <div className=\"project-recovery-item\" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}",
+        "expected": "    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>\n      <div className=\"project-recovery-item\" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}"
+      }
+    },
+    {
+      "id": "duplicate",
+      "text": "${item.name}（${item.id}）",
+      "reason": "同名の場合に限って識別子を添え、どの項目を選ぶか判断できるようにする。",
+      "response_quote": "### `duplicate`\n- **現行案**: `${item.name}（${item.id}）`",
+      "source": {
+        "path": "web/src/components/ProjectRecoveryList.tsx",
+        "start": "      label={unavailableProjects.some(other => other.id !== item.id && other.name === item.name)",
+        "end": "        ? `${item.name}（${item.id}）` : item.name} />)}",
+        "expected": "      label={unavailableProjects.some(other => other.id !== item.id && other.name === item.name)\n        ? `${item.name}（${item.id}）` : item.name} />)}"
+      }
+    }
+  ]
+}

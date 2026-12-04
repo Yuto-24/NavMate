@@ -623,7 +623,14 @@ export interface WorkingRecovery {
   import_filename: string | null;
 }
 
+export interface UnavailableProject {
+  id: string;
+  name: string;
+  canRetrieve: boolean;
+}
+
 export interface WebState {
+  unavailableProjects?: UnavailableProject[];
   workingCheckpoint?: Project; // Explicit save returned by Legacy session recovery.
   sea?: import("./sea").SeaPlan | null;
   verticalProfile?: VerticalProfile | null;

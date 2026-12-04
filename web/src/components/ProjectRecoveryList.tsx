@@ -1,0 +1,37 @@
+import { useState, useSyncExternalStore } from "react";
+import type { AccountSyncControl } from "../accountSync";
+import type { UnavailableProject } from "../types";
+
+export function ProjectRecoveryList({ sync, unavailableProjects = [] }: {
+  sync?: AccountSyncControl; unavailableProjects?: UnavailableProject[];
+}) {
+  const unreadableCloud = useSyncExternalStore(sync?.subscribe ?? (() => () => {}),
+    () => sync?.getState().unreadableCloud);
+  return <>
+    {unavailableProjects.map(item => <RecoveryItem key={item.id} item={item} sync={sync}
+      label={unavailableProjects.some(other => other.id !== item.id && other.name === item.name)
+        ? `${item.name}（${item.id}）` : item.name} />)}
+    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>
+      <div className="project-recovery-item" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}
+  </>;
+}
+
+function RecoveryItem({ item, label, sync }: {
+  item: UnavailableProject; label: string; sync?: AccountSyncControl;
+}) {
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const retrieve = async () => {
+    if (!sync?.retrieve) return;
+    setPending(true);
+    try { setFailed(!await sync.retrieve(item.id)); }
+    catch { setFailed(true); }
+    finally { setPending(false); }
+  };
+  return <div className="project-recovery-item" role="group" aria-label={label}>
+    <span>{label}</span>
+    {item.canRetrieve && sync?.retrieve && <button type="button" disabled={pending}
+      onClick={retrieve}>このプロジェクトを再取得</button>}
+    {failed && <span role="status">再取得できませんでした。端末のデータは保持されています。</span>}
+  </div>;
+}
