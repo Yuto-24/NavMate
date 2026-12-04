@@ -217,13 +217,30 @@ h1, h2, h3, p { margin-top: 0; }
 }
 
 .project-recovery-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 16px;
+  gap: 8px 12px;
+  width: calc(100% - 32px);
+  max-width: 1530px;
+  margin: 10px auto;
+  padding: 10px 14px;
+  border: 1px solid #e7cd9b;
+  border-radius: var(--radius-sm);
+  background: var(--amber-100);
+  font-size: 14px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.project-recovery-item > svg { color: var(--amber-700); }
+.project-recovery-item > [role="status"] { grid-column: 2 / -1; color: var(--red-700); }
+
+@media (max-width: 700px) {
+  .project-recovery-item { grid-template-columns: 18px minmax(0, 1fr); align-items: start; }
+  .project-recovery-item > svg { margin-top: 2px; }
+  .project-recovery-item > button { grid-column: 2; justify-self: start; }
+}
+
 .message-bar span { flex: 1; }
 .message-error { color: var(--red-700); background: var(--red-50); border-color: #f1b8b2; }
 .message-success { color: var(--green-700); background: #f0faf4; border-color: #b9dfc7; }

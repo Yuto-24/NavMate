@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import { AlertTriangle } from "lucide-react";
 import type { AccountSyncControl } from "../accountSync";
 import type { UnavailableProject } from "../types";
 
@@ -12,7 +13,10 @@ export function ProjectRecoveryList({ sync, unavailableProjects = [] }: {
       label={unavailableProjects.some(other => other.id !== item.id && other.name === item.name)
         ? `${item.name}（${item.id}）` : item.name} />)}
     {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>
-      <div className="project-recovery-item" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}
+      <div className="project-recovery-item" key={id}>
+        <AlertTriangle aria-hidden="true" size={18} />
+        <span>同期先で読み込めないプロジェクト（{id}）</span>
+      </div>)}
   </>;
 }
 
@@ -29,8 +33,9 @@ function RecoveryItem({ item, label, sync }: {
     finally { setPending(false); }
   };
   return <div className="project-recovery-item" role="group" aria-label={label}>
-    <span role="alert">「{label}」をこの端末で読み込めません。端末のデータは保持されています。</span>
-    {item.canRetrieve && sync?.retrieve && <button type="button" disabled={pending}
+    <AlertTriangle aria-hidden="true" size={18} />
+    <span role="alert"><strong>「{label}」</strong>をこの端末で読み込めません。端末のデータは保持されています。</span>
+    {item.canRetrieve && sync?.retrieve && <button className="secondary-button" type="button" disabled={pending}
       onClick={retrieve}>このプロジェクトを再取得</button>}
     {failed && <span role="status">再取得できませんでした。端末のデータは保持されています。</span>}
   </div>;
