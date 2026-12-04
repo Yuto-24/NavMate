@@ -7,9 +7,9 @@
       "response_quote": "### `retrieve`\n- **現行案（利用者指定）**: `このプロジェクトを再取得`",
       "source": {
         "path": "web/src/components/ProjectRecoveryList.tsx",
-        "start": "    {item.canRetrieve && sync?.retrieve && <button type=\"button\" disabled={pending}",
+        "start": "    {item.canRetrieve && sync?.retrieve && <button className=\"secondary-button\" type=\"button\" disabled={pending}",
         "end": "      onClick={retrieve}>このプロジェクトを再取得</button>}",
-        "expected": "    {item.canRetrieve && sync?.retrieve && <button type=\"button\" disabled={pending}\n      onClick={retrieve}>このプロジェクトを再取得</button>}"
+        "expected": "    {item.canRetrieve && sync?.retrieve && <button className=\"secondary-button\" type=\"button\" disabled={pending}\n      onClick={retrieve}>このプロジェクトを再取得</button>}"
       }
     },
     {
@@ -32,8 +32,8 @@
       "source": {
         "path": "web/src/components/ProjectRecoveryList.tsx",
         "start": "    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>",
-        "end": "      <div className=\"project-recovery-item\" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}",
-        "expected": "    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>\n      <div className=\"project-recovery-item\" key={id}>同期先で読み込めないプロジェクト（{id}）</div>)}"
+        "end": "      </div>)}",
+        "expected": "    {unreadableCloud?.filter(id => !unavailableProjects.some(item => item.id === id)).map(id =>\n      <div className=\"project-recovery-item\" key={id}>\n        <AlertTriangle aria-hidden=\"true\" size={18} />\n        <span>同期先で読み込めないプロジェクト（{id}）</span>\n      </div>)}"
       }
     },
     {
