@@ -246,7 +246,21 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const group = groups.get(row.sync.group) ?? [];
       group.push(row.sync.sent ?? { expectedVersion: row.sync.baseVersion, value: row.sync.value }); groups.set(row.sync.group, group);
     }
-    return [...groups.values()];
+    const sendable: SyncMutation[][] = [];
+    for (const group of groups.values()) {
+      try {
+        // Replay can include records queued by an older client. Keep an invalid
+        // group intact locally; splitting it could retire its previous Latest.
+        for (const mutation of group) {
+          if (mutation.value.deletion === "ACTIVE") await this.validate(mutation.value.record);
+        }
+        this.context?.assertActive();
+        sendable.push(group);
+      } catch (error) {
+        if (!(error instanceof ApplicationError) || error.code !== "LOCAL_PROJECT_RECORD_INVALID") throw error;
+      }
+    }
+    return sendable;
   }
   async markSending(mutations: SyncMutation[]): Promise<boolean> {
     return this.change((store, rows) => {

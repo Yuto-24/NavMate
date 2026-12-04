@@ -57,7 +57,36 @@ class LocalProjectRecord(BaseModel):
         ]:
             if project is not None and "web_owner_id" in project.metadata:
                 raise ValueError("local records must not contain server owner identity")
+            if project is not None:
+                self._validate_airport_coordinates(project)
         return self
+
+    @staticmethod
+    def _validate_airport_coordinates(project: Project) -> None:
+        # Older records may have no reference snapshot. Only validate the
+        # stored coordinates here, not unrelated or versioned UI metadata.
+        ui = project.metadata.get("ui_state")
+        snapshot = ui.get("reference_data_snapshot") if isinstance(ui, dict) else None
+        pairs: list[tuple[str, Any, Any]] = []
+        for end in ("departure", "destination"):
+            airport = snapshot.get(f"{end}_airport") if isinstance(snapshot, dict) else None
+            if isinstance(airport, dict):
+                pairs.append(
+                    (f"{end}_airport", airport.get("latitude_deg"), airport.get("longitude_deg"))
+                )
+            key = f"web_original_{end}_coordinate"
+            if (original := project.metadata.get(key)) is not None:
+                if not isinstance(original, (list, tuple)) or len(original) != 2:
+                    raise ValueError(f"invalid {key}")
+                pairs.append((key, original[0], original[1]))
+        for key, lat, lon in pairs:
+            if (
+                type(lat) not in (int, float)
+                or not -90 <= lat <= 90
+                or type(lon) not in (int, float)
+                or not -180 <= lon <= 180
+            ):
+                raise ValueError(f"invalid coordinates: {key}")
 
 
 def migrate_record(payload: dict[str, Any]) -> LocalProjectRecord:

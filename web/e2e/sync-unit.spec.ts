@@ -20,12 +20,12 @@ function record(id = crypto.randomUUID(), saved = true): LocalProjectRecord {
     lastCalculation: { sentinel: "calculation" }, updatedAt: draft.updated_at };
 }
 const edit = (row: LocalProjectRecord, name: string) => ({ ...structuredClone(row), token: crypto.randomUUID(), draft: { ...row.draft, name } });
-function repo(device: string, factory = new IDBFactory(), account = "account-a") {
+function repo(device: string, factory = new IDBFactory(), account = "account-a", validator = validate) {
   let active = true;
   const callbacks = new Set<() => void>();
   const context = { account_id: account, assertActive() { if (!active) throw Error("closed"); },
     onClose(fn: () => void) { callbacks.add(fn); return () => { callbacks.delete(fn); }; } };
-  const repository = new AccountProjectRepository(validate, context, device, async (raw, id) => {
+  const repository = new AccountProjectRepository(validator, context, device, async (raw, id) => {
     const value = structuredClone(raw);
     if (id) { value.id = id; value.draft.id = id; value.draft.revision = 0; if (value.checkpoint) { value.checkpoint.id = id; value.checkpoint.revision = 0; } }
     return value;
@@ -550,4 +550,32 @@ test("a malformed active conflict arriving after list does not block an unrelate
     expect(attempts).toBe(1);
     expect(controller.getState().notice).toContain("1件");
   } finally { controller.dispose(); }
+});
+
+test("an older client's invalid queued Project stays local while two healthy Projects sync", async () => {
+  const factory = new IDBFactory();
+  const original = repo("A", factory);
+  const bad = record(), good = [record(), record()];
+  bad.draft.metadata = { ui_state: { reference_data_snapshot: {
+    departure_airport: { latitude_deg: 91, longitude_deg: 130 },
+  } } };
+  await original.repository.write(bad, null, false);
+  for (const row of good) await original.repository.write(row, null, false);
+  original.close();
+
+  const upgradedValidator: typeof validate = async raw => {
+    const row = await validate(raw);
+    // The real portable validator is exercised by test_local_persistence.py.
+    if (row.draft.metadata.ui_state) throw new ApplicationError("bad airport coordinate", "LOCAL_PROJECT_RECORD_INVALID");
+    return row;
+  };
+  const upgraded = repo("A", factory, "account-a", upgradedValidator);
+  const remote = new Remote();
+  await remote.sync(upgraded.repository);
+  expect([...remote.rows.keys()].sort()).toEqual(good.map(row => row.id).sort());
+  const otherDevice = repo("B", undefined, "account-a", upgradedValidator);
+  await remote.sync(otherDevice.repository);
+  for (const row of good) expect(await otherDevice.repository.read(row.id)).toEqual(row);
+  upgraded.close();
+  expect(await repo("A", factory).repository.read(bad.id)).toEqual(bad);
 });
