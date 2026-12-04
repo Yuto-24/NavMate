@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "item-warning",
+      "text": "「{label}」をこの端末で読み込めません。端末のデータは保持されています。",
+      "reason": "対象名を先頭に置き、読めない場所と元データを保持する場所の両方を明示する。同じ画面の再取得失敗の案内と用語をそろえた。",
+      "response_quote": "### `item-warning`\n\n- **現行案**: `「{label}」をこの端末で読み込めません。端末のデータは保持されています。`",
+      "source": {
+        "path": "web/src/components/ProjectRecoveryList.tsx",
+        "start": "    <span role=\"alert\">「{label}」をこの端末で読み込めません。端末のデータは保持されています。</span>",
+        "end": "    <span role=\"alert\">「{label}」をこの端末で読み込めません。端末のデータは保持されています。</span>",
+        "expected": "    <span role=\"alert\">「{label}」をこの端末で読み込めません。端末のデータは保持されています。</span>"
+      }
+    }
+  ]
+}

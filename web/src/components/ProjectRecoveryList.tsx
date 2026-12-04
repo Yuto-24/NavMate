@@ -29,7 +29,7 @@ function RecoveryItem({ item, label, sync }: {
     finally { setPending(false); }
   };
   return <div className="project-recovery-item" role="group" aria-label={label}>
-    <span>{label}</span>
+    <span role="alert">「{label}」をこの端末で読み込めません。端末のデータは保持されています。</span>
     {item.canRetrieve && sync?.retrieve && <button type="button" disabled={pending}
       onClick={retrieve}>このプロジェクトを再取得</button>}
     {failed && <span role="status">再取得できませんでした。端末のデータは保持されています。</span>}

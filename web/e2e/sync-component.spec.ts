@@ -90,5 +90,5 @@ test("#621 individual retrieval preserves the other project warning", async ({ p
   await expect(safe.getByRole("status")).toContainText("再取得できませんでした");
   await retry.click();
   await expect(safe).toHaveCount(0);
-  await expect(protectedItem).toBeVisible();
+  await expect(protectedItem.getByRole("alert")).toContainText("「試用B」をこの端末で読み込めません");
 });

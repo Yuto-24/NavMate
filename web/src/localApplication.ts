@@ -119,9 +119,8 @@ export class LocalApplication implements AutoNavLogApplication {
     }
     this.listedTokens = new Map(Object.entries(listing.tokens ?? {}));
     state.savedProjects = listing.projects;
-    state.unavailableProjects = listing.issues;
-    state.storageWarning = listing.unavailable.length
-      ? "一部のプロジェクトを読み込めません。元データは保持され、他のプロジェクトは利用できます。" : undefined;
+    state.unavailableProjects = listing.issues ?? listing.unavailable.map(id => ({ id, name: id, canRetrieve: false }));
+    state.storageWarning = undefined;
     return state;
   }
   private async persist(state: WebState, name?: string): Promise<WebState> {
