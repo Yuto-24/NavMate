@@ -1,6 +1,6 @@
 import { getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { collection, doc, getDocsFromServer, getFirestore, onSnapshot, runTransaction,
+import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, onSnapshot, runTransaction,
   type Firestore, type DocumentData, type CollectionReference } from "firebase/firestore";
 import { ApplicationError } from "./application";
 import { decodeSyncPayload, encodeSyncPayload } from "./syncPayload";
@@ -44,10 +44,22 @@ export class FirestoreSyncRepository implements AccountSyncRepository {
       : collection(db, "googleAccounts", subject, "projects"));
   }
   private assert() { this.assertContext(); if (!this.active) throw accountBoundaryClosed(); }
+  private assertConfirmed(metadata: { fromCache: boolean; hasPendingWrites: boolean }) {
+    this.assert();
+    if (metadata.fromCache || metadata.hasPendingWrites) throw new Error("Unconfirmed server snapshot");
+  }
+  async get(id: string) {
+    this.assert();
+    const row = await getDocFromServer(doc(this.projects, id));
+    this.assertConfirmed(row.metadata);
+    const value = row.exists() ? await decode(row.data(), row.id) : null;
+    this.assert();
+    return value;
+  }
   async list() {
     this.assert();
     const snapshot = await getDocsFromServer(this.projects);
-    this.assert();
+    this.assertConfirmed(snapshot.metadata);
     const values = await Promise.all(snapshot.docs.map(row => decode(row.data(), row.id)));
     this.assert();
     return values;

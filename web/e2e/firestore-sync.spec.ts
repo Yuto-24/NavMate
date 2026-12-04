@@ -17,6 +17,8 @@ test("Firestore Rules enforce Google ownership, CAS, atomic batches and irrevers
   try {
     expect(await repository.commit([{ expectedVersion: null, value }])).toEqual({ committed: true });
     expect((await repository.list())[0]?.record).toEqual(value.record);
+    expect(await repository.get(value.id)).toEqual(value);
+    expect(await repository.get(crypto.randomUUID())).toBeNull();
     const ref = doc(db, "googleAccounts", subject, "projects", value.id);
     const raw = (await getDoc(ref)).data()!;
     await expect(setDoc(ref, { ...raw, version: "stale", baseVersion: null })).rejects.toMatchObject({ code: "permission-denied" });

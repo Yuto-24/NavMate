@@ -1,3 +1,4 @@
+import { atProjectStage } from "./projectStorageDiagnostics";
 import type { AccountProjectRepository } from "./accountProjectRepository";
 import type { LocalAccountContext, LocalProjectRecord } from "./localProjectRepository";
 import type { AccountSyncControl, AccountSyncRepository, ConflictChoice, SyncStatus } from "./accountSync";
@@ -12,6 +13,10 @@ export class AccountSyncController implements AccountSyncControl {
   private initialized = false;
   private remoteInitialized = false;
   private remoteChanged = true;
+  private remoteGeneration = 0;
+  private publishGeneration = 0;
+  private transportNotice?: string;
+  private refreshNeeded = false;
   private unreadable = new Set<string>();
   private subscriptionFailed = false;
   private imported: LocalProjectRecord[] = [];
@@ -31,14 +36,24 @@ export class AccountSyncController implements AccountSyncControl {
   }
   getState = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private async publish(notice = this.state.notice, force = false) {
+  private async publish(nextNotice?: string, force = false) {
+    if (nextNotice !== undefined) this.transportNotice = nextNotice;
+    this.refreshNeeded ||= force;
+    const generation = ++this.publishGeneration;
     try {
       const status = await this.local.status();
       this.context.assertActive();
       if (!this.active) return;
       const imports = (await this.local.missingImports(this.imported)).map(row => ({ id: row.id, name: row.draft.name || "Latest" }));
-      if (!force && JSON.stringify({ ...status, imports, notice }) === JSON.stringify({ conflicts: this.state.conflicts, undo: this.state.undo, imports: this.state.imports, notice: this.state.notice })) return;
-      this.state = { ...status, imports, notice, generation: this.state.generation + 1 };
+      this.context.assertActive();
+      if (!this.active || generation !== this.publishGeneration) return;
+      const unreadableCloud = [...this.unreadable];
+      const notice = this.transportNotice || (unreadableCloud.length
+        ? `読み込めなかったプロジェクトが${unreadableCloud.length}件あります。他のプロジェクトは利用できます。`
+        : this.transportNotice);
+      if (!this.refreshNeeded && JSON.stringify({ ...status, imports, notice, unreadableCloud }) === JSON.stringify({ conflicts: this.state.conflicts, undo: this.state.undo, imports: this.state.imports, notice: this.state.notice, unreadableCloud: this.state.unreadableCloud })) return;
+      this.refreshNeeded = false;
+      this.state = { ...status, imports, notice, unreadableCloud, generation: this.state.generation + 1 };
       for (const listener of this.listeners) listener();
     } catch { /* context closure cannot republish account data */ }
   }
@@ -78,27 +93,35 @@ export class AccountSyncController implements AccountSyncControl {
       if (!this.remote) {
         this.remote = await this.createRemote();
         this.context.assertActive();
-        this.unsubscribe = this.remote.subscribe(() => { this.remoteChanged = true; this.wake(); }, error => { this.remoteChanged = true; this.subscriptionFailed = true; this.failed(error); this.wake(); });
+        this.unsubscribe = this.remote.subscribe(() => { this.remoteGeneration++; this.remoteChanged = true; this.wake(); }, error => { this.remoteGeneration++; this.remoteChanged = true; this.subscriptionFailed = true; this.failed(error); this.wake(); });
       }
       // Check invalidated remote records before sending durable local changes.
       // receive recognizes an already committed mutation by its version.
       if (this.remoteChanged) {
         this.remoteChanged = false;
         try {
-          const received = await this.remote.list();
-          this.unreadable = await this.local.receive(received, { allowInvalidActive: true });
+          const generation = this.remoteGeneration;
+          const received = await atProjectStage("cloud-fetch", () => this.remote!.list());
+          const { unreadable, repaired } = await this.local.receive(received, { allowInvalidActive: true,
+            stillCurrent: () => this.active && generation === this.remoteGeneration });
+          this.unreadable = unreadable;
+          if (repaired.length) await this.publish(undefined, true);
         } catch (error) { this.remoteChanged = true; throw error; }
       }
       for (const mutations of await this.local.pending()) {
         if (mutations.some(mutation => this.unreadable.has(mutation.value.id))) continue;
         if (!await this.local.markSending(mutations)) { this.again = true; continue; }
+        const generation = this.remoteGeneration;
         const result = await this.remote.commit(mutations);
         this.context.assertActive();
         if (result.committed) await this.local.acknowledge(mutations);
         else {
           this.remoteChanged = true;
-          const invalid = await this.local.receive(result.conflicts, { allowInvalidActive: true });
-          for (const id of invalid) this.unreadable.add(id);
+          const { unreadable, repaired } = await this.local.receive(result.conflicts, { allowInvalidActive: true,
+            stillCurrent: () => this.active && generation === this.remoteGeneration });
+          for (const id of unreadable) this.unreadable.add(id);
+          for (const id of repaired) this.unreadable.delete(id);
+          if (repaired.length) await this.publish(undefined, true);
           this.again = true;
         }
       }
@@ -110,15 +133,26 @@ export class AccountSyncController implements AccountSyncControl {
         this.again = true;
       }
       this.failures = 0;
-      await this.publish(this.unreadable.size
-        ? `読み込めなかったプロジェクトが${this.unreadable.size}件あります。他のプロジェクトは利用できます。`
-        : "", true);
+      await this.publish("", true);
     } catch (error) { this.failed(error); }
     finally {
       this.running = false;
       if (!this.active) this.remote?.dispose();
       if (this.active) this.timer = setTimeout(() => { void this.run(); }, this.again ? 250 : Math.min(60_000, 15_000 * Math.max(1, this.failures)));
     }
+  }
+  async retrieve(id: string) {
+    this.context.assertActive();
+    const generation = this.remoteGeneration;
+    const remote = this.remote;
+    if (!remote?.get) { this.wake(); return false; }
+    try {
+      const repaired = await this.local.retrieve(id, () => remote.get!(id),
+        () => this.active && remote === this.remote && generation === this.remoteGeneration);
+      this.context.assertActive();
+      if (repaired) this.unreadable.delete(id);
+      return repaired;
+    } finally { await this.publish(undefined, true); }
   }
   async resolve(id: string, choice: ConflictChoice) {
     const selected = await this.local.resolve(id, choice);

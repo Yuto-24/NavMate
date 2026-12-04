@@ -327,7 +327,8 @@ test("migration and corruption are isolated per Project, originals survive faile
   await put(page, [old, corrupt]);
   await page.goto("/");
   await enterImportWorkflow(page); // fresh navigation, explicit selection only
-  await expect(page.getByRole("alert")).toContainText("一部のプロジェクト");
+  const warning = page.getByRole("group", { name: "Good", exact: true }).getByRole("alert");
+  await expect(warning).toContainText("この端末で読み込めません");
   expect((await records(page)).find(row => row.id === corrupt.id)).toEqual(corrupt);
   await page.evaluate(() => {
     const original = IDBObjectStore.prototype.put;
@@ -344,6 +345,9 @@ test("migration and corruption are isolated per Project, originals survive faile
   await load(page, old.id);
   expect((await records(page)).find(row => row.id === old.id).schemaVersion).toBe(2);
   await load(page, good.id);
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(page.getByRole("button", { name: "NAV LOGを作る", exact: true })).toBeInViewport({ ratio: 1 });
   await save(page, "Still usable");
   expect((await records(page)).find(row => row.id === corrupt.id)).toEqual(corrupt);
 });

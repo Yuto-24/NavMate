@@ -1,3 +1,4 @@
+import { atProjectStage } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { ForecastBackupTransport, permitsForecastBackup, type BackupInput, type BackupTransport } from "./forecastBackup";
 import { backupMessages } from "./forecastBackupMessages";
@@ -109,16 +110,17 @@ export class LocalApplication implements AutoNavLogApplication {
       }
     }
 
-    const listing = await this.repository.list().catch(() => null);
+    const listing = await atProjectStage("local-read", () => this.repository.list()).catch(() => null);
     if (!listing) {
       state.savedProjects = [];
+      state.unavailableProjects = undefined;
       state.storageWarning = "端末の保存データにアクセスできません。ブラウザの保存設定を確認してください。";
       return state;
     }
     this.listedTokens = new Map(Object.entries(listing.tokens ?? {}));
     state.savedProjects = listing.projects;
-    state.storageWarning = listing.unavailable.length
-      ? "一部のプロジェクトを読み込めません。元データは保持され、他のプロジェクトは利用できます。" : undefined;
+    state.unavailableProjects = listing.issues ?? listing.unavailable.map(id => ({ id, name: id, canRetrieve: false }));
+    state.storageWarning = undefined;
     return state;
   }
   private async persist(state: WebState, name?: string): Promise<WebState> {
@@ -157,7 +159,7 @@ export class LocalApplication implements AutoNavLogApplication {
       lastCalculation: working.last_calculation ?? existing?.lastCalculation ?? null,
       updatedAt,
     };
-    await this.repository.write(record, expected, !record.checkpoint);
+    await atProjectStage("save", () => this.repository.write(record, expected, !record.checkpoint));
     this.workingCheckpoint = record.checkpoint;
     this.tokens.set(record.id, record.token);
     if (name !== undefined) {
@@ -315,7 +317,7 @@ export class LocalApplication implements AutoNavLogApplication {
         draft: project, checkpoint: structuredClone(project), lastCalculation: null,
         updatedAt: project.updated_at,
       };
-      await this.repository.write(record, null, false);
+      await atProjectStage("save", () => this.repository.write(record, null, false));
       return this.present(state);
     });
   }
@@ -327,7 +329,7 @@ export class LocalApplication implements AutoNavLogApplication {
     this.invalidatePending();
     return this.serial(async () => {
       this.assertResolved();
-      const record = await this.repository.read(projectId, false);
+      const record = await atProjectStage("local-read", () => this.repository.read(projectId, false));
       const previous = await this.request<WebState>("state");
       const selected = options.restoreDraft ? record.draft : record.checkpoint ?? record.draft;
       const storedChanges = !sameProjectDraft(record.draft, selected);

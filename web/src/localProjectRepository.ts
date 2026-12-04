@@ -1,6 +1,7 @@
 import { evictWeatherCache } from "./browserStorage";
 import { ApplicationError } from "./application";
-import type { Project, SavedProject, WorkingRecovery } from "./types";
+import { invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
+import type { UnavailableProject, Project, SavedProject, WorkingRecovery } from "./types";
 
 export interface LocalProjectRecord {
   schemaVersion: 2;
@@ -13,7 +14,7 @@ export interface LocalProjectRecord {
 }
 export interface LocalProjectRepository {
   claimAnonymous?(accountId: string): Promise<LocalProjectRecord[]>;
-  list(): Promise<{ projects: SavedProject[]; unavailable: string[]; tokens: Record<string, string> }>;
+  list(): Promise<{ projects: SavedProject[]; unavailable: string[]; issues?: UnavailableProject[]; tokens: Record<string, string> }>;
   captureWorking?(id: string, token: string): Promise<unknown>;
   restoreWorking?(recovery: WorkingRecovery): Promise<void>;
   readWorking?(id: string, token: string): Promise<LocalProjectRecord>;
@@ -58,7 +59,7 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     protected readonly context?: LocalAccountContext,
   ) {}
 
-  private summaries = new Map<string, { token: string; project: SavedProject | null }>();
+  private summaries = new Map<string, { token: string; project: SavedProject }>();
 
   private database(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
@@ -150,6 +151,8 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     }), true);
   }
 
+  protected forgetSummary(id: string) { this.summaries.delete(id); }
+
   protected rememberRecord(record: LocalProjectRecord) {
     const project: SavedProject = { id: record.id, kind: record.checkpoint ? "SAVED" : "LATEST",
       name: record.checkpoint?.name ?? "Latest", status: record.draft.status,
@@ -159,10 +162,12 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     return summary;
   }
 
-  protected async listRows(rows: LocalProjectRecord[], decode: (row: LocalProjectRecord) => Promise<LocalProjectRecord>) {
+  protected async listRows(rows: LocalProjectRecord[], decode: (row: LocalProjectRecord) => Promise<LocalProjectRecord>,
+    canRetrieve?: (row: LocalProjectRecord) => boolean) {
     const projects: SavedProject[] = [], unavailable: string[] = [];
     const tokens: Record<string, string> = {};
-    const summaries = new Map<string, { token: string; project: SavedProject | null }>();
+    const issues: UnavailableProject[] = [];
+    const summaries = new Map<string, { token: string; project: SavedProject }>();
     for (const row of rows) {
       let summary = this.summaries.get(row.id);
       if (!summary || summary.token !== row.token) {
@@ -171,21 +176,21 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
         } catch (error) {
           this.context?.assertActive();
           unavailable.push(row.id);
-          if (error instanceof ApplicationError && error.code === "VALIDATION_FAILED")
-            summaries.set(row.id, { token: row.token, project: null });
+          reportProjectFailure("local-read", error);
+          const name = row.checkpoint?.name ?? row.draft?.name;
+          issues.push({ id: row.id, name: typeof name === "string" && name.trim() ? name : row.id,
+            canRetrieve: invalidProjectRecord(error) && !!canRetrieve?.(row) });
           continue;
         }
       }
       summaries.set(row.id, summary);
-      if (summary.project) {
-        tokens[row.id] = summary.token;
-        projects.push({ ...summary.project });
-      } else unavailable.push(row.id);
+      tokens[row.id] = summary.token;
+      projects.push({ ...summary.project });
     }
     this.context?.assertActive();
     this.summaries = summaries;
     projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return { projects, unavailable, tokens };
+    return { projects, unavailable, tokens, issues };
   }
   async list() {
     const rows = await this.safe(() => this.transaction("readonly", (_store, rows) =>

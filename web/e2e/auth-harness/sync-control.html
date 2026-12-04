@@ -9,7 +9,7 @@
   // A standalone entry remounts after Vite reloads, without a second App dialog.
   const params = new URLSearchParams(location.search);
   const operation = params.get("operation");
-  if (operation !== "resolve" && operation !== "import") throw new Error("Unknown test operation");
+  if (operation !== "resolve" && operation !== "import" && operation !== "retrieve") throw new Error("Unknown test operation");
   mount(operation, params.get("guard") === "1");
 </script>
 </body>

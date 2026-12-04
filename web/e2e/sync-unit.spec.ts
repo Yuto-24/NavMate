@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository, type LocalProjectRecord } from "../src/localProjectRepository";
 import { deletionState, type SyncMutation, type SyncProject } from "../src/accountSync";
@@ -20,12 +20,22 @@ function record(id = crypto.randomUUID(), saved = true): LocalProjectRecord {
     lastCalculation: { sentinel: "calculation" }, updatedAt: draft.updated_at };
 }
 const edit = (row: LocalProjectRecord, name: string) => ({ ...structuredClone(row), token: crypto.randomUUID(), draft: { ...row.draft, name } });
+class TestAccountRepository extends AccountProjectRepository {
+  async stored(id: string) {
+    return this.transaction("readonly", (_store, rows) => rows[0] as LocalProjectRecord & {
+      sync: { value: SyncProject; baseVersion: string; baseRevision: number; dirty: boolean }
+    }, id);
+  }
+  async seed(raw: unknown) {
+    await this.transaction("readwrite", store => { store.put(raw); });
+  }
+}
 function repo(device: string, factory = new IDBFactory(), account = "account-a", validator = validate) {
   let active = true;
   const callbacks = new Set<() => void>();
   const context = { account_id: account, assertActive() { if (!active) throw Error("closed"); },
     onClose(fn: () => void) { callbacks.add(fn); return () => { callbacks.delete(fn); }; } };
-  const repository = new AccountProjectRepository(validator, context, device, async (raw, id) => {
+  const repository = new TestAccountRepository(validator, context, device, async (raw, id) => {
     const value = structuredClone(raw);
     if (id) { value.id = id; value.draft.id = id; value.draft.revision = 0; if (value.checkpoint) { value.checkpoint.id = id; value.checkpoint.revision = 0; } }
     return value;
@@ -549,6 +559,182 @@ test("a malformed active conflict arriving after list does not block an unrelate
     expect(remote.rows.get(pending.id)?.version).toBe("concurrent");
     expect(attempts).toBe(1);
     expect(controller.getState().notice).toContain("1件");
+  } finally { controller.dispose(); }
+});
+
+test("#621 restores an unreadable local copy from the identical committed version", async () => {
+  const storage = new IDBFactory(), local = repo("A", storage).repository;
+  const original = record(), remote = new Remote();
+  await local.write(original, null, false);
+  await remote.sync(local);
+  await local.seed({ ...await local.stored(original.id), draft: null });
+  const reopened = repo("A", storage).repository;
+  expect((await reopened.list()).unavailable).toEqual([original.id]);
+  await reopened.receive([...remote.rows.values()]);
+  expect((await reopened.list()).unavailable).toEqual([]);
+  expect(await repo("A", storage).repository.read(original.id)).toEqual(original);
+});
+
+async function recoveryFixture() {
+  const factory = new IDBFactory(), local = repo("A", factory).repository;
+  const original = record(), remote = new Remote();
+  await local.write(original, null, false);
+  await remote.sync(local);
+  const cloud = remote.rows.get(original.id)!;
+  const good = await local.stored(original.id);
+  const bad = { ...good, draft: null };
+  await local.seed(bad);
+  return { factory, local, cloud, good, bad };
+}
+
+test("#621 healthy local content and sync metadata stay byte-for-byte unchanged", async () => {
+  const { local, good, cloud } = await recoveryFixture();
+  const valid = { ...good, draft: { ...good.draft, name: "valid local draft" } };
+  await local.seed(valid);
+  await local.receive([cloud]);
+  expect(await local.stored(good.id)).toEqual(valid);
+});
+
+test("#621 protected local states survive automatic and individual retrieval", async () => {
+  const { local, cloud, bad } = await recoveryFixture();
+  const { sync } = bad;
+  for (const protectedState of [
+    undefined, { ...sync, dirty: true }, { ...sync, sent: { expectedVersion: null, value: cloud } },
+    { ...sync, conflict: cloud }, { ...sync, importPending: true },
+    { ...sync, value: { ...cloud, deletion: "PENDING_DELETE", undoUntil: Date.now() + 10000 } },
+    { ...sync, value: { ...cloud, deletion: "DELETED" } },
+    { ...sync, baseRevision: cloud.revision + 1 }, { ...sync, value: { ...cloud, revision: cloud.revision + 1 } },
+    { ...sync, baseVersion: "different" },
+  ]) {
+    const row = { ...bad, sync: protectedState };
+    await local.seed(row);
+    await local.receive([cloud]);
+    let fetched = false;
+    expect(await local.retrieve(cloud.id, async () => { fetched = true; return cloud; }, () => true)).toBe(false);
+    expect(fetched).toBe(false);
+    expect(await local.stored(cloud.id)).toEqual(row);
+  }
+});
+
+test("#621 invalid, missing, unconfirmed or unreachable cloud leaves a retryable item intact", async () => {
+  const { factory, cloud, bad } = await recoveryFixture(), local = repo("B", factory).repository;
+  const invalid = { ...cloud, record: { ...cloud.record, draft: { ...cloud.record.draft, id: "mismatch" } } };
+  expect((await local.receive([invalid], { allowInvalidActive: true })).unreadable).toEqual(new Set([cloud.id]));
+  for (const response of [null, { ...cloud, version: "different" }, { ...cloud, id: "other" },
+    { ...cloud, deletion: "DELETED" as const }]) {
+    expect(await local.retrieve(cloud.id, async () => response, () => true)).toBe(false);
+  }
+  await expect(local.retrieve(cloud.id, async () => invalid, () => true)).rejects.toMatchObject({ code: "LOCAL_PROJECT_RECORD_INVALID" });
+  await expect(local.retrieve(cloud.id, async () => { throw Error("offline"); }, () => true)).rejects.toThrow("offline");
+  expect(await local.retrieve(cloud.id, async () => cloud, () => false)).toBe(false);
+  expect(await local.stored(cloud.id)).toEqual(bad);
+  expect((await local.list()).issues).toMatchObject([{ id: cloud.id, canRetrieve: true }]);
+  expect(await local.retrieve(cloud.id, async () => cloud, () => true)).toBe(true);
+  expect(await local.read(cloud.id)).toEqual(cloud.record);
+});
+
+test("#621 a temporary worker error leaves local content intact and disables retrieval", async () => {
+  const { factory, cloud, bad } = await recoveryFixture();
+  const local = repo("B", factory, "account-a", async raw => {
+    if (!(raw as LocalProjectRecord).draft) throw new ApplicationError("worker unavailable", "APPLICATION_UNAVAILABLE");
+    return validate(raw);
+  }).repository;
+  await local.receive([cloud]);
+  expect((await local.list()).issues).toMatchObject([{ canRetrieve: false }]);
+  expect(await local.stored(cloud.id)).toEqual(bad);
+});
+
+for (const manual of [false, true]) test(`#621 ${manual ? "individual" : "automatic"} repair rechecks editing, version and account during validation`, async () => {
+  for (const race of ["edit", "version", "account"]) {
+    const { factory, local, cloud, bad, good } = await recoveryFixture();
+    let validating!: () => void, resume!: () => void;
+    const started = new Promise<void>(resolve => { validating = resolve; });
+    const paused = new Promise<void>(resolve => { resume = resolve; });
+    const session = repo("B", factory, "account-a", async raw => {
+      if (!(raw as LocalProjectRecord).draft) { validating(); await paused; }
+      return validate(raw);
+    });
+    const operation = manual ? session.repository.retrieve(cloud.id, async () => cloud, () => true)
+      : session.repository.receive([cloud]);
+    await started;
+    if (race === "edit") await local.write(edit(good, "concurrent edit"), good.token, false);
+    if (race === "version") await local.seed({ ...bad, sync: { ...good.sync, baseVersion: "changed" } });
+    if (race === "account") session.close();
+    const expected = await local.stored(cloud.id);
+    resume();
+    if (race === "account") await expect(operation).rejects.toThrow();
+    else await operation;
+    expect(await local.stored(cloud.id)).toEqual(expected);
+  }
+});
+
+test("#621 individual retrieval fetches only the selected project and retains other notices", async () => {
+  const { factory, local, cloud, bad } = await recoveryFixture();
+  const other = record();
+  const otherCloud = { ...cloud, id: other.id, record: other };
+  await local.receive([otherCloud]);
+  await local.seed({ ...await local.stored(other.id), draft: null });
+  const broken = [cloud, otherCloud].map(value => ({ ...value, record: { ...value.record,
+    draft: { ...value.record.draft, id: "invalid" } } }));
+  const reopened = repo("B", factory).repository;
+  const reads: string[] = [];
+  let lists = 0;
+  const controller = new AccountSyncController(reopened,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({ list: async () => { lists++; return broken; },
+      get: async id => { reads.push(id); return cloud; },
+      commit: async () => { throw Error("unexpected write"); }, subscribe: () => () => {}, dispose() {} }),
+    async () => []);
+  try {
+    await controller.run();
+    expect(controller.getState().unreadableCloud).toHaveLength(2);
+    expect(await controller.retrieve(cloud.id)).toBe(true);
+    await controller.run();
+    expect(reads).toEqual([cloud.id]);
+    expect(lists).toBe(1);
+    expect(controller.getState().unreadableCloud).toEqual([other.id]);
+    expect(controller.getState().notice).toContain("1件");
+    expect((await reopened.list()).unavailable).toEqual([other.id]);
+    expect((await reopened.read(bad.id)).lastCalculation).toEqual(cloud.record.lastCalculation);
+  } finally { controller.dispose(); }
+});
+
+test("#621 failed repair transaction preserves the row and logs only its failure stage and kind", async () => {
+  const { local, cloud, bad } = await recoveryFixture();
+  const put = IDBObjectStore.prototype.put, warn = console.warn;
+  const diagnostics: unknown[][] = [];
+  try {
+    console.warn = (...args) => { diagnostics.push(args); };
+    IDBObjectStore.prototype.put = () => { throw new DOMException("private record contents", "UnknownError"); };
+    await expect(local.retrieve(cloud.id, async () => cloud, () => true))
+      .rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  } finally { IDBObjectStore.prototype.put = put; console.warn = warn; }
+  expect(diagnostics).toContainEqual(["Project storage", "receive-write/storage"]);
+  for (const entry of diagnostics) {
+    expect(entry).toEqual(["Project storage", expect.stringMatching(/^(local-read\/record-invalid|receive-write\/storage)$/)]);
+  }
+  expect(await local.stored(cloud.id)).toEqual(bad);
+});
+
+test("#621 publishes successful recovery even if another project's upload fails", async () => {
+  const { factory, cloud } = await recoveryFixture();
+  const reopened = repo("B", factory).repository;
+  await reopened.write(record(), null, false);
+  let connected = false;
+  const controller = new AccountSyncController(reopened,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({
+      list: async () => { if (!connected) throw Error("offline"); return [cloud]; },
+      commit: async () => { throw Error("upload failed"); }, subscribe: () => () => {}, dispose() {},
+    }), async () => []);
+  try {
+    await controller.run();
+    const before = controller.getState().generation;
+    connected = true;
+    await controller.run();
+    expect((await reopened.list()).unavailable).toEqual([]);
+    expect(controller.getState().generation).toBeGreaterThan(before);
+    expect(await reopened.pending()).toHaveLength(1);
   } finally { controller.dispose(); }
 });
 

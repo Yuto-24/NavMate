@@ -725,3 +725,20 @@ for (const account of [false, true]) for (const failure of [null, "PROJECT_REVIS
     }
   });
 }
+
+test("#621 a remaining unreadable item has its own warning after retrieval", async () => {
+  const issues = [
+    { id: "target", name: "試用A", canRetrieve: true },
+    { id: "protected", name: "試用B", canRetrieve: false },
+  ];
+  const repository = { list: async () => ({ projects: [], tokens: {},
+    unavailable: issues.map(item => item.id), issues: [...issues] }) } as LocalProjectRepository;
+  const app = new LocalApplication(() => repository, () => ({
+    request: async <T>() => ({ ...state }) as T, dispose() {},
+  }));
+  expect((await app.refreshProjects()).unavailableProjects).toHaveLength(2);
+  issues.shift();
+  const refreshed = await app.refreshProjects();
+  expect(refreshed.unavailableProjects).toEqual([{ id: "protected", name: "試用B", canRetrieve: false }]);
+  expect(refreshed.storageWarning).toBeUndefined();
+});
