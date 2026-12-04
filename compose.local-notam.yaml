@@ -1,0 +1,44 @@
+services:
+  notam:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+      target: notam
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${NOTAM_ENV_FILE:-${HOME}/.config/navmate/notam.env}
+    volumes:
+      - local-notam-ipc:/notam-ipc
+    healthcheck:
+      test: [CMD, python, local_entrypoint.py, health]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  updater:
+    environment:
+      LOCAL_NOTAM_ENABLED: "1"
+
+  web:
+    environment:
+      LOCAL_NOTAM_ENABLED: "1"
+    volumes:
+      # Keep the mount writable for Linux filesystem UNIX socket connect compatibility.
+      - type: volume
+        source: local-notam-ipc
+        target: /notam-ipc
+        volume:
+          nocopy: true
+    depends_on:
+      notam:
+        condition: service_healthy
+
+volumes:
+  local-notam-ipc:

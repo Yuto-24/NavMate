@@ -235,7 +235,7 @@ def test_archive_diagnostics_preserve_original_failure(journal):
     assert "PRIVATE" not in json.dumps(saved)
 
 
-def test_build_allowlist_matches_actual_pinned_operator_argv(tmp_path, monkeypatch):
+def test_pinned_build_allowlist_rejects_current_operator_argv(tmp_path, monkeypatch):
     destination = tmp_path / "prepared"
     captured = []
     def command(args, **kwargs):
@@ -258,5 +258,7 @@ def test_build_allowlist_matches_actual_pinned_operator_argv(tmp_path, monkeypat
     with pytest.raises(app.Blocked, match="argv capture"):
         operator.build(bundle.CANDIDATE, snapshot, destination)
     assert len(captured) == 1
-    assert diagnostics.build_command(app, captured[0][0], captured[0][1], app.ROOT, tmp_path) == (
-        "candidate-build-tests")
+    # The historical driver loads its pinned tooling, not the current Operator.
+    # Explicit Docker env values are not part of that historical command.
+    args, cwd = captured[0]
+    assert diagnostics.build_command(app, args, cwd, app.ROOT, tmp_path) is None

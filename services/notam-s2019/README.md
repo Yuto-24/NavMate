@@ -10,7 +10,7 @@
 
 ## 飛行計画での表示
 
-経路確定後、NAV LOG作成を待たずに、MAP横の操作欄で「空域表示」の直下に、出発・目的地のICAOコードと経路沿いのNOTAMが並びます。計算前は「要確認」として原文を表示し、計算後は取得済みのNOTAMを飛行予定時間で絞り込みます。明らかに飛行時間外のものは表示しません。NOTAMRは置換元を推測せず、その通知自身の整合するB・C項で判定します。取消通知や、期間が不明・不整合で飛行予定時間との重なりを否定できないものは要確認に残ります。期間・位置・取得範囲などの理由で適用を確定できないものは「要確認」にまとめます。各NOTAMは番号と短い説明を表示し、個別に開くと日時と原文を確認できます。通知を開くと地図の図形が強調され、地図の図形を選ぶと対応する通知が開きます。空港ごとの一覧は初期状態で開いており、ICAOコードの見出しで開閉できます。閉じても地図上の位置は残り、地図から項目を選ぶと一覧が開きます。取得範囲が不足している場合は「該当なし」と扱いません。
+経路確定後、NAV LOG作成を待たずに、MAP横の操作欄で「空域表示」の直下に、出発・目的地のICAOコードと経路沿いのNOTAMが並びます。計算前は「要確認」として原文を表示し、計算後は飛行予定時間の前後に丸めた取得範囲で再取得し、明らかに飛行時間外のものは表示しません。NOTAMRは置換元を推測せず、その通知自身の整合するB・C項で判定します。取消通知や、期間が不明・不整合で飛行予定時間との重なりを否定できないものは要確認に残ります。期間・位置・取得範囲などの理由で適用を確定できないものは「要確認」にまとめます。各NOTAMは番号と短い説明を表示し、個別に開くと日時と原文を確認できます。通知を開くと地図の図形が強調され、地図の図形を選ぶと対応する通知が開きます。空港ごとの一覧は初期状態で開いており、ICAOコードの見出しで開閉できます。閉じても地図上の位置は残り、地図から項目を選ぶと一覧が開きます。取得範囲が不足している場合は「該当なし」と扱いません。
 
 日本語の説明はLLMを使わず、閉鎖・灯火、無人航空機、滑空、障害物、空域回避要請など、定型で判別できる内容を短く表示します。NOTAMの有効期間は日本時間のFROM・TOで表示し、D項の個別スケジュールを自動判定しません。[ICAO NOTAM項目の説明](https://www.icao.int/sites/default/files/sp-files/ESAF/Documents/ICAO-IATA-EURO%20CONTROL%202017/FINAL%20%20PDF%20PAPERS/DP-3%20A-%20%20PANS-AIM%201st%20Edition.pdf#page=98)「原文」にはE項だけでなく、S2019がAIXMで返した番号・種別とQ・A〜Gの取得できた項目を整形して表示します。欠けた値を推測せず、公式の配信電文そのものではありません。[AIXM EventとNOTAM各項の対応](https://swim-eurocontrol.atlassian.net/wiki/spaces/DNOTAM/pages/220791506/NOTAM%2Bmapping%2Bto%2BEvent%2Bextension%2Bobjects)
 
@@ -19,8 +19,8 @@
 ## サーバーと試用
 
 - 取得サービスはリポジトリの空港カタログでICAOコードを確認する。空港ごと15分、福岡FIRは30分のメモリ内共有キャッシュ。閲覧要求で更新を開始し、未計算時は取得開始から先24時間を取得する。計算後は出発を前の正時に、到着を次の正時に丸め、それぞれさらに1時間広げた時間帯を取得する。広げた範囲が48時間を超える場合は取得しない。全対象の取得範囲が同じときはNOTAM見出し、異なるときは各対象の見出しに日時を表示する。Webは丸めたUTCの2時刻だけを同一オリジンに渡し、経路、詳細な予定時刻、ProjectやSWIM認証情報は送らない。同じ地点・時間帯はキャッシュで共有し、同時取得・日次上限は従来と同じ
-- 取得サービスは `uvicorn --app-dir services/notam-s2019 server:create_app --factory --host 127.0.0.1 --port 4196 --no-access-log` で起動できる。キャッシュ・上流利用枠を共有するため、1インスタンス・1 workerで動かす
-- 本番での利用は別途承認後に行う。Webの同一オリジン `/api/notam/*` のみに中継Workerを割り当て、Workerの `NOTAM_ORIGIN` を信頼済みHTTPSオリジンに固定する。Workerと取得サービスに同じ `NOTAM_ORIGIN_TOKEN` を秘密として注入する。公開の前に承認済み日次利用上限を `NOTAM_S2019_DAILY_LIMIT` に設定する。未設定時は上流へ通信しない
+- 取得サービスは `uvicorn --app-dir services/notam-s2019 server:create_app --factory --host 127.0.0.1 --port 4196 --no-access-log` で起動できる。キャッシュ・上流利用枠を共有するため、1インスタンス・1 workerで動かす。Local版のDocker配信で接続する場合は `compose.local-notam.yaml` を併用する（[Local版のDocker起動と自動更新](../../docs/local_static_docker.md#notam取得を有効にする任意)）
+- 本番での利用は別途承認後に行う。Webの同一オリジン `/api/notam/*` のみに中継Worker（`services/notam-s2019/wrangler.jsonc`）を割り当て、Workerの `NOTAM_ORIGIN` を信頼済みHTTPSオリジンに固定する。Workerと取得サービスに同じ `NOTAM_ORIGIN_TOKEN` を秘密として注入する。公開の前に承認済み日次利用上限を `NOTAM_S2019_DAILY_LIMIT` に設定する。未設定時は上流へ通信しない。本番のRepository Variablesで `VITE_NOTAM_AIRPORTS`・`VITE_NOTAM_FIR` を切り替えるときは、定期MSM更新を停止した状態で `scripts/static_ops/app_release.sh` の `prepare`・`publish` 両方に `--allow-notam-configuration-change` を指定する
 - 取得サービスの `NOTAM_AIRPORT_FEED_ENABLED` とWebの `VITE_NOTAM_AIRPORTS`、FIR用の `NOTAM_FIR_FEED_ENABLED` と `VITE_NOTAM_FIR` は独立。両側で同じ対象に `1` を設定して初めて接続する。公開条件・空港検索の照合を終えた対象だけを有効化する。FIRはさらに網羅性を確認する
 - 架空データの隔離試用はLocal資産の生成後、Webで `VITE_CALCULATION_MODE=local npx vite --mode notam-delivery-preview --host 127.0.0.1 --port 4194` を実行する。通常ビルドは試用データを配信しない。Google Earthの受入は `playwright.notam-delivery.config.ts` の出力KMLを実際に開き、面、線、点、既存ツアーを確認する
 

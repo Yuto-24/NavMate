@@ -12,8 +12,10 @@ from pathlib import Path
 
 if __package__:
     from . import release_timing as timing
+    from .publication_gate import NOTAM_CONFIGURATION
 else:
     import release_timing as timing
+    from publication_gate import NOTAM_CONFIGURATION
 
 MAX_BYTES = 64 * 1024
 CATALOG = "weather/msm/catalog.json"
@@ -62,6 +64,15 @@ def file_hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def valid_notam_transition(value) -> bool:
+    return (isinstance(value, dict) and set(value) == {"before", "after"}
+            and value["before"] != value["after"]
+            and all(isinstance(config, dict)
+                    and all(key in NOTAM_CONFIGURATION and flag == "1"
+                            for key, flag in config.items())
+                    for config in value.values()))
+
+
 def prepared(store: Path) -> dict:
     raw = (store / "plan.json").read_bytes()
     plan = json.loads(raw)
@@ -82,6 +93,15 @@ def prepared(store: Path) -> dict:
     for value in hashes.values():
         if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
             raise ValueError("Invalid digest")
+    snapshot = plan.get("snapshot", {})
+    if "notam_configuration_transition" in snapshot:
+        transition = snapshot["notam_configuration_transition"]
+        if not valid_notam_transition(transition) or transition["after"] != {
+            key: release["configuration"][key] for key in NOTAM_CONFIGURATION
+            if key in release["configuration"]
+        }:
+            raise ValueError("Prepared NOTAM configuration differs from transition")
+        hashes["notam_configuration_transition"] = transition
     return {
         **hashes,
         "prepared_at": instant(plan["prepared_at"]).isoformat(),
@@ -219,8 +239,13 @@ def load(
     if value["evidence"] is not None:
         evidence = value["evidence"]
         hashes = {"plan_sha256", "release_digest", "feed_report_digest", "catalog_sha256"}
+        fields = hashes | {"prepared_at", "generated_at"}
+        if "notam_configuration_transition" in evidence:
+            if not valid_notam_transition(evidence["notam_configuration_transition"]):
+                raise ValueError("Invalid review NOTAM transition")
+            fields.add("notam_configuration_transition")
         if (
-            set(evidence) != hashes | {"prepared_at", "generated_at"}
+            set(evidence) != fields
             or value["evidence_status"] != "AVAILABLE"
             or any(not re.fullmatch("[0-9a-f]{64}", evidence[k]) for k in hashes)
         ):

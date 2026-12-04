@@ -39,6 +39,8 @@ VITE_TAF_PROXY_URL=https://autonavlog-taf.utomatsu.workers.dev/taf
 VITE_LEGACY_MIGRATION_URL=https://your-legacy-host
 # 別途公開承認・互換server検証後にのみ設定する（既定無効）
 # VITE_FORECAST_BACKUP_URL=https://your-legacy-host/api/forecast-backup/jobs/
+# VITE_NOTAM_AIRPORTS=1
+# VITE_NOTAM_FIR=1
 ```
 
 API keyはFirebase Web公開設定。service account / secret / tokenを`VITE_*`へ入れない。
@@ -195,6 +197,7 @@ schema差分は通常/自動更新で拒否し、[一方通行の手動schema移
 対象・証拠固定の `--schema-transition` で扱う。
 Firebase / TAF / Legacy migration URL は現行設定を維持し、prepare の成果物をそのまま
 公開せず、定期運用停止・idle 確認後に fresh な成果物を生成する。
+NOTAM公開設定（`VITE_NOTAM_AIRPORTS` / `VITE_NOTAM_FIR`）だけを有効化・無効化する更新では、事前に `STATIC_AUTOMATION_ENABLED=false` で定期更新を停止したうえで、prepare / publish の両方に `--allow-notam-configuration-change` を指定する。
 失敗時は変更済み状態を報告して停止し、無条件な再開・自動 rollback を行わない。
 
 ## Rollback

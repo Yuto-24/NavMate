@@ -104,8 +104,9 @@ def public_configuration(variables: dict) -> dict:
                 for key in required), "Existing public configuration missing")
     for key in gate.OPTIONAL_CONFIGURATION:
         optional = variables.get(key, "")
-        require(isinstance(optional, str) and (not optional or optional.strip()),
-                "Invalid optional endpoint configuration")
+        valid = (optional in ("", "1") if key in gate.NOTAM_CONFIGURATION
+                 else isinstance(optional, str) and (not optional or optional.strip()))
+        require(valid, "Invalid optional endpoint configuration")
     return {key: variables[key] for key in gate.CONFIGURATION if variables.get(key)}
 
 
@@ -320,10 +321,12 @@ class Journal:
 
 class Operator:
     def __init__(self, root: Path = ROOT, *, rules_transition: Path | None = None,
-                 schema_transition: Path | None = None):
+                 schema_transition: Path | None = None,
+                 allow_notam_configuration_change: bool = False):
         self.root = root
         self.rules_transition = rules_transition
         self.schema_transition = schema_transition
+        self.allow_notam_configuration_change = allow_notam_configuration_change
         self.schema_receipt: dict | None = None
         self.rules_receipt: dict | None = None
         self.env = dict(os.environ)
@@ -1020,7 +1023,8 @@ class Operator:
         require(
             variables["STATIC_AUTOMATION_ENABLED"] in ("true", "false"), "Unknown automation state"
         )
-        if self.rules_transition is not None or self.schema_transition is not None:
+        if (self.rules_transition is not None or self.schema_transition is not None
+                or self.allow_notam_configuration_change):
             require(
                 variables["STATIC_AUTOMATION_ENABLED"] == "false",
                 "Pause recurring publication before the reviewed contract transition",
@@ -1030,7 +1034,22 @@ class Operator:
         )
         config = public_configuration(variables)
         canonical = release(gate.ORIGIN, current)
-        require(canonical.get("configuration") == config, "Canonical public configuration changed")
+        before = canonical.get("configuration")
+        notam_transition = None
+        if self.allow_notam_configuration_change:
+            keys = gate.NOTAM_CONFIGURATION
+            require(isinstance(before, dict)
+                    and {k: v for k, v in before.items() if k not in keys}
+                    == {k: v for k, v in config.items() if k not in keys},
+                    "Only NOTAM public configuration may change")
+            notam_transition = {
+                "before": {k: before[k] for k in keys if k in before},
+                "after": {k: config[k] for k in keys if k in config},
+            }
+            require(release_review.valid_notam_transition(notam_transition),
+                    "Expected an actual change between valid NOTAM configurations")
+        else:
+            require(before == config, "Canonical public configuration changed")
         workflow = self.workflow()
         require(
             workflow.get("state") == ("disabled_manually" if paused else "active"),
@@ -1053,6 +1072,7 @@ class Operator:
             "schema_receipt": self.schema_receipt,
             "tooling_sha": self.git("rev-parse", "HEAD"),
             "version": self.git("show", f"{sha}:VERSION"),
+            **({"notam_configuration_transition": notam_transition} if notam_transition else {}),
         }
 
     def build(self, sha: str, snapshot: dict, destination: Path) -> dict:
@@ -1118,7 +1138,7 @@ class Operator:
             "target=/source-ci-web.json,readonly",
         ]
         for name in gate.CONFIGURATION:
-            args += ["--env", name]
+            args += ["--env", f"{name}={config.get(name, '')}"]
         args += [
             "--env",
             "AUTONAVLOG_MSM_FEED=/feed",
@@ -1137,7 +1157,6 @@ class Operator:
         build_env = {
             key: self.env[key] for key in ("PATH", "HOME", "DOCKER_HOST") if key in self.env
         }
-        build_env.update(config)
         try:
             command(
                 args,
@@ -1480,6 +1499,10 @@ def main() -> int:
         "--schema-transition", type=Path,
         help="Reviewed one-way Project schema transition record; manual publication only",
     )
+    parser.add_argument(
+        "--allow-notam-configuration-change", action="store_true",
+        help="Review and publish a NOTAM-only configuration change while automation is paused",
+    )
     args = parser.parse_args()
     store = args.store.resolve()
     require(
@@ -1508,7 +1531,8 @@ def main() -> int:
         interrupted = False
         try:
             operator = Operator(rules_transition=args.rules_transition,
-                                schema_transition=args.schema_transition)
+                                schema_transition=args.schema_transition,
+                                allow_notam_configuration_change=args.allow_notam_configuration_change)
             if args.mode == "prepare":
                 prepare(operator, args.sha, args.current_sha, store, journal)
                 journal.value["plan_sha256"] = digest((store / "plan.json").read_bytes())

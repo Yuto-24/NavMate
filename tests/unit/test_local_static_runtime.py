@@ -7,18 +7,22 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import ThreadingUnixStreamServer
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
+from scripts.static_ops import local_runtime
 from scripts.static_ops.local_runtime import (
     Settings,
     StaticHandler,
@@ -603,3 +607,285 @@ def test_cache_retention_rejects_unbounded_or_invalid_settings(monkeypatch, key,
     monkeypatch.setenv(key, value)
     with pytest.raises(ValueError):
         Settings.environment()
+
+
+@pytest.mark.parametrize("key", ["VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR"])
+def test_notam_configuration_is_opt_in_and_preserves_log_digits(runtime, monkeypatch, key):
+    monkeypatch.delenv("LOCAL_NOTAM_ENABLED", raising=False)
+    monkeypatch.setenv(key, "1")
+    assert key not in runtime.configuration()
+    monkeypatch.setenv("LOCAL_NOTAM_ENABLED", "1")
+    assert runtime.configuration()[key] == "1"
+    runtime.event("update_failed", kind="main", error="Build 1 failed in phase 1")
+    assert records(runtime)[-1]["error"] == "Build 1 failed in phase 1"
+    for value in ("0", "true", " 1 ", "unexpected"):
+        monkeypatch.setenv(key, value)
+        with pytest.raises(ValueError, match=key):
+            runtime.configuration()
+    monkeypatch.setenv(key, "")
+    assert key not in runtime.configuration()
+
+
+@pytest.mark.parametrize("old,new", [("", "1"), ("1", ""), ("", "true")])
+def test_weather_build_pins_only_active_notam_before_main(runtime, monkeypatch, old, new):
+    from scripts.static_ops.source_ci import Unavailable
+
+    flag = "VITE_NOTAM_AIRPORTS"
+    fir = "VITE_NOTAM_FIR"
+    taf = "VITE_TAF_PROXY_URL"
+    monkeypatch.setenv(flag, old)
+    monkeypatch.setenv(fir, "1")
+    monkeypatch.setenv("LOCAL_NOTAM_ENABLED", "1")
+    monkeypatch.setenv("LOCAL_SHARED_PROJECTS", "1")
+    monkeypatch.setenv(taf, "https://old.example/taf")
+    for key in local_runtime.DEV_FIREBASE_KEYS:
+        monkeypatch.setenv(key, "navmate-6b281" if key.endswith("_PROJECT_ID") else "fixture")
+    now = time.time()
+    runtime.tick(now)
+    old_sha = runtime.desired()[0]
+    before = load(runtime.s.active() / "release.json")["configuration"]
+    assert before["VITE_DEV_SHARED_PROJECTS"] == "1"
+    new_sha = commit(runtime.s.source)
+    monkeypatch.delenv("LOCAL_SHARED_PROJECTS")
+    monkeypatch.setenv(taf, "https://new.example/taf")
+    monkeypatch.setenv(flag, new)
+    monkeypatch.setenv(fir, "")
+    monkeypatch.setenv("LOCAL_NOTAM_ENABLED", "1" if new else "0")
+    built = []
+    source_ci_pending = True
+
+    def source_validation(kind, sha, *, inventory=True):
+        if kind == "main" and source_ci_pending:
+            raise Unavailable("Source CI pending")
+
+    def run(args, cwd, *, capture=False):
+        if "--catalog" in args:
+            return '{"proceed":true,"upstream_run":"20261103000000"}'
+        if "--output" in args:
+            return "{}"
+        if "build:static" in args:
+            kind = runtime.status["running"]["kind"]
+            sha = runtime.status["running"]["sha"]
+            keys = (*local_runtime.PUBLIC_KEYS, "VITE_DEV_SHARED_PROJECTS",
+                    *local_runtime.DEV_FIREBASE_KEYS)
+            configuration = {key: runtime.env[key] for key in keys if runtime.env.get(key)}
+            expected_enabled = "1" if kind == "weather" or new else None
+            assert runtime.env.get("LOCAL_NOTAM_ENABLED") == expected_enabled
+            built.append((kind, sha, configuration))
+            dist = artifact(cwd / "web/dist-static", sha)
+            (dist / "release.json").write_text(json.dumps({
+                "commit": sha, "dirty": False, "configuration": configuration,
+            }))
+        return ""
+
+    monkeypatch.setattr(runtime, "build", functools.partial(Updater.build, runtime))
+    monkeypatch.setattr(runtime, "run", run)
+    monkeypatch.setattr(runtime, "source_validation", source_validation)
+
+    def clone(source, destination, sha):
+        wheels = destination / "vendor"
+        wheels.mkdir(parents=True)
+        (wheels / "jma_gpv_weather-test.whl").touch()
+        (destination / "web").mkdir()
+
+    monkeypatch.setattr(runtime, "clone", clone)
+    runtime.tick(now)
+    weather_config = {taf: "https://new.example/taf", fir: "1"} | ({flag: old} if old else {})
+    assert built == [("weather", old_sha, weather_config)]
+    active = load(runtime.s.active() / "release.json")
+    assert active["configuration"] == weather_config
+    assert active["commit"] == old_sha
+    assert runtime.status["failed_main_sha"] == new_sha
+
+    source_ci_pending = False
+    retry_at = runtime.status["retry_main_at"]
+    runtime.tick(retry_at)
+    active = load(runtime.s.active() / "release.json")
+    if new == "true":
+        assert len(built) == 1
+        assert active["commit"] == old_sha
+        assert runtime.status["failed_main_sha"] == new_sha
+        assert flag in runtime.status["last_error"]["message"]
+        runtime.tick(retry_at)
+        assert len(built) == 1
+    else:
+        main_config = {taf: "https://new.example/taf"} | ({flag: new} if new else {})
+        assert built[1:] == [("main", new_sha, main_config)]
+        assert active["commit"] == new_sha
+        assert active["configuration"] == main_config
+        previous = load(runtime.s.active("previous") / "release.json")
+        assert previous["configuration"] == weather_config
+
+
+@pytest.fixture
+def notam_proxy(runtime):
+    requests = []
+    state = {"status": 200, "body": b'{"status":"complete"}'}
+
+    class Origin(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            requests.append((self.path, dict(self.headers)))
+            if "wait" in state:
+                state["wait"].wait(5)
+            self.send_response(state["status"])
+            self.send_header("Set-Cookie", "private")
+            self.send_header("Retry-After", "120")
+            if "location" in state:
+                self.send_header("Location", state["location"])
+            self.end_headers()
+            if "stream" in state:
+                try:
+                    for _ in range(30):
+                        self.wfile.write(b" ")
+                        time.sleep(state["stream"])
+                except OSError:
+                    return  # The relay terminates the slow origin stream at its deadline.
+            else:
+                self.wfile.write(state["body"])
+
+    runtime.attempt("main", *runtime.desired())
+    active = runtime.s.active()
+    for name in ("api/notam/airports/RJFM.json", "api/notam/fir/RJAA.json", "api/private"):
+        path = active / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("must not be served")
+    # Keep the address short regardless of pytest's per-test temporary directory.
+    with tempfile.TemporaryDirectory(prefix="notam-") as directory:
+        ipc = Path(directory)
+        (ipc / "origin-token").write_text("fixture-origin-token")
+        settings = replace(runtime.s, notam_enabled=True, notam_ipc=ipc)
+        with (notam_http_server(Origin, socket_path=ipc / "notam.sock"),
+              notam_http_server(functools.partial(StaticHandler, settings=settings)) as url):
+            yield url, state, requests, settings
+
+
+@contextmanager
+def notam_http_server(handler, *, socket_path=None):
+    with (ThreadingUnixStreamServer(str(socket_path), handler) if socket_path else
+          ThreadingHTTPServer(("127.0.0.1", 0), handler)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield None if socket_path else f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def notam_request(url, path, *, method="GET"):
+    request = Request(url + path, method=method,
+                      headers={"Cookie": "browser", "Authorization": "browser"})
+    try:
+        return urlopen(request, timeout=3)
+    except HTTPError as error:
+        return error
+
+
+@pytest.mark.parametrize("status", [200, 202, 403, 404, 429, 503])
+def test_notam_proxy_status_and_headers(notam_proxy, status):
+    url, state, requests, _ = notam_proxy
+    state["status"] = status
+    path = "/api/notam/airports/RJFM.json?from=2026120208&to=2026120212"
+    with notam_request(url, path) as response:
+        assert response.status == status
+        assert response.read() == state["body"]
+        assert response.headers.get_all("Cache-Control") == ["private, no-store"]
+        assert response.headers["Content-Type"] == "application/json"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers.get("Retry-After") == ("3" if status == 202 else None)
+        assert response.headers.get("Set-Cookie") is None
+    [(received_path, headers)] = requests
+    assert received_path == path
+    assert headers["Authorization"] == "Bearer fixture-origin-token"
+    assert "Cookie" not in headers
+
+
+def test_notam_proxy_refuses_other_paths_methods_queries_and_disabled_mode(notam_proxy):
+    url, _, requests, settings = notam_proxy
+    path = "/api/notam/airports/RJFM.json"
+    for method, target in [
+        ("HEAD", path), ("POST", path), ("OPTIONS", path), ("PUT", path), ("PATCH", path),
+        ("GET", "/api/notam"), ("GET", "/api/notam/fir/RJAA.json"),
+        ("GET", "/api/notam/airports/rjfm.json"), ("GET", "/api/notam/airports/%52JFM.json"),
+        ("GET", "/%2Fapi/notam/airports/RJFM.json"),
+        ("GET", path + "?to=2026120212&from=2026120208"), ("GET", path + "?from=1&to=2"),
+        ("GET", path + "?from=2026120208&to=2026120212&extra=1"), ("GET", "/api/private"),
+    ]:
+        with notam_request(url, target, method=method) as response:
+            assert response.status == 404
+            assert response.headers.get_all("Cache-Control") == ["no-store"]
+    handler = functools.partial(StaticHandler, settings=replace(settings, notam_enabled=False))
+    with notam_http_server(handler) as disabled:
+        with notam_request(disabled, path) as response:
+            assert response.status == 404
+    assert requests == []
+
+
+def test_notam_proxy_requires_token_and_does_not_follow_redirects(notam_proxy):
+    url, state, requests, settings = notam_proxy
+    path = "/api/notam/fir/RJJJ.json"
+    state.update(status=302, location=url + "/api/notam/airports/RJFM.json")
+    with notam_request(url, path) as response:
+        assert response.status == 503
+    assert len(requests) == 1
+    token = settings.notam_ipc / "origin-token"
+    for value in ("", "   ", "fixture\n", None):
+        if value is None:
+            token.unlink()
+        else:
+            token.write_text(value)
+        with notam_request(url, path) as response:
+            assert response.status == 503
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("scope,limit", [("airports/RJFM", 2 * 1024**2), ("fir/RJJJ", 8 * 1024**2)])
+def test_notam_proxy_bounds_response_body(notam_proxy, scope, limit):
+    url, state, _, _ = notam_proxy
+    path = f"/api/notam/{scope}.json"
+    state["body"] = b" " * limit
+    with notam_request(url, path) as response:
+        assert response.status == 200
+        assert len(response.read()) == limit
+    state["body"] += b" "
+    with notam_request(url, path) as response:
+        assert response.status == 503
+        assert len(response.read()) < limit
+
+
+def test_notam_proxy_saturation_does_not_block_static_files(notam_proxy, monkeypatch):
+    url, state, requests, _ = notam_proxy
+    monkeypatch.setattr(local_runtime, "NOTAM_CONNECTIONS", threading.BoundedSemaphore(1))
+    state["wait"] = threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+        path = "/api/notam/fir/RJJJ.json"
+        pending = pool.submit(notam_request, url, path)
+        try:
+            start = time.monotonic()
+            while not requests and time.monotonic() - start < 2:
+                time.sleep(0.01)
+            assert len(requests) == 1
+            with notam_request(url, path) as response:
+                assert response.status == 503
+            with notam_request(url, "/release.json") as response:
+                assert response.status == 200
+                assert response.headers.get_all("Cache-Control") == ["no-cache"]
+        finally:
+            state["wait"].set()
+        with pending.result() as response:
+            assert response.status == 200
+    assert len(requests) == 1
+
+
+def test_notam_proxy_deadline_expires_even_while_origin_keeps_sending(notam_proxy, monkeypatch):
+    url, state, requests, _ = notam_proxy
+    state["stream"] = 0.04
+    monkeypatch.setattr(local_runtime, "NOTAM_TIMEOUT", 0.2)
+    start = time.monotonic()
+    with notam_request(url, "/api/notam/fir/RJJJ.json") as response:
+        assert response.status == 503
+    assert time.monotonic() - start < 1
+    assert len(requests) == 1

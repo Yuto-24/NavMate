@@ -21,6 +21,11 @@ if (localRuntime) for (const name of accountKeys) env[name] = "";
 const firebaseKeys = accountKeys.filter(key => key !== "VITE_LEGACY_MIGRATION_URL");
 const devKeys = firebaseKeys.map(key => key.replace("VITE_FIREBASE_", "VITE_DEV_FIREBASE_"));
 if (!devShared) for (const name of devKeys) env[name] = "";
+const notamKeys = ["VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR"];
+for (const name of notamKeys) {
+  env[name] = localRuntime && env.LOCAL_NOTAM_ENABLED !== "1" ? "" : env[name] ?? "";
+  if (env[name] !== "" && env[name] !== "1") throw new Error(`${name} must be empty or 1`);
+}
 if (env.AUTONAVLOG_TEST_FIXTURES === "1") throw new Error("Production cannot contain test fixtures");
 if (!env.AUTONAVLOG_MSM_FEED) throw new Error("AUTONAVLOG_MSM_FEED is required for production");
 for (const name of [...(devShared ? devKeys : localRuntime ? [] : firebaseKeys), "VITE_TAF_PROXY_URL"]) {
@@ -48,7 +53,7 @@ const release = {
   dirty: sourceDirty(resolve("..")),
   // Public Web configuration, never tokens or server credentials.
   configuration: Object.fromEntries(["VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN",
-    "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID", "VITE_TAF_PROXY_URL", "VITE_LEGACY_MIGRATION_URL", "VITE_FORECAST_BACKUP_URL", "VITE_DEV_SHARED_PROJECTS", ...devKeys]
+    "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID", "VITE_TAF_PROXY_URL", "VITE_LEGACY_MIGRATION_URL", "VITE_FORECAST_BACKUP_URL", "VITE_DEV_SHARED_PROJECTS", ...devKeys, ...notamKeys]
     .filter(name => env[name]).map(name => [name, env[name]])),
   files: inventory(resolve("dist-static")),
 };

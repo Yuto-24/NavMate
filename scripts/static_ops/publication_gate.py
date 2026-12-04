@@ -23,12 +23,15 @@ except ImportError:
 
 ORIGIN = "https://navmate.yuto24.com"
 PROJECT = "navmate"
+NOTAM_CONFIGURATION = ("VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR")
 CONFIGURATION = (
     "VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN", "VITE_FIREBASE_PROJECT_ID",
     "VITE_FIREBASE_APP_ID", "VITE_TAF_PROXY_URL", "VITE_LEGACY_MIGRATION_URL",
-    "VITE_FORECAST_BACKUP_URL",
+    "VITE_FORECAST_BACKUP_URL", *NOTAM_CONFIGURATION,
 )
-OPTIONAL_CONFIGURATION = ("VITE_LEGACY_MIGRATION_URL", "VITE_FORECAST_BACKUP_URL")
+OPTIONAL_CONFIGURATION = (
+    "VITE_LEGACY_MIGRATION_URL", "VITE_FORECAST_BACKUP_URL", *NOTAM_CONFIGURATION,
+)
 REQUIRED_CONFIGURATION = tuple(key for key in CONFIGURATION if key not in OPTIONAL_CONFIGURATION)
 UPLOAD_CONFIG = {
     "name": PROJECT,
@@ -60,6 +63,8 @@ def identity(env: dict, event: dict, canonical: dict) -> str:
         raise ValueError("Explicit Cloudflare account required")
     if canonical.get("commit") != approved or canonical.get("dirty") is not False:
         raise ValueError("Canonical release differs from approved clean application")
+    if any(env.get(name, "") not in ("", "1") for name in NOTAM_CONFIGURATION):
+        raise ValueError("Invalid optional NOTAM configuration")
     configuration = {name: env[name] for name in CONFIGURATION if env.get(name)}
     if any(not configuration.get(name, "").strip() for name in REQUIRED_CONFIGURATION):
         raise ValueError("TAF and Sync public configuration must remain enabled")

@@ -12,9 +12,11 @@ import fcntl
 import functools
 import json
 import os
+import posixpath
 import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -24,20 +26,28 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
+from http.client import HTTPConnection, HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.request import urlopen
 
 if not __package__ and Path(__file__).parent.name == "static_ops":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-PUBLIC_KEYS = ("VITE_TAF_PROXY_URL",)
+NOTAM_KEYS = ("VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR")
+PUBLIC_KEYS = ("VITE_TAF_PROXY_URL", *NOTAM_KEYS)
+MASKED_ERROR_KEYS = ("LOCAL_SOURCE_CI_TOKEN", "VITE_DEV_FIREBASE_API_KEY", "VITE_TAF_PROXY_URL")
 DEV_FIREBASE_KEYS = ("VITE_DEV_FIREBASE_API_KEY", "VITE_DEV_FIREBASE_AUTH_DOMAIN",
                      "VITE_DEV_FIREBASE_PROJECT_ID", "VITE_DEV_FIREBASE_APP_ID")
 SHA = re.compile(r"[a-f0-9]{40}")
 RELEASE = re.compile(r"r-[a-f0-9]{32}")
 MSM_CACHE_MAX_BYTES = 20 * 1024**3
 MSM_CACHE_MAX_AGE_DAYS = 7
+NOTAM_PATH = re.compile(r"/api/notam/(airports/[A-Z]{4}|fir/RJJJ)\.json")
+NOTAM_QUERY = re.compile(r"from=[0-9]{10}&to=[0-9]{10}")
+NOTAM_CONNECTIONS = threading.BoundedSemaphore(8)
+NOTAM_TIMEOUT = 8
 
 
 def utc() -> str:
@@ -166,6 +176,8 @@ class Settings:
     job_timeout: int = 2700
     msm_cache_max_bytes: int = MSM_CACHE_MAX_BYTES
     msm_cache_max_age_days: int = MSM_CACHE_MAX_AGE_DAYS
+    notam_enabled: bool = False
+    notam_ipc: Path = Path("/notam-ipc")
 
     def __post_init__(self):
         if self.msm_cache_max_bytes <= 0 or self.msm_cache_max_age_days <= 0:
@@ -182,7 +194,8 @@ class Settings:
                    msm_cache_max_bytes=int(os.getenv("LOCAL_MSM_CACHE_MAX_BYTES",
                                                      str(MSM_CACHE_MAX_BYTES))),
                    msm_cache_max_age_days=int(os.getenv("LOCAL_MSM_CACHE_MAX_AGE_DAYS",
-                                                        str(MSM_CACHE_MAX_AGE_DAYS))))
+                                                        str(MSM_CACHE_MAX_AGE_DAYS))),
+                   notam_enabled=os.getenv("LOCAL_NOTAM_ENABLED") == "1")
 
     def active(self, name: str = "current") -> Path | None:
         """Resolve only generated release directories, independently of private worker state."""
@@ -202,13 +215,105 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def interrupt_socket(upstream):
+    try:
+        upstream.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # The request already closed its socket.
+
+
 class StaticHandler(QuietHandler):
+    cache_control = "no-cache"
+
     def __init__(self, *args, settings: Settings, **kwargs):
         """Snapshot one root per connection so a switch cannot mix bytes within a response."""
         self.settings = settings
         self.root = settings.active()
         super().__init__(*args, directory=str(self.root or settings.published / "absent"),
                          **kwargs)
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        # Intercept the namespace before dispatch so even unsupported HTTP methods
+        # cannot fall through to SimpleHTTPRequestHandler or its generic 501.
+        path = unquote(self.path.partition("?")[0])
+        normalized = posixpath.normpath("/" + path.lstrip("/"))
+        if not (path.startswith("/api/") or normalized.startswith("/api/")):
+            return True
+        target = self.requestline.split()[1]
+        raw_path, _, query = target.partition("?")
+        match = NOTAM_PATH.fullmatch(raw_path)
+        if (not self.settings.notam_enabled or self.command != "GET" or not match
+                or (query and not NOTAM_QUERY.fullmatch(query))):
+            self.notam_reply(404, cache_control="no-store")
+        else:
+            self.proxy_notam(target, (8 if match[1] == "fir/RJJJ" else 2) * 1024**2)
+        return False
+
+    def notam_reply(self, status, body=b'{"status":"failed"}', *,
+                    cache_control="private, no-store"):
+        self.close_connection = True
+        self.connection.settimeout(NOTAM_TIMEOUT)
+        self.cache_control = cache_control
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        if status == 202:
+            self.send_header("Retry-After", "3")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def proxy_notam(self, target, limit):
+        if not NOTAM_CONNECTIONS.acquire(blocking=False):
+            self.notam_reply(503)
+            return
+        try:
+            try:
+                status, body = self.fetch_notam(target, limit)
+            except (OSError, ValueError, HTTPException):
+                status, body = 503, b'{"status":"failed"}'
+        finally:
+            NOTAM_CONNECTIONS.release()
+        self.notam_reply(status, body)
+
+    def fetch_notam(self, target, limit):
+        deadline = time.monotonic() + NOTAM_TIMEOUT
+        token = (self.settings.notam_ipc / "origin-token").read_text(encoding="ascii")
+        if not re.fullmatch(r"[!-~]+", token):
+            raise ValueError("Invalid NOTAM origin token")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("NOTAM origin deadline exceeded")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
+            upstream.settimeout(remaining)
+            upstream.connect(str(self.settings.notam_ipc / "notam.sock"))
+            # A socket's inactivity timeout alone does not bound a slow stream of bytes.
+            with upstream.dup() as watchdog_socket:
+                timer = threading.Timer(max(0, deadline - time.monotonic()),
+                                        interrupt_socket, args=(watchdog_socket,))
+                timer.start()
+                try:
+                    # HTTPConnection uses only this connected socket and never follows redirects.
+                    connection = HTTPConnection("localhost")
+                    connection.sock = upstream
+                    try:
+                        connection.request("GET", target, headers={
+                            "Authorization": f"Bearer {token}", "Connection": "close",
+                        })
+                        with connection.getresponse() as response:
+                            status = response.status
+                            if status not in (200, 202, 403, 404, 429, 503):
+                                raise ValueError("Unexpected NOTAM origin status")
+                            body = response.read(limit + 1)
+                    finally:
+                        connection.close()
+                finally:
+                    timer.cancel()
+        if time.monotonic() >= deadline or len(body) > limit:
+            raise ValueError("NOTAM origin response exceeded limits")
+        return status, body
 
     def do_GET(self):
         """Distinguish first-start preparation from a missing file in a published artifact."""
@@ -229,7 +334,7 @@ class StaticHandler(QuietHandler):
         return None
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", self.cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("X-Frame-Options", "DENY")
@@ -294,7 +399,7 @@ class Updater:
         prefix = "job" if self.job_id else "event"
         record = {"at": utc(), "event": name, "id": identity, **values}
         if "error" in record:
-            for key in ("LOCAL_SOURCE_CI_TOKEN", "VITE_DEV_FIREBASE_API_KEY", *PUBLIC_KEYS):
+            for key in MASKED_ERROR_KEYS:
                 secret = os.getenv(key)
                 if secret:
                     record["error"] = record["error"].replace(secret, "[redacted]")
@@ -419,9 +524,17 @@ class Updater:
             self.event("validation_phase", phase=phase, status="OK" if success else "BLOCKED",
                        seconds=seconds)
 
-    def configuration(self) -> dict:
+    def configuration(self, *, include_notam: bool = True) -> dict:
         """Keep development storage separate from production accounts and Legacy migration."""
-        config = {key: os.environ[key] for key in PUBLIC_KEYS if os.environ.get(key)}
+        config = {}
+        for key in PUBLIC_KEYS:
+            if key in NOTAM_KEYS and (not include_notam or os.getenv("LOCAL_NOTAM_ENABLED") != "1"):
+                continue
+            value = os.getenv(key, "")
+            if key in NOTAM_KEYS and value not in ("", "1"):
+                raise ValueError(f"{key} must be empty or 1")
+            if value:
+                config[key] = value
         if os.getenv("LOCAL_SHARED_PROJECTS") == "1":
             if os.getenv("VITE_DEV_FIREBASE_PROJECT_ID") != "navmate-6b281":
                 raise ValueError("Shared development requires the NavMate-dev Firebase project")
@@ -434,14 +547,22 @@ class Updater:
         app, feed = job / "app", job / "feed"
         home = job / "home"
         home.mkdir()
+        current = self.s.active()
+        if kind == "weather" and current:
+            config = self.configuration(include_notam=False)
+            active_config = load(current / "release.json").get("configuration", {})
+            config.update({key: active_config[key] for key in NOTAM_KEYS if key in active_config})
+        else:
+            config = self.configuration()
         self.env = {"PATH": os.environ["PATH"], "HOME": str(home),
                     "PLAYWRIGHT_BROWSERS_PATH": os.getenv("PLAYWRIGHT_BROWSERS_PATH",
                                                           "/opt/browsers"),
                     "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PYTHONDONTWRITEBYTECODE": "1",
                     "PIP_CACHE_DIR": str(self.s.state / "cache/pip"),
                     "npm_config_cache": str(self.s.state / "cache/npm"),
-                    **self.configuration()}
-        current = self.s.active()
+                    **dict.fromkeys(NOTAM_KEYS, ""), **config}
+        if os.getenv("LOCAL_NOTAM_ENABLED") == "1" or any(key in config for key in NOTAM_KEYS):
+            self.env["LOCAL_NOTAM_ENABLED"] = "1"
         expected_run = None
         if kind == "weather" and current:
             raw = self.run([sys.executable, str(self.s.tooling /
@@ -526,7 +647,7 @@ class Updater:
                   "--", str(dist), "--local-runtime"], self.s.tooling)
         release = load(dist / "release.json")
         if (release["commit"] != sha or release["dirty"] is not False
-                or release["configuration"] != self.configuration()):
+                or release["configuration"] != config):
             raise ValueError("Candidate identity/configuration mismatch")
         if kind == "main" and self.desired()[0] != sha:
             raise Superseded()
@@ -663,8 +784,12 @@ class Updater:
         active = self.s.active()
         if active:
             release = load(active / "release.json")
+            try:
+                config = self.configuration()
+            except ValueError:
+                config = None  # Let the candidate attempt record the failure and apply backoff.
             if (release["commit"] == desired
-                    and release.get("configuration", {}) == self.configuration()):
+                    and release.get("configuration", {}) == config):
                 return
         if (self.status.get("failed_main_sha") == desired
                 and now < self.status.get("retry_main_at", 0)):
