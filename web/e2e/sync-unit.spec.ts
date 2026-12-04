@@ -738,30 +738,41 @@ test("#621 publishes successful recovery even if another project's upload fails"
   } finally { controller.dispose(); }
 });
 
-test("an older client's invalid queued Project stays local while two healthy Projects sync", async () => {
-  const factory = new IDBFactory();
-  const original = repo("A", factory);
-  const bad = record(), good = [record(), record()];
-  bad.draft.metadata = { ui_state: { reference_data_snapshot: {
-    departure_airport: { latitude_deg: 91, longitude_deg: 130 },
-  } } };
-  await original.repository.write(bad, null, false);
-  for (const row of good) await original.repository.write(row, null, false);
-  original.close();
+for (const state of ["ACTIVE", "PENDING_DELETE", "DELETED"] as const) {
+  test(`an invalid queued ${state} Project stays local while two healthy Projects sync`, async () => {
+    const factory = new IDBFactory();
+    const original = repo("A", factory);
+    const bad = record(), good = [record(), record()];
+    bad.draft.metadata = { ui_state: { reference_data_snapshot: {
+      departure_airport: { latitude_deg: 91, longitude_deg: 130 },
+    } } };
+    await original.repository.write(bad, null, false);
+    if (state !== "ACTIVE") await original.repository.delete(bad.id, bad.token);
+    if (state === "DELETED") {
+      const queued = await original.repository.stored(bad.id);
+      queued.sync.value.undoUntil = 0;
+      await original.repository.seed(queued);
+    }
+    for (const row of good) await original.repository.write(row, null, false);
+    original.close();
 
-  const upgradedValidator: typeof validate = async raw => {
-    const row = await validate(raw);
-    // The real portable validator is exercised by test_local_persistence.py.
-    if (row.draft.metadata.ui_state) throw new ApplicationError("bad airport coordinate", "LOCAL_PROJECT_RECORD_INVALID");
-    return row;
-  };
-  const upgraded = repo("A", factory, "account-a", upgradedValidator);
-  const remote = new Remote();
-  await remote.sync(upgraded.repository);
-  expect([...remote.rows.keys()].sort()).toEqual(good.map(row => row.id).sort());
-  const otherDevice = repo("B", undefined, "account-a", upgradedValidator);
-  await remote.sync(otherDevice.repository);
-  for (const row of good) expect(await otherDevice.repository.read(row.id)).toEqual(row);
-  upgraded.close();
-  expect(await repo("A", factory).repository.read(bad.id)).toEqual(bad);
-});
+    const upgradedValidator: typeof validate = async raw => {
+      const row = await validate(raw);
+      // The real portable validator is exercised by test_local_persistence.py.
+      if (row.draft.metadata.ui_state) throw new ApplicationError("bad airport coordinate", "LOCAL_PROJECT_RECORD_INVALID");
+      return row;
+    };
+    const upgraded = repo("A", factory, "account-a", upgradedValidator);
+    const remote = new Remote();
+    await remote.sync(upgraded.repository);
+    expect([...remote.rows.keys()].sort()).toEqual(good.map(row => row.id).sort());
+    const otherDevice = repo("B", undefined, "account-a", upgradedValidator);
+    await remote.sync(otherDevice.repository);
+    for (const row of good) expect(await otherDevice.repository.read(row.id)).toEqual(row);
+    upgraded.close();
+    const queued = await repo("A", factory).repository.stored(bad.id);
+    expect(queued.sync.dirty).toBe(true);
+    expect(queued.sync.value.deletion).toBe(state);
+    expect(queued.sync.value.record).toEqual(bad);
+  });
+}

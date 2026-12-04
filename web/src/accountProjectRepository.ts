@@ -270,12 +270,12 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
         // Replay can include records queued by an older client. Keep an invalid
         // group intact locally; splitting it could retire its previous Latest.
         for (const mutation of group) {
-          if (mutation.value.deletion === "ACTIVE") await this.validate(mutation.value.record);
+          await this.validate(mutation.value.record);
         }
         this.context?.assertActive();
         sendable.push(group);
       } catch (error) {
-        if (!(error instanceof ApplicationError) || error.code !== "LOCAL_PROJECT_RECORD_INVALID") throw error;
+        if (!invalidProjectRecord(error)) throw error;
       }
     }
     return sendable;
