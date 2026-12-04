@@ -1,6 +1,16 @@
 /* #416: visual values from the accepted stock prototype; real application state only. */
 .app-workspace, .app-workspace.is-route-building { display:block; grid-template-areas:none; }
-.app-workspace > .route-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(340px,44%); grid-template-rows:minmax(0,1fr); gap:12px; padding:0 8px; border:0; height:max(480px,calc(100dvh - 76px)); }
+.app-workspace > .route-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(340px,44%); grid-template-rows:minmax(0,1fr); gap:12px; padding:0 8px; border:0; }
+@media (min-width: 701px) {
+  .app-workspace, .app-workspace.is-route-building {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 76px);
+  }
+  .app-workspace.is-route-building { height: calc(100dvh - 56px); }
+  .workspace-storage-notices { flex: none; max-height: 35dvh; overflow-y: auto; }
+  .app-workspace > .route-workspace { flex: 1; min-height: 0; }
+}
 .route-workspace > .workspace-heading { display:none; }
 .route-workspace > .map-frame { grid-column:1; grid-row:1; position:relative; top:0; width:100%; height:100%; min-height:0; border-radius:0; }
 .planning-pane { grid-column:2; grid-row:1; display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; overflow:hidden; }
@@ -206,7 +216,7 @@
 .planning-pane-footer .status-rail { border:0; }
 .readiness-clear { display:inline-flex; gap:4px; align-items:center; }
 /* Compact draft card beside a predominantly map workspace. */
-@media(min-width:701px){.app-workspace>.route-workspace.is-route-building{box-sizing:border-box;padding:16px;grid-template-columns:minmax(0,1fr) 320px;height:calc(100dvh - 56px);gap:12px}.route-workspace.is-route-building>.map-frame{margin-left:0;width:100%}.route-workspace.is-route-building>.planning-pane{height:auto;max-height:100%;align-self:start;border:1px solid #dce4e8;border-radius:6px}}
+@media(min-width:701px){.app-workspace>.route-workspace.is-route-building{box-sizing:border-box;padding:16px;grid-template-columns:minmax(0,1fr) 320px;gap:12px}.route-workspace.is-route-building>.map-frame{margin-left:0;width:100%}.route-workspace.is-route-building>.planning-pane{height:auto;max-height:100%;align-self:start;border:1px solid #dce4e8;border-radius:6px}}
 @media(min-width:701px) and (max-width:999px){.app-workspace>.route-workspace.is-route-building{grid-template-columns:minmax(0,1fr) 280px}}
 .route-workspace.is-route-building .planning-pane-scroll{display:flex;flex-direction:column;padding:12px;gap:10px}
 .route-workspace.is-route-building .map-input-rail,.route-workspace.is-route-building .map-route-controls{display:contents}

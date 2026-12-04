@@ -2259,11 +2259,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </div>
 
-      {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
-
-      <ProjectRecoveryList sync={application.sync} unavailableProjects={state.unavailableProjects} />
-
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
+        <div className="workspace-storage-notices">
+          {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
+          <ProjectRecoveryList sync={application.sync} unavailableProjects={state.unavailableProjects} />
+        </div>
 
         <RouteWorkspace
           notamAirports={{
