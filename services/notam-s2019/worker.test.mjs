@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import worker from "./worker.mjs";
 
@@ -26,4 +27,12 @@ test("relay forwards only allowed paths and replaces browser headers with the or
   assert.equal((await worker.fetch(new Request(path + "?from=2026120223&to=2026120303"), env)).status, 202);
   assert.equal((await worker.fetch(new Request(path + "?from=2026120223&to=2026120303&route=hidden"), env)).status, 404);
   assert.equal(calls, 2);
+});
+
+test("Worker configuration binds no public route, real origin or secret", () => {
+  const config = JSON.parse(readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8"));
+  assert.deepEqual(config, {
+    name: "autonavlog-notam", main: "worker.mjs", compatibility_date: "2026-09-19",
+    workers_dev: false, preview_urls: false, vars: { NOTAM_ORIGIN: "" },
+  });
 });

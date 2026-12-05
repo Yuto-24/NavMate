@@ -105,7 +105,8 @@ def reviewed(tmp_path, request):
 
     operator.git = git
     operator.rules_source = lambda sha: sources[sha, app.COMPATIBILITY[0]]
-    variables = {name: "synthetic" for name in gate.CONFIGURATION}
+    variables = {name: "synthetic" for name in gate.CONFIGURATION
+     if name not in gate.NOTAM_CONFIGURATION}
     variables["VITE_FIREBASE_PROJECT_ID"] = "test-project"
     record = {
         "schema_version": 1,

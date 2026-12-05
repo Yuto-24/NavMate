@@ -59,7 +59,8 @@ class SimulatedOperator(app.Operator):
         super().__init__(root)
         self.state = {
             "variables": {
-                **{name: "public-" + name for name in gate.CONFIGURATION},
+                **{name: "public-" + name for name in gate.CONFIGURATION
+                 if name not in gate.NOTAM_CONFIGURATION},
                 "STATIC_APPROVED_SHA": OLD,
                 "STATIC_AUTOMATION_ENABLED": automation,
                 "STATIC_ORIGIN": gate.ORIGIN,
@@ -920,11 +921,16 @@ def test_build_container_receives_only_public_configuration(monkeypatch, tmp_pat
     monkeypatch.setattr(gate, "upload_context", lambda *args: None)
     monkeypatch.setattr(operator, "validate_build", lambda *args: {})
     snapshot = SimulatedOperator(tmp_path).state
+    snapshot["variables"]["VITE_NOTAM_AIRPORTS"] = "1"
     operator.build(NEW, snapshot, tmp_path / "build")
     assert sealed == [tmp_path / "build/app/web/dist-static"]
     args, kwargs = next(item for item in calls if item[0][:2] == ["docker", "run"])
     assert not any("TOKEN" in value or "SECRET" in value for value in args)
     assert not any("TOKEN" in key for key in kwargs["env"])
+    config = app.public_configuration(snapshot["variables"])
+    for name in gate.CONFIGURATION:
+        assert f"{name}={config.get(name, '')}" in args
+        assert name not in kwargs["env"]
     assert kwargs["input_text"] == "trusted build"
     assert "/feed,readonly" in " ".join(args)
     assert "--hours" in next(item[0] for item in calls if "--hours" in item[0])
@@ -1050,7 +1056,7 @@ def test_environment_shadowed_configuration_is_rejected(tmp_path):
 def test_absent_legacy_variable_requires_complete_repository_inventory(tmp_path):
     operator = app.Operator(tmp_path)
     rows = [{"name": name, "value": "public"} for name in app.VARIABLES
-            if name != "VITE_LEGACY_MIGRATION_URL"]
+            if name not in ("VITE_LEGACY_MIGRATION_URL", *gate.NOTAM_CONFIGURATION)]
     rows += [{"name": f"OTHER_{n}", "value": "unrelated"} for n in range(110)]
     calls = []
 
@@ -1091,7 +1097,8 @@ def test_repository_inventory_failure_does_not_remove_migration_gate(tmp_path, d
 
 @pytest.mark.parametrize("key", gate.REQUIRED_CONFIGURATION)
 def test_retirement_does_not_make_sync_or_taf_configuration_optional(key):
-    variables = {name: "public" for name in gate.CONFIGURATION}
+    variables = {name: "public" for name in gate.CONFIGURATION
+     if name not in gate.NOTAM_CONFIGURATION}
     variables["VITE_LEGACY_MIGRATION_URL"] = ""
     variables[key] = ""
     with pytest.raises(app.Blocked, match="configuration missing"):
@@ -1478,7 +1485,8 @@ def test_real_snapshot_requires_transition_schedule_already_paused(
     operator, _, _, _ = pinned_rules_operator
     transition = HISTORICAL_TRANSITION
     variables = {
-        **{name: "public" for name in gate.CONFIGURATION},
+        **{name: "public" for name in gate.CONFIGURATION
+         if name not in gate.NOTAM_CONFIGURATION},
         "STATIC_ORIGIN": gate.ORIGIN,
         "STATIC_APPROVED_SHA": transition["current_sha"],
         "STATIC_AUTOMATION_ENABLED": automation,
@@ -1774,3 +1782,127 @@ def test_forecast_backup_configuration_is_optional_and_preserved():
     variables["VITE_FORECAST_BACKUP_URL"] = "https://navlog.yuto24.com/api/forecast-backup/jobs/"
     assert (app.public_configuration(variables)["VITE_FORECAST_BACKUP_URL"]
             == variables["VITE_FORECAST_BACKUP_URL"])
+
+
+@pytest.mark.parametrize("key", gate.NOTAM_CONFIGURATION)
+def test_public_configuration_rejects_non_binary_notam_values(key):
+    variables = {name: "public" for name in gate.REQUIRED_CONFIGURATION}
+    assert app.public_configuration({**variables, key: ""}) == variables
+    assert app.public_configuration({**variables, key: "1"}) == {**variables, key: "1"}
+    for value in ("0", "true", " 1 ", " ", "unexpected", 1, None):
+        with pytest.raises(app.Blocked, match="Invalid optional endpoint configuration"):
+            app.public_configuration({**variables, key: value})
+
+
+@pytest.fixture
+def notam_transition_operator(tmp_path, monkeypatch):
+    operator = SimulatedOperator(tmp_path, automation="false")
+    operator.allow_notam_configuration_change = True
+    operator.state["variables"].update(VITE_NOTAM_AIRPORTS="1", VITE_NOTAM_FIR="")
+    before = app.public_configuration(operator.state["variables"])
+    before.pop("VITE_NOTAM_AIRPORTS")
+    before["VITE_NOTAM_FIR"] = "1"
+    canonical = {"configuration": before}
+    monkeypatch.setattr(app, "release", lambda *args: copy.deepcopy(canonical))
+    operator.env["CLOUDFLARE_API_TOKEN"] = "fixture"
+    operator.snapshot = app.Operator.snapshot.__get__(operator)
+    operator.rules_receipt = operator.schema_receipt = None
+    operator.source_branch = lambda sha: "main"
+    operator.target = lambda variables: copy.deepcopy(operator.state["target"])
+    operator.gh = lambda path: {"full_name": app.REPO, "private": False}
+    operator.git = lambda *args: {
+        "status": "", "remote": f"https://github.com/{app.REPO}", "fetch": "",
+        "rev-parse": NEW if len(args) > 1 and args[1].endswith("^{commit}") else "d" * 40,
+        "merge-base": "", "show": "1.0.0",
+    }[args[0]]
+    return operator, canonical
+
+
+def test_notam_transition_snapshot_requires_opt_in_pause_and_only_real_notam_drift(
+    notam_transition_operator,
+):
+    operator, canonical = notam_transition_operator
+    operator.allow_notam_configuration_change = False
+    with pytest.raises(app.Blocked, match="Canonical public configuration changed"):
+        operator.snapshot(NEW, OLD)
+    operator.allow_notam_configuration_change = True
+    operator.state["variables"]["STATIC_AUTOMATION_ENABLED"] = "true"
+    with pytest.raises(app.Blocked, match="Pause recurring"):
+        operator.snapshot(NEW, OLD)
+    operator.state["variables"]["STATIC_AUTOMATION_ENABLED"] = "false"
+    before = canonical["configuration"].copy()
+    expected = {"before": {"VITE_NOTAM_FIR": "1"}, "after": {"VITE_NOTAM_AIRPORTS": "1"}}
+    assert operator.snapshot(NEW, OLD)["notam_configuration_transition"] == expected
+    canonical["configuration"] = {**before, "VITE_FORECAST_BACKUP_URL": "unexpected"}
+    with pytest.raises(app.Blocked, match="Only NOTAM public configuration may change"):
+        operator.snapshot(NEW, OLD)
+    for config in (
+        {**before, "VITE_NOTAM_FIR": "0"}, app.public_configuration(operator.variables()),
+    ):
+        canonical["configuration"] = config
+        with pytest.raises(app.Blocked, match="actual change between valid NOTAM configurations"):
+            operator.snapshot(NEW, OLD)
+
+
+@pytest.mark.parametrize("drift", [None, "canonical", "variables", "not-verified"])
+def test_review_and_publish_pin_notam_transition(
+    notam_transition_operator, tmp_path, monkeypatch, drift,
+):
+    operator, canonical = notam_transition_operator
+    store = tmp_path / "store"
+    store.mkdir(mode=0o700)
+    prepare_journal = app.Journal(store / "prepare-status.json", "prepare", NEW)
+    plan = app.prepare(operator, NEW, OLD, store, prepare_journal)
+    transition = plan["snapshot"]["notam_configuration_transition"]
+    evidence = app.release_review.prepared(store)
+    assert evidence["notam_configuration_transition"] == transition
+    review = app.release_review.create(store, {**prepare_journal.value, "status": "OK"}, env={})
+    review_path = store / "review.json"
+    review_digest = app.release_review.save(review_path, review)
+    loaded = app.release_review.load(review_path, review_digest, None, None, store=store)
+    assert loaded["evidence"] == evidence
+    reviewed = app.digest((store / "plan.json").read_bytes())
+    build = operator.build
+    upload = operator.upload
+
+    def build_with_drift(sha, snapshot, destination):
+        candidate = build(sha, snapshot, destination)
+        if drift == "canonical":
+            canonical["configuration"].pop("VITE_NOTAM_FIR")
+        if drift == "variables":
+            operator.state["variables"]["VITE_NOTAM_FIR"] = "1"
+        return candidate
+
+    def upload_then_readback(destination, sha, env):
+        upload(destination, sha, env)
+        configuration = canonical["configuration"]
+        canonical.update(json.loads((destination / "upload/dist-static/release.json").read_text()))
+        if drift != "not-verified":
+            return
+        canonical["configuration"] = configuration
+
+    def verify_candidate(args, *, env, timeout):
+        assert Path(args[1]).name == "wait_for_candidate.py"
+        assert env["STATIC_ORIGIN"] == gate.ORIGIN and env["EXPECTED_SOURCE"] == NEW
+        candidate = json.loads(Path(args[2]).read_text())
+        app.require(canonical == candidate, "Canonical release does not match uploaded artifact")
+
+    operator.build = build_with_drift
+    operator.upload = upload_then_readback
+    operator.verify = app.Operator.verify.__get__(operator)
+    operator.verify_serving = lambda destination: None
+    monkeypatch.setattr(app, "command", verify_candidate)
+    monkeypatch.setattr(app, "monitor", lambda *a: None)
+    publish_journal = app.Journal(store / "publish-status.json", "publish", NEW)
+    if drift in ("canonical", "variables"):
+        with pytest.raises(app.Blocked, match="configuration.*changed"):
+            app.publish(operator, NEW, OLD, store, reviewed, publish_journal)
+        assert operator.uploaded is None
+    elif drift == "not-verified":
+        with pytest.raises(app.Blocked, match="Canonical release does not match uploaded artifact"):
+            app.publish(operator, NEW, OLD, store, reviewed, publish_journal)
+        assert operator.variables()["STATIC_APPROVED_SHA"] == OLD
+    else:
+        app.publish(operator, NEW, OLD, store, reviewed, publish_journal)
+        assert operator.variables()["STATIC_APPROVED_SHA"] == NEW
+        assert operator.variables()["STATIC_AUTOMATION_ENABLED"] == "false"

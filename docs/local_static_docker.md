@@ -117,6 +117,48 @@ Codex worktreeでは先に `scripts/codex/setup_worktree.sh` を実行し、専�
 自動更新時のStaticブラウザ検査も共有設定を引き継ぎますが、Firebase通信を遮断し、
 共有用の端末内保存領域を検証します。実際の同期とRulesはエミュレーターで別に確認します。
 
+## NOTAM取得を有効にする（任意）
+
+既定の `compose.local.yaml`（および `compose.local-shared.yaml`）では NOTAM 取得は無効です。有効化する場合は、リポジトリ外の秘密設定 `${NOTAM_ENV_FILE:-${HOME}/.config/navmate/notam.env}`（権限 `0600`）に SWIM 認証情報と内部中継トークンを用意し、`.env.local-static` に対象の公開フラグ（`1` のみ有効）を追記します。
+
+```dotenv
+# ~/.config/navmate/notam.env（notam サービスのみが読み込む）
+NOTAM_S2019_ENABLED=1
+NOTAM_AIRPORT_FEED_ENABLED=1
+NOTAM_FIR_FEED_ENABLED=1
+NOTAM_S2019_DAILY_LIMIT=          # 承認済みの日次上限（正の整数。未設定時は上流へ通信しない）
+NOTAM_S2019_ACCOUNT_ID=your-swim-account-id
+NOTAM_S2019_PASSWORD=your-swim-password
+NOTAM_ORIGIN_TOKEN=random-shared-bearer-token
+```
+
+```dotenv
+# .env.local-static に追記
+VITE_NOTAM_AIRPORTS=1
+VITE_NOTAM_FIR=1
+```
+
+```bash
+docker compose -f compose.local.yaml -f compose.local-notam.yaml up -d --build --wait
+# 開発用Firestore共有も併用する場合
+docker compose -f compose.local.yaml -f compose.local-shared.yaml -f compose.local-notam.yaml up -d --build --wait
+```
+
+`notam.env` は `notam` コンテナだけに渡り、SWIM 認証情報は `web`・`updater`・配布物に入りません。`notam` はホストポートを公開せず、Compose プロジェクト専用のボリューム内 UNIX ドメインソケットと中継トークンで1インスタンス・1 workerとして起動し、`web` が同一オリジンの許可済み `GET /api/notam/*` だけを中継します。
+
+停止するときは併用している Compose ファイルをすべて指定します。NOTAM 取得だけを無効化して戻す場合は、先に `-f compose.local-notam.yaml` 付きで `notam` を停止（または復帰側の `up -d` に `--remove-orphans` を付与）し、取得コンテナが残らないようにします（`down -v` は使用しません）。`-f compose.local-notam.yaml` を外して `web` を再作成すると `/api/notam/*` の中継は直ちに停止し、画面側の NOTAM 表示は、気象更新ではなく `main` 候補のビルド・検証が NOTAM 無効設定で成功して配信が切り替わった時点で消えます。上流仕様と公開条件は [services/notam-s2019/README.md](../services/notam-s2019/README.md) を参照してください。
+
+```bash
+# 停止する場合（併用している override をすべて指定）
+docker compose -f compose.local.yaml -f compose.local-notam.yaml stop
+# NOTAM のみ無効化して戻す場合（通常構成）
+docker compose -f compose.local.yaml -f compose.local-notam.yaml stop notam
+docker compose -f compose.local.yaml up -d --remove-orphans
+# NOTAM のみ無効化して戻す場合（開発用Firestore共有を維持）
+docker compose -f compose.local.yaml -f compose.local-shared.yaml -f compose.local-notam.yaml stop notam
+docker compose -f compose.local.yaml -f compose.local-shared.yaml up -d --remove-orphans
+```
+
 ## 自動更新の動作
 
 - `source` はgit-sync **v4.8.0**でmainを5分ごとに取得します。ホストのcheckoutには書き込みません。

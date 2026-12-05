@@ -21,10 +21,11 @@ def approved():
         "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "STATIC_RUNNER_CLASS": "ubuntu-latest",
         "GITHUB_REPOSITORY": "Yuto-24/NavMate", "APPROVED_SHA": "a" * 40,
         "STATIC_ORIGIN": gate.ORIGIN, "CLOUDFLARE_ACCOUNT_ID": "c" * 32,
-        **{name: "public-" + name for name in gate.CONFIGURATION},
+        **{name: "public-" + name for name in gate.CONFIGURATION
+         if name not in gate.NOTAM_CONFIGURATION},
     }
     canonical = {"commit": env["APPROVED_SHA"], "dirty": False,
-                 "configuration": {name: env[name] for name in gate.CONFIGURATION}}
+                 "configuration": {name: env[name] for name in gate.CONFIGURATION if name in env}}
     event = {"repository": {"private": False, "full_name": env["GITHUB_REPOSITORY"]}}
     return env, event, canonical
 
@@ -304,3 +305,18 @@ def test_extended_freshness_inventory_is_complete_and_rejects_tampering(
         (dist / freshness.NAME).write_bytes(b"{}")
     with pytest.raises(ValueError, match="inventory mismatch"):
         gate.artifact(tmp_path, canonical)
+
+
+@pytest.mark.parametrize("key", gate.NOTAM_CONFIGURATION)
+def test_feed_renewal_preserves_strict_notam_flags(approved, key):
+    env, event, canonical = approved
+    assert gate.identity({**env, key: ""}, event, canonical) == env["APPROVED_SHA"]
+    with pytest.raises(ValueError, match="preserve approved public configuration"):
+        gate.identity({**env, key: "1"}, event, canonical)
+    for value in ("1", "0", "true", " 1 ", " ", "unexpected", 1):
+        canonical["configuration"][key] = value
+        if value == "1":
+            assert gate.identity({**env, key: value}, event, canonical) == env["APPROVED_SHA"]
+        else:
+            with pytest.raises(ValueError, match="Invalid optional NOTAM configuration"):
+                gate.identity({**env, key: value}, event, canonical)

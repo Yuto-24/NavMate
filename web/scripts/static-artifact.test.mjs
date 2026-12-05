@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, truncateSync, readFileSync, chmodSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, truncateSync, readFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { inventory, checkArtifact, limits, sha256, sourceDirty } from "./static-artifact.mjs";
@@ -368,4 +368,65 @@ test("AIP GeoJSON feature count must match declarations even after rehashing", t
     scenario.put(`reference/aip/${asset.file}`, content);
   });
   assert.throws(() => checkArtifact(scenario.root), /AIP reference feature count mismatch/);
+});
+
+test("NOTAM configuration is optional and the artifact accepts only explicit 1 flags", t => {
+  const { root, put } = fixture(t);
+  const release = JSON.parse(readFileSync(join(root, "release.json")));
+  const keys = ["VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR"];
+  for (const localRuntime of [false, true]) {
+    const options = { localRuntime };
+    for (const configuration of [{}, { [keys[0]]: "1" }, { [keys[1]]: "1" },
+      Object.fromEntries(keys.map(key => [key, "1"]))]) {
+      put("release.json", { ...release, localRuntime, configuration });
+      checkArtifact(root, options);
+    }
+    for (const key of keys) for (const value of ["", "0", "true", " 1 ", "anything", 1, null]) {
+      put("release.json", { ...release, localRuntime, configuration: { [key]: value } });
+      assert.throws(() => checkArtifact(root, options), new RegExp(`Invalid ${key}`));
+    }
+  }
+});
+
+test("build validates NOTAM inputs and omits inactive keys from release.json", t => {
+  const { root, put } = fixture(t);
+  const keys = ["VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR"];
+  const env = { ...process.env, PATH: `${root}:${process.env.PATH}`, AUTONAVLOG_TEST_FIXTURES: "0",
+    AUTONAVLOG_MSM_FEED: root, VITE_TAF_PROXY_URL: "https://weather.example/taf",
+    VITE_DEV_SHARED_PROJECTS: "", VITE_FIREBASE_API_KEY: "fake-key", VITE_FIREBASE_APP_ID: "fake-app",
+    VITE_FIREBASE_PROJECT_ID: "fake", VITE_FIREBASE_AUTH_DOMAIN: "example.invalid" };
+  delete env.LOCAL_NOTAM_ENABLED;
+  for (const key of keys) delete env[key];
+  // Stub only the build tools. The script still writes and validates a real manifest inventory.
+  mkdirSync(join(root, "dist-static"));
+  for (const name of ["index.html", "local", "reference", "weather"]) {
+    cpSync(join(root, name), join(root, "dist-static", name), { recursive: true });
+  }
+  mkdirSync(join(root, "static"));
+  put("static/_headers", "_headers");
+  put("static/404.html", "404.html");
+  put("npm", "#!/bin/sh\ncase \" $* \" in *\" vite build \"*) rm -f dist-static/release.json;; esac\n");
+  put("git", `#!/bin/sh\n[ "$1" != rev-parse ] || echo ${"a".repeat(40)}\n`);
+  for (const command of ["npm", "git"]) chmodSync(join(root, command), 0o755);
+  const build = (extra, options = []) => spawnSync(process.execPath,
+    [resolve("scripts/build-static.mjs"), ...options], { cwd: root, env: { ...env, ...extra }, encoding: "utf8" });
+  const verify = (extra, expected, options = []) => {
+    const result = build(extra, options);
+    assert.equal(result.status, 0, result.stderr);
+    const { configuration } = JSON.parse(readFileSync(join(root, "dist-static/release.json")));
+    assert.deepEqual(Object.fromEntries(keys.filter(key => Object.hasOwn(configuration, key))
+      .map(key => [key, configuration[key]])), expected);
+  };
+  verify({}, {});
+  verify({ [keys[0]]: "1", [keys[1]]: "" }, { [keys[0]]: "1" });
+  put(".env.production", keys.map(key => `${key}=1`).join("\n"));
+  verify({}, {}, ["--local-runtime"]);
+  verify({ LOCAL_NOTAM_ENABLED: "1" }, Object.fromEntries(keys.map(key => [key, "1"])), ["--local-runtime"]);
+  for (const key of keys) for (const value of ["0", "true", " 1 ", "anything"]) {
+    for (const options of [[], ["--local-runtime"]]) {
+      const result = build({ LOCAL_NOTAM_ENABLED: "1", [key]: value }, options);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, new RegExp(`${key} must be empty or 1`));
+    }
+  }
 });

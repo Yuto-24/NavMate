@@ -33,8 +33,11 @@ export function checkArtifact(root, { freshWeather = true, allowDirty = false, l
     throw new Error("Artifact commit differs from expected application commit");
   }
   if (release.localRuntime === true && !localRuntime) throw new Error("Local runtime artifact cannot pass a production check");
+  const config = release.configuration ?? {};
+  for (const key of ["VITE_NOTAM_AIRPORTS", "VITE_NOTAM_FIR"]) {
+    if (Object.hasOwn(config, key) && config[key] !== "1") throw new Error(`Invalid ${key} configuration`);
+  }
   if (localRuntime) {
-    const config = release.configuration ?? {};
     const shared = config.VITE_DEV_SHARED_PROJECTS === "1";
     if (release.localRuntime !== true || config.VITE_LEGACY_MIGRATION_URL
       || Object.keys(config).some(key => key.startsWith("VITE_FIREBASE_"))

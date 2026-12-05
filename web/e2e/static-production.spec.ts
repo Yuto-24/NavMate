@@ -1,3 +1,4 @@
+import { guardStaticApi } from "./helpers/staticApi";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { openInformation } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -10,10 +11,7 @@ test("production artifact shows storage limits and uses no Service Worker", asyn
   context.on("requestfailed", request => {
     if (request.url().includes("googleapis.com")) blockedCloud.push(request.failure()?.errorText ?? "");
   });
-  context.on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/")) api.push(request.url());
-  });
-  await context.route("**/api/**", route => route.abort());
+  await guardStaticApi(context, { unexpected: url => { api.push(url); } });
   await page.goto("/");
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
@@ -35,7 +33,7 @@ test("production artifact shows storage limits and uses no Service Worker", asyn
 });
 
 test("production artifact rejects a different build manifest and recovers on reload", async ({ page, context }) => {
-  await context.route("**/api/**", route => { throw new Error("Unexpected Legacy request: " + route.request().url()); });
+  await guardStaticApi(context);
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles("../tests/fixtures/issue_43_golden.kml");
@@ -62,7 +60,7 @@ test("production artifact calculates with its served real MSM feed and retains N
   expect(Date.parse(catalog.expires_at)).toBeGreaterThan(Date.now());
   const downloads: string[] = [];
   context.on("request", r => { if (r.url().includes("/weather/msm/")) downloads.push(r.url()); });
-  await context.route("**/api/**", route => { throw new Error("Unexpected Legacy request: " + route.request().url()); });
+  await guardStaticApi(context);
   // Local origin is deliberately absent from the production TAF allowlist.
   // Exercise the configured adapter's failure isolation, without changing the remote Worker.
   await context.route(release.configuration.VITE_TAF_PROXY_URL + "*",
@@ -95,4 +93,31 @@ test("production artifact calculates with its served real MSM feed and retains N
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
+});
+
+test("production artifact API guard allows only declared same-origin NOTAM GETs", async ({ page, context }) => {
+  const configuration = (await (await context.request.get("/release.json")).json()).configuration;
+  const rejected: string[] = [];
+  await guardStaticApi(context, { notamStatus: 503, unexpected: url => { rejected.push(url); } });
+  await page.goto("/");
+  const airport = "/api/notam/airports/RJFM.json";
+  const fir = "/api/notam/fir/RJJJ.json";
+  const requests = [
+    [airport, "GET", configuration.VITE_NOTAM_AIRPORTS === "1"],
+    [fir + "?from=2026120208&to=2026120210", "GET", configuration.VITE_NOTAM_FIR === "1"],
+    [airport, "POST", false],
+    [airport + "?from=1&to=2", "GET", false],
+    ["/api/notam/fir/RJAA.json", "GET", false],
+    ["/api/projects", "GET", false],
+    [airport + "?from=2026120209&to=2026120208", "GET", configuration.VITE_NOTAM_AIRPORTS === "1", 404],
+    [fir + "?from=2026120224&to=2026120301", "GET", configuration.VITE_NOTAM_FIR === "1", 404],
+  ] as const;
+  for (const [url, method, allowed, fixtureStatus = 503] of requests) {
+    const status = await page.evaluate(async ([path, verb]) => {
+      try { return (await fetch(path, { method: verb })).status; } catch { return 0; }
+    }, [url, method] as const);
+    expect(status, `${method} ${url}`).toBe(allowed ? fixtureStatus : 0);
+  }
+  expect(rejected.map(url => url.replace(new URL(url).origin, "")))
+    .toEqual(requests.filter(([, , allowed]) => !allowed).map(([url]) => url));
 });

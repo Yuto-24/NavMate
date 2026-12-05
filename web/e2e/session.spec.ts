@@ -7,6 +7,7 @@ import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { selectAirport } from "./helpers/mapCandidates";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expectConfirmation } from "./helpers/confirmations";
+import { guardStaticApi } from "./helpers/staticApi";
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -16,7 +17,7 @@ const snapshot = (page: Page) => page.evaluate(k => JSON.parse(sessionStorage.ge
 
 test.beforeEach(async ({ context }) => {
   if (isLocal()) {
-    await context.route("**/api/**", route => route.abort());
+    await guardStaticApi(context);
     await context.addInitScript(() => {
       const Original = Worker;
       (window as any).runtimeCount = 0;

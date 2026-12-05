@@ -5,6 +5,7 @@ import { openProjectMenu } from "./helpers/header";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
+import { guardStaticApi } from "./helpers/staticApi";
 import { expect, chromium, type Page, type BrowserContext } from "@playwright/test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -191,8 +192,7 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
   const requests: string[] = [];
   const observe = async () => {
     await blockDevCloud(context);
-    await blockApi(context);
-    context.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.url()); });
+    await guardStaticApi(context, { unexpected: url => { requests.push(url); } });
   };
   try {
     await observe();

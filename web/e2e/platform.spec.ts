@@ -4,6 +4,7 @@ import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { selectAirport } from "./helpers/mapCandidates";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
+import { guardStaticApi } from "./helpers/staticApi";
 import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -16,7 +17,7 @@ const snapshot = (page: Page) => page.evaluate(k => JSON.parse(sessionStorage.ge
 const paste = (page: Page) => page.getByRole("button", { name: "Google Earth からペースト", exact: true });
 
 test.beforeEach(async ({ context }) => {
-  if (isLocal()) await context.route("**/api/**", route => route.abort());
+  if (isLocal()) await guardStaticApi(context);
 });
 async function open(page: Page) {
   await page.goto("/");

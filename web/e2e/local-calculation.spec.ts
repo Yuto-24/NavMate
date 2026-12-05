@@ -1,3 +1,4 @@
+import { guardStaticApi } from "./helpers/staticApi";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
@@ -71,12 +72,8 @@ for (const width of [390, 1100, 1440]) {
   test(`static FTD Golden, no API fallback, ${width}px`, async ({ page }) => {
     const apiRequests: string[] = [];
     const errors: string[] = [];
-    page.context().on("request", (request) => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
-    });
+    await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
     page.on("pageerror", error => errors.push(error.message));
-    // Abort any accidental API request, including requests made by a worker.
-    await page.context().route("**/api/**", route => route.abort());
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
   await enterImportWorkflow(page);
@@ -262,9 +259,7 @@ for (const corrupt of [false, true]) {
   test(`local asset ${corrupt ? "hash mismatch" : "failure"} is visible without API fallback`, async ({ page }) => {
     const apiRequests: string[] = [];
     let injected = false;
-    page.context().on("request", request => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
-    });
+    await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
     if (corrupt) {
       await page.context().route("**/local/autonavlog-*.whl", async route => {
         const response = await route.fetch();
@@ -299,10 +294,7 @@ test("strong FTD wind preserves Python Warning and Blocker results", async ({ pa
   expect(expected.readiness.some((issue: any) => issue.severity === "BLOCKER")).toBe(true);
   expect(expected.readiness.some((issue: any) => issue.severity === "WARNING")).toBe(true);
   const apiRequests: string[] = [];
-  page.context().on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
-  });
-  await page.context().route("**/api/**", route => route.abort());
+  await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
@@ -344,10 +336,7 @@ test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback
     [resolve("../scripts/local_reference.py"), "--forecast"], { encoding: "utf8" },
   ));
   const requests: string[] = [];
-  page.context().on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.url());
-  });
-  await page.context().route("**/api/**", route => route.abort());
+  await guardStaticApi(page.context(), { unexpected: url => { requests.push(url); } });
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
@@ -444,10 +433,7 @@ for (const width of [1100, 1440]) {
       "131.4486111111,31.8772222222,0",
     ].join(" ");
     const apiRequests: string[] = [];
-    page.context().on("request", request => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
-    });
-    await page.context().route("**/api/**", route => route.abort());
+    await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await enterImportWorkflow(page);
