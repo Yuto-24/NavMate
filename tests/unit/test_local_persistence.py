@@ -115,3 +115,40 @@ def test_durable_cut_projection_preserves_plan_and_is_readable_by_old_clients(se
     assert json.loads(model.model_dump_json()) == serialized
     assert model.model_dump(mode="python") == before
     assert migrate_record(serialized).model_dump(mode="json") == serialized
+
+
+@pytest.mark.parametrize("target", ["draft", "checkpoint", "lastCalculation"])
+@pytest.mark.parametrize("coordinates", [(91, 130.0), (32.0, -181), (float("nan"), 130.0)])
+def test_durable_airport_coordinates_are_validated_without_changing_original(target, coordinates):
+    if target == "lastCalculation":
+        fixture = Path(__file__).resolve().parents[1] / "fixtures/schema4/ftd.json"
+        original = json.loads(fixture.read_text())
+        project = original["lastCalculation"]["project"]
+    else:
+        original = record()
+        if target == "checkpoint":
+            original["checkpoint"] = copy.deepcopy(original["draft"])
+        project = original[target]
+
+    latitude, longitude = coordinates
+    project["metadata"].setdefault("ui_state", {})["reference_data_snapshot"] = {
+        "departure_airport": {"latitude_deg": latitude, "longitude_deg": longitude},
+    }
+    before = copy.deepcopy(original)
+    with pytest.raises(ValidationError, match="invalid coordinates: departure_airport"):
+        migrate_record(original)
+    assert original == before
+
+    project["metadata"]["ui_state"]["reference_data_snapshot"]["departure_airport"] = {
+        "latitude_deg": 32.0, "longitude_deg": 130.0,
+    }
+    assert migrate_record(original).id.hex == original["id"].replace("-", "")
+
+
+def test_original_airport_coordinate_metadata_is_validated_when_present():
+    original = record()
+    original["draft"]["metadata"]["web_original_destination_coordinate"] = [32.0, -181.0]
+    with pytest.raises(
+        ValidationError, match="invalid coordinates: web_original_destination_coordinate"
+    ):
+        migrate_record(original)
