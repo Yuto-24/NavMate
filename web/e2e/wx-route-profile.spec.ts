@@ -33,7 +33,7 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
       const plot = element.querySelector("svg")!.getBoundingClientRect();
       return graph.top >= map.bottom - 1 && graph.width >= Math.max(map.width, pane.width) - 1 &&
         (innerWidth <= 700 ? graph.bottom <= pane.top + 1 :
-          graph.top >= pane.bottom - 1 && Math.abs(graph.bottom - innerHeight) <= 12 && plot.height >= 220);
+          graph.top >= pane.bottom - 1 && Math.abs(graph.bottom + scrollY - innerHeight) <= 12 && plot.height >= 220);
     })).toBe(true);
   }
 
@@ -59,6 +59,7 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
   await expect(chart.locator(".wx-profile-marker").filter({ hasText: "EOC" })).toHaveCount(1);
+  await chart.locator(".wx-profile-legend summary").click();
   await expect(chart.getByText("計算後（参考）", { exact: true })).toBeVisible();
   await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "solid");
   const values = chart.getByRole("table", { name: "断面図の距離・高度・通過時刻" });
@@ -122,6 +123,7 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
     .toBeGreaterThan(0);
   expect(payloads).toBeGreaterThan(0);
   expect(await chart.locator(".wx-profile-waypoint").count()).toBeGreaterThan(3);
+  await chart.locator(".wx-profile-legend summary").click();
   await expect(chart.getByText("雲は未対応", { exact: true })).toBeVisible();
   const winds = chart.getByRole("table", { name: "予報風（kt）" });
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
@@ -194,7 +196,7 @@ test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", asy
   const panel = page.locator(".wx-profile");
   try {
     await expect.poll(() => held).toBeGreaterThan(0);
-    await expect(panel.getByText("WX を取得しています", { exact: true })).toBeVisible();
+    await expect(panel.locator("[aria-live=polite]").filter({ hasText: "WX を取得しています" })).toBeVisible();
     await etd.fill("12:15");
     // Reaches the next catalog before either held route is released.
     await expect.poll(() => held).toBe(2);

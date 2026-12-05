@@ -323,7 +323,7 @@
  .app-workspace > .route-workspace.has-wx-profile {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
-  height: max(546px, calc(100dvh - 55px));
+  height: max(546px, calc(100dvh - var(--workspace-top, 56px)));
   row-gap: 6px;
  }
 }

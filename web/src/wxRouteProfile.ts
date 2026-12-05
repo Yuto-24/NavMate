@@ -6,6 +6,8 @@ import type {
 
 export const wxPreviewGroundSpeedKt = 150;
 const metersPerNm = 1852;
+// Wire limit of WxForecastInput.wind_stations in application/wx_profile.py.
+const maxWindStations = 128;
 
 export interface WxProfilePoint {
   distanceNm: number;
@@ -151,12 +153,27 @@ export function wxWindMidpoints(profile: WxRouteProfile, centersOnly = false): n
   const edges = [0, ...profile.waypoints.map(point => point.distanceNm)
     .filter(distance => distance > 0 && distance < profile.distanceNm), profile.distanceNm]
     .sort((a, b) => a - b);
-  return edges.slice(1).flatMap((end, i) => {
-    const start = edges[i]!;
+  const intervals = edges.slice(1).flatMap((end, index) => {
+    const start = edges[index]!;
     const length = end - start;
-    if (length <= 1e-6) return [];
-    // Use an odd number of equal slices, so the original Leg/CP midpoint stays.
-    const slices = centersOnly ? 1 : 2 * Math.floor(length / 40) + 1;
+    return length > 1e-6 ? [{ start, length, pairs: Math.floor(length / 40) }] : [];
+  });
+  if (intervals.length > maxWindStations) {
+    // Even the centers exceed the request limit. Cover the route from first to last interval.
+    return Array.from({ length: maxWindStations }, (_, index) => {
+      const interval = intervals[Math.round(index * (intervals.length - 1) / (maxWindStations - 1))]!;
+      return interval.start + interval.length / 2;
+    });
+  }
+  const totalPairs = intervals.reduce((sum, interval) => sum + interval.pairs, 0);
+  const pairBudget = Math.floor((maxWindStations - intervals.length) / 2);
+  const fraction = centersOnly ? 0 : Math.min(1, pairBudget / Math.max(1, totalPairs));
+  let requestedPairs = 0;
+  return intervals.flatMap(({ start, length, pairs }) => {
+    const prior = Math.round(requestedPairs * fraction);
+    requestedPairs += pairs;
+    // Allocate extra stations in pairs so each interval retains its center.
+    const slices = 1 + 2 * (Math.round(requestedPairs * fraction) - prior);
     return Array.from({ length: slices }, (_, j) => start + length * (j + 0.5) / slices);
   });
 }

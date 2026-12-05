@@ -690,14 +690,17 @@ export function RouteWorkspace({
     if (!workspace) return;
     const update = () => workspace.style.setProperty("--workspace-top", `${workspace.getBoundingClientRect().top + window.scrollY}px`);
     const observer = new ResizeObserver(update);
-    for (const sibling of Array.from(workspace.parentElement?.children ?? [])) {
-      if (sibling === workspace) break;
-      observer.observe(sibling);
-    }
-    const mutation = new MutationObserver(update);
-    mutation.observe(workspace.parentElement!, {childList:true});
+    const observeSiblings = () => {
+      observer.disconnect();
+      for (let sibling = workspace.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+        observer.observe(sibling);
+      }
+      update();
+    };
+    const mutation = new MutationObserver(observeSiblings);
+    mutation.observe(workspace.parentElement!, { childList: true });
+    observeSiblings();
     window.addEventListener("resize", update);
-    update();
     return () => { observer.disconnect(); mutation.disconnect(); window.removeEventListener("resize", update); };
   }, []);
 

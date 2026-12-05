@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { AltitudeGuidance, NavSection, ProfilePoint, RouteNode, VerticalProfile } from "../src/types";
 import { wxDewPointField } from "../src/wxDewPointPreview";
 import {
-  calculatedWxRouteProfile, previewWxRouteProfile, wxElapsedSecondsAtDistance, wxFtdWindAtAltitude,
+  calculatedWxRouteProfile, previewWxRouteProfile, wxElapsedSecondsAtDistance, wxFtdWindAtAltitude, wxWindMidpoints,
 } from "../src/wxRouteProfile";
 
 function node(id: string, sequence: number, longitude: number): RouteNode {
@@ -36,6 +36,24 @@ test("WX dew point shading and the 3 C contour use the same mesh without bridgin
     { station: 0, altitude: 1500, spread: 3 }, { station: 1, altitude: 1600, spread: 3 },
   ]));
   expect(wxDewPointField([left]).shading).toEqual([]);
+});
+
+test("WX wind stations retain interval centers within the forecast query limit", () => {
+  const profile = { ...previewWxRouteProfile(inputs)!, distanceNm: 2600, waypoints: [] };
+  const single = wxWindMidpoints(profile);
+  expect(single).toHaveLength(127);
+  expect(single).toContain(1300);
+  const divided = { ...profile, waypoints: [{ label: "CP", distanceNm: 1200 }] };
+  const stations = wxWindMidpoints(divided);
+  expect(stations).toHaveLength(128);
+  expect(stations).toEqual(expect.arrayContaining([600, 1900]));
+  const crowded = { ...profile, distanceNm: 150, waypoints: Array.from({ length: 149 },
+    (_, i) => ({ label: String(i), distanceNm: i + 1 })) };
+  const centers = wxWindMidpoints(crowded);
+  expect(centers).toHaveLength(128);
+  expect(centers).toEqual(wxWindMidpoints(crowded, true));
+  expect(centers[0]).toBe(0.5);
+  expect(centers.at(-1)).toBe(149.5);
 });
 
 test("WX preview uses physical WGS84 distance and 150 kt JST timing without calculating", () => {
