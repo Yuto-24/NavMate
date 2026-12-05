@@ -8,7 +8,7 @@ function utcHour(value: string) {
 
 /** Candidate artifacts are served without an API. Only declared same-origin feeds get fixtures. */
 export async function guardStaticApi(context: BrowserContext, {
-  unexpected = (url: string) => { throw new Error("Unexpected Legacy request: " + url); },
+  unexpected = (url: string): void => { throw new Error("Unexpected Legacy request: " + url); },
   notamStatus = 200,
 } = {}) {
   const release = await context.request.get("/release.json");
