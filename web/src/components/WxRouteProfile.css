@@ -1,0 +1,100 @@
+.wx-profile {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0 8px;
+  padding: 6px 10px 2px;
+  border-top: 1px solid #dce4e8;
+  color: #344b58;
+  font-size: 13px;
+}
+.wx-profile-heading { color: #253b47; margin-right: 3px; }
+.wx-profile-altitude-key { display: inline-flex; gap: 5px; align-items: center; }
+.wx-profile-altitude-key i { width: 20px; border-top: 2px solid #8d286d; }
+[data-profile-kind="preview"] .wx-profile-altitude-key i { border-top-style: dashed; }
+.wx-profile-dew-legend b { width: 13px; border-top: 2px solid #505762; margin-left: 3px; }
+.wx-profile-retry { padding: 0 5px; font: inherit; cursor: pointer; }
+@media (max-width: 700px) {
+  .wx-profile { order: 1; margin: 6px 0 0; padding-inline: 0; }
+}
+
+.wx-profile-chart {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0;
+}
+.wx-profile-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.wx-profile-plot-area { position: relative; flex: 1; min-height: 0; }
+@media (max-width: 700px) { .wx-profile-plot-area { flex: none; height: 272px; } }
+.wx-profile-chart svg { display: block; width: 100%; height: 100%; background: #fff; color: #344b58; }
+.wx-profile-chart svg text { fill: currentColor; font-size: 11px; font-variant-numeric: tabular-nums; }
+.wx-profile-chart svg .wx-profile-unit, .wx-profile-chart svg .wx-profile-marker { font-weight: 650; }
+.wx-profile-grid { stroke: #dce4e8; stroke-width: 1; }
+.wx-profile-line { fill: none; stroke: #8d286d; stroke-width: 2.6; }
+.wx-profile-chart[data-profile-kind="preview"] .wx-profile-line { stroke-dasharray: 4 3; }
+.wx-profile-input-point { fill: #8d286d; }
+.wx-profile-wind-arrow { fill: none; stroke: currentColor; stroke-width: 1.5; }
+
+.wx-profile-forecast-wind { color: #344b58; }
+.wx-profile-plot { fill: #f8fafb; stroke: #c3d3da; stroke-width: 1; }
+.wx-profile-waypoint { stroke: #7c919b; stroke-width: 1; stroke-dasharray: 3 4; }
+.wx-profile-chart svg .wx-profile-waypoint-label { font-size: 10px; font-weight: 650; }
+
+.wx-profile-missing { color: #526977; }
+.wx-profile-chart[data-dew-point-preview="true"] { --wx-dew-blue: 29 108 177; }
+.wx-profile-chart[data-dew-point-preview="true"] .wx-profile-plot { fill: #fff; }
+.wx-profile-dew-band { fill: rgb(var(--wx-dew-blue)); }
+.wx-profile-dew-legend { display: inline-flex; align-items: center; gap: 4px; }
+.wx-profile-dew-legend i {
+  width: 24px; height: 8px;
+  background: linear-gradient(90deg, rgb(var(--wx-dew-blue) / 52%), rgb(var(--wx-dew-blue) / 6%)), #fff;
+  border-radius: 2px;
+}
+
+.wx-profile-dew-contour { stroke: #505762; stroke-width: 1.35; stroke-linecap: round; }
+
+.wx-profile-isotherm { stroke: #225b8f; stroke-width: 1.6; stroke-linecap: round; }
+.wx-profile-isotherm-key { display: inline-flex; align-items: center; gap: 4px; }
+.wx-profile-isotherm-key::before { content: ""; width: 13px; border-top: 2px solid #225b8f; }
+
+.wx-profile-missing-key::before {
+  content: ""; display: inline-block; width: 13px; height: 8px; margin-right: 4px;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, #c3cbd3 3px 4px);
+}
+
+.wx-profile-terrain { fill: #d9cfb2; stroke: #877b62; stroke-width: 0.75; }
+.wx-profile-terrain-point { fill: #877b62; }
+.wx-profile-terrain-key::before {
+  content: ""; display: inline-block; width: 13px; height: 7px; margin-right: 4px;
+  background: #d9cfb2; border-top: 1px solid #877b62;
+}
+
+.wx-profile-archive { color: #526977; }
+.wx-profile-legend { position: relative; margin-left: auto; }
+.wx-profile-legend summary { cursor: pointer; }
+.wx-profile-legend-content {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: calc(100% + 4px);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid #c3d3da;
+  border-radius: 5px;
+  background: #fff;
+}
+@media (max-width: 700px) { .wx-profile--compact .wx-profile-plot-area { height: 254px; } }

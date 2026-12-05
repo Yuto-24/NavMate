@@ -98,6 +98,7 @@ interface RouteWorkspaceProps {
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
   readinessPanel?: ReactNode;
+  weatherProfile?: ReactNode;
   mapBuilder?: MapRouteBuilderProps;
   onEditRoute?: () => void;
   viewportStorage: KeyValueStorage;
@@ -232,7 +233,7 @@ function CheckPointMapPicker({
 
 export function RouteWorkspace({
   notamAirports, onNotamExport,
-  planningPanel, readinessPanel,
+  planningPanel, readinessPanel, weatherProfile,
   mapBuilder, onEditRoute, viewportStorage, viewportScope, preserveRouteViewport,
   onOpenExternalUrl,
   checkPointDraft, setCheckPointDraft, nodeNameDraft: nodeDraft, setNodeNameDraft: setNodeDraft,
@@ -689,19 +690,22 @@ export function RouteWorkspace({
     if (!workspace) return;
     const update = () => workspace.style.setProperty("--workspace-top", `${workspace.getBoundingClientRect().top + window.scrollY}px`);
     const observer = new ResizeObserver(update);
-    for (const sibling of Array.from(workspace.parentElement?.children ?? [])) {
-      if (sibling === workspace) break;
-      observer.observe(sibling);
-    }
-    const mutation = new MutationObserver(update);
-    mutation.observe(workspace.parentElement!, {childList:true});
+    const observeSiblings = () => {
+      observer.disconnect();
+      for (let sibling = workspace.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+        observer.observe(sibling);
+      }
+      update();
+    };
+    const mutation = new MutationObserver(observeSiblings);
+    mutation.observe(workspace.parentElement!, { childList: true });
+    observeSiblings();
     window.addEventListener("resize", update);
-    update();
     return () => { observer.disconnect(); mutation.disconnect(); window.removeEventListener("resize", update); };
   }, []);
 
   return (
-    <section className={`route-workspace${mapBuilder ? " is-route-building" : ""}`} aria-label="経路地図とLeg設定"
+    <section className={`route-workspace${mapBuilder ? " is-route-building" : weatherProfile ? " has-wx-profile" : ""}`} aria-label="経路地図とLeg設定"
       onClickCapture={(event) => {
         const link = event.target instanceof Element
           ? event.target.closest<HTMLAnchorElement>("a[data-airspace-source]")
@@ -1321,6 +1325,7 @@ export function RouteWorkspace({
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
       </div><div className="planning-pane-footer">{readinessPanel}</div></div>
+      {weatherProfile}
     </section>
   );
 }

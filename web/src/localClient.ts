@@ -70,6 +70,22 @@ export class LocalClient {
     }
   }
 
+  private wxRequestId = 0;
+  async getWxProfile(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult> {
+    if (this.terminalError) throw this.terminalError;
+    // A failed ancillary query must not terminate NAV LOG's worker.
+    signal?.throwIfAborted();
+    const id = ++this.wxRequestId;
+    const cancel = () => { void this.remote.cancelWxProfile(id).catch(() => undefined); };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      const response = await Promise.race([this.remote.getWxProfile(input, id), this.failed]);
+      return JSON.parse(response) as import("./wxForecast").WxForecastResult;
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+
   dispose() {
     this.fail(new Error("Local session was reset."));
   }

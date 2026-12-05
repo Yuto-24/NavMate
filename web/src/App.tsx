@@ -63,6 +63,7 @@ import { SeaEvaluationCache } from "./seaCache";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
+import { WxRouteProfile } from "./components/WxRouteProfile";
 import { StatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
@@ -2302,6 +2303,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           fileInput={<FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />}
           onPaste={() => void handlePasteImport("clipboard")}
         />}
+          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
+            state={state} form={form} altitudeInputs={altitudeInputs}
+            calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
           readinessPanel={!buildingRoute && <StatusPanel
           runtime={state.runtime}
           readiness={state.readiness}

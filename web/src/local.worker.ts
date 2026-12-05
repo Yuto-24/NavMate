@@ -102,44 +102,107 @@ function weatherResult<T>(json: string): T {
 
 async function acquireWeather(
   pyodide: Awaited<ReturnType<typeof initialize>>, request: WeatherRequest,
+  target: "local_application" | "wx_application" = "local_application",
+  signal?: AbortSignal,
 ) {
   const transport = weather[request.model];
   if (!transport) throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報モデルが不正です。");
-  pyodide.globals.set("weather_model", request.model);
-  try {
-    if (request.kind === "catalog") {
-      await transport.catalog((catalog, current) => {
-        pyodide.globals.set("weather_catalog", catalog);
-        pyodide.globals.set("weather_current", current);
-        try {
-          return weatherResult(pyodide.runPython(
-            "local_application.weather_catalog(weather_model, weather_catalog, current=weather_current)",
-          ) as string);
-        } finally {
-          pyodide.globals.delete("weather_catalog");
-          pyodide.globals.delete("weather_current");
-        }
-      });
-    } else if (request.kind === "prepared" && request.asset) {
-      const asset = request.asset;
-      await transport.prepared(asset, bytes => {
-        pyodide.globals.set("weather_bytes", bytes);
-        pyodide.globals.set("weather_sha256", asset.sha256);
-        try {
-          weatherResult(pyodide.runPython(
-            "local_application.accept_weather(weather_model, bytes(weather_bytes.to_py()), weather_sha256)",
-          ) as string);
-        } finally {
-          pyodide.globals.delete("weather_bytes");
-          pyodide.globals.delete("weather_sha256");
-        }
-      });
-    } else throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報取得要求が不正です。");
-  } finally { pyodide.globals.delete("weather_model"); }
+  const run = <T>(code: string): T => {
+    // Only touch shared Pyodide globals inside synchronous callbacks. WX
+    // acquisition and NAV LOG can await independently on the existing worker.
+    pyodide.globals.set("weather_model", request.model);
+    try { return weatherResult(pyodide.runPython(code) as string); }
+    finally { pyodide.globals.delete("weather_model"); }
+  };
+  if (request.kind === "catalog") {
+    await transport.catalog((catalog, isCurrentCatalog) => {
+      pyodide.globals.set("weather_catalog", catalog);
+      pyodide.globals.set("weather_current", isCurrentCatalog);
+      try {
+        return run(`${target}.weather_catalog(weather_model, weather_catalog, current=weather_current)`);
+      } finally {
+        pyodide.globals.delete("weather_catalog");
+        pyodide.globals.delete("weather_current");
+      }
+    }, signal);
+  } else if (request.kind === "prepared" && request.asset) {
+    const asset = request.asset;
+    await transport.prepared(asset, bytes => {
+      pyodide.globals.set("weather_bytes", bytes);
+      pyodide.globals.set("weather_sha256", asset.sha256);
+      try {
+        run(`${target}.accept_weather(weather_model, bytes(weather_bytes.to_py()), weather_sha256)`);
+      } finally {
+        pyodide.globals.delete("weather_bytes");
+        pyodide.globals.delete("weather_sha256");
+      }
+    }, signal);
+  } else throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報取得要求が不正です。");
 }
+
+let wxQueue = Promise.resolve();
+let wxActive: { id: number; controller: AbortController } | undefined;
+function cancelWxProfile(id: number) {
+  if (wxActive?.id === id) wxActive.controller.abort();
+}
+async function getWxProfile(body: import("./wxForecast").WxForecastInput, id: number): Promise<string> {
+  wxActive?.controller.abort();
+  const controller = new AbortController();
+  wxActive = { id, controller };
+  const current = () => !controller.signal.aborted;
+  const unavailable = (code: string) => JSON.stringify({ error: { code } });
+  const result = wxQueue.then(async () => {
+    if (!current()) return unavailable("WX_STALE");
+    const pyodide = await (ready ??= initialize());
+    if (!current()) return unavailable("WX_STALE");
+    pyodide.runPython("import json\nfrom autonavlog.local import LocalWxProfileApplication\nwx_application = LocalWxProfileApplication()");
+    try {
+      if ("prefetch" in body) {
+        await acquireWeather(pyodide, { model: body.model ?? "MSM", kind: "catalog" },
+          "wx_application", controller.signal);
+        return JSON.stringify({ prefetched: true });
+      }
+      for (let attempts = 0; attempts < 20 && current(); attempts += 1) {
+        pyodide.globals.set("wx_input", JSON.stringify(body));
+        let response: string;
+        try {
+          response = pyodide.runPython("wx_application.query(json.loads(wx_input))") as string;
+        } finally {
+          pyodide.globals.delete("wx_input");
+        }
+        const request = (JSON.parse(response) as { weather_request?: WeatherRequest }).weather_request;
+        if (!request) return response;
+        try {
+          await acquireWeather(pyodide, request, "wx_application", controller.signal);
+        } catch (error) {
+          if (!current()) return unavailable("WX_STALE");
+          if (request.model !== "MSM" || request.kind !== "prepared" || !request.asset ||
+              !(error instanceof WeatherError)) throw error;
+          pyodide.globals.set("wx_failure", JSON.stringify({
+            model: request.model, sha256: request.asset.sha256, code: error.code, message: error.message,
+          }));
+          try { pyodide.runPython("wx_application.weather_failed(**json.loads(wx_failure))"); }
+          finally { pyodide.globals.delete("wx_failure"); }
+        }
+      }
+      return unavailable(current() ? "WX_UNAVAILABLE" : "WX_STALE");
+    } catch (error) {
+      return unavailable(error instanceof WeatherError ? error.code : "WX_UNAVAILABLE");
+    } finally {
+      pyodide.globals.delete("wx_application");
+    }
+  });
+  wxQueue = result.then(() => undefined, () => undefined);
+  return result.finally(() => {
+    if (wxActive?.id === id) wxActive = undefined;
+  });
+}
+
 // Serialize mutations while the runtime initializes; Comlink supplies the RPC protocol.
 let queue = Promise.resolve();
 const workerApi = {
+  getWxProfile,
+  cancelWxProfile,
   request(path: string, body?: unknown): Promise<string> {
     const result = queue.then(async () => {
       const pyodide = await (ready ??= initialize());
