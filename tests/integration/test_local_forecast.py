@@ -13,6 +13,10 @@ from scripts.local_reference import reference_state
 
 ROOT = Path(__file__).resolve().parents[2]
 FEED = ROOT / "tests/fixtures/msm-portable"
+CHECK_DATETIME_MESSAGE = (
+    "選択した日時の気象予報を利用できません。"
+    "出発日時を確認するか、時間を置いてもう一度お試しください。"
+)
 
 
 def catalog_text(feed=FEED):
@@ -77,7 +81,7 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     request = json.loads(local.dispatch_response("calculate"))["weather_request"]
     error = json.loads(local.accept_weather("MSM", b"bad", request["asset"]["sha256"]))
     assert error["error"]["code"] == "WEATHER_PAYLOAD_INTEGRITY_FAILED"
-    assert error["error"]["message"] == "予報データの整合性を確認できませんでした。"
+    assert error["error"]["message"] == "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
     assert local.session.last_calculation.model_dump(mode="json") == before
     catalog = json.loads(catalog_text())
     catalog["assets"] = []
@@ -86,7 +90,7 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     state = json.loads(local.dispatch_response("calculate"))
     assert "weather_request" not in state
     assert state["error"]["code"] == "WEATHER_PREPARED_UNAVAILABLE"
-    assert state["error"]["message"] == "選択したMSM予報の配信データがありません。"
+    assert state["error"]["message"] == CHECK_DATETIME_MESSAGE
     assert local.session.last_calculation.model_dump(mode="json") == before
     assert local.local_weather.clients["GSM"].catalog is None
 
@@ -242,8 +246,8 @@ def test_absent_source_listing_stops_selection_with_original_weather_error(
         "WEATHER_DISCOVERY_FAILED" if missing_listing else "WEATHER_RUN_UNAVAILABLE"
     )
     assert result["error"]["message"] == (
-        "予報配信情報を読み取れません。"
-        if missing_listing else f"選択した日時の{model}予報は利用できません。"
+        "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+        if missing_listing else CHECK_DATETIME_MESSAGE
     )
     assert local.session.last_calculation.model_dump(mode="json") == before
     other_model = "GSM" if model == "MSM" else "MSM"
@@ -264,5 +268,5 @@ def test_partial_msm_listing_without_compatible_run_keeps_last_calculation(local
     result = json.loads(local.dispatch_response("calculate"))
 
     assert result["error"]["code"] == "WEATHER_RUN_UNAVAILABLE"
-    assert result["error"]["message"] == "選択した日時のMSM予報は利用できません。"
+    assert result["error"]["message"] == CHECK_DATETIME_MESSAGE
     assert local.session.last_calculation.model_dump(mode="json") == before

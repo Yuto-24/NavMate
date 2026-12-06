@@ -29,6 +29,8 @@ from autonavlog.weather.forecast_provider import ForecastWeatherProvider
 from autonavlog.weather.gsm_adapter import GsmWeatherProvider
 from autonavlog.weather.gsm_catalog import GsmCatalog
 from autonavlog.weather.local_msm import (
+    WEATHER_CHECK_DATETIME,
+    WEATHER_TRY_LATER,
     LocalWeatherError,
     PreparedAsset,
     WeatherCatalog,
@@ -89,21 +91,21 @@ class _PortableClient:
                 failure = error
         if not runs:
             raise failure or LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+                "WEATHER_RUN_UNAVAILABLE", WEATHER_CHECK_DATETIME,
             )
         return tuple(runs[key] for key in sorted(runs, reverse=True))
 
     def _discover_catalog(self, requirements: Any, catalog: WeatherCatalog, **kwargs: Any) -> Any:
         urls = super().listing_urls(requirements)  # type: ignore[misc]
         if any(url not in catalog.listings for url in urls):
-            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", "予報配信情報を読み取れません。")
+            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", WEATHER_TRY_LATER)
         try:
             return super().discover_runs(  # type: ignore[misc]
                 requirements, listings=catalog.listings, **kwargs,
             )
         except (NoCompatibleRunError, GsmRunUnavailableError) as error:
             raise LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+                "WEATHER_RUN_UNAVAILABLE", WEATHER_CHECK_DATETIME,
             ) from error
 
     def _assets_for(
@@ -120,7 +122,7 @@ class _PortableClient:
         self.prepared_assets.pop(str(run), None)
         failure: ForecastDataError = LocalWeatherError(
             "WEATHER_PREPARED_UNAVAILABLE",
-            f"選択した{self.model}予報の配信データがありません。",
+            WEATHER_CHECK_DATETIME,
         )
         for catalog in self.catalogs:
             assets = self._assets_for(catalog, run, requirements)
@@ -149,14 +151,14 @@ class _PortableClient:
             except (CacheIntegrityError, GsmCacheIntegrityError):
                 failure = LocalWeatherError(
                     "WEATHER_PAYLOAD_INTEGRITY_FAILED",
-                    "予報データの整合性を確認できませんでした。",
+                    WEATHER_TRY_LATER,
                 )
             except (
                 MissingVariableError, SelectedRunCoverageError, GsmRunUnavailableError,
             ):
                 failure = LocalWeatherError(
                     "WEATHER_PREPARED_UNAVAILABLE",
-                    f"選択した{self.model}予報の配信データがありません。",
+                    WEATHER_CHECK_DATETIME,
                 )
             except ForecastDataError as error:
                 failure = error
@@ -175,7 +177,7 @@ class _MsmClient(_PortableClient, MsmClient):  # type: ignore[misc]
             available = [url for url in urls if url in catalog.listings]
             if not available:
                 raise LocalWeatherError(
-                    "WEATHER_DISCOVERY_FAILED", "予報配信情報を読み取れません。",
+                    "WEATHER_DISCOVERY_FAILED", WEATHER_TRY_LATER,
                 )
             try:
                 files = [file for url in available
@@ -183,11 +185,11 @@ class _MsmClient(_PortableClient, MsmClient):  # type: ignore[misc]
                 runs = select_compatible_runs(files, requirements)
             except ValueError as error:
                 raise LocalWeatherError(
-                    "WEATHER_DISCOVERY_FAILED", "予報配信情報を読み取れません。",
+                    "WEATHER_DISCOVERY_FAILED", WEATHER_TRY_LATER,
                 ) from error
             if not runs:
                 raise LocalWeatherError(
-                    "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+                    "WEATHER_RUN_UNAVAILABLE", WEATHER_CHECK_DATETIME,
                 )
             return runs
         return super()._discover_catalog(requirements, catalog, **kwargs)
@@ -206,7 +208,7 @@ class _GsmClient(_PortableClient, GsmClient):  # type: ignore[misc]
                 return GsmClient.discover_runs(self, requirements, listings=listings, **kwargs)
             except GsmRunUnavailableError as error:
                 raise LocalWeatherError(
-                    "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+                    "WEATHER_RUN_UNAVAILABLE", WEATHER_CHECK_DATETIME,
                 ) from error
         return super()._discover_catalog(requirements, catalog, **kwargs)
 
@@ -287,12 +289,12 @@ class LocalForecastWeather:
                 catalog = WeatherCatalog.model_validate_json(text)
         except ValueError as error:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_INVALID", f"{model}配信情報が破損しています。",
+                "WEATHER_CATALOG_INVALID", WEATHER_TRY_LATER,
             ) from error
         now = datetime.now(UTC)
         if model == "GSM" and catalog.expires_at <= now:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_EXPIRED", f"{model}配信情報の有効期限が切れています。",
+                "WEATHER_CATALOG_EXPIRED", WEATHER_TRY_LATER,
             )
         if catalog not in client.catalogs:
             client.catalogs.append(catalog)
@@ -310,7 +312,7 @@ class LocalForecastWeather:
         asset = next((item for catalog in client.catalogs for item in catalog.assets
                       if item.sha256 == sha256), None)
         if asset is None:
-            raise LocalWeatherError("WEATHER_CATALOG_INVALID", "予報取得計画がありません。")
+            raise LocalWeatherError("WEATHER_CATALOG_INVALID", WEATHER_TRY_LATER)
         try:
             if len(payload) != asset.bytes:
                 raise ValueError("prepared payload length differs from catalog")
@@ -324,6 +326,6 @@ class LocalForecastWeather:
                 raise ValueError("prepared payload Run differs from catalog")
         except Exception as error:
             raise LocalWeatherError(
-                "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの整合性を確認できませんでした。",
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", WEATHER_TRY_LATER,
             ) from error
         client.payloads[sha256] = data

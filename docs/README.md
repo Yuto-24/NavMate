@@ -42,6 +42,7 @@
 | モデル選択（MSM→GSM） | [気象モデル選択（MSM → GSM）](forecast_selection.md) | モデル優先順位、気象ライブラリとの責任分担、モデル・Run 保存と旧 MSM 互換 |
 | 再計算・Run 更新 | [再計算と Run 更新](forecast_refresh.md) | 入力変更時の Run 固定／更新規則と旧 Run 注意表示 |
 | Local Static 気象運用 | [Local Static 気象運用とキャッシュ境界](local_weather.md) | 静的 MSM/GSM 配信、ブラウザキャッシュ契約、取得障害の分類と切替 |
+| 気象エラーコード | [気象取得・計算のエラーコード一覧](weather_error_codes.md) | 画面に表示する文言とエラーコードの対応、原因の切り分け |
 | 目的地 TAF Proxy | [目的地 TAF 用 Serverless Proxy](taf_proxy.md) | 目的地 TAF 用 Proxy の機能・失敗隔離・濫用防止・無料枠契約 |
 | 旧予備計算の履歴 | [計算専用予備サーバーの廃止](forecast_backup.md) | 旧版の設計記録と保存済み結果の扱い |
 

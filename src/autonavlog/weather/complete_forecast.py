@@ -7,7 +7,7 @@ from typing import Any
 from autonavlog.domain.enums import Availability
 from autonavlog.domain.weather import ForecastRequirement
 from autonavlog.weather.forecast_provider import ForecastWeatherProvider
-from autonavlog.weather.local_msm import LocalWeatherError
+from autonavlog.weather.local_msm import WEATHER_CHECK_DATETIME, LocalWeatherError
 
 
 class CompleteForecastProvider:
@@ -49,7 +49,8 @@ class CompleteForecastProvider:
             self.prepare_run(run, requirement)
         else:
             self.failure = LocalWeatherError(
-                "FORECAST_RUN_OUT_OF_COVERAGE", "保存済みの予報データが必要時間帯を覆いません。",
+                "FORECAST_RUN_OUT_OF_COVERAGE",
+                "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。出発日時や経路を確認してください。",
             )
         return status
 
@@ -57,7 +58,7 @@ class CompleteForecastProvider:
         results = self._call("query_batch", run, requests)
         if any(item.availability != Availability.AVAILABLE for item in results):
             self.failure = LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択した予報の配信データがありません。",
+                "WEATHER_PREPARED_UNAVAILABLE", WEATHER_CHECK_DATETIME,
             )
             raise self.failure
         return results

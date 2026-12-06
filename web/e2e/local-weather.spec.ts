@@ -13,6 +13,8 @@ import { calculationCoreGolden } from "./helpers/localGolden";
 
 const fixture = resolve("../tests/fixtures/msm-portable");
 const frozen = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
+const catalogOutageMessage =
+  "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。（エラーコード: WEATHER_DISCOVERY_FAILED）";
 const reference = () => JSON.parse(execFileSync(
   process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
   [resolve("../scripts/local_reference.py"), "--feed", fixture],
@@ -186,7 +188,8 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect.poll(async () => (await calculationState(page))?.error?.code)
     .toBe("WEATHER_DISCOVERY_FAILED");
-  await expect(page.getByRole("alert")).toContainText("予報取得に失敗しました（HTTP 503）。");
+  await expect(page.getByRole("alert")).toContainText(catalogOutageMessage);
+  await expect(page.getByRole("alert")).not.toContainText("予備");
   await expect(overlay).toHaveCount(0);
   await expect(page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ })).toBeEnabled();
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
@@ -224,7 +227,7 @@ test("#516 edited NAV LOG retains the saved forecast result and its source after
   const previousTemperature = await temperature.getAttribute("placeholder");
   await temperature.fill("-12");
   await temperature.press("Enter");
-  await expect(page.getByText(/予報取得に失敗しました（HTTP 503）。 直前の正常な計算結果を表示中です。/)).toBeVisible();
+  await expect(page.getByText(`${catalogOutageMessage} 直前の正常な計算結果を表示中です。`, { exact: true })).toBeVisible();
   const failed = await record(page);
   expect(failed.draft.sections[0].manual_temperature_c).toBe(-12);
   expect(failed.checkpoint).toEqual(saved.checkpoint);
@@ -321,7 +324,7 @@ for (const failure of ["listing", "communication", "missing", "integrity", "deco
       decode: "WEATHER_PAYLOAD_INTEGRITY_FAILED" }[failure];
     await expect.poll(async () => (await calculationState(page))?.error?.code).toBe(code);
     if (failure === "listing") {
-      await expect(page.getByRole("alert")).toContainText("予報取得に失敗しました（HTTP 503）。");
+      await expect(page.getByRole("alert")).toContainText(catalogOutageMessage);
       await expect(page.getByRole("alert")).not.toContainText("予備");
     }
     const after = await record(page);
