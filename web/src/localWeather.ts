@@ -84,7 +84,7 @@ export class LocalWeatherTransport {
       }
     } catch (error) {
       if (error instanceof WeatherError) throw error;
-      throw new WeatherError("WEATHER_TRANSPORT_FAILED", "予報データのdownloadを完了できません。");
+      throw new WeatherError("WEATHER_TRANSPORT_FAILED", "予報データの受信を完了できませんでした。");
     } finally { reader.releaseLock(); }
     const bytes = new Uint8Array(size);
     let offset = 0;
@@ -174,7 +174,7 @@ export class LocalWeatherTransport {
     signal?.throwIfAborted();
     if (!/^[a-f0-9]{64}$/.test(asset.sha256) || asset.file !== `${asset.sha256}.npz`
       || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0 || asset.bytes > MAX_PAYLOAD) {
-      throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信file情報が不正です。");
+      throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信のファイル情報が不正です。");
     }
     const url = new URL(asset.file, this.base);
     const validate = (bytes: Uint8Array) => {
@@ -200,7 +200,7 @@ export class LocalWeatherTransport {
     catch (error) {
       signal?.throwIfAborted();
       if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT",
-        `予報 cacheが破損し、再取得できません。${error instanceof Error ? error.message : ""}`);
+        "端末内の予報キャッシュが破損しており、再取得できませんでした。");
       throw error;
     }
     validate(bytes);

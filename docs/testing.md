@@ -8,7 +8,7 @@ PR・main の CI ルーティング（`test.yml` / `scripts/ci_changes.py`）、
 PR は変更影響に応じた**完全な suite 単位**で選択し、push と手動実行は文書変更も含め全検証します。
 既存の concurrency とキャンセル条件は維持します。
 
-`release-sources` は常に実行し、変更判定・集約の回帰、文言証跡、VERSION / CHANGELOG と
+`release-sources` は常に実行し、変更判定・集約の回帰、VERSION / CHANGELOG と
 PR の Release 契約を検証します。PRのrelease契約は、checkoutした合成mergeの第2親が
 PR headと一致することを確認し、第1親（実際に検証したbase）と比較します。
 このジョブはアプリの依存関係や Docker build を必要としません。
@@ -37,7 +37,6 @@ pytestの分配とブラウザの分割方法は後述します。
 
 `docs/` のMarkdown・JSON・テキスト・画像などの通常ファイルはsource検証のみとします。
 実行コード、未知の拡張子、実装やテストが参照する一部の資料は全suite対象です。
-UI文言証跡は常時実行する `release-sources` で照合します。
 
 `VERSION` / `CHANGELOG.md`と文書・証跡だけのPRは、常時の`release-sources`と`release-build`、
 最終集約の`ci-required`を実行します。`release-build`は既存のリリースノートテストと

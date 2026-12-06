@@ -77,6 +77,7 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     request = json.loads(local.dispatch_response("calculate"))["weather_request"]
     error = json.loads(local.accept_weather("MSM", b"bad", request["asset"]["sha256"]))
     assert error["error"]["code"] == "WEATHER_PAYLOAD_INTEGRITY_FAILED"
+    assert error["error"]["message"] == "予報データの整合性を確認できませんでした。"
     assert local.session.last_calculation.model_dump(mode="json") == before
     catalog = json.loads(catalog_text())
     catalog["assets"] = []
@@ -85,6 +86,7 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     state = json.loads(local.dispatch_response("calculate"))
     assert "weather_request" not in state
     assert state["error"]["code"] == "WEATHER_PREPARED_UNAVAILABLE"
+    assert state["error"]["message"] == "選択したMSM予報の配信データがありません。"
     assert local.session.last_calculation.model_dump(mode="json") == before
     assert local.local_weather.clients["GSM"].catalog is None
 
@@ -239,6 +241,28 @@ def test_absent_source_listing_stops_selection_with_original_weather_error(
     assert result["error"]["code"] == (
         "WEATHER_DISCOVERY_FAILED" if missing_listing else "WEATHER_RUN_UNAVAILABLE"
     )
+    assert result["error"]["message"] == (
+        "予報配信情報を読み取れません。"
+        if missing_listing else f"選択した日時の{model}予報は利用できません。"
+    )
     assert local.session.last_calculation.model_dump(mode="json") == before
     other_model = "GSM" if model == "MSM" else "MSM"
     assert local.local_weather.clients[other_model].catalog is None
+
+
+def test_partial_msm_listing_without_compatible_run_keeps_last_calculation(local):
+    local.session.project.selected_forecast_model = None
+    local.session.project.selected_forecast_run_id = None
+    before = local.session.last_calculation.model_dump(mode="json")
+    catalog = json.loads(catalog_text())
+    # The flight date was checked, but the other dates needed by discovery were not.
+    url = next(url for url in catalog["listings"] if url.endswith("/2026/09/15"))
+    catalog["listings"] = {url: ""}
+    local.begin_weather()
+    assert local.weather_catalog("MSM", json.dumps(catalog)) == "{}"
+
+    result = json.loads(local.dispatch_response("calculate"))
+
+    assert result["error"]["code"] == "WEATHER_RUN_UNAVAILABLE"
+    assert result["error"]["message"] == "選択した日時のMSM予報は利用できません。"
+    assert local.session.last_calculation.model_dump(mode="json") == before

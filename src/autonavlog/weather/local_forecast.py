@@ -89,7 +89,7 @@ class _PortableClient:
                 failure = error
         if not runs:
             raise failure or LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", "予報配信情報を読み取れません。",
+                "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
             )
         return tuple(runs[key] for key in sorted(runs, reverse=True))
 
@@ -102,7 +102,9 @@ class _PortableClient:
                 requirements, listings=catalog.listings, **kwargs,
             )
         except (NoCompatibleRunError, GsmRunUnavailableError) as error:
-            raise LocalWeatherError("WEATHER_RUN_UNAVAILABLE", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+            ) from error
 
     def _assets_for(
         self, catalog: WeatherCatalog, run: Any, requirements: Any,
@@ -118,7 +120,7 @@ class _PortableClient:
         self.prepared_assets.pop(str(run), None)
         failure: ForecastDataError = LocalWeatherError(
             "WEATHER_PREPARED_UNAVAILABLE",
-            f"選択した{self.model} Runの配信データがありません。",
+            f"選択した{self.model}予報の配信データがありません。",
         )
         for catalog in self.catalogs:
             assets = self._assets_for(catalog, run, requirements)
@@ -144,12 +146,18 @@ class _PortableClient:
                 ):
                     self.current_runs.add(str(run))
                 return prepared
-            except (CacheIntegrityError, GsmCacheIntegrityError) as error:
-                failure = LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error))
+            except (CacheIntegrityError, GsmCacheIntegrityError):
+                failure = LocalWeatherError(
+                    "WEATHER_PAYLOAD_INTEGRITY_FAILED",
+                    "予報データの整合性を確認できませんでした。",
+                )
             except (
                 MissingVariableError, SelectedRunCoverageError, GsmRunUnavailableError,
-            ) as error:
-                failure = LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", str(error))
+            ):
+                failure = LocalWeatherError(
+                    "WEATHER_PREPARED_UNAVAILABLE",
+                    f"選択した{self.model}予報の配信データがありません。",
+                )
             except ForecastDataError as error:
                 failure = error
         raise failure
@@ -174,10 +182,12 @@ class _MsmClient(_PortableClient, MsmClient):  # type: ignore[misc]
                          for file in parse_listing(catalog.listings[url], url)]
                 runs = select_compatible_runs(files, requirements)
             except ValueError as error:
-                raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", str(error)) from error
+                raise LocalWeatherError(
+                    "WEATHER_DISCOVERY_FAILED", "予報配信情報を読み取れません。",
+                ) from error
             if not runs:
                 raise LocalWeatherError(
-                    "WEATHER_RUN_UNAVAILABLE", "予報配信情報を読み取れません。",
+                    "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
                 )
             return runs
         return super()._discover_catalog(requirements, catalog, **kwargs)
@@ -195,7 +205,9 @@ class _GsmClient(_PortableClient, GsmClient):  # type: ignore[misc]
             try:
                 return GsmClient.discover_runs(self, requirements, listings=listings, **kwargs)
             except GsmRunUnavailableError as error:
-                raise LocalWeatherError("WEATHER_RUN_UNAVAILABLE", str(error)) from error
+                raise LocalWeatherError(
+                    "WEATHER_RUN_UNAVAILABLE", f"選択した日時の{self.model}予報は利用できません。",
+                ) from error
         return super()._discover_catalog(requirements, catalog, **kwargs)
 
     def _assets_for(
@@ -280,7 +292,7 @@ class LocalForecastWeather:
         now = datetime.now(UTC)
         if model == "GSM" and catalog.expires_at <= now:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_EXPIRED", f"{model}配信情報の有効期限を確認してください。",
+                "WEATHER_CATALOG_EXPIRED", f"{model}配信情報の有効期限が切れています。",
             )
         if catalog not in client.catalogs:
             client.catalogs.append(catalog)
@@ -311,5 +323,7 @@ class LocalForecastWeather:
             if data.selection.run_utc.strftime("%Y%m%d%H%M%S") != asset.run:
                 raise ValueError("prepared payload Run differs from catalog")
         except Exception as error:
-            raise LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの整合性を確認できませんでした。",
+            ) from error
         client.payloads[sha256] = data

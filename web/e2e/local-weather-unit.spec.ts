@@ -90,10 +90,28 @@ test("corrupt prepared cache is reacquired once and reports cache corruption if 
 
   await expect(transport.prepared(asset, () => {})).rejects.toMatchObject({
     code: "WEATHER_CACHE_CORRUPT",
+    message: "端末内の予報キャッシュが破損しており、再取得できませんでした。",
   });
   expect(fetches).toBe(2);
 });
 
+test("interrupted forecast reception reports the transport error in Japanese", async () => {
+  install(new MemoryCache(), async () => new Response(new ReadableStream({
+    pull(controller) { controller.error(new Error("connection interrupted")); },
+  })));
+  await expect(new LocalWeatherTransport(base).prepared(asset, () => {})).rejects.toMatchObject({
+    code: "WEATHER_TRANSPORT_FAILED",
+    message: "予報データの受信を完了できませんでした。",
+  });
+});
+
+test("invalid forecast asset reports the catalog error in Japanese", async () => {
+  await expect(new LocalWeatherTransport(base).prepared({ ...asset, file: "other.npz" }, () => {}))
+    .rejects.toMatchObject({
+      code: "WEATHER_CATALOG_INVALID",
+      message: "予報配信のファイル情報が不正です。",
+    });
+});
 
 test("valid cached payload outside prepared coverage stays cached and is not reacquired", async () => {
   const cache = new MemoryCache();

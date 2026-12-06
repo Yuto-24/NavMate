@@ -137,6 +137,10 @@ def test_failure_kinds_do_not_become_model_coverage(project, requirement, catalo
     with pytest.raises(LocalWeatherError) as error:
         LocalMsmWeather().plan(project, requirement, json.dumps(catalog))
     assert error.value.code == code
+    if kind == "empty_listing":
+        assert str(error.value) == "選択した日時のMSM予報は利用できません。"
+    elif kind == "missing_asset":
+        assert str(error.value) == "選択したMSM予報の配信データがありません。"
 
 
 @pytest.mark.parametrize(
@@ -173,6 +177,7 @@ def test_portable_catalog_accepts_future_generation_and_preserves_gsm_expiry(cat
         with pytest.raises(LocalWeatherError) as error:
             weather.catalog(model, json.dumps(catalog))
         assert error.value.code == "WEATHER_CATALOG_EXPIRED"
+        assert str(error.value) == "GSM配信情報の有効期限が切れています。"
         assert weather.clients[model].catalog is None
     else:
         weather.catalog(model, json.dumps(catalog))
@@ -210,6 +215,10 @@ def test_payload_failure_never_reuses_previous_arrays(project, requirement, cata
     with pytest.raises(LocalWeatherError) as error:
         weather.accept(payload, digest)
     assert error.value.code == expected
+    assert str(error.value) == (
+        "選択したMSM予報の配信データがありません。"
+        if damage == "missing_field" else "予報データの整合性を確認できませんでした。"
+    )
 
 
 def test_hgt_exclusion_remains_distinct_from_unavailable_source(project, requirement, catalog):
@@ -267,6 +276,7 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     assert error.value.code == (
         "WEATHER_PROCESSING_FAILED" if programming_error else "WEATHER_CATALOG_INVALID"
     )
+    assert str(error.value) == "MSMの配信一覧を確認できません。"
 
 
 @pytest.mark.parametrize("case", ["near", "boundary", "far", "missing"])
@@ -323,7 +333,7 @@ def test_final_provider_requirement_and_actual_query_are_checked():
 
     class Provider:
         def inspect_run_status(self, run, requirement):
-            return SimpleNamespace(selected_run_covers_requirement=True)
+            return SimpleNamespace(selected_run_covers_requirement=requirement != "outside")
 
         def prepare_run(self, run, requirement):
             calls.append(requirement)
@@ -338,5 +348,11 @@ def test_final_provider_requirement_and_actual_query_are_checked():
         provider.inspect_run_status("run", "final")
     assert calls == ["final"]
     assert provider.failure_code == "WEATHER_PREPARED_UNAVAILABLE"
-    with pytest.raises(LocalWeatherError):
+    provider.inspect_run_status("run", "outside")
+    assert provider.failure_code == "FORECAST_RUN_OUT_OF_COVERAGE"
+    assert str(provider.failure) == "保存済みの予報データが必要時間帯を覆いません。"
+    assert calls == ["final"]
+    with pytest.raises(LocalWeatherError) as error:
         provider.query_batch("run", [])
+    assert error.value.code == "WEATHER_PREPARED_UNAVAILABLE"
+    assert str(error.value) == "選択した予報の配信データがありません。"

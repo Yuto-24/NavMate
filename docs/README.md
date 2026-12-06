@@ -88,7 +88,7 @@
 | エージェント共通制約 | [AGENTS.md](../AGENTS.md) / [CLAUDE.md](../CLAUDE.md) | スコープ制限、モデル独立レビュー、安全境界、Worktree 原則 |
 | モデル選択・作業手順 | [エージェント作業手順・モデル設定](agent_workflow.md) | 独立レビュー引き継ぎ、段階的調査・検証、CI 監視停止ルール |
 | 文章規範・ドキュメント統制 | [文章規範とドキュメント統制基準](writing-style.md) | 読者向け日本語上流仕様と Agent 向け記録の分離、提出前チェック |
-| UI 文言確認手順 | [UI 文言確認手順](ui_copy_review.md) | Gemini CLI 確認・採用理由記録・ソース照合の手順 |
+| UI 文言確認手順 | [UI 文言確認手順](ui_copy_review.md) | 利用者視点での文言検討・実挙動との整合確認手順（旧 CLI 証跡は廃止） |
 | Codex Worktree 開発環境 | [Codex Worktree 開発環境手順](development_worktrees.md) | 隔離 Compose・開発バックアップ保持・終了時整理・prewarm 抑止 |
 | テスト・CI 分割 | [テストの責任と CI](testing.md) | PR 影響判定、CI 分割構成、Browser 検証入口、地形・各スイート担当 |
 | Static ブラウザ受入 | [Static Web ブラウザ受入基準](static_web_browser_acceptance.md) | ブラウザ・端末別受入マトリクスと最小実機チェックリスト |

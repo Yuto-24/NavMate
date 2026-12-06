@@ -118,7 +118,6 @@
   "tests/unit/test_supported_runtime_contract.py": 0.002,
   "tests/unit/test_sync_payload.py": 0.087,
   "tests/unit/test_thirty_degree_cut.py": 0.136,
-  "tests/unit/test_ui_copy_review.py": 0.048,
   "tests/unit/test_variation.py": 0.001,
   "tests/unit/test_version.py": 0.004,
   "tests/unit/test_vertical_profile.py": 0.02,

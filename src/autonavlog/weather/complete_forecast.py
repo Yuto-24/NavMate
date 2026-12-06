@@ -49,7 +49,7 @@ class CompleteForecastProvider:
             self.prepare_run(run, requirement)
         else:
             self.failure = LocalWeatherError(
-                "FORECAST_RUN_OUT_OF_COVERAGE", "保存済みForecast Runが必要時間帯を覆いません。",
+                "FORECAST_RUN_OUT_OF_COVERAGE", "保存済みの予報データが必要時間帯を覆いません。",
             )
         return status
 
@@ -57,7 +57,7 @@ class CompleteForecastProvider:
         results = self._call("query_batch", run, requests)
         if any(item.availability != Availability.AVAILABLE for item in results):
             self.failure = LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM Runの配信データがありません。",
+                "WEATHER_PREPARED_UNAVAILABLE", "選択した予報の配信データがありません。",
             )
             raise self.failure
         return results

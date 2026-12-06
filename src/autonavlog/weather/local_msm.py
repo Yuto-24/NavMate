@@ -100,15 +100,15 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
         except NoCompatibleRunError as error:
             # A successful listing with no files is not an offline model exclusion.
             raise LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", "必要なMSM Runがsourceにありません。"
+                "WEATHER_RUN_UNAVAILABLE", "選択した日時のMSM予報は利用できません。"
             ) from error
         except MsmError as error:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_INVALID", "MSM Run一覧を確認できません。"
+                "WEATHER_CATALOG_INVALID", "MSMの配信一覧を確認できません。"
             ) from error
         except Exception as error:
             raise LocalWeatherError(
-                "WEATHER_PROCESSING_FAILED", "MSM Run一覧を確認できません。"
+                "WEATHER_PROCESSING_FAILED", "MSMの配信一覧を確認できません。"
             ) from error
 
     def resolve_run(
@@ -125,7 +125,8 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
         status = super().resolve_run(requirements, selected_run, available_runs)
         if not status.selected_run_covers_request:
             raise LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", "保存済みMSM Runを取得できません。Runは変更しません。"
+                "WEATHER_RUN_UNAVAILABLE",
+                "保存済みのMSM予報を取得できません。使用する予報は変更しません。",
             )
         return status
 
@@ -151,10 +152,12 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
                 prepared_data=self.data,
             )
         except CacheIntegrityError as error:
-            raise LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの整合性を確認できませんでした。",
+            ) from error
         except (MissingVariableError, SelectedRunCoverageError) as error:
             raise LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM Runの配信データがありません。"
+                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM予報の配信データがありません。"
             ) from error
 
 
@@ -207,7 +210,7 @@ class LocalMsmWeather:
         )
         if asset is None:
             raise LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM Runの配信データがありません。"
+                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM予報の配信データがありません。"
             )
         self._planned = (status.selected_run, native)
         return asset.model_dump_json()
@@ -220,4 +223,6 @@ class LocalMsmWeather:
                 raise LocalWeatherError("WEATHER_PROCESSING_FAILED", "MSM取得計画がありません。")
             self.client.prepare_run(*self._planned)
         except CacheIntegrityError as error:
-            raise LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの整合性を確認できませんでした。",
+            ) from error
