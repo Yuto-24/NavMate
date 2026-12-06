@@ -441,35 +441,37 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
         })}
       </svg>
       </div>
-      <table className="visually-hidden">
-        <caption>{copy.profileValues}</caption>
-        <thead><tr><th scope="col">{copy.point}</th><th scope="col">{copy.distanceUnit}</th>
-          <th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.transitTime}</th></tr></thead>
-        <tbody>{values.map(({ label, distance, altitude, seconds }, index) => <tr key={index}>
-          <th scope="row">{label}</th><td>{Number(distance.toFixed(1))}</td>
-          <td>{altitude === null ? "—" : Math.round(altitude).toLocaleString("ja-JP")}</td>
-          <td>{departure === null || seconds === null ? "—" : jst.format(departure + seconds * 1000)}</td>
-        </tr>)}</tbody>
-      </table>
-      {settings && <table className="visually-hidden">
-        <caption>{copy.ftd}</caption>
-        <thead><tr><th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.windFrom}</th></tr></thead>
-        <tbody>{windRows.map(({ altitude, label }) => <tr key={altitude}>
-          <th scope="row">{altitude.toLocaleString("ja-JP")}</th><td>{label}</td>
-        </tr>)}</tbody>
-      </table>}
-      {forecast && <table className="visually-hidden">
-        <caption>{copy.forecastWind}</caption>
-        <thead><tr><th scope="col">{copy.distanceUnit}</th><th scope="col">{copy.transitTime}</th>
-          <th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.windFrom}</th></tr></thead>
-        <tbody>{windSamples.map(cell => <tr key={`${cell.station}:${cell.altitude_ft_msl}`}>
-          <th scope="row">{Number(windDistances[cell.station]?.toFixed(1))}</th>
-          <td>{windStations?.[cell.station] ? jst.format(Date.parse(windStations[cell.station]!.time)) : "—"}</td>
-          <td>{cell.altitude_ft_msl}</td>
-          <td>{cell.speed_kt === null ? "欠測" : cell.direction_from === null ? copy.calm :
-            `${Math.round(cell.direction_from)}° / ${cell.speed_kt.toFixed(1)} kt`}</td>
-        </tr>)}</tbody>
-      </table>}
+      <div className="visually-hidden">
+        <table>
+          <caption>{copy.profileValues}</caption>
+          <thead><tr><th scope="col">{copy.point}</th><th scope="col">{copy.distanceUnit}</th>
+            <th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.transitTime}</th></tr></thead>
+          <tbody>{values.map(({ label, distance, altitude, seconds }, index) => <tr key={index}>
+            <th scope="row">{label}</th><td>{Number(distance.toFixed(1))}</td>
+            <td>{altitude === null ? "—" : Math.round(altitude).toLocaleString("ja-JP")}</td>
+            <td>{departure === null || seconds === null ? "—" : jst.format(departure + seconds * 1000)}</td>
+          </tr>)}</tbody>
+        </table>
+        {settings && <table>
+          <caption>{copy.ftd}</caption>
+          <thead><tr><th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.windFrom}</th></tr></thead>
+          <tbody>{windRows.map(({ altitude, label }) => <tr key={altitude}>
+            <th scope="row">{altitude.toLocaleString("ja-JP")}</th><td>{label}</td>
+          </tr>)}</tbody>
+        </table>}
+        {forecast && <table>
+          <caption>{copy.forecastWind}</caption>
+          <thead><tr><th scope="col">{copy.distanceUnit}</th><th scope="col">{copy.transitTime}</th>
+            <th scope="col">{copy.altitudeUnit}</th><th scope="col">{copy.windFrom}</th></tr></thead>
+          <tbody>{windSamples.map(cell => <tr key={`${cell.station}:${cell.altitude_ft_msl}`}>
+            <th scope="row">{Number(windDistances[cell.station]?.toFixed(1))}</th>
+            <td>{windStations?.[cell.station] ? jst.format(Date.parse(windStations[cell.station]!.time)) : "—"}</td>
+            <td>{cell.altitude_ft_msl}</td>
+            <td>{cell.speed_kt === null ? "欠測" : cell.direction_from === null ? copy.calm :
+              `${Math.round(cell.direction_from)}° / ${cell.speed_kt.toFixed(1)} kt`}</td>
+          </tr>)}</tbody>
+        </table>}
+      </div>
     </figure>}
   </section>;
 }
