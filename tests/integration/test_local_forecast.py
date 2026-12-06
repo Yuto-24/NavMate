@@ -207,84 +207,21 @@ def test_missing_older_msm_delivery_is_not_evidence_for_gsm_fallback(local, monk
     assert local.local_weather.clients["GSM"].catalog is None
 
 
-@pytest.mark.parametrize("fixed_model,refresh,expected", [
-    ("MSM", False, "GSM"), ("GSM", False, "GSM"), ("GSM", True, "MSM"),
-])
-def test_backup_uses_shared_model_selection_and_adopts_model_and_run(
-    local, fixed_model, refresh, expected,
-):
-    from uuid import uuid4
+def test_invalid_input_stops_before_acquiring_weather(local):
+    local.session.project.sections = []
 
-    from autonavlog.forecast_backup import BackupRequest, input_identity
-    from autonavlog.weather.local_forecast import LocalForecastWeather
-    from autonavlog.web.forecast_backup import calculator
+    class NoWeather:
+        def __getattr__(self, _name):
+            raise AssertionError("invalid input reached weather")
 
-    local.session.project.selected_forecast_model = fixed_model
-    local.session.project.selected_forecast_run_id = (
-        "20260915210000" if fixed_model == "MSM" else "20260915060000"
-    )
-    if not refresh:
-        local.session.project.descent_rate_fpm = 1000
-    prepared = local.prepare_forecast_backup({"reason": "WEATHER_CATALOG_EXPIRED"})
-    request = BackupRequest(
-        **prepared.model_dump(), request_id=uuid4(), issued_at=datetime.now(UTC)
-    )
-    changed_model = request.project.model_copy(update={
-        "selected_forecast_model": "GSM" if fixed_model == "MSM" else "MSM",
-    })
-    assert input_identity(changed_model, False, refresh) != request.input_identity
-
-    def weather():
-        portable = LocalForecastWeather()
-        feeds = {
-            "MSM": FEED if fixed_model == "GSM" else (
-                ROOT / "tests/fixtures/forecast-policy/msm-outside-hgt"
-            ),
-            "GSM": ROOT / "tests/fixtures/forecast-policy/gsm",
-        }
-        for model, feed in feeds.items():
-            text = catalog_text(feed)
-            portable.catalog(model, text)
-            for asset in json.loads(text)["assets"]:
-                portable.accept(model, (feed / asset["file"]).read_bytes(), asset["sha256"])
-        return portable.provider
-
-    result = calculator(ROOT / "data", weather, local.app.destination_wind_provider)(request)
-    assert local.session.readiness_service.msm_package_version == "0.6.0"
-    assert result.calculation.outcome.selected_forecast_model == expected
-    if fixed_model == "MSM":
-        import hashlib
-
-        from autonavlog.forecast_backup import canonical_json
-        from autonavlog.web.facade import WebApplicationError
-
-        before = local.session.last_calculation.model_dump(mode="json")
-        for reasons in ([], ["SOURCE_VALUE_UNAVAILABLE"], "OUTSIDE_DOMAIN", [None],
-                        ["OUTSIDE_DOMAIN", "SOURCE_VALUE_UNAVAILABLE"]):
-            invalid = result.model_copy(deep=True)
-            invalid.calculation.outcome.forecast_provenance["coverage_reason_codes"] = reasons
-            invalid.calculation_sha256 = hashlib.sha256(canonical_json(
-                invalid.calculation.model_dump(mode="json")
-            ).encode()).hexdigest()
-            with pytest.raises(WebApplicationError) as error:
-                local.adopt_forecast_backup({
-                    "request": request.model_dump(mode="json"),
-                    "result": invalid.model_dump(mode="json"),
-                })
-            assert error.value.code == "FORECAST_BACKUP_INVALID"
-            assert local.session.last_calculation.model_dump(mode="json") == before
-    adopted = local.adopt_forecast_backup({
-        "request": request.model_dump(mode="json"), "result": result.model_dump(mode="json"),
-    })
-    assert adopted["readiness"]["calculationIsCurrent"]
-    assert adopted["project"]["selected_forecast_model"] == expected
-    assert adopted["outcome"]["selected_forecast_model"] == expected
-    assert adopted["workingRecovery"]["last_calculation"]["forecast_metadata"]["model"] == expected
+    local.session.weather_provider = NoWeather()
+    result = json.loads(local.dispatch_response("validateCalculation"))
+    assert result["error"]["code"] == "VALIDATION_FAILED"
 
 
 @pytest.mark.parametrize("model", ["MSM", "GSM"])
 @pytest.mark.parametrize("missing_listing", [False, True])
-def test_absent_source_listing_stops_selection_with_backup_eligible_error(
+def test_absent_source_listing_stops_selection_with_original_weather_error(
     local, model, missing_listing,
 ):
     feed = FEED if model == "MSM" else ROOT / "tests/fixtures/forecast-policy/gsm"

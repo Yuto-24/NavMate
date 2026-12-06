@@ -46,7 +46,6 @@
   "tests/unit/test_direction_input.py": 0.0,
   "tests/unit/test_external_trigger_gate.py": 0.29,
   "tests/unit/test_fingerprints.py": 0.003,
-  "tests/unit/test_forecast_backup.py": 8.541,
   "tests/unit/test_forecast_selection.py": 0.008,
   "tests/unit/test_forecast_service.py": 0.001,
   "tests/unit/test_ftd_weather_provider.py": 0.002,

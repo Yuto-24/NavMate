@@ -258,8 +258,6 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     from jma_gpv_weather import MsmClient
     from jma_gpv_weather.errors import MsmError
 
-    from autonavlog.forecast_backup import WEATHER_FAILURES
-
     def invalid(*args, **kwargs):
         raise RuntimeError("bug") if programming_error else MsmError("malformed listing")
 
@@ -269,7 +267,6 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     assert error.value.code == (
         "WEATHER_PROCESSING_FAILED" if programming_error else "WEATHER_CATALOG_INVALID"
     )
-    assert error.value.code not in WEATHER_FAILURES
 
 
 @pytest.mark.parametrize("case", ["near", "boundary", "far", "missing"])
@@ -313,3 +310,33 @@ def test_final_temperature_below_msm_floor_uses_aloft_lapse_rate(
         actual.metadata["reference_temperature_c"] +
         (actual.metadata["reference_altitude_ft_msl"] - request.altitude_ft_msl) * 2.0 / 1000,
     )
+
+
+def test_final_provider_requirement_and_actual_query_are_checked():
+    from types import SimpleNamespace
+
+    from autonavlog.domain.enums import Availability
+    from autonavlog.weather.complete_forecast import CompleteForecastProvider
+    from autonavlog.weather.local_msm import LocalWeatherError
+
+    calls = []
+
+    class Provider:
+        def inspect_run_status(self, run, requirement):
+            return SimpleNamespace(selected_run_covers_requirement=True)
+
+        def prepare_run(self, run, requirement):
+            calls.append(requirement)
+            if requirement == "final":
+                raise LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", "missing final time")
+
+        def query_batch(self, run, requests):
+            return [SimpleNamespace(availability=Availability.UNAVAILABLE)]
+
+    provider = CompleteForecastProvider(Provider())
+    with pytest.raises(LocalWeatherError):
+        provider.inspect_run_status("run", "final")
+    assert calls == ["final"]
+    assert provider.failure_code == "WEATHER_PREPARED_UNAVAILABLE"
+    with pytest.raises(LocalWeatherError):
+        provider.query_batch("run", [])

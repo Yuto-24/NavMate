@@ -1,7 +1,5 @@
 import { atProjectStage } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
-import { ForecastBackupTransport, permitsForecastBackup, type BackupInput, type BackupTransport } from "./forecastBackup";
-import { backupMessages } from "./forecastBackupMessages";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
 import type { AutoNavLogApplication, CalculationOptions, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
@@ -59,8 +57,6 @@ export class LocalApplication implements AutoNavLogApplication {
       return current() ? saved : null;
     });
   }
-  private generation = 0;
-  private pendingBackup?: AbortController;
   private client: ApplicationClient | undefined;
   private readonly repository: LocalProjectRepository;
   private tokens = new Map<string, string>();
@@ -68,23 +64,16 @@ export class LocalApplication implements AutoNavLogApplication {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(createRepository: LocalProjectRepositoryFactory,
     private readonly createClient: () => ApplicationClient = () => new LocalClient(),
-    readonly auth?: AuthProvider,
-    private readonly backup: BackupTransport = new ForecastBackupTransport()) {
+    readonly auth?: AuthProvider) {
     this.repository = createRepository(record => this.request<LocalProjectRecord>("validateRecord", record), undefined,
       (record, copyId) => this.request<LocalProjectRecord>("prepareSyncResolution", { record, copy_id: copyId ?? null }));
   }
 
   dispose() {
-    this.invalidatePending();
+    this.tafGeneration++;
     this.active = false;
     this.client?.dispose();
     this.client = undefined;
-  }
-  private invalidatePending(keepTaf = false) {
-    if (!keepTaf) this.tafGeneration++;
-    this.generation++;
-    this.pendingBackup?.abort();
-    this.pendingBackup = undefined;
   }
   private assertActive() { if (!this.active) throw accountBoundaryClosed(); }
   private async request<T>(operation: string, input?: unknown, progress?: ProgressListener): Promise<T> {
@@ -185,52 +174,13 @@ export class LocalApplication implements AutoNavLogApplication {
     if (status?.conflicts.length || status?.imports.length) throw new ApplicationError("表示中のプロジェクトの選択を完了してください。", "PROJECT_REVISION_CONFLICT");
   }
   private execute(operation: string, input?: unknown, progress?: ProgressListener): Promise<WebState> {
-    // SEA evidence does not change flight inputs or cancel an in-flight weather fallback.
-    // Other edits invalidate immediately, before waiting for network work.
-    if (operation !== "updateSea") this.invalidatePending();
-    const generation = this.generation;
+    if (operation !== "updateSea") this.tafGeneration++;
     const tafGeneration = this.tafGeneration;
     return this.serial(async () => {
       this.assertResolved();
       let state: WebState;
       try {
-        try { state = await this.request<WebState>(operation, input, progress); }
-        catch (error) {
-          if (!["calculate", "updateAndRecalculate"].includes(operation) || !permitsForecastBackup(error)) throw error;
-          if (generation !== this.generation) throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
-          const controller = new AbortController();
-          this.pendingBackup = controller;
-          try {
-            const prepared = await this.request<BackupInput>("prepareForecastBackup", {
-              reason: error.code, ...(operation === "calculate" && input ? input as object : {}),
-            });
-            progress?.({ percent: 30, message: backupMessages.backup_progress });
-            const result = await this.backup.calculate(prepared, controller.signal,
-              () => progress?.({ percent: 30, message: backupMessages.pending_unknown }));
-            this.assertActive();
-            if (generation !== this.generation || controller.signal.aborted)
-              throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
-            const previous = await this.request<WebState>("state");
-            if (generation !== this.generation || controller.signal.aborted)
-              throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
-            state = await this.request<WebState>("adoptForecastBackup", result);
-            if (generation !== this.generation || controller.signal.aborted) {
-              // The worker may have committed while an edit queued in this adapter.
-              // Restore before releasing the serial queue; no new edit ran yet.
-              if (previous.workingRecovery) {
-                const { durableToken: _token, repositoryRecovery: _repository, ...working } = previous.workingRecovery;
-                await this.request("refreshSavedWork", { working, rounding_mode: previous.roundingMode ?? true });
-              }
-              throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
-            }
-          } catch (backupError) {
-            if (controller.signal.aborted) throw new ApplicationError(backupMessages.stale_result, "FORECAST_BACKUP_STALE");
-            if (backupError instanceof ApplicationError && backupError.code === "FORECAST_BACKUP_NOT_CONFIGURED")
-              throw new ApplicationError(`${error.message}（${error.code}） ${backupError.message}`, backupError.code);
-            if (backupError instanceof ApplicationError) throw backupError;
-            throw new ApplicationError(backupMessages.backup_unavailable, "FORECAST_BACKUP_FAILED");
-          } finally { if (this.pendingBackup === controller) this.pendingBackup = undefined; }
-        }
+        state = await this.request<WebState>(operation, input, progress);
       }
       catch (error) {
         // update/recalculate may have committed its validated draft before calculation failed.
@@ -281,7 +231,7 @@ export class LocalApplication implements AutoNavLogApplication {
     });
   }
   bootstrap(recovery?: WorkingRecovery) {
-    this.invalidatePending();
+    this.tafGeneration++;
     return this.serial(async () => {
       const { durableToken, repositoryRecovery: _repository, ...working } = recovery ?? {};
       if (recovery) await this.repository.restoreWorking?.(recovery);
@@ -329,11 +279,10 @@ export class LocalApplication implements AutoNavLogApplication {
     });
   }
   saveProject(name: string) {
-    this.invalidatePending(true);
     return this.serial(async () => { this.assertResolved(); return this.persist(await this.request<WebState>("state"), name); });
   }
   loadProject(projectId: string, options: LoadProjectOptions = {}) {
-    this.invalidatePending();
+    this.tafGeneration++;
     return this.serial(async () => {
       this.assertResolved();
       const record = await atProjectStage("local-read", () => this.repository.read(projectId, false));
@@ -376,7 +325,7 @@ export class LocalApplication implements AutoNavLogApplication {
     });
   }
   deleteProject(projectId: string) {
-    this.invalidatePending();
+    this.tafGeneration++;
     return this.serial(async () => {
       const state = await this.request<WebState>("state");
       const expected = state.project?.id === projectId
@@ -391,7 +340,7 @@ export class LocalApplication implements AutoNavLogApplication {
     });
   }
   async newWork() {
-    this.invalidatePending();
+    this.tafGeneration++;
     await this.serial(async () => {
       // The queue drains previous writes before replacing Python work. Account disposal
       // still terminates the worker; only this same-account boundary retains Pyodide.

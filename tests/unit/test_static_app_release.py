@@ -289,7 +289,6 @@ def test_failure_reports_partial_state_and_never_unconditionally_resumes(
         "VITE_FIREBASE_PROJECT_ID",
         "VITE_TAF_PROXY_URL",
         "VITE_LEGACY_MIGRATION_URL",
-        "VITE_FORECAST_BACKUP_URL",
         "CLOUDFLARE_ACCOUNT_ID",
     ],
 )
@@ -1118,9 +1117,7 @@ def test_app_update_after_retirement_preserves_absent_migration_configuration(tm
     result = run_publish((operator, store, reviewed))
     candidate = json.loads((store / "fresh/upload/dist-static/release.json").read_text())
     assert "VITE_LEGACY_MIGRATION_URL" not in candidate["configuration"]
-    assert set(candidate["configuration"]) == (set(gate.REQUIRED_CONFIGURATION)
-        | ({"VITE_FORECAST_BACKUP_URL"} if backup_url else set()))
-    assert candidate["configuration"].get("VITE_FORECAST_BACKUP_URL", "") == backup_url
+    assert set(candidate["configuration"]) == set(gate.REQUIRED_CONFIGURATION)
     assert result["final_automation"] == "false"
     assert operator.state["variables"]["VITE_LEGACY_MIGRATION_URL"] == ""
 
@@ -1774,14 +1771,6 @@ def test_invalid_or_incomplete_transition_records_fail_closed(tmp_path, change):
     with pytest.raises(app.Blocked):
         operator.compatibility(NEW, OLD, operator.state["variables"])
     assert operator.rules_receipt is None and operator.uploaded is None
-
-
-def test_forecast_backup_configuration_is_optional_and_preserved():
-    variables = {name: "public" for name in gate.REQUIRED_CONFIGURATION}
-    assert "VITE_FORECAST_BACKUP_URL" not in app.public_configuration(variables)
-    variables["VITE_FORECAST_BACKUP_URL"] = "https://navlog.yuto24.com/api/forecast-backup/jobs/"
-    assert (app.public_configuration(variables)["VITE_FORECAST_BACKUP_URL"]
-            == variables["VITE_FORECAST_BACKUP_URL"])
 
 
 @pytest.mark.parametrize("key", gate.NOTAM_CONFIGURATION)
