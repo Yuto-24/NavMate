@@ -30,13 +30,15 @@ from autonavlog.domain.project import Project
 from autonavlog.domain.weather import ForecastDataError, ForecastRequirement
 from autonavlog.weather.msm_adapter import MsmWeatherProvider
 
-
 WEATHER_CHECK_DATETIME = (
     "選択した日時の気象予報を利用できません。"
     "出発日時を確認するか、時間を置いてもう一度お試しください。"
 )
 WEATHER_TRY_LATER = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
-_WEATHER_RELOAD = "気象データの処理に失敗しました。ページを再読み込みしてから、もう一度お試しください。"
+_WEATHER_RELOAD = (
+    "気象データの処理に失敗しました。"
+    "ページを再読み込みしてから、もう一度お試しください。"
+)
 
 
 class LocalWeatherError(ForecastDataError):

@@ -81,7 +81,9 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     request = json.loads(local.dispatch_response("calculate"))["weather_request"]
     error = json.loads(local.accept_weather("MSM", b"bad", request["asset"]["sha256"]))
     assert error["error"]["code"] == "WEATHER_PAYLOAD_INTEGRITY_FAILED"
-    assert error["error"]["message"] == "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+    assert error["error"]["message"] == (
+        "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+    )
     assert local.session.last_calculation.model_dump(mode="json") == before
     catalog = json.loads(catalog_text())
     catalog["assets"] = []
