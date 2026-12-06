@@ -153,6 +153,16 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
   await expect(chart.locator(".wx-profile-forecast-wind")).toHaveCount(plotted.length);
   await expect(chart.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20260915210000 UTC/);
+  const values = chart.getByRole("table", { name: "断面図の距離・高度・通過時刻" });
+  await expect(values.getByRole("columnheader", { name: "通過時刻（JST）" })).toHaveCount(1);
+  await expect(values.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "出発", exact: true }) }))
+    .toContainText("2026/09/16 12:30");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const bottomGap = await page.locator(".app-shell").evaluate(shell =>
+      document.documentElement.scrollHeight - (shell.getBoundingClientRect().bottom + window.scrollY));
+    expect(bottomGap, `blank space below NAV LOG at ${width}px`).toBeLessThanOrEqual(1);
+  }
   const lastQuery = () => page.evaluate(() => (window as unknown as {
     wxQueries: { run: string | null; stations: { time: string }[] }[];
   }).wxQueries.at(-1));

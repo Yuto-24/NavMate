@@ -123,7 +123,7 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
 | #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
 | MAP 作成・#523、再計算、Run 更新、予報フォールバック、TAF | MAP で確定した経路と CP が出力 KML から欠落する、更新後も古い結果を保存する、キャッシュ消去後に端末内 Worker が予報を選択できない | 入力変更から実際の結果の反映・保存までを確認。CP の燃料・ETE は `test_calculation_checkpoints.py`。保存済み Run の初期状態には固定結果を使用 |
 | #376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change | 高度・ETD の編集後も計算済みの高度線が残る。390 px で地図・断面・入力欄の順序が崩れる、または 1100／1440 px で断面が操作欄と重なる | Chromium の画面から FTD を計算し、Worker の応答から描画した高度線・凡例を確認する。時刻と風の補間は `wx-route-profile-unit.spec.ts` |
-| #376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG | 高度未入力で予報風を読めない、または計算後に NAV LOG が選んだ Run や通過時刻が断面に反映されない | 固定 MSM 配信を Chromium で読み、Worker への要求と画面の風・時刻を照合する。高度別の抽出は `test_wx_profile.py` |
+| #376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG | 高度未入力で予報風を読めない、または計算後に NAV LOG が選んだ Run や通過時刻が断面に反映されない。計算後、読み上げ用の表が参照できない、または 1440／390 px 幅で表がページ末尾のスクロール範囲を広げる（#626） | 固定 MSM 配信を Chromium で読み、Worker への要求と画面の風・時刻を照合する。高度別の抽出は `test_wx_profile.py` |
 | #376 WX cancels obsolete fetches and does not block FORECAST NAV LOG | ETD を変更しても次の WX 取得が始まらない、または取得待ちで NAV LOG 計算が止まる | Chromium で旧カタログ要求を保留し、新しい取得と NAV LOG の表示を確認する。予報の選択・応答は `test_wx_profile.py` |
 
 棚卸しでは `.github/workflows/test.yml` のコマンドと同じ grep・project を指定して Playwright の `--list` を取り、共通 helper と fixture の中の計算もたどります。2026-11-30 の main の収集は16スイート291件（端末展開を含む）でした。対象は local、auth、notification、unreleased、sync-component、storage-upgrade、firestore、migration、terrain、taf、static、forecast-backup、dev-shared、sync、clipboard、browser-acceptance です。
