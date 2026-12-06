@@ -19,10 +19,16 @@ from autonavlog.application.navlog_display import destination_wind_cell
 from autonavlog.application.project_fingerprints import forecast_selection_fingerprint
 from autonavlog.application.project_service import ProjectService
 from autonavlog.application.sea import SeaUpdate
+from autonavlog.application.wx_profile import WxForecastInput, query_wx_profile
 from autonavlog.domain.calculation import Issue
 from autonavlog.domain.enums import IssueSeverity
 from autonavlog.domain.project_naming import refresh_automatic_name
-from autonavlog.domain.weather import ForecastModel, coverage_exclusion_reasons
+from autonavlog.domain.weather import (
+    ForecastCoverageError,
+    ForecastDataError,
+    ForecastModel,
+    coverage_exclusion_reasons,
+)
 from autonavlog.forecast_backup import (
     BackupInput,
     BackupRequest,
@@ -93,6 +99,42 @@ class _LocalFacade(AutoNavLogWebApplication):
     def _assert_project_owner(project: Any, owner_id: str) -> None:
         # Local-only data has no authentication/owner boundary.
         pass
+
+
+class LocalWxProfileApplication:
+    """Ephemeral forecast context, separate from working Project and NAV LOG."""
+    def __init__(self) -> None:
+        self.weather = LocalForecastWeather()
+
+    def weather_catalog(self, model: ForecastModel, text: str, *, current: bool) -> str:
+        try:
+            self.weather.catalog(model, text, current=current)
+            return "{}"
+        except LocalWeatherError as error:
+            return json.dumps({"error": {"code": error.code, "message": str(error)}})
+
+    def accept_weather(self, model: ForecastModel, payload: bytes, sha256: str) -> str:
+        try:
+            self.weather.accept(model, payload, sha256)
+            return "{}"
+        except LocalWeatherError as error:
+            return json.dumps({"error": {"code": error.code, "message": str(error)}})
+
+    def weather_failed(self, model: ForecastModel, sha256: str, code: str, message: str) -> None:
+        self.weather.clients[model].failures[sha256] = LocalWeatherError(code, message)
+
+    def query(self, payload: dict[str, Any]) -> str:
+        try:
+            request = WxForecastInput.model_validate(payload)
+            return query_wx_profile(self.weather, request).model_dump_json()
+        except LocalWeatherRequest as request:
+            return json.dumps({"weather_request": request.request})
+        except ForecastCoverageError:
+            return json.dumps({"error": {"code": "WX_OUTSIDE_COVERAGE"}})
+        except LocalWeatherError as error:
+            return json.dumps({"error": {"code": error.code}})
+        except (ForecastDataError, ValueError, RuntimeError):
+            return json.dumps({"error": {"code": "WX_UNAVAILABLE"}})
 
 
 class LocalApplication:

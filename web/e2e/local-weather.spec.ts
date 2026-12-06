@@ -76,6 +76,12 @@ test.beforeEach(async ({ page, context }) => {
       calculationIds = new Set<string>();
       postMessage(message: any, transfer?: any) {
         const root = window as any;
+        if (root.disableWxProfile && message.path?.[0] === "getWxProfile") {
+          this.dispatchEvent(new MessageEvent("message", { data: {
+            id: message.id, type: "RAW", value: JSON.stringify({ error: { code: "WX_UNAVAILABLE" } }),
+          } }));
+          return;
+        }
         if (root.holdInputSave && message?.argumentList?.[0]?.value === "updateProject") {
           root.resumeInputSave = () => super.postMessage(message, transfer);
           root.holdInputSave = false;
@@ -109,6 +115,8 @@ test.beforeEach(async ({ page, context }) => {
 });
 
 test("portable real MSM: cold, warm after reload, Python reference and saved NAV LOG after eviction", async ({ page, context }) => {
+  // This test measures NAV LOG transport. The WX suite exercises its own Worker requests.
+  await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   const downloads: string[] = [];
   context.on("request", r => { if (r.url().includes("/weather/msm/")) downloads.push(r.url()); });
   await setup(page);
@@ -157,6 +165,7 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   compare(calculationCoreGolden(await calculationState(page)), calculationCoreGolden(reference()));
   expect((await calculationState(page)).outcome.selected_forecast_run_id).toBe("20260915210000");
   expect(downloads.filter(url => url.endsWith(".npz"))).toHaveLength(1);
+  expect(downloads.filter(url => url.endsWith("catalog.json"))).toHaveLength(1);
   const before = (await record(page)).lastCalculation;
   await page.reload();
   await expect(page.locator(".nav-log-table")).toBeVisible();

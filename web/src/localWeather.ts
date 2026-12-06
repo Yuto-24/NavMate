@@ -92,12 +92,13 @@ export class LocalWeatherTransport {
     return bytes;
   }
 
-  private async download(url: URL, limit: number, catalog: boolean): Promise<Uint8Array> {
+  private async download(url: URL, limit: number, catalog: boolean, signal?: AbortSignal): Promise<Uint8Array> {
     let response: Response;
     try {
       response = await fetch(url, { cache: "no-cache", credentials: "omit", redirect: "error",
-        signal: AbortSignal.timeout(60_000) });
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
     } catch {
+      signal?.throwIfAborted();
       throw new WeatherError("WEATHER_COMMUNICATION_FAILED", "予報配信元へ接続できません。");
     }
     if (!response.ok) {
@@ -109,7 +110,8 @@ export class LocalWeatherTransport {
     return this.read(response, limit);
   }
 
-  async catalog<T>(accept: (text: string, current: boolean) => T): Promise<T> {
+  async catalog<T>(accept: (text: string, current: boolean) => T, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     const url = new URL("catalog.json", this.base);
     const previousUrl = new URL("catalog.previous.json", this.base);
     // Keep two validated catalog snapshots within the same bounded disposable cache.
@@ -133,19 +135,22 @@ export class LocalWeatherTransport {
     let retained: (typeof snapshots)[number] | undefined;
     let failure: unknown;
     try {
-      const bytes = await this.download(url, 4 * 1024 * 1024, true);
+      const bytes = await this.download(url, 4 * 1024 * 1024, true, signal);
       let text: string;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); JSON.parse(text); }
       catch { throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信情報を読み取れません。"); }
+      signal?.throwIfAborted();
       result = accept(text, true); // Python validates before any cache replacement.
       accepted = true;
       serverText = text;
       serverBytes = bytes;
     } catch (error) {
+      signal?.throwIfAborted();
       if (!(error instanceof WeatherError)) throw error;
       failure = error;
     }
     for (const snapshot of snapshots) {
+      signal?.throwIfAborted();
       if (snapshot.text === serverText) continue;
       try {
         const candidate = accept(snapshot.text, false);
@@ -165,13 +170,15 @@ export class LocalWeatherTransport {
     return result as T;
   }
 
-  async prepared(asset: PreparedAsset, accept: (bytes: Uint8Array) => void): Promise<void> {
+  async prepared(asset: PreparedAsset, accept: (bytes: Uint8Array) => void, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (!/^[a-f0-9]{64}$/.test(asset.sha256) || asset.file !== `${asset.sha256}.npz`
       || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0 || asset.bytes > MAX_PAYLOAD) {
       throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信file情報が不正です。");
     }
     const url = new URL(asset.file, this.base);
     const validate = (bytes: Uint8Array) => {
+      signal?.throwIfAborted();
       if (bytes.byteLength !== asset.bytes) throw new WeatherError(
         "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの長さが配信情報と一致しません。");
       accept(bytes); // The upstream portable codec validates SHA-256, format and budgets.
@@ -181,6 +188,7 @@ export class LocalWeatherTransport {
     if (cached) {
       try { validate(await this.read(cached, MAX_PAYLOAD)); return; }
       catch (error) {
+        signal?.throwIfAborted(); // Abort is not corrupted data; retain the entry.
         // A valid snapshot can lack the requested time without being corrupt.
         // Keep it for covered requests; downloading the same hash cannot add data.
         if (error instanceof WeatherError && error.code === "WEATHER_PREPARED_UNAVAILABLE") throw error;
@@ -188,8 +196,9 @@ export class LocalWeatherTransport {
       }
     }
     let bytes: Uint8Array;
-    try { bytes = await this.download(url, MAX_PAYLOAD, false); }
+    try { bytes = await this.download(url, MAX_PAYLOAD, false, signal); }
     catch (error) {
+      signal?.throwIfAborted();
       if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT",
         `予報 cacheが破損し、再取得できません。${error instanceof Error ? error.message : ""}`);
       throw error;
