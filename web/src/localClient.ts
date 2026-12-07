@@ -60,8 +60,10 @@ export class LocalClient {
         error: { code: string; message: string; details?: ApplicationErrorDetails };
       };
       if (payload && typeof payload === "object" && "error" in payload) {
-        const error = payload.error;
-        throw new ApplicationError(error.message, error.code, error.details);
+        const { code, message, details } = payload.error;
+        const suffix = `（エラーコード: ${code}）`;
+        const showCode = code.startsWith("WEATHER_") || code === "FORECAST_RUN_OUT_OF_COVERAGE";
+        throw new ApplicationError(showCode && !message.endsWith(suffix) ? message + suffix : message, code, details);
       }
       return payload as T;
     } finally {

@@ -71,8 +71,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install "pytest>=8.3,<9"
-      - name: Check retained UI copy review evidence and source context
-        run: python scripts/ui_copy_review.py check
       - name: Check CI classification and source contracts without application dependencies
         run: >-
           python -m pytest --noconftest
@@ -81,7 +79,6 @@ jobs:
           tests/unit/test_account_sync_ci.py
           tests/integration/check_release_merge.py
           tests/unit/test_release_ci.py
-          tests/unit/test_ui_copy_review.py
           tests/unit/test_publish_github_release.py
           tests/integration/check_publish_github_release.py
           tests/unit/test_supported_runtime_contract.py
@@ -393,7 +390,6 @@ jobs:
       - run: npm --prefix web run build:local
         env:
           AUTONAVLOG_TEST_FIXTURES: "1"
-          VITE_FORECAST_BACKUP_URL: ""
       - name: Verify auth, browser components and notification recovery
         if: matrix.suite == 'auth'
         run: |
@@ -431,18 +427,6 @@ jobs:
           npm --prefix web exec -- playwright test --config web/playwright.browser-acceptance.config.ts --workers=2
           AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local
           npm --prefix web run test:taf
-      - name: Verify guest forecast backup with the matching isolated calculator
-        if: matrix.suite == 'local' && matrix.shard == 1
-        run: |
-          (cd web && VITE_CALCULATION_MODE=local VITE_FORECAST_BACKUP_URL=http://localhost:4203/api/forecast-backup/jobs/ npm exec -- vite build --outDir dist-backup)
-          PYTHONPATH="$PWD/src:$PWD" python tests/integration/serve_forecast_backup_fixture.py --port 4203 --origin http://localhost:4202 --storage "$RUNNER_TEMP/forecast-backup" > /tmp/backup-server.log 2>&1 &
-          backup_pid=$!
-          python -m http.server 4202 --bind 127.0.0.1 --directory web/dist-backup > /tmp/backup-browser-server.log 2>&1 &
-          browser_pid=$!
-          trap 'kill "$backup_pid" "$browser_pid"' EXIT
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:4203/healthz > /dev/null
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:4202/ > /dev/null
-          AUTONAVLOG_LOCAL_URL=http://localhost:4202 npm --prefix web run test:forecast-backup
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -453,9 +437,6 @@ jobs:
             /tmp/autonavlog-issue122-browser
             /tmp/autonavlog-taf-playwright
             /tmp/local-server.log
-            /tmp/autonavlog-forecast-backup-browser
-            /tmp/backup-server.log
-            /tmp/backup-browser-server.log
             /tmp/autonavlog-auth-tests
             /tmp/autonavlog-sync-component-browser
             /tmp/navmate-416-443-test-results

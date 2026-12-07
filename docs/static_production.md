@@ -13,7 +13,7 @@ NodeとPythonの既存開発依存を用意する（CIと同じPython 3.12 / Nod
 `build:static`は既存prepare / Vite buildを呼び、`web/dist-static/`を生成する。
 配信時にNode / Python / Dockerは不要。標準static hostでそのまま配信できる。
 
-Localの同梱データと計算専用予備サーバーのデータ照合は、共通の
+Localの計算用データの同梱には、
 `autonavlog.runtime_data.runtime_data_files` を使う。`performance` と `reference` のうち、
 未加工のAIP原本を保管する `reference/aip` だけを対象から除外する。
 原本はリポジトリに保持し、RJFM帰路計算の検証に必要なPDFなど他の参照資料は同梱する。
@@ -22,10 +22,6 @@ AIPの地図用参照データは `prepare:local` で原本から正規化し、
 AIP manifestは各GeoJSONと形式間照合記録の検証値・アプリ版数を保持する。
 `check:static` は欠落・検証値・版数・件数を検査する。
 [#311の正規化仕様](reference/aip_map_geodata_20261029.md)に従い、計算fingerprintの対象は増やさない。
-ZIPだけを減らすと予備サーバーとの照合が不一致になる。
-予備APIを有効にする環境では、Local静的成果物と予備サーバーを同一リビジョン・同一データで
-配布し、照合の一致を確認する。新旧の混在では計算エンジンやデータの識別値が異なり、
-予備計算は `FORECAST_BACKUP_INCOMPATIBLE`（409）で拒否される。
 
 公開Web設定をignored `web/.env.local`に記載する:
 
@@ -37,8 +33,6 @@ VITE_FIREBASE_APP_ID=your-web-app-id
 VITE_TAF_PROXY_URL=https://autonavlog-taf.utomatsu.workers.dev/taf
 # 移行期間は既存Legacy originを設定する。#186の移行契約を維持する。
 VITE_LEGACY_MIGRATION_URL=https://your-legacy-host
-# 別途公開承認・互換server検証後にのみ設定する（既定無効）
-# VITE_FORECAST_BACKUP_URL=https://your-legacy-host/api/forecast-backup/jobs/
 # VITE_NOTAM_AIRPORTS=1
 # VITE_NOTAM_FIR=1
 ```
@@ -79,8 +73,7 @@ release保管場所へ保存する。artifactはFirebaseの公開識別子を含
 
 `AUTONAVLOG_TEST_FIXTURES=1`はproductionでは拒否する。`build:local`はfixture試験 /
 開発用に残し、正式配布には使わない。`npm run build`は移行中のLegacy用。
-Localの気象配信障害だけは、設定済みの計算専用予備APIへ切り替える。
-一般のLocal失敗やstorage障害を旧画面・編集・保存APIへ転送しない。
+旧設定が環境に残っていても、新しい成果物は予備計算 URL を使用しない。既存公開版の release.json にその URL がある場合、設定一致ゲートで公開は停止する。旧版の設定と成果物を保全し、[本番切替の受入](server_retirement.md#現在の手順)で扱う。
 
 ### NavMate アイコンアセットの再生成（必要時のみ）
 
@@ -109,8 +102,7 @@ Pagesは全artifact単位の配置なので、**現在配信中の承認済みso
 Pagesはatomicなdeploymentでcatalogとpayloadを一緒に切り替える。
 他hostでin-place更新する場合はpayloadを先に置き、catalogを最後に置換する。
 credentials不要、redirectなしの同一origin `/weather/msm/`を維持する。
-feedが失効・停止した場合、設定済みの[計算専用予備サーバー](forecast_backup.md)を試す。
-期限切れfeedを成功扱いせず、予備計算も失敗した場合はFORECASTの失敗を表示する。
+MSM カタログが失効しても検証済みデータが必要範囲を覆えば端末内で計算できる。必要なデータを取得できなければ失敗理由を表示する。
 保存済みProject / Last Calculationは保持し、FTDは利用できる。
 fresh feedが用意できないときは通常リリースgateを止める。
 
@@ -212,8 +204,7 @@ Last Calculationを確認する。IndexedDBを削除しない。app rollbackは�
 Firestore Rules / TAF Workerを巻き戻さない。将来schemaを変更した版は、
 旧appが新schemaを読めることを先に検証し、互換性がなければforward fixを選ぶ。
 
-旧artifactのMSM catalogが失効していたら、その版に実装・設定された予備経路だけを利用できる。
-予備経路がない版や両経路が失敗する場合はFORECASTを停止する。
+旧artifactは当時の設定を含む。旧ホストを遮断したまま動作を確認し、FORECAST の復旧にはその版の気象取得・キャッシュ条件を適用する。
 復旧後、旧版のsource / 設定とfresh feedでbuild・check・再配置する。
 過去のNAV LOG閲覧とFTDまでをrollback初期確認に含め、期限切れMSMを成功扱いしない。
 Pages上の切替操作と実originのcache / auth確認は公開承認後のgate。

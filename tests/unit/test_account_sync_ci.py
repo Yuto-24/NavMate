@@ -168,7 +168,12 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
         "--workers=2 --shard=${{ matrix.shard }}/4"
     ) in block
-    assert block.count("if: matrix.suite == 'local' && matrix.shard == 1") == 2
+    terrain_step = (
+        "      - run: npm --prefix web run test:terrain\n"
+        "        if: matrix.suite == 'local' && matrix.shard == 1"
+    )
+    assert terrain_step in block
+    assert block.count("npm --prefix web run test:terrain\n") == 1
     auth_step = block.split(
         "      - name: Verify auth, browser components and notification recovery\n"
     )[1].split("      - name:")[0]

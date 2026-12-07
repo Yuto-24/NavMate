@@ -1,4 +1,4 @@
-"""Data consumed by LocalApplication and its matching forecast backup calculator."""
+"""Data consumed by the Local application."""
 
 from collections.abc import Iterator
 from pathlib import Path

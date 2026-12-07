@@ -1,4 +1,4 @@
-"""Issue #356: usable Local data precedes backup, with explicit refresh boundaries."""
+"""Issue #356: reuse valid Local data, with explicit refresh boundaries."""
 
 import hashlib
 import json
@@ -106,7 +106,7 @@ def test_missing_daily_listing_does_not_accept_unusable_data_or_replace_last_goo
 @pytest.mark.parametrize("failure", ["missing_asset", "WEATHER_SOURCE_UNAVAILABLE",
                                    "WEATHER_PAYLOAD_INTEGRITY_FAILED", "corrupt_bytes",
                                    "SOURCE_VALUE_UNAVAILABLE"])
-def test_refresh_uses_newest_healthy_msm_before_backup(local, failure):
+def test_refresh_uses_newest_healthy_msm(local, failure):
     catalog = json.loads(catalog_text())
     failures, payloads = {}, {}
     newest = catalog["assets"][0]

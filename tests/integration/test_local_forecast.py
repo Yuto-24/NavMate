@@ -13,6 +13,10 @@ from scripts.local_reference import reference_state
 
 ROOT = Path(__file__).resolve().parents[2]
 FEED = ROOT / "tests/fixtures/msm-portable"
+CHECK_DATETIME_MESSAGE = (
+    "選択した日時の気象予報を利用できません。"
+    "出発日時を確認するか、時間を置いてもう一度お試しください。"
+)
 
 
 def catalog_text(feed=FEED):
@@ -77,6 +81,9 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     request = json.loads(local.dispatch_response("calculate"))["weather_request"]
     error = json.loads(local.accept_weather("MSM", b"bad", request["asset"]["sha256"]))
     assert error["error"]["code"] == "WEATHER_PAYLOAD_INTEGRITY_FAILED"
+    assert error["error"]["message"] == (
+        "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+    )
     assert local.session.last_calculation.model_dump(mode="json") == before
     catalog = json.loads(catalog_text())
     catalog["assets"] = []
@@ -85,6 +92,7 @@ def test_corrupt_or_missing_payload_keeps_last_good_and_never_requests_gsm(local
     state = json.loads(local.dispatch_response("calculate"))
     assert "weather_request" not in state
     assert state["error"]["code"] == "WEATHER_PREPARED_UNAVAILABLE"
+    assert state["error"]["message"] == CHECK_DATETIME_MESSAGE
     assert local.session.last_calculation.model_dump(mode="json") == before
     assert local.local_weather.clients["GSM"].catalog is None
 
@@ -207,84 +215,21 @@ def test_missing_older_msm_delivery_is_not_evidence_for_gsm_fallback(local, monk
     assert local.local_weather.clients["GSM"].catalog is None
 
 
-@pytest.mark.parametrize("fixed_model,refresh,expected", [
-    ("MSM", False, "GSM"), ("GSM", False, "GSM"), ("GSM", True, "MSM"),
-])
-def test_backup_uses_shared_model_selection_and_adopts_model_and_run(
-    local, fixed_model, refresh, expected,
-):
-    from uuid import uuid4
+def test_invalid_input_stops_before_acquiring_weather(local):
+    local.session.project.sections = []
 
-    from autonavlog.forecast_backup import BackupRequest, input_identity
-    from autonavlog.weather.local_forecast import LocalForecastWeather
-    from autonavlog.web.forecast_backup import calculator
+    class NoWeather:
+        def __getattr__(self, _name):
+            raise AssertionError("invalid input reached weather")
 
-    local.session.project.selected_forecast_model = fixed_model
-    local.session.project.selected_forecast_run_id = (
-        "20260915210000" if fixed_model == "MSM" else "20260915060000"
-    )
-    if not refresh:
-        local.session.project.descent_rate_fpm = 1000
-    prepared = local.prepare_forecast_backup({"reason": "WEATHER_CATALOG_EXPIRED"})
-    request = BackupRequest(
-        **prepared.model_dump(), request_id=uuid4(), issued_at=datetime.now(UTC)
-    )
-    changed_model = request.project.model_copy(update={
-        "selected_forecast_model": "GSM" if fixed_model == "MSM" else "MSM",
-    })
-    assert input_identity(changed_model, False, refresh) != request.input_identity
-
-    def weather():
-        portable = LocalForecastWeather()
-        feeds = {
-            "MSM": FEED if fixed_model == "GSM" else (
-                ROOT / "tests/fixtures/forecast-policy/msm-outside-hgt"
-            ),
-            "GSM": ROOT / "tests/fixtures/forecast-policy/gsm",
-        }
-        for model, feed in feeds.items():
-            text = catalog_text(feed)
-            portable.catalog(model, text)
-            for asset in json.loads(text)["assets"]:
-                portable.accept(model, (feed / asset["file"]).read_bytes(), asset["sha256"])
-        return portable.provider
-
-    result = calculator(ROOT / "data", weather, local.app.destination_wind_provider)(request)
-    assert local.session.readiness_service.msm_package_version == "0.6.0"
-    assert result.calculation.outcome.selected_forecast_model == expected
-    if fixed_model == "MSM":
-        import hashlib
-
-        from autonavlog.forecast_backup import canonical_json
-        from autonavlog.web.facade import WebApplicationError
-
-        before = local.session.last_calculation.model_dump(mode="json")
-        for reasons in ([], ["SOURCE_VALUE_UNAVAILABLE"], "OUTSIDE_DOMAIN", [None],
-                        ["OUTSIDE_DOMAIN", "SOURCE_VALUE_UNAVAILABLE"]):
-            invalid = result.model_copy(deep=True)
-            invalid.calculation.outcome.forecast_provenance["coverage_reason_codes"] = reasons
-            invalid.calculation_sha256 = hashlib.sha256(canonical_json(
-                invalid.calculation.model_dump(mode="json")
-            ).encode()).hexdigest()
-            with pytest.raises(WebApplicationError) as error:
-                local.adopt_forecast_backup({
-                    "request": request.model_dump(mode="json"),
-                    "result": invalid.model_dump(mode="json"),
-                })
-            assert error.value.code == "FORECAST_BACKUP_INVALID"
-            assert local.session.last_calculation.model_dump(mode="json") == before
-    adopted = local.adopt_forecast_backup({
-        "request": request.model_dump(mode="json"), "result": result.model_dump(mode="json"),
-    })
-    assert adopted["readiness"]["calculationIsCurrent"]
-    assert adopted["project"]["selected_forecast_model"] == expected
-    assert adopted["outcome"]["selected_forecast_model"] == expected
-    assert adopted["workingRecovery"]["last_calculation"]["forecast_metadata"]["model"] == expected
+    local.session.weather_provider = NoWeather()
+    result = json.loads(local.dispatch_response("validateCalculation"))
+    assert result["error"]["code"] == "VALIDATION_FAILED"
 
 
 @pytest.mark.parametrize("model", ["MSM", "GSM"])
 @pytest.mark.parametrize("missing_listing", [False, True])
-def test_absent_source_listing_stops_selection_with_backup_eligible_error(
+def test_absent_source_listing_stops_selection_with_original_weather_error(
     local, model, missing_listing,
 ):
     feed = FEED if model == "MSM" else ROOT / "tests/fixtures/forecast-policy/gsm"
@@ -302,6 +247,28 @@ def test_absent_source_listing_stops_selection_with_backup_eligible_error(
     assert result["error"]["code"] == (
         "WEATHER_DISCOVERY_FAILED" if missing_listing else "WEATHER_RUN_UNAVAILABLE"
     )
+    assert result["error"]["message"] == (
+        "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+        if missing_listing else CHECK_DATETIME_MESSAGE
+    )
     assert local.session.last_calculation.model_dump(mode="json") == before
     other_model = "GSM" if model == "MSM" else "MSM"
     assert local.local_weather.clients[other_model].catalog is None
+
+
+def test_partial_msm_listing_without_compatible_run_keeps_last_calculation(local):
+    local.session.project.selected_forecast_model = None
+    local.session.project.selected_forecast_run_id = None
+    before = local.session.last_calculation.model_dump(mode="json")
+    catalog = json.loads(catalog_text())
+    # The flight date was checked, but the other dates needed by discovery were not.
+    url = next(url for url in catalog["listings"] if url.endswith("/2026/09/15"))
+    catalog["listings"] = {url: ""}
+    local.begin_weather()
+    assert local.weather_catalog("MSM", json.dumps(catalog)) == "{}"
+
+    result = json.loads(local.dispatch_response("calculate"))
+
+    assert result["error"]["code"] == "WEATHER_RUN_UNAVAILABLE"
+    assert result["error"]["message"] == CHECK_DATETIME_MESSAGE
+    assert local.session.last_calculation.model_dump(mode="json") == before

@@ -35,15 +35,16 @@
 | VREP 登録カタログ | [登録 VREP カタログと地図選択仕様](reference/vrep.md) | 公表座標528点の選択・保存済み経路の更新と [旧カタログの原典表](reference/vrep-169-confirmed-source.md) |
 | AIP 地図表示用データ | [AIP 地図表示用データの出典・正規化](reference/aip_map_geodata_20261029.md) | SWIM 配布 ZIP（[ソース記録](../data/reference/aip/20261029/sources/README.md)）の採用範囲と正規化・形式間照合 |
 
-### 気象・選択・予備経路
+### 気象データと予報の選択
 
 | テーマ | 正本 | ここで分かること |
 | --- | --- | --- |
 | モデル選択（MSM→GSM） | [気象モデル選択（MSM → GSM）](forecast_selection.md) | モデル優先順位、気象ライブラリとの責任分担、モデル・Run 保存と旧 MSM 互換 |
 | 再計算・Run 更新 | [再計算と Run 更新](forecast_refresh.md) | 入力変更時の Run 固定／更新規則と旧 Run 注意表示 |
 | Local Static 気象運用 | [Local Static 気象運用とキャッシュ境界](local_weather.md) | 静的 MSM/GSM 配信、ブラウザキャッシュ契約、取得障害の分類と切替 |
+| 気象エラーコード | [気象取得・計算のエラーコード一覧](weather_error_codes.md) | 画面に表示する文言とエラーコードの対応、原因の切り分け |
 | 目的地 TAF Proxy | [目的地 TAF 用 Serverless Proxy](taf_proxy.md) | 目的地 TAF 用 Proxy の機能・失敗隔離・濫用防止・無料枠契約 |
-| 計算専用予備サーバー | [計算専用予備サーバー](forecast_backup.md) | 既定無効の予備計算 API 境界、実行・レート制限、有効化前条件 |
+| 旧予備計算の履歴 | [計算専用予備サーバーの廃止](forecast_backup.md) | 旧版の設計記録と保存済み結果の扱い |
 
 ### アプリケーション・永続化・アカウント・UI
 
@@ -66,7 +67,7 @@
 | --- | --- | --- |
 | Static Web 本番ビルド・公開 | [Static Web 本番配信・構築手順](static_production.md) | 本番ビルド・検査、Pages 手動配備、アイコン再生成、ロールバック、無料枠条件 |
 | 定常運用・アプリ手動公開 | [Static 定常運用・公開手順](static_operations.md) | 毎時 MSM 更新、監視、WSL `prepare` / `publish`、Rules 移行、クオータ確認 |
-| Local 気象・予備 API 運用 | [Local 気象・予備サーバー運用手順](local_weather_operations.md) | 静的フィード生成 CLI、wheel 固定境界、実 MSM 受入コマンド、予備 API 環境設定 |
+| Local 気象運用 | [Local 気象運用手順](local_weather_operations.md) | 静的フィード生成 CLI、wheel 固定境界、実 MSM 受入コマンド |
 | 目的地 TAF Proxy 運用 | [目的地 TAF Proxy 運用・検証手順](taf_proxy_operations.md) | Wrangler 設定・配備、`ALLOWED_ORIGINS` 規則、リリースチェック、無料枠見積 |
 | Firebase・アカウント・移行運用 | [Firebase 認証・同期・削除・移行運用手順](firebase_account_operations.md) | Firebase 設定、Rules 配備、`gzip-v1:` 展開順、Legacy Access 例外、エミュレータ検証 |
 | MSM 補完起動 Worker | [MSM 補完起動 Worker](msm_external_trigger.md) | 補完起動 Worker の契約、CLI 注意点、限定 observe 確認、停止境界 |
@@ -88,7 +89,7 @@
 | エージェント共通制約 | [AGENTS.md](../AGENTS.md) / [CLAUDE.md](../CLAUDE.md) | スコープ制限、モデル独立レビュー、安全境界、Worktree 原則 |
 | モデル選択・作業手順 | [エージェント作業手順・モデル設定](agent_workflow.md) | 独立レビュー引き継ぎ、段階的調査・検証、CI 監視停止ルール |
 | 文章規範・ドキュメント統制 | [文章規範とドキュメント統制基準](writing-style.md) | 読者向け日本語上流仕様と Agent 向け記録の分離、提出前チェック |
-| UI 文言確認手順 | [UI 文言確認手順](ui_copy_review.md) | Gemini CLI 確認・採用理由記録・ソース照合の手順 |
+| UI 文言確認手順 | [UI 文言確認手順](ui_copy_review.md) | 利用者視点での文言検討・実挙動との整合確認手順（旧 CLI 証跡は廃止） |
 | Codex Worktree 開発環境 | [Codex Worktree 開発環境手順](development_worktrees.md) | 隔離 Compose・開発バックアップ保持・終了時整理・prewarm 抑止 |
 | テスト・CI 分割 | [テストの責任と CI](testing.md) | PR 影響判定、CI 分割構成、Browser 検証入口、地形・各スイート担当 |
 | Static ブラウザ受入 | [Static Web ブラウザ受入基準](static_web_browser_acceptance.md) | ブラウザ・端末別受入マトリクスと最小実機チェックリスト |

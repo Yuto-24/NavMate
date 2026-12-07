@@ -10,10 +10,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { compare } from "./helpers/compare";
 import { calculationCoreGolden } from "./helpers/localGolden";
-import { backupMessages } from "../src/forecastBackupMessages";
 
 const fixture = resolve("../tests/fixtures/msm-portable");
 const frozen = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
+const catalogOutageMessage =
+  "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。（エラーコード: WEATHER_DISCOVERY_FAILED）";
 const reference = () => JSON.parse(execFileSync(
   process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
   [resolve("../scripts/local_reference.py"), "--feed", fixture],
@@ -181,15 +182,14 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   await page.reload();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   expect((await record(page)).lastCalculation.outcome.summary).toEqual(before.outcome.summary);
-  // This Local build has no forecast backup URL; catalog failure reaches the
-  // Worker error path before Python forecast preparation, then the backup notice.
   const saved = (await record(page)).lastCalculation;
   const navlog = await readNavLogWithoutSea(page);
   await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "outage" }));
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect.poll(async () => (await calculationState(page))?.error?.code)
     .toBe("WEATHER_DISCOVERY_FAILED");
-  await expect(page.getByRole("alert")).toContainText(backupMessages.not_configured);
+  await expect(page.getByRole("alert")).toContainText(catalogOutageMessage);
+  await expect(page.getByRole("alert")).not.toContainText("予備");
   await expect(overlay).toHaveCount(0);
   await expect(page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ })).toBeEnabled();
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
@@ -198,6 +198,47 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   await page.getByLabel("気象モード").selectOption("FTD");
   await expect(page.getByLabel("使用Forecast")).toHaveText("Forecast: MSM / Run: 20260915210000");
   expect((await record(page)).lastCalculation.outcome.selected_forecast_model).toBe("MSM");
+});
+
+test("#516 edited NAV LOG retains the saved forecast result and its source after an outage", async ({ page, context }) => {
+  await page.addInitScript(() => { (window as any).disableWxProfile = true; });
+  await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503 }));
+  const saved = calculatedRecord("msm");
+  const last = saved.lastCalculation;
+  const provenance = {
+    source: "forecast_backup_server", reason: "WEATHER_DISCOVERY_FAILED",
+    request_id: "573ca890-be71-4807-8a76-a2f0133ad5ee", selected_run: last.outcome.selected_forecast_run_id,
+    contract: { schema_version: 1, engine_sha256: "a".repeat(64), data_sha256: "b".repeat(64),
+      features: ["fixed-run-refresh", "phase-weather", "rounding", "vor-selection", "model-selection"] },
+  };
+  last.forecast_metadata.calculation_source = provenance;
+  last.outcome.issues.push({ code: "FORECAST_BACKUP_USED", severity: "WARNING",
+    message: "通常の気象配信を利用できなかったため、予備サーバーで取得・計算した結果を表示しています。次回の計算では通常配信を再度試行します。",
+    acknowledgement_required: false, section_id: null, segment_sequence: null, metadata: provenance });
+  await openCalculatedProject(page, saved);
+  const workingState = () => page.evaluate(() =>
+    (window as any).weatherStates.findLast((reply: any) => reply.workingRecovery));
+  const opened = await workingState();
+  expect(opened.readiness.calculationIsCurrent).toBe(true);
+  expect(opened.workingRecovery.last_calculation.forecast_metadata.calculation_source).toEqual(provenance);
+  expect(opened.outcome.issues).toContainEqual(expect.objectContaining({ code: "FORECAST_BACKUP_USED", metadata: provenance }));
+
+  const temperature = page.locator('.nav-log-table input[aria-label$="手動気温"]').first();
+  const previousTemperature = await temperature.getAttribute("placeholder");
+  await temperature.fill("-12");
+  await temperature.press("Enter");
+  await expect(page.getByText(`${catalogOutageMessage} 直前の正常な計算結果を表示中です。`, { exact: true })).toBeVisible();
+  const failed = await record(page);
+  expect(failed.draft.sections[0].manual_temperature_c).toBe(-12);
+  expect(failed.checkpoint).toEqual(saved.checkpoint);
+  expect(failed.lastCalculation).toEqual(saved.lastCalculation);
+  expect((await workingState()).readiness.calculationIsCurrent).toBe(false);
+  await page.reload();
+  await expect(temperature).toHaveAttribute("placeholder", previousTemperature!);
+  const restored = await workingState();
+  expect(restored.project.sections[0].manual_temperature_c).toBe(-12);
+  expect(restored.readiness.calculationIsCurrent).toBe(false);
+  expect(restored.workingRecovery.last_calculation).toEqual(opened.workingRecovery.last_calculation);
 });
 
 for (const switchRounding of [false, true]) {
@@ -281,7 +322,11 @@ for (const failure of ["listing", "communication", "missing", "integrity", "deco
     const code = { listing: "WEATHER_DISCOVERY_FAILED", communication: "WEATHER_COMMUNICATION_FAILED",
       missing: "WEATHER_SOURCE_UNAVAILABLE", integrity: "WEATHER_PAYLOAD_INTEGRITY_FAILED",
       decode: "WEATHER_PAYLOAD_INTEGRITY_FAILED" }[failure];
-    await expect.poll(async () => (await state(page))?.error?.code).toBe(code);
+    await expect.poll(async () => (await calculationState(page))?.error?.code).toBe(code);
+    if (failure === "listing") {
+      await expect(page.getByRole("alert")).toContainText(catalogOutageMessage);
+      await expect(page.getByRole("alert")).not.toContainText("予備");
+    }
     const after = await record(page);
     expect(after.draft.id).toBe(before.draft.id);
     expect(after.draft.sections.slice(0, 3).map((s: any) => s.planned_altitude_ft_msl)).toEqual([6500, 7500, 6500]);
@@ -378,6 +423,7 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
 });
 
 test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists model and refreshes to MSM once", async ({ page, context }) => {
+  await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   const downloads: string[] = [];
@@ -439,6 +485,8 @@ test("portable selection uses older MSM after affirmative newest HGT exclusion w
 });
 
 test("portable source-value failure checks both MSM Runs and preserves saved NAV LOG without GSM", async ({ page, context }) => {
+  // Count only NAV LOG acquisition. The WX profile requests its own assets.
+  await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   await openCalculatedProject(page, calculatedRecord("msm-latest"));
   const previous = (await record(page)).lastCalculation;
   await policyFeed(context, "msm", policyFixture("msm-source-unavailable"));

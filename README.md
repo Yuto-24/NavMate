@@ -60,7 +60,7 @@ KML はファイル選択、ドラッグ＆ドロップ、クリップボード�
 | Static Web のビルド・検証・公開 | [Static Web 本番配信・構築手順](docs/static_production.md) |
 | Static Web をローカル Docker で配信 | [Local 版 Docker 起動・自動更新](docs/local_static_docker.md) |
 | 定常運用・Release ライン | [Static 定常運用・公開手順](docs/static_operations.md)、[バージョンライン・Release 契約](docs/release_lines.md) |
-| 気象・TAF・Firebase の運用手順 | [Local 気象・予備サーバー運用手順](docs/local_weather_operations.md)、[目的地 TAF Proxy 運用・検証手順](docs/taf_proxy_operations.md)、[Firebase 認証・同期・削除・移行運用手順](docs/firebase_account_operations.md) |
+| 気象・TAF・Firebase の運用手順 | [Local 気象運用手順](docs/local_weather_operations.md)、[目的地 TAF Proxy 運用・検証手順](docs/taf_proxy_operations.md)、[Firebase 認証・同期・削除・移行運用手順](docs/firebase_account_operations.md) |
 | テスト・CI 分割・実行コマンド | [テストの責任と CI](docs/testing.md)（Browser E2E の標準入口 `test:e2e` を含む） |
 | Agent 作業手順・再利用知見 | [エージェント共通制約 (AGENTS.md)](AGENTS.md)、[エージェント作業手順・モデル設定](docs/agent_workflow.md)、[再利用知見インデックス](docs/knowledge/INDEX.md) |
 

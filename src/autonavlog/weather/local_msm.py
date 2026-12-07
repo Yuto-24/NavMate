@@ -30,6 +30,16 @@ from autonavlog.domain.project import Project
 from autonavlog.domain.weather import ForecastDataError, ForecastRequirement
 from autonavlog.weather.msm_adapter import MsmWeatherProvider
 
+WEATHER_CHECK_DATETIME = (
+    "選択した日時の気象予報を利用できません。"
+    "出発日時を確認するか、時間を置いてもう一度お試しください。"
+)
+WEATHER_TRY_LATER = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
+_WEATHER_RELOAD = (
+    "気象データの処理に失敗しました。"
+    "ページを再読み込みしてから、もう一度お試しください。"
+)
+
 
 class LocalWeatherError(ForecastDataError):
     def __init__(self, code: str, message: str) -> None:
@@ -38,7 +48,7 @@ class LocalWeatherError(ForecastDataError):
 
 
 def coverage_message(reason_codes: Iterable[str]) -> str:
-    messages = {"NO_SPEC_COMPATIBLE_RUN": "選択した日時のMSM予報は利用できません。"}
+    messages = {"NO_SPEC_COMPATIBLE_RUN": WEATHER_CHECK_DATETIME}
     return ", ".join(messages.get(code, code) for code in reason_codes)
 
 
@@ -92,23 +102,23 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
 
     def discover_runs(self, requirements: ForecastRequirements, **kwargs: Any) -> Any:
         if self.catalog is None:
-            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", "MSM配信情報がありません。")
+            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", WEATHER_TRY_LATER)
         if any(url not in self.catalog.listings for url in self.listing_urls(requirements)):
-            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", "MSM配信情報がありません。")
+            raise LocalWeatherError("WEATHER_DISCOVERY_FAILED", WEATHER_TRY_LATER)
         try:
             return super().discover_runs(requirements, listings=self.catalog.listings)
         except NoCompatibleRunError as error:
             # A successful listing with no files is not an offline model exclusion.
             raise LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", "必要なMSM Runがsourceにありません。"
+                "WEATHER_RUN_UNAVAILABLE", WEATHER_CHECK_DATETIME
             ) from error
         except MsmError as error:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_INVALID", "MSM Run一覧を確認できません。"
+                "WEATHER_CATALOG_INVALID", WEATHER_TRY_LATER
             ) from error
         except Exception as error:
             raise LocalWeatherError(
-                "WEATHER_PROCESSING_FAILED", "MSM Run一覧を確認できません。"
+                "WEATHER_PROCESSING_FAILED", _WEATHER_RELOAD
             ) from error
 
     def resolve_run(
@@ -125,7 +135,8 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
         status = super().resolve_run(requirements, selected_run, available_runs)
         if not status.selected_run_covers_request:
             raise LocalWeatherError(
-                "WEATHER_RUN_UNAVAILABLE", "保存済みMSM Runを取得できません。Runは変更しません。"
+                "WEATHER_RUN_UNAVAILABLE",
+                WEATHER_CHECK_DATETIME,
             )
         return status
 
@@ -137,7 +148,7 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
         **kwargs: Any,
     ) -> Any:
         if self.data is None:
-            raise LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", "MSM配信データがありません。")
+            raise LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", WEATHER_CHECK_DATETIME)
         try:
             if self.data.selection.run_utc == run.initial_time_utc:
                 # Let the library distinguish absent prepared coverage from source
@@ -151,10 +162,12 @@ class LocalMsmClient(MsmClient):  # type: ignore[misc]
                 prepared_data=self.data,
             )
         except CacheIntegrityError as error:
-            raise LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", WEATHER_TRY_LATER,
+            ) from error
         except (MissingVariableError, SelectedRunCoverageError) as error:
             raise LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM Runの配信データがありません。"
+                "WEATHER_PREPARED_UNAVAILABLE", WEATHER_CHECK_DATETIME
             ) from error
 
 
@@ -181,7 +194,7 @@ class LocalMsmWeather:
             catalog = WeatherCatalog.model_validate_json(catalog_json)
         except ValueError as error:
             raise LocalWeatherError(
-                "WEATHER_CATALOG_INVALID", "MSM配信情報が破損しています。"
+                "WEATHER_CATALOG_INVALID", WEATHER_TRY_LATER
             ) from error
         self.client.catalog = catalog
         native = self.provider._requirement(requirement)
@@ -207,7 +220,7 @@ class LocalMsmWeather:
         )
         if asset is None:
             raise LocalWeatherError(
-                "WEATHER_PREPARED_UNAVAILABLE", "選択したMSM Runの配信データがありません。"
+                "WEATHER_PREPARED_UNAVAILABLE", WEATHER_CHECK_DATETIME
             )
         self._planned = (status.selected_run, native)
         return asset.model_dump_json()
@@ -217,7 +230,9 @@ class LocalMsmWeather:
         try:
             self.client.data = MsmPreparedData.from_bytes(payload, expected_sha256=sha256)
             if self._planned is None:
-                raise LocalWeatherError("WEATHER_PROCESSING_FAILED", "MSM取得計画がありません。")
+                raise LocalWeatherError("WEATHER_PROCESSING_FAILED", _WEATHER_RELOAD)
             self.client.prepare_run(*self._planned)
         except CacheIntegrityError as error:
-            raise LocalWeatherError("WEATHER_PAYLOAD_INTEGRITY_FAILED", str(error)) from error
+            raise LocalWeatherError(
+                "WEATHER_PAYLOAD_INTEGRITY_FAILED", WEATHER_TRY_LATER,
+            ) from error

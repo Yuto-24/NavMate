@@ -1,12 +1,11 @@
-# Local Weather Feed, Forecast Selection, and Backup Server Operations
+# Local Weather Feed and Forecast Selection Operations
 
-This document holds operator CLI commands, build/installer boundaries, Cloudflare Access / environment settings for the compute-only backup API, and verification/acceptance notes for Local Weather, Forecast Selection, and Forecast Backup.
+This document holds operator CLI commands, build/installer boundaries, and verification/acceptance notes for Local Weather and Forecast Selection.
 
 For reader-facing specifications, see:
 - [forecast_selection.md](forecast_selection.md)
 - [forecast_refresh.md](forecast_refresh.md)
 - [local_weather.md](local_weather.md)
-- [forecast_backup.md](forecast_backup.md)
 
 ## 1. Static MSM / GSM feed generation CLI
 
@@ -93,31 +92,3 @@ Generate a fresh feed and pass the exact same `--flight-date` and `--departure-t
   - Windows Edge `153.0.4234.32` (Win32) vs static production build (no fixtures, `/api/**` aborted): cold Weather body 5,629,561 bytes (warm 0 bytes), cold calc 1,744 ms (warm 424 ms), max process-tree RSS sample ~1,147–1,175 MB, 2-Run native decode 36.8 s / 308,048 KiB max RSS, parity within `1e-8` ([windows-acceptance.json](evidence/issue-144/windows-acceptance.json), [producer.json](evidence/issue-144/producer.json); CORS rejection evidence in [windows-source.json](evidence/issue-144/windows-source.json)). Single-host single-trial only; not a mobile memory guarantee.
   - Physical iPad Safari cold/warm fresh real-MSM completion and failure retention recorded in [ipad-safari-acceptance.md](evidence/issue-144/ipad-safari-acceptance.md).
 - For offline live-MSM release validation, see [real_msm_acceptance.md](real_msm_acceptance.md).
-
-## 4. Compute-only Forecast Backup Server configuration and verification
-
-The compute-only backup API (`PUT/GET /api/forecast-backup/jobs/{UUID}`) is **disabled by default** and requires explicit approval and pre-production checks before activation.
-
-### Environment configuration
-
-- **Server**: `AUTONAVLOG_FORECAST_BACKUP_ORIGIN=https://navmate.yuto24.com` (if unset, backup routes are not registered).
-- **Browser build**: `VITE_FORECAST_BACKUP_URL=https://navlog.yuto24.com/api/forecast-backup/jobs/` (if unset, normal weather failure shows backup-unconfigured status).
-- **Trusted proxies**: `AUTONAVLOG_FORECAST_BACKUP_TRUSTED_PROXIES` (empty by default). Set CIDRs **only** when the gateway overwrites `CF-Connecting-IP` and direct origin connections are blocked; otherwise socket IP applies and proxied users share one client bucket.
-- **Runtime parity**: Server must run the exact same revision, calculation engine, native MSM dependencies, and reference/performance data as the Static Web client; older `release/1.x` runtimes are not guaranteed compatible.
-
-### Cloudflare Access exposure and rollback
-
-- Only expose `/api/forecast-backup/jobs/*` on the existing host `navlog.yuto24.com` (allowed methods: `GET`, `PUT`, `OPTIONS`; allowed origin: `https://navmate.yuto24.com`; allowed headers: `Content-Type`, `X-AutoNavLog-Request`).
-- **Never** widen this backup Access exception to old UI, `/api/session`, `/api/account-link`, or editing/saving routes. Keep the existing independent Legacy migration Bypass (`only for /api/navmate-migration/*`, verifying Firebase tokens directly) intact per [firebase_account_operations.md#cloudflare-access-bypass-and-security-rules](firebase_account_operations.md#cloudflare-access-bypass-and-security-rules); do not weaken existing Access protections or close the active migration path.
-- Verify host/runtime parity, Access exception scope, origin defense, trusted proxy headers, edge rate limits, live MSM fetch & post-prepare coverage, normal recovery, and continued outage monitoring before enabling.
-- **Rollback**:
-  - Close the `/api/forecast-backup/jobs/*` Access exception (keeping the independent `/api/navmate-migration/*` Bypass intact while migration remains active).
-  - Unset `AUTONAVLOG_FORECAST_BACKUP_ORIGIN` on the server and **apply the updated server configuration to the running server environment via the approved procedure**.
-  - Because `VITE_FORECAST_BACKUP_URL` is a **build-time** variable, rebuild the Static Web artifact with `VITE_FORECAST_BACKUP_URL` unset, deploy it via the approved publication procedure, and verify after loading the newly published artifact that no backup URL requests are issued (note: already-open browser tabs may retain the older build until reloaded).
-  - Preserve saved data and `autonavlog-data` volumes. (These rollback notes document the recovery boundary and do not authorize any new production operation.)
-
-### Backup verification tests
-
-- `tests/integration/serve_forecast_backup_fixture.py`: loopback fixture server using historical portable MSM (does not prove live MSM fetch).
-- `tests/unit/test_forecast_backup.py`: isolation, size/rate/concurrency/deadline limits, compatibility checks, corrupt results.
-- `web/e2e/forecast-backup.spec.ts` / `web/e2e/forecast-backup-unit.spec.ts`: browser adapter, Pyodide, Local save/reload, normal recovery, and input/account change cancellation.

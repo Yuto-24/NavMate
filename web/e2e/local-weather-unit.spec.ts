@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { LocalClient } from "../src/localClient";
 import { LocalWeatherTransport, WeatherError, type PreparedAsset } from "../src/localWeather";
 
 const digest = "a".repeat(64);
@@ -61,6 +62,28 @@ function install(cache: MemoryCache, fetcher: typeof fetch) {
   });
 }
 
+test("LocalClient appends weather error codes once and leaves other errors unchanged", async () => {
+  const outage = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。";
+  const discovery = `${outage}（エラーコード: WEATHER_DISCOVERY_FAILED）`;
+  const coverage = "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。出発日時や経路を確認してください。";
+  for (const [code, message, expected] of [
+    ["WEATHER_DISCOVERY_FAILED", outage, discovery],
+    ["WEATHER_DISCOVERY_FAILED", discovery, discovery],
+    ["FORECAST_RUN_OUT_OF_COVERAGE", coverage, `${coverage}（エラーコード: FORECAST_RUN_OUT_OF_COVERAGE）`],
+    ["FORECAST_PREPARE_FAILED", outage, outage],
+  ]) {
+    const details = { source: "fixture" };
+    // Stub the Worker reply without creating a browser Worker.
+    const client: LocalClient = Object.assign(Object.create(LocalClient.prototype), {
+      remote: { request: async () => JSON.stringify({ error: { code, message, details } }) },
+      failed: new Promise<never>(() => {}),
+    });
+    await expect(client.request("calculate")).rejects.toMatchObject({
+      name: "ApplicationError", code, message: expected, details,
+    });
+  }
+});
+
 test("corrupt prepared cache is reacquired once and reports cache corruption if reacquisition fails", async () => {
   const cache = new MemoryCache();
   await cache.put(assetUrl, cachedResponse(Uint8Array.of(9)));
@@ -90,10 +113,40 @@ test("corrupt prepared cache is reacquired once and reports cache corruption if 
 
   await expect(transport.prepared(asset, () => {})).rejects.toMatchObject({
     code: "WEATHER_CACHE_CORRUPT",
+    message: "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。",
   });
   expect(fetches).toBe(2);
+
+  await cache.put(assetUrl, cachedResponse(Uint8Array.of(9)));
+  install(cache, async () => {
+    fetches++;
+    throw new TypeError("offline");
+  });
+
+  await expect(transport.prepared(asset, () => {})).rejects.toMatchObject({
+    code: "WEATHER_CACHE_CORRUPT",
+    message: "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。",
+  });
+  expect(fetches).toBe(3);
 });
 
+test("interrupted forecast reception reports the transport error in Japanese", async () => {
+  install(new MemoryCache(), async () => new Response(new ReadableStream({
+    pull(controller) { controller.error(new Error("connection interrupted")); },
+  })));
+  await expect(new LocalWeatherTransport(base).prepared(asset, () => {})).rejects.toMatchObject({
+    code: "WEATHER_TRANSPORT_FAILED",
+    message: "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。",
+  });
+});
+
+test("invalid forecast asset reports the catalog error in Japanese", async () => {
+  await expect(new LocalWeatherTransport(base).prepared({ ...asset, file: "other.npz" }, () => {}))
+    .rejects.toMatchObject({
+      code: "WEATHER_CATALOG_INVALID",
+      message: "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。",
+    });
+});
 
 test("valid cached payload outside prepared coverage stays cached and is not reacquired", async () => {
   const cache = new MemoryCache();

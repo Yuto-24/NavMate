@@ -163,11 +163,19 @@ test("compressed Project and Last Calculation survive fresh browser, editing and
     const second = await browser.newContext(), device = await second.newPage();
     try {
       await start(device, { account, subject, device: "fresh-device" }); await call(device, "flush");
-      const restored = await call(device, "read", initial.id);
+      const token = randomUUID(), pilot = "new edit";
+      // Edit the restored record on the device; pass only the changed fields through Playwright.
+      const restored = await device.evaluate(async ({ id, token, pilot }) => {
+        const app = (window as any).upgrade;
+        const record = await app.read(id);
+        await app.write({ ...record, token, draft: { ...record.draft, pilot_name: pilot } }, record.token);
+        return record;
+      }, { id: initial.id, token, pilot });
       expect(restored).toEqual(expected[0].record);
-      const edited = { ...structuredClone(restored), token: randomUUID(), draft: { ...restored.draft, pilot_name: "new edit" } };
-      await call(device, "write", edited, restored.token); await call(device, "flush");
-      expect((await call(device, "remoteList"))[0].record).toEqual(edited);
+      await call(device, "flush");
+      expect((await call(device, "remoteList"))[0].record).toEqual({
+        ...restored, token, draft: { ...restored.draft, pilot_name: pilot },
+      });
     } finally { await call(device, "dispose"); await second.close(); }
   } finally { await call(old, "dispose"); await fresh.close(); }
 });
