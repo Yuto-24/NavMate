@@ -26,6 +26,18 @@
 
 - RJFM・RJFUの取得済みデータの試用は、`NAVMATE_NOTAM_REVIEW_DIR` に非公開のスナップショットディレクトリを指定し、Local資産を用意してから `VITE_CALCULATION_MODE=local npx vite --mode notam-airport-review --host 127.0.0.1 --port 4195` で起動する。`RJFM.json` と `RJFU.json` だけを同一オリジンに配信する。認証情報や取得データはリポジトリに置かない。試用では保存時点での表示を再現し、保存した取得範囲を一覧見出しに表示する。上流には再問い合わせしない。通常のMAPと同じ標準地図・衛星写真に切り替えられる。外部の地図先に送るのは地図タイルの要求で、NOTAMの本文やSWIM認証情報は送らない。運航には使用できず、Google Earth出力にも試用NOTAMを含めない
 
+## Cloudflareだけで空港NOTAMを取得する構成（未公開）
+
+空港用の取得処理をCloudflareに置く構成です。現行の取得サービスと中継Workerは変更しません。この構成を使えば、空港NOTAM用に自前の常時稼働サーバーを立てる必要はありません。FIR・経路沿いの取得は対象外です（[#624](https://github.com/Yuto-24/NavMate/issues/624)）。
+
+取得は[Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)からのみ開始します。対象空港ごとに15分のUTC枠で最大1回。1つのDurable Objectが照会を直列化し、ログインと検索をそれぞれ1回として、送信前に日次上限に計上します。枠と保存済み結果は再起動後も引き継ぎます。
+
+Webは既存の `/api/notam/airports/<ICAO>.json` から保存済み結果を読みます。閲覧からSWIMを呼ぶことはありません。対象外・期限切れ・指定時間帯をカバーしない結果は「該当なし」にしません。定期検索範囲は、その時点のUTC正時から1時間前〜25時間後、保存結果の有効期間は取得から30分です。部分取得では、有効な全件取得結果を上書きしません。
+
+- `wrangler.airport.jsonc` と `wrangler.airport-parser.jsonc` は公開ルート・プレビュー・ログなし。定期実行は空、取得も無効です。
+- 承認済みの環境で有効にするには、取得側の秘密設定 `ACCOUNT_ID` と `PASSWORD`、`NOTAM_AIRPORT_FEED_ENABLED=1`、日次上限 `NOTAM_S2019_DAILY_LIMIT`、空港をカンマ区切りで最大8件指定する `NOTAM_REFRESH_AIRPORTS`、および合意したCron設定（15分ごとの例: `*/15 * * * *`）が必要です。例は本番設定値やSWIMの許容値ではありません。一般公開はS2019の二次利用条件を確認してから別途行います。
+- 検証は架空のSWIM応答を使います。Miniflareをインストール済みの環境で `node services/notam-s2019/test_airport_worker.cjs` を実行します。別の既存Miniflareを使う場合は `NAVMATE_MINIFLARE` にモジュールのパスを指定します。
+
 ## 検証
 
 - 上流契約: [S2019 仕様書一覧](https://top.swim.mlit.go.jp/swim/servicedetails/document/S2019)に掲載の共通編、付録01・04 v1.0.1。認証後に取得先へセッションを渡す形式
