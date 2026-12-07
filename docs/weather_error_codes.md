@@ -26,7 +26,7 @@ Local（Static Web）の FORECAST 計算で、気象の取得や検証に失敗�
 | `WEATHER_RUN_UNAVAILABLE` | 日時の確認 | 選択した日時に合う配信 Run がない。一部の日の一覧だけ取得でき適合候補がない。保存済みの Run を取得できない |
 | `WEATHER_OUT_OF_COVERAGE` | 日時の確認 | 選択した日時・地点が MSM の仕様範囲外と判定された |
 | `WEATHER_PREPARED_UNAVAILABLE` | 日時の確認 | 選んだ Run の配信データがない、または必要な変数・時間帯を含まない |
-| `FORECAST_RUN_OUT_OF_COVERAGE` | 飛行時間帯の確認 | 保存済みの Run が、経路の必要時間帯を覆わない |
+| `FORECAST_RUN_OUT_OF_COVERAGE` | 飛行時間帯の確認 | 保存済みの Run が、経路の必要時間帯を覆わない。最終経路時刻を選択済みの Run が覆わない |
 | `WEATHER_COMMUNICATION_FAILED` | 通信環境の確認 | 配信元へ接続できない（オフライン、タイムアウト等） |
 | `WEATHER_TRANSPORT_FAILED` | 通信環境の確認 | 配信データの受信が途中で中断した。404・503 以外の HTTP エラー |
 | `WEATHER_CACHE_CORRUPT` | 通信環境の確認 | 端末内キャッシュが破損し、再取得にも失敗した |
@@ -36,7 +36,7 @@ Local（Static Web）の FORECAST 計算で、気象の取得や検証に失敗�
 | `WEATHER_CATALOG_INVALID` | 配信側の復旧待ち | カタログの形式が不正。ファイル情報が不正。一覧が検証できない |
 | `WEATHER_CATALOG_EXPIRED` | 配信側の復旧待ち | GSM のカタログが有効期限切れ（MSM の期限切れ単独では停止しません） |
 | `WEATHER_PAYLOAD_INTEGRITY_FAILED` | 配信側の復旧待ち | 配信データの長さ・ハッシュ・形式・Run がカタログと一致しない |
-| `WEATHER_PROCESSING_FAILED` | 再読み込み | 端末内の気象処理が想定外に失敗した。取得の再試行が収束しなかった |
+| `WEATHER_PROCESSING_FAILED` | 再読み込み | 端末内の気象処理が想定外に失敗した。取得の再試行が収束しなかった。共通計算層で想定外の例外が起きた（例外の詳細は課題の `metadata.detail` に残し、画面には表示しません） |
 
 `WEATHER_PREPARED_UNAVAILABLE` は計算結果の課題 `FORECAST_PREPARE_FAILED` としても表示されます。このとき見出しは課題コード、本文は上表の文言です。
 

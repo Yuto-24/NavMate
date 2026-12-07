@@ -73,6 +73,52 @@ def test_processing_blocks_before_gsm(airports, performance_repository, project)
     assert not gsm.checked and not msm.query_history
 
 
+def test_query_processing_failure_keeps_exception_detail(
+    airports, performance_repository, project, monkeypatch,
+):
+    msm = Candidates("MSM")
+    detail = "weather query decode failure"
+
+    def fail_query(run, requests):
+        raise RuntimeError(detail)
+
+    monkeypatch.setattr(msm, "query_batch", fail_query)
+    result = CalculationService(airports, performance_repository).calculate(
+        project, ForecastWeatherProvider({"MSM": msm, "GSM": Candidates("GSM")})
+    )
+    assert not result.sections
+    (blocker,) = result.blockers
+    assert blocker.code == "WEATHER_PROCESSING_FAILED"
+    assert blocker.message == (
+        "気象データの処理に失敗しました。ページを再読み込みしてから、もう一度お試しください。"
+    )
+    assert blocker.metadata["detail"] == detail
+
+
+@pytest.mark.parametrize("fails_after_query", [False, True], ids=["saved", "final"])
+def test_direct_run_out_of_coverage_message(
+    airports, performance_repository, project, monkeypatch, fails_after_query,
+):
+    project.selected_forecast_run_id = OLD
+    provider = FakeWeatherProvider()
+    original_inspect = provider.inspect_run_status
+
+    def inspect(run, requirement):
+        status = original_inspect(run, requirement)
+        if not fails_after_query or provider.query_history:
+            return status.model_copy(update={"selected_run_covers_requirement": False})
+        return status
+
+    monkeypatch.setattr(provider, "inspect_run_status", inspect)
+    result = CalculationService(airports, performance_repository).calculate(project, provider)
+    assert bool(provider.query_history) == fails_after_query
+    (blocker,) = result.blockers
+    assert blocker.code == "FORECAST_RUN_OUT_OF_COVERAGE"
+    assert blocker.message == (
+        "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。出発日時や経路を確認してください。"
+    )
+
+
 def test_pinned_msm_excluded_requires_refresh_when_other_msm_covers(
     airports, performance_repository, project,
 ):

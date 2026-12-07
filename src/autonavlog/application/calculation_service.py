@@ -246,6 +246,11 @@ class _ForecastProcessingError(Exception):
     pass
 
 
+_FORECAST_RUN_OUT_OF_COVERAGE_MESSAGE = (
+    "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。出発日時や経路を確認してください。"
+)
+
+
 class CalculationService:
     def __init__(
         self,
@@ -355,7 +360,9 @@ class CalculationService:
                 requirement = self._merge_requirement(requirement, retry.requirement)
             except _ForecastProcessingError as error:
                 return self._empty_outcome(project, [self._blocker(
-                    "WEATHER_PROCESSING_FAILED", str(error),
+                    "WEATHER_PROCESSING_FAILED",
+                    "気象データの処理に失敗しました。ページを再読み込みしてから、もう一度お試しください。",
+                    metadata={"detail": str(error)},
                 )])
         return self._empty_outcome(project, [self._blocker(
             "FORECAST_SELECTION_NOT_CONVERGED",
@@ -804,7 +811,7 @@ class CalculationService:
                 issues.append(
                     self._blocker(
                         "FORECAST_RUN_OUT_OF_COVERAGE",
-                        "最終経路時刻を選択済みForecast Runが覆いません。再選択が必要です。",
+                        _FORECAST_RUN_OUT_OF_COVERAGE_MESSAGE,
                     )
                 )
 
@@ -1036,7 +1043,7 @@ class CalculationService:
                     issues.append(
                         self._blocker(
                             "FORECAST_RUN_OUT_OF_COVERAGE",
-                            "保存済みForecast Runが必要時間帯を覆いません。",
+                            _FORECAST_RUN_OUT_OF_COVERAGE_MESSAGE,
                         )
                     )
                     return None

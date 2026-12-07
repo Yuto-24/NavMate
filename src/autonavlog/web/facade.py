@@ -172,8 +172,8 @@ ISSUE_ACTIONS: dict[str, str] = {
         "入力条件が変更されたため、固定中の予報と一致しません。日時や高度などの設定内容を確認してください。"
     ),
     "FORECAST_UNAVAILABLE": "飛行日時・経路・高度を確認してください。前回結果は保持されます。",
-    "FORECAST_PREPARE_FAILED": "通信とForecast Runを確認して再計算してください。",
-    "FORECAST_RUN_OUT_OF_COVERAGE": "互換Forecast Runへ切り替えてください。",
+    "FORECAST_PREPARE_FAILED": "通信環境を確認して、もう一度計算してください。",
+    "FORECAST_RUN_OUT_OF_COVERAGE": "出発日時や経路を確認して、もう一度計算してください。",
     "WEATHER_QUERY_FAILED": "通信状態と気象データ取得先を確認して再計算してください。",
     "WIND_UNAVAILABLE": "風向・風速を取得するか、手入力してください。",
     "TEMPERATURE_UNAVAILABLE": "気温を取得するか、手入力してください。",
