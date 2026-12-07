@@ -4,6 +4,8 @@ export class WeatherError extends Error {
 }
 
 export interface PreparedAsset { file: string; sha256: string; bytes: number; run: string }
+const tryLater = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。";
+const checkConnection = "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。";
 const CACHE = "autonavlog.weather.msm.v1";
 const PAYLOAD_TTL = 7 * 24 * 60 * 60_000;
 const MAX_PAYLOAD = 32 * 1024 * 1024;
@@ -65,10 +67,10 @@ export class LocalWeatherTransport {
   private async read(response: Response, limit: number): Promise<Uint8Array> {
     if (Number(response.headers.get("Content-Length")) > limit) {
       await response.body?.cancel();
-      throw new WeatherError("WEATHER_DOWNLOAD_FAILED", "予報配信データがサイズ上限を超えています。");
+      throw new WeatherError("WEATHER_DOWNLOAD_FAILED", tryLater);
     }
     const reader = response.body?.getReader();
-    if (!reader) throw new WeatherError("WEATHER_DOWNLOAD_FAILED", "予報応答本文がありません。");
+    if (!reader) throw new WeatherError("WEATHER_DOWNLOAD_FAILED", tryLater);
     const chunks: Uint8Array[] = [];
     let size = 0;
     try {
@@ -78,13 +80,13 @@ export class LocalWeatherTransport {
         size += next.value.byteLength;
         if (size > limit) {
           await reader.cancel();
-          throw new WeatherError("WEATHER_DOWNLOAD_FAILED", "予報配信データがサイズ上限を超えています。");
+          throw new WeatherError("WEATHER_DOWNLOAD_FAILED", tryLater);
         }
         chunks.push(next.value);
       }
     } catch (error) {
       if (error instanceof WeatherError) throw error;
-      throw new WeatherError("WEATHER_TRANSPORT_FAILED", "予報データのdownloadを完了できません。");
+      throw new WeatherError("WEATHER_TRANSPORT_FAILED", checkConnection);
     } finally { reader.releaseLock(); }
     const bytes = new Uint8Array(size);
     let offset = 0;
@@ -99,13 +101,14 @@ export class LocalWeatherTransport {
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
     } catch {
       signal?.throwIfAborted();
-      throw new WeatherError("WEATHER_COMMUNICATION_FAILED", "予報配信元へ接続できません。");
+      throw new WeatherError("WEATHER_COMMUNICATION_FAILED", checkConnection);
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new WeatherError(catalog ? "WEATHER_DISCOVERY_FAILED"
+      const code = catalog ? "WEATHER_DISCOVERY_FAILED"
         : response.status === 404 || response.status === 503 ? "WEATHER_SOURCE_UNAVAILABLE"
-        : "WEATHER_TRANSPORT_FAILED", `予報取得に失敗しました（HTTP ${response.status}）。`);
+        : "WEATHER_TRANSPORT_FAILED";
+      throw new WeatherError(code, code === "WEATHER_TRANSPORT_FAILED" ? checkConnection : tryLater);
     }
     return this.read(response, limit);
   }
@@ -138,7 +141,7 @@ export class LocalWeatherTransport {
       const bytes = await this.download(url, 4 * 1024 * 1024, true, signal);
       let text: string;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); JSON.parse(text); }
-      catch { throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信情報を読み取れません。"); }
+      catch { throw new WeatherError("WEATHER_CATALOG_INVALID", tryLater); }
       signal?.throwIfAborted();
       result = accept(text, true); // Python validates before any cache replacement.
       accepted = true;
@@ -174,13 +177,13 @@ export class LocalWeatherTransport {
     signal?.throwIfAborted();
     if (!/^[a-f0-9]{64}$/.test(asset.sha256) || asset.file !== `${asset.sha256}.npz`
       || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0 || asset.bytes > MAX_PAYLOAD) {
-      throw new WeatherError("WEATHER_CATALOG_INVALID", "予報配信file情報が不正です。");
+      throw new WeatherError("WEATHER_CATALOG_INVALID", tryLater);
     }
     const url = new URL(asset.file, this.base);
     const validate = (bytes: Uint8Array) => {
       signal?.throwIfAborted();
       if (bytes.byteLength !== asset.bytes) throw new WeatherError(
-        "WEATHER_PAYLOAD_INTEGRITY_FAILED", "予報データの長さが配信情報と一致しません。");
+        "WEATHER_PAYLOAD_INTEGRITY_FAILED", tryLater);
       accept(bytes); // The upstream portable codec validates SHA-256, format and budgets.
     };
     const cached = await this.cached(url, PAYLOAD_TTL);
@@ -199,8 +202,7 @@ export class LocalWeatherTransport {
     try { bytes = await this.download(url, MAX_PAYLOAD, false, signal); }
     catch (error) {
       signal?.throwIfAborted();
-      if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT",
-        `予報 cacheが破損し、再取得できません。${error instanceof Error ? error.message : ""}`);
+      if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT", error instanceof WeatherError ? error.message : checkConnection);
       throw error;
     }
     validate(bytes);

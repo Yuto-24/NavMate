@@ -197,10 +197,14 @@ test("Local uses common operations, real progress milestones, and durable reposi
 
 test("Local failure never invokes Legacy or emits successful progress", async () => {
   const calls = responses(json(state));
-  const domainError = new ApplicationError("missing", "PROJECT_REQUIRED", { candidates: ["a"] });
-  const app = new LocalApplication(browserPlatform.persistence.createProjectRepository, () => ({ request: async () => { throw domainError; }, dispose() {} }));
+  const domainError = new ApplicationError("catalog unavailable", "WEATHER_DISCOVERY_FAILED");
+  const operations: string[] = [];
+  const app = new LocalApplication(browserPlatform.persistence.createProjectRepository, () => ({
+    request: async (operation: string) => { operations.push(operation); throw domainError; }, dispose() {},
+  }));
   const progress: CalculationProgress[] = [];
   await expect(app.calculate(value => progress.push(value))).rejects.toBe(domainError);
+  expect(operations).toEqual(["calculate"]);
   expect(progress).toEqual([{ percent: 20, message: "計算を開始しています。" }]);
   const unavailable = new LocalApplication(browserPlatform.persistence.createProjectRepository, () => { throw new Error("Worker internals"); });
   await expect(unavailable.bootstrap()).rejects.toMatchObject({ code: "APPLICATION_UNAVAILABLE" });
@@ -293,6 +297,7 @@ test("failed durable hydration restores the previous runtime working copy", asyn
 
 for (const storageFails of [false, true]) {
   test(`Local failed recalculation exposes canonical recovery with ${storageFails ? "unchanged" : "committed"} token`, async () => {
+    const calls = responses();
     const project = { id: "draft", revision: 0, name: "Draft", metadata: {}, total_usable_fuel_gal: 90 };
     let recovery: any = { version: 1, project, last_calculation: { retained: true }, durableToken: "before" };
     let stored: any = { id: project.id, token: "before", draft: project, checkpoint: null, lastCalculation: recovery.last_calculation };
@@ -301,7 +306,7 @@ for (const storageFails of [false, true]) {
         if (operation === "bootstrap") recovery = input;
         if (operation === "updateAndRecalculate" || operation === "updateProject") {
           recovery = { ...recovery, project: { ...recovery.project, total_usable_fuel_gal: input.total_usable_fuel_gal } };
-          if (operation === "updateAndRecalculate") throw new ApplicationError("calculation failed", "CALCULATION_JOB_FAILED", { retained: true });
+          if (operation === "updateAndRecalculate") throw new ApplicationError("catalog unavailable", "WEATHER_DISCOVERY_FAILED", { retained: true });
         }
         return structuredClone({ ...state, project: recovery.project, workingRecovery: recovery }) as T;
       }, dispose() {},
@@ -319,12 +324,13 @@ for (const storageFails of [false, true]) {
     await app.bootstrap(recovery);
     const failure = await app.updateAndRecalculate({ ...update, total_usable_fuel_gal: 72 }).catch(error => error);
     expect(failure).toBeInstanceOf(ApplicationError);
-    expect(failure.code).toBe(storageFails ? "LOCAL_STORAGE_FAILED" : "CALCULATION_JOB_FAILED");
+    expect(failure.code).toBe(storageFails ? "LOCAL_STORAGE_FAILED" : "WEATHER_DISCOVERY_FAILED");
+    expect(calls).toEqual([]);
     expect(failure.committedState.workingRecovery.project.total_usable_fuel_gal).toBe(72);
     expect(failure.committedState.workingRecovery.last_calculation).toEqual({ retained: true });
     expect(failure.committedState.workingRecovery.durableToken).toBe(stored.token);
     if (!storageFails) {
-      expect(failure.message).toBe("calculation failed");
+      expect(failure.message).toBe("catalog unavailable");
       expect(failure.details).toEqual({ retained: true });
       const reloaded = new LocalApplication(() => repository, client);
       await reloaded.bootstrap(failure.committedState.workingRecovery);

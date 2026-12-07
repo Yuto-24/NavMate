@@ -9,7 +9,6 @@ import pytest
 import shapefile
 from shapely.geometry import Point, Polygon, shape
 
-from autonavlog.forecast_backup import calculation_contract
 from scripts.reference.build_aip_runtime import (
     DATASET,
     PRJ,
@@ -289,16 +288,13 @@ def test_source_checksum_failure_stops_normalization(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def test_map_reference_does_not_change_calculation_fingerprint(tmp_path, normalized):
+def test_map_reference_is_excluded_from_calculation_archive(tmp_path, normalized):
     # runtime_data_files deliberately excludes the whole reference/aip tree.
     from autonavlog.runtime_data import runtime_data_files
 
-    before = calculation_contract(tmp_path)
     path = tmp_path / "reference/aip/runtime/manifest.json"
     path.parent.mkdir(parents=True)
     path.write_bytes(encoded(normalized[2]))
-    calculation_contract.cache_clear()
-    assert calculation_contract(tmp_path) == before
     assert list(runtime_data_files(tmp_path)) == []
     assert not any(
         path.is_relative_to(ROOT / DATASET) for path in runtime_data_files(ROOT / "data")

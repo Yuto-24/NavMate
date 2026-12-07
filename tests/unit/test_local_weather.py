@@ -20,6 +20,11 @@ from autonavlog.domain.weather import ForecastRequirement, WeatherRequest
 from autonavlog.weather.local_msm import LocalMsmWeather, LocalWeatherError, coverage_message
 from scripts.local_reference import reference_state
 
+CHECK_DATETIME_MESSAGE = (
+    "選択した日時の気象予報を利用できません。"
+    "出発日時を確認するか、時間を置いてもう一度お試しください。"
+)
+TRY_LATER_MESSAGE = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。"
 FEED = Path(__file__).resolve().parents[1] / "fixtures/msm-portable"
 OLD, NEW = "20260915180000", "20260915210000"
 
@@ -137,6 +142,8 @@ def test_failure_kinds_do_not_become_model_coverage(project, requirement, catalo
     with pytest.raises(LocalWeatherError) as error:
         LocalMsmWeather().plan(project, requirement, json.dumps(catalog))
     assert error.value.code == code
+    if kind in {"empty_listing", "missing_asset"}:
+        assert str(error.value) == CHECK_DATETIME_MESSAGE
 
 
 @pytest.mark.parametrize(
@@ -173,6 +180,7 @@ def test_portable_catalog_accepts_future_generation_and_preserves_gsm_expiry(cat
         with pytest.raises(LocalWeatherError) as error:
             weather.catalog(model, json.dumps(catalog))
         assert error.value.code == "WEATHER_CATALOG_EXPIRED"
+        assert str(error.value) == TRY_LATER_MESSAGE
         assert weather.clients[model].catalog is None
     else:
         weather.catalog(model, json.dumps(catalog))
@@ -210,6 +218,9 @@ def test_payload_failure_never_reuses_previous_arrays(project, requirement, cata
     with pytest.raises(LocalWeatherError) as error:
         weather.accept(payload, digest)
     assert error.value.code == expected
+    assert str(error.value) == (
+        CHECK_DATETIME_MESSAGE if damage == "missing_field" else TRY_LATER_MESSAGE
+    )
 
 
 def test_hgt_exclusion_remains_distinct_from_unavailable_source(project, requirement, catalog):
@@ -231,10 +242,10 @@ def test_hgt_exclusion_remains_distinct_from_unavailable_source(project, require
 
 
 @pytest.mark.parametrize("reasons, expected", [
-    (("NO_SPEC_COMPATIBLE_RUN",), "選択した日時のMSM予報は利用できません。"),
+    (("NO_SPEC_COMPATIBLE_RUN",), CHECK_DATETIME_MESSAGE),
     (("UNKNOWN_REASON",), "UNKNOWN_REASON"),
     (("NO_SPEC_COMPATIBLE_RUN", "UNKNOWN_REASON"),
-     "選択した日時のMSM予報は利用できません。, UNKNOWN_REASON"),
+     f"{CHECK_DATETIME_MESSAGE}, UNKNOWN_REASON"),
 ])
 def test_time_coverage_message_preserves_other_reasons(reasons, expected):
     assert coverage_message(reasons) == expected
@@ -248,7 +259,7 @@ def test_plan_outside_selected_run_time_uses_approved_message(project, requireme
     with pytest.raises(LocalWeatherError) as error:
         LocalMsmWeather().plan(project, requirement, json.dumps(catalog))
     assert error.value.code == "WEATHER_OUT_OF_COVERAGE"
-    assert str(error.value) == "選択した日時のMSM予報は利用できません。"
+    assert str(error.value) == CHECK_DATETIME_MESSAGE
 
 
 @pytest.mark.parametrize("programming_error", [False, True])
@@ -257,8 +268,6 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
 ):
     from jma_gpv_weather import MsmClient
     from jma_gpv_weather.errors import MsmError
-
-    from autonavlog.forecast_backup import WEATHER_FAILURES
 
     def invalid(*args, **kwargs):
         raise RuntimeError("bug") if programming_error else MsmError("malformed listing")
@@ -269,7 +278,10 @@ def test_invalid_listing_and_programming_errors_never_become_acquisition_failure
     assert error.value.code == (
         "WEATHER_PROCESSING_FAILED" if programming_error else "WEATHER_CATALOG_INVALID"
     )
-    assert error.value.code not in WEATHER_FAILURES
+    assert str(error.value) == (
+        "気象データの処理に失敗しました。ページを再読み込みしてから、もう一度お試しください。"
+        if programming_error else TRY_LATER_MESSAGE
+    )
 
 
 @pytest.mark.parametrize("case", ["near", "boundary", "far", "missing"])
@@ -313,3 +325,42 @@ def test_final_temperature_below_msm_floor_uses_aloft_lapse_rate(
         actual.metadata["reference_temperature_c"] +
         (actual.metadata["reference_altitude_ft_msl"] - request.altitude_ft_msl) * 2.0 / 1000,
     )
+
+
+def test_final_provider_requirement_and_actual_query_are_checked():
+    from types import SimpleNamespace
+
+    from autonavlog.domain.enums import Availability
+    from autonavlog.weather.complete_forecast import CompleteForecastProvider
+    from autonavlog.weather.local_msm import LocalWeatherError
+
+    calls = []
+
+    class Provider:
+        def inspect_run_status(self, run, requirement):
+            return SimpleNamespace(selected_run_covers_requirement=requirement != "outside")
+
+        def prepare_run(self, run, requirement):
+            calls.append(requirement)
+            if requirement == "final":
+                raise LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", "missing final time")
+
+        def query_batch(self, run, requests):
+            return [SimpleNamespace(availability=Availability.UNAVAILABLE)]
+
+    provider = CompleteForecastProvider(Provider())
+    with pytest.raises(LocalWeatherError):
+        provider.inspect_run_status("run", "final")
+    assert calls == ["final"]
+    assert provider.failure_code == "WEATHER_PREPARED_UNAVAILABLE"
+    provider.inspect_run_status("run", "outside")
+    assert provider.failure_code == "FORECAST_RUN_OUT_OF_COVERAGE"
+    assert str(provider.failure) == (
+        "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。"
+        "出発日時や経路を確認してください。"
+    )
+    assert calls == ["final"]
+    with pytest.raises(LocalWeatherError) as error:
+        provider.query_batch("run", [])
+    assert error.value.code == "WEATHER_PREPARED_UNAVAILABLE"
+    assert str(error.value) == CHECK_DATETIME_MESSAGE

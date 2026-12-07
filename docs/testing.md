@@ -8,7 +8,7 @@ PR・main の CI ルーティング（`test.yml` / `scripts/ci_changes.py`）、
 PR は変更影響に応じた**完全な suite 単位**で選択し、push と手動実行は文書変更も含め全検証します。
 既存の concurrency とキャンセル条件は維持します。
 
-`release-sources` は常に実行し、変更判定・集約の回帰、文言証跡、VERSION / CHANGELOG と
+`release-sources` は常に実行し、変更判定・集約の回帰、VERSION / CHANGELOG と
 PR の Release 契約を検証します。PRのrelease契約は、checkoutした合成mergeの第2親が
 PR headと一致することを確認し、第1親（実際に検証したbase）と比較します。
 このジョブはアプリの依存関係や Docker build を必要としません。
@@ -37,7 +37,6 @@ pytestの分配とブラウザの分割方法は後述します。
 
 `docs/` のMarkdown・JSON・テキスト・画像などの通常ファイルはsource検証のみとします。
 実行コード、未知の拡張子、実装やテストが参照する一部の資料は全suite対象です。
-UI文言証跡は常時実行する `release-sources` で照合します。
 
 `VERSION` / `CHANGELOG.md`と文書・証跡だけのPRは、常時の`release-sources`と`release-build`、
 最終集約の`ci-required`を実行します。`release-build`は既存のリリースノートテストと
@@ -149,8 +148,8 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
 | 通知の期限、独立した失敗保持、retry、focus / scroll | `test:notification`、18件 | main・手動実行のLocal auth runner。390 / 1100 / 1440pxと既存入力を保持。account / sync harnessはcomponent、App harnessは実Local Application / Pyodideを使うためLocal assetsが必要 |
 | Local FTD / 固定MSM、保存・reload、Worker障害、重要な操作導線 | `test:local`と既存acceptance / focused UX等 | main・手動実行。数値比較、実Worker、IndexedDB、既存ブラウザ・端末profileを保持。Unitの同じ入力と重複扱いにしない |
 | manifest不一致の拒否とreload復旧 | `test:static`の既存caseをLocal shard 1でも選択 | main・手動実行ではfixture buildの実Workerと保存値復元。配布時は同じcaseを実候補artifactに対して実行 |
-| 気象取得失敗の通知とNAV LOG / Last Calculation保持 | `local-weather.spec.ts`の既存cold/warm/evictionフローへ統合 | main・手動実行では固定catalog / NPZと503を使う。外部MSMを取得せず、実Worker・ブラウザcache・保存結果を検証 |
-| migration / rescue / 予備API、残存FastAPI runtime | Python・migration / forecast-backup Browser・runtime suite | 移行・Rulesとruntimeは対象PR・main。forecast-backup Browserはmain・手動実行。移行本人識別、owner隔離、旧データ、専用BackupJobs、起動・非root・Python 3.12を保持。旧画面の停止や救済期間終了を推測しない |
+| 気象取得失敗の通知とNAV LOG / Last Calculation保持 | `local-weather.spec.ts` の初回失敗・編集再計算・cold/warm/eviction | main・手動実行では固定catalog / NPZと503を使う。外部MSMを取得せず、実Worker・ブラウザcache・保存結果を検証 |
+| migration / rescue、残存FastAPI runtime | Python・migration Browser・runtime suite | 移行・Rulesとruntimeは対象PR・main。移行本人識別、owner隔離、旧データ、起動・非root・Python 3.12を保持。旧画面の停止や救済期間終了を推測しない |
 | Static / Local Updaterの配布候補と運用 | 既存tooling / artifact tests、公開前後・Updater検査 | 配布時。fresh rebuild、実feed・設定・Rules、候補Static E2Eを保持。source CI再利用は[#460](https://github.com/Yuto-24/NavMate/issues/460)の担当 |
 
 ### 廃止・移管したアサーション
@@ -161,8 +160,7 @@ python -m pytest --noconftest tests/integration/check_release_merge.py \
 - `startup.spec.ts`の旧API起動retryを廃止。現行の失敗codeと実Worker再起動・復旧は
   `session.spec.ts`の`#355 startup reload replaces a failed Worker`が担当する。
 - `test_calculation_jobs.py`の3件、`test_web_app.py`の旧job重複409 / snapshot prune race、
-  `test_local_calculation.py`の旧HTTP丸めjobを廃止。残る予備APIの`BackupJobs`は別実装で、
-  その容量・owner・idempotency等は`test_forecast_backup.py`に残る。
+  `test_local_calculation.py`の旧HTTP丸めjobを廃止。
 - Connected KMLは4候補の名前・順序・距離`124.66 / 151.42 / 112.03 / 129.01`、
   container / segment / join gap、重複除去後4座標、500点受理・501点拒否、fallback、
   小丸の一意性と座標、名前によらないphysical legsとTTL `97.5`をLocalで保持する。
@@ -191,7 +189,7 @@ CI jobの共通準備やPython分配は[#459 PR/mainの重複・分配改善](ht
 Composeの自動起動を廃止する。Local suiteは配信済みbuildを使い、harness suiteは既存Viteを起動する。
 
 ```bash
-AUTONAVLOG_TEST_FIXTURES=1 VITE_FORECAST_BACKUP_URL= npm --prefix web run build:local
+AUTONAVLOG_TEST_FIXTURES=1 npm --prefix web run build:local
 python -m http.server 4174 --bind 127.0.0.1 --directory web/dist-local
 # 別terminalで実行。reference用Pythonはアプリの依存を導入した3.12を指定する。
 AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 AUTONAVLOG_REFERENCE_PYTHON=python3 npm --prefix web run test:e2e -- --grep-invert '@sea-detail|@map-detail'
@@ -200,10 +198,7 @@ npm --prefix web run test:notification
 ```
 
 `test:local:full`はLocal configの全ケースを収集する手動の拡張確認。
-固定MSMの取得失敗ケースは予備API未設定のbuildで実行する。catalogの503はWorkerの
-`WEATHER_DISCOVERY_FAILED`となり、予備API未設定の通知を表示する。Pythonの予報準備で
-発生する`FORECAST_PREPARE_FAILED`とは異なる。通知と計算終了を待ってからNAV LOGと
-Last Calculationの保持を確認する。
+固定 MSM の catalog が 503 を返すと、初回計算と NAV LOG 編集後の再計算で取得失敗を表示する。Local のブラウザ検証は予備 API への通信を拒否し、旧予備計算の出典、編集後の入力、保存済み Project、Last Calculation と再読込後の stale 状態を確認する。
 移管前の混在UIを調べる場合だけ、既存の[Worktree手順](development_worktrees.md)で隔離した
 Legacy runtimeを用意し、`AUTONAVLOG_WEB_URL=<隔離URL> npm --prefix web run test:legacy`を使う。
 `test:legacy`自体はComposeを起動せず、通常PR/mainやStatic公開の成功条件には使わない。
@@ -623,7 +618,7 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 On main pushes and manual runs, `local-browser-tests` runs the existing Local regression selection on four runners using
 Playwright's file-level `--shard=N/4`. Tests within a file remain ordered, and each runner
 keeps `--workers=2`. Selected tests except `@sea-detail` and `@map-detail` are assigned by Playwright, without a file allowlist.
-Terrain, static storage notice, manifest mismatch/reload and forecast-backup tests run once, on Local shard 1.
+Terrain, static storage notice and manifest mismatch/reload tests run once, on Local shard 1.
 The auth runner also runs sync component and notification suites; `acceptance` runs the desktop lifecycle flows and the narrow scroll case
 and TAF. `clipboard` keeps its existing configuration and two workers.
 

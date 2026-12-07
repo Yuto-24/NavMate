@@ -5,6 +5,8 @@ import type { PreparedAsset } from "./localWeather";
 import { readStartupAsset } from "./localStartupAsset";
 import type { StartupStage } from "./startupProgress";
 
+const weatherProcessingFailed = "気象データの処理に失敗しました。ページを再読み込みしてから、もう一度お試しください。";
+
 let lastStartupPercent = -1;
 function startup(stage: StartupStage, percent: number) {
   const rounded = Math.floor(percent);
@@ -106,7 +108,7 @@ async function acquireWeather(
   signal?: AbortSignal,
 ) {
   const transport = weather[request.model];
-  if (!transport) throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報モデルが不正です。");
+  if (!transport) throw new WeatherError("WEATHER_PROCESSING_FAILED", weatherProcessingFailed);
   const run = <T>(code: string): T => {
     // Only touch shared Pyodide globals inside synchronous callbacks. WX
     // acquisition and NAV LOG can await independently on the existing worker.
@@ -137,7 +139,7 @@ async function acquireWeather(
         pyodide.globals.delete("weather_sha256");
       }
     }, signal);
-  } else throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報取得要求が不正です。");
+  } else throw new WeatherError("WEATHER_PROCESSING_FAILED", weatherProcessingFailed);
 }
 
 let wxQueue = Promise.resolve();
@@ -263,11 +265,11 @@ local_application.dispatch_response(local_dispatch_path, json.loads(local_body_j
             } finally { pyodide.globals.delete("weather_failure"); }
           }
         }
-        throw new WeatherError("WEATHER_PROCESSING_FAILED", "予報取得が収束しませんでした。");
+        throw new WeatherError("WEATHER_PROCESSING_FAILED", weatherProcessingFailed);
       } catch (error) {
         return JSON.stringify({ error: {
           code: error instanceof WeatherError ? error.code : "WEATHER_PROCESSING_FAILED",
-          message: error instanceof WeatherError ? error.message : "予報の端末内処理に失敗しました。",
+          message: error instanceof WeatherError ? error.message : weatherProcessingFailed,
         } });
       }
     });

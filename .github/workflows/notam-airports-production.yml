@@ -1,0 +1,54 @@
+name: NOTAM airport Workers
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Validate configuration, run privately, expose airport data, or disable
+        required: true
+        type: choice
+        default: validate
+        options:
+          - validate
+          - private
+          - publish
+          - disable
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notam-airports-production
+  cancel-in-progress: false
+
+jobs:
+  workers:
+    if: github.repository == 'Yuto-24/NavMate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: notam-production
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install pinned Wrangler
+        run: npm --prefix services/msm-trigger ci
+      - name: Test config translation and safety gates
+        run: python3 -m unittest discover -s services/notam-s2019 -p 'test_deploy_airports.py'
+      - name: Configure and deploy approved airport Workers
+        env:
+          NOTAM_OPERATION: ${{ inputs.operation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ inputs.operation != 'validate' && secrets.NOTAM_CLOUDFLARE_WORKERS_TOKEN || '' }}
+          NOTAM_AIRPORT_DEPLOY_ENABLED: ${{ vars.NOTAM_AIRPORT_DEPLOY_ENABLED }}
+          NOTAM_AIRPORT_PUBLIC_ENABLED: ${{ vars.NOTAM_AIRPORT_PUBLIC_ENABLED }}
+          NOTAM_REFRESH_AIRPORTS: ${{ vars.NOTAM_REFRESH_AIRPORTS }}
+          NOTAM_REFRESH_MINUTES: ${{ vars.NOTAM_REFRESH_MINUTES }}
+          NOTAM_S2019_DAILY_LIMIT: ${{ vars.NOTAM_S2019_DAILY_LIMIT }}
+          NOTAM_S2019_ACCOUNT_ID: ${{ (inputs.operation == 'private' || inputs.operation == 'publish') && secrets.NOTAM_S2019_ACCOUNT_ID || '' }}
+          NOTAM_S2019_PASSWORD: ${{ (inputs.operation == 'private' || inputs.operation == 'publish') && secrets.NOTAM_S2019_PASSWORD || '' }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: python3 services/notam-s2019/deploy_airports.py

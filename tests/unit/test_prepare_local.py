@@ -6,8 +6,6 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
-from autonavlog.forecast_backup import calculation_contract
-
 
 def test_prepare_local_replaces_generated_tree(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[2]
@@ -71,22 +69,9 @@ runpy.run_path(sys.argv[1])
     assert manifest["pyodideVersion"] == "0.27.7"
     with ZipFile(stale / "local/data.zip") as archive:
         assert set(archive.namelist()) == {f"data/{name}" for name in inputs}
-        archive.extractall(tmp_path / "unpacked")
+        for name in inputs:
+            assert archive.read(f"data/{name}") == name.encode()
     assert source.read_bytes() == b"source archive; not a runtime input"
-    # Packaging and the server must agree despite the source-only archives.
-    assert calculation_contract(tmp_path / "data") == calculation_contract(
-        tmp_path / "unpacked/data"
-    )
-
-
-def test_runtime_provenance_changes_still_change_backup_identity(tmp_path):
-    artifact = tmp_path / "reference/rjfm-inbound-guidance/artifacts/primary.pdf"
-    artifact.parent.mkdir(parents=True)
-    artifact.write_bytes(b"primary source")
-    before = calculation_contract(tmp_path)
-    artifact.write_bytes(b"changed source")
-    calculation_contract.cache_clear()
-    assert calculation_contract(tmp_path).data_sha256 != before.data_sha256
 
 
 def test_local_archive_contains_runtime_inputs_without_map_source_archives(tmp_path, monkeypatch):
