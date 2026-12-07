@@ -133,7 +133,7 @@ export class AirportNotam {
       const tickKey = "attempt:" + airport;
       const previous = await this.ctx.storage.get(tickKey);
       // A reservation without a terminal result can survive an interrupted refresh.
-      if (previous?.tick >= tick) return previous.kind === undefined ? "failed" : previous.kind;
+      if (previous?.tick >= tick) return previous.kind ?? "failed";
       await this.ctx.storage.put(tickKey, {tick});
       const hourFloor = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
       const kind = await this.pull({key, airport, from: hourFloor - HOUR_MS, to: hourFloor + 25 * HOUR_MS})
@@ -154,6 +154,9 @@ export class AirportNotam {
     if (count >= Number(this.env.NOTAM_S2019_DAILY_LIMIT)) return null;
     // One queue owns the budget. Account for attempted calls before sending them.
     await this.ctx.storage.put("budget", { day: utcDay, used: count + 1, nextAt: now + 1000 });
+    await delay(1000);
+    // A wait across midnight must reserve against the new UTC day as well.
+    if (iso(Date.now()).slice(0, 10) !== utcDay) return this.request(url, options);
     const init = { ...options, redirect: "manual", signal: AbortSignal.timeout(8000) };
     return fetch(url, init);
   }

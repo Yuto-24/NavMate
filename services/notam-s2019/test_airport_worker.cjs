@@ -159,7 +159,9 @@ const calls = () => [loginTimes.length,searchTimes.length];
     assert.equal((await tick(mf, now - tickMs)).status,204,"stale tick succeeds");
     assert.deepEqual(calls(),[0,0],"stale tick makes no upstream calls");
 
+    const refreshStarted=Date.now();
     assert.equal((await tick(mf)).status,204);
+    assert.ok(loginTimes[0]-refreshStarted>=950);
     assert.deepEqual(calls(),[2,2]);
     assert.equal(parses,2);
     assert.deepEqual(sentScopes.map(s=>s.airport),["RJFM","RJFS"]);
@@ -190,7 +192,7 @@ const calls = () => [loginTimes.length,searchTimes.length];
     assert.deepEqual(await outside.json(),{status:"failed"});
     assert.equal((await mf.dispatchFetch("https://navmate.test/api/notam/fir/RJJJ.json")).status,404);
     const restarted=await restart({limit:"4"});
-    assert.equal((await tick(restarted)).status,204);
+    assert.equal((await tick(restarted)).status,503);
     assert.equal((await restarted.dispatchFetch(route)).status,200);
     assert.equal((await restarted.dispatchFetch("https://navmate.test/__local_expire",{method:"POST"})).status,204);
     const expired=await restarted.dispatchFetch(route);
