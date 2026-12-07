@@ -11,6 +11,13 @@
 - For human-facing documentation, follow [the documentation workflow](docs/agent_workflow.md#人間向け文書の作成と確認). Preserve user intent and verify the final text against its sources.
 - For user-facing UI copy, follow [the UI copy workflow](docs/ui_copy_review.md). The implementer is responsible for the final text and its consistency with the actual behavior.
 
+
+## Basic product specification approval
+
+- Obtain Yuto's explicit approval before implementing any new or changed basic product specification. This covers what users or operators can do, what the product covers, defaults and limits, calculation and decision rules, data retention and sync, and behavior when data is missing, stale, or unavailable. It also covers decisions that affect safety, cost, or compatibility. It is not limited to external APIs or numeric settings.
+- For each unresolved decision, present the viable options, your recommendation, its rationale, and the impact on users or operations. Record the approved behavior and a reference to the decision in the relevant Issue or canonical specification. Do not infer approval from silence, an instruction to implement, preview approval, a request to open or merge a PR, or release authorization. Approval for a test covers only its agreed scope and does not transfer to production.
+- Until a decision is approved, do not choose a default, hard-code an assumption, or enable or ship the affected behavior. Continue work that does not depend on the decision. Implement an already agreed specification and make internal choices that preserve it without asking for separate approval for each implementation detail.
+
 ## Scope and simplicity
 
 - Make the smallest coherent change that satisfies the task's Goal, Acceptance Criteria, and required correctness, security, and compatibility constraints. Prefer fixing a verified root cause over a superficial workaround; allow only the structural changes necessary to do so.
