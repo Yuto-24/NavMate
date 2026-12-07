@@ -14,6 +14,9 @@ const fixture = execFileSync("python3", ["-c", "from test_s2019 import xml; prin
   cwd: __dirname, encoding: "utf8",
 }).trim();
 const route = airportURL + "RJFM.json";
+const now = Date.parse("2026-12-06T12:07:00Z");
+const tickMs = 15 * 60_000;
+const hourMs = 3_600_000;
 let loginTimes = [], searchTimes = [], parses = 0, sentScopes = [], incomingHeaders = [];
 const parser = async (req) => {
   parses++;
@@ -29,12 +32,14 @@ const parser = async (req) => {
   return new Response(json, { headers:{ "Content-Type": "application/json" } });
 };
 function runtime(dir, options={}) {
-  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false, airports="RJFM,RJFS" } = options;
+  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false, loginStatus=200, airports="RJFM,RJFS" } = options;
   return new Miniflare(convertV4MiniflareOptions({
     modules: [
       {type:"ESModule", path:"stage-entry.mjs", contents:`
         import worker from "./airport-worker.mjs";
         import {AirportNotam as ActualAirportNotam} from "./airport-worker.mjs";
+        // Both the scheduled handler and Durable Object use the fixture clock.
+        Date.now = () => ${now};
         export class AirportNotam extends ActualAirportNotam {
           async fetch(req) {
             if (req.method==="POST" && new URL(req.url).pathname==="/__local_reserve") {
@@ -55,7 +60,7 @@ function runtime(dir, options={}) {
         export default {
           async fetch(req,env) {
             if (req.method==="POST" && new URL(req.url).pathname==="/__local_mock_tick") {
-              try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts") ?? Date.now())},env); return new Response(null,{status:204}); }
+              try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts"))},env); return new Response(null,{status:204}); }
               catch { return new Response(null,{status:503}); }
             }
             if (req.method==="POST" && ["/__local_expire","/__local_reserve"].includes(new URL(req.url).pathname)) {
@@ -85,6 +90,7 @@ function runtime(dir, options={}) {
         assert.equal(req.method,"POST");
         assert.deepEqual(await req.json(),{id:"fixture-id",password:"fixture-password-only"});
         if (redirect) return new Response(null,{status:302,headers:{Location:"https://wrong.invalid"}});
+        if (loginStatus !== 200) return new Response(null,{status:loginStatus});
         const h=new Headers({"Content-Type":"application/json"});
         h.append("Set-Cookie","MSMSI=fixture1; Secure");
         h.append("Set-Cookie","MSMAI=fixture2; Secure");
@@ -117,8 +123,8 @@ async function withRuntime(options, fn) {
     rmSync(dir,{recursive:true,force:true});
   }
 }
-const tick = (mf, ts) => mf.dispatchFetch("https://navmate.test/__local_mock_tick" +
-  (ts === undefined ? "" : "?ts=" + ts), {method:"POST"});
+const tick = (mf, ts = now) => mf.dispatchFetch(
+  "https://navmate.test/__local_mock_tick?ts=" + ts, {method:"POST"});
 const calls = () => [loginTimes.length,searchTimes.length];
 (async () => {
   for (const [options,expected] of [
@@ -133,40 +139,44 @@ const calls = () => [loginTimes.length,searchTimes.length];
     });
   }
   await withRuntime({airports:"RJFM"}, async (mf,restart) => {
-    const ts=Date.now();
-    const reserve="https://navmate.test/__local_reserve?tick="+Math.floor(ts/900000);
+    const reserve="https://navmate.test/__local_reserve?tick="+Math.floor(now / tickMs);
     assert.equal((await mf.dispatchFetch(reserve,{method:"POST"})).status,204);
     const restarted=await restart({airports:"RJFM"});
-    assert.equal((await tick(restarted,ts)).status,503);
+    assert.equal((await tick(restarted)).status,503);
     assert.equal((await restarted.dispatchFetch(route)).status,503);
     assert.deepEqual(calls(),[0,0]);
   });
   await withRuntime({limit:"4"}, async (mf,restart) => {
-    const ts=Date.now();
-    const cold=await Promise.all(Array.from({length:20}, () => mf.dispatchFetch(route)));
-    assert.ok(cold.every(r=>r.status===503));
-    const bucket=Math.floor(ts / 900000);
+    const cold=await Promise.all(Array.from({length:20}, async () => {
+      const r=await mf.dispatchFetch(route);
+      return {status:r.status, body:await r.json()};
+    }));
+    assert.ok(cold.every(r=>r.status===503 && r.body.status==="failed"));
+    const bucket=Math.floor(now / tickMs);
     const internal=new URL("/refresh/RJFM/"+bucket, route);
     assert.equal((await mf.dispatchFetch(internal, {method:"POST"})).status,404);
-    assert.equal((await tick(mf,ts-900000)).status,204);
-    assert.deepEqual(calls(),[0,0]);
-    assert.equal((await tick(mf,ts)).status,204);
+    // A stale tick is a no-op, and must not prevent the current tick from refreshing.
+    assert.equal((await tick(mf, now - tickMs)).status,204,"stale tick succeeds");
+    assert.deepEqual(calls(),[0,0],"stale tick makes no upstream calls");
+
+    assert.equal((await tick(mf)).status,204);
     assert.deepEqual(calls(),[2,2]);
     assert.equal(parses,2);
     assert.deepEqual(sentScopes.map(s=>s.airport),["RJFM","RJFS"]);
     assert.ok(searchTimes[0]-loginTimes[0]>=950);
-    const warm=await Promise.all(Array.from({length:20},(_,i)=>
-      mf.dispatchFetch(i%2 ? route : airportURL+"RJFS.json",{
+    const warm=await Promise.all(Array.from({length:20},async (_,i)=>{
+      const r=await mf.dispatchFetch(i%2 ? route : airportURL+"RJFS.json",{
         headers:{Authorization:"Bearer never-forward",Cookie:"do-not-forward"},
-      })));
+      });
+      return {status:r.status, body:await r.json()};
+    }));
     const toRange = ms => new Date(ms).toISOString().slice(0,13).replace(/[-T]/g,"");
-    for (const r of warm) {
-      assert.equal(r.status,200);
-      const body=await r.json();
+    for (const {status,body} of warm) {
+      assert.equal(status,200);
       assert.equal(body.status,"complete");
       assert.equal(body.notices[0].id,"N0001/26");
       assert.equal(body.notices[0].validity.startUtc,"2026-12-01T21:00:00.000Z");
-      assert.equal(Date.parse(body.coverage.toUtc)-Date.parse(body.coverage.fromUtc), 26*3600000);
+      assert.equal(Date.parse(body.coverage.toUtc)-Date.parse(body.coverage.fromUtc), 26*hourMs);
       const query=route+"?from="+toRange(Date.parse(body.coverage.fromUtc))+"&to="+toRange(Date.parse(body.coverage.toUtc));
       assert.equal((await mf.dispatchFetch(query)).status,200);
     }
@@ -174,17 +184,23 @@ const calls = () => [loginTimes.length,searchTimes.length];
       "RJFM.json?from=2026120607&to=2026120810","RJFM.json?foo=bar"]) {
       assert.equal((await mf.dispatchFetch(airportURL+invalid)).status,404);
     }
-    assert.equal((await mf.dispatchFetch(route+"?from=2027010200&to=2027010201")).status,503);
+    const coverageEnd=Date.parse(warm[1].body.coverage.toUtc); // RJFM
+    const outside=await mf.dispatchFetch(route+"?from="+toRange(coverageEnd+hourMs)+"&to="+toRange(coverageEnd+2*hourMs));
+    assert.equal(outside.status,503);
+    assert.deepEqual(await outside.json(),{status:"failed"});
     assert.equal((await mf.dispatchFetch("https://navmate.test/api/notam/fir/RJJJ.json")).status,404);
     const restarted=await restart({limit:"4"});
-    assert.equal((await tick(restarted,ts)).status,204);
+    assert.equal((await tick(restarted)).status,204);
     assert.equal((await restarted.dispatchFetch(route)).status,200);
     assert.equal((await restarted.dispatchFetch("https://navmate.test/__local_expire",{method:"POST"})).status,204);
-    assert.equal((await restarted.dispatchFetch(route)).status,503);
+    const expired=await restarted.dispatchFetch(route);
+    assert.equal(expired.status,503);
+    assert.deepEqual(await expired.json(),{status:"failed"});
     assert.deepEqual(calls(),[2,2]);
   });
   for (const [opts,status,kind] of [
-    [{code:14},429,"limited"],[{code:1},200,"complete"],[{wrong:true},503,"failed"],
+    [{code:14},429,"limited"],[{loginStatus:403},403,"auth-required"],
+    [{code:1},200,"complete"],[{wrong:true},503,"failed"],
     [{malformed:true},200,"partial"],[{redirect:true},503,"failed"],[{limit:"1"},429,"limited"],
   ]) await withRuntime({...opts,airports:"RJFM"},async mf=>{
     assert.equal((await tick(mf)).status,status===200 ? 204 : 503);

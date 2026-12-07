@@ -116,7 +116,7 @@ export class AirportNotam {
     const now = Date.now();
     if (!entry || Date.parse(entry.expiresAtUtc) <= now) {
       const last = await this.ctx.storage.get("attempt:" + airport);
-      return problem(last?.kind);
+      return problem(last?.kind ?? "failed");
     }
     if (Date.parse(entry.retrievedAtUtc) > now ||
         (from !== undefined && Date.parse(entry.coverage.fromUtc) > from) ||
