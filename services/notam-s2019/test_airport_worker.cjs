@@ -10,11 +10,10 @@ const { Miniflare, convertV4MiniflareOptions } = require(
   process.env.NAVMATE_MINIFLARE ?? "../msm-trigger/node_modules/miniflare",
 );
 const airportURL = "https://navmate.test/api/notam/airports/";
-const fixture = execFileSync("python3", ["-c", "from test_s2019 import xml; print(xml())"], {
+const fixture = execFileSync("python3", ["-c", "from test_s2019 import xml; print(xml(end='2612312100EST'))"], {
   cwd: __dirname, encoding: "utf8",
 }).trim();
-const window = "?from=2026120607&to=2026120610";
-const route = airportURL + "RJFM.json" + window;
+const route = airportURL + "RJFM.json";
 let loginTimes = [], searchTimes = [], parses = 0, sentScopes = [], incomingHeaders = [];
 const parser = async (req) => {
   parses++;
@@ -30,9 +29,36 @@ const parser = async (req) => {
   return new Response(json, { headers:{ "Content-Type": "application/json" } });
 };
 function runtime(dir, options={}) {
-  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false } = options;
+  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false, airports="RJFM,RJFS" } = options;
   return new Miniflare(convertV4MiniflareOptions({
     modules: [
+      {type:"ESModule", path:"stage-entry.mjs", contents:`
+        import worker from "./airport-worker.mjs";
+        import {AirportNotam as ActualAirportNotam} from "./airport-worker.mjs";
+        export class AirportNotam extends ActualAirportNotam {
+          async fetch(req) {
+            if (req.method==="POST" && new URL(req.url).pathname==="/__local_expire") {
+              const key="snapshot:RJFM";
+              const entry=await this.ctx.storage.get(key);
+              if (!entry) return new Response(null,{status:404});
+              await this.ctx.storage.put(key,{...entry,expiresAtUtc:new Date(Date.now()-1).toISOString()});
+              return new Response(null,{status:204});
+            }
+            return super.fetch(req);
+          }
+        }
+        export default {
+          async fetch(req,env) {
+            if (req.method==="POST" && new URL(req.url).pathname==="/__local_mock_tick") {
+              try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts") ?? Date.now())},env); return new Response(null,{status:204}); }
+              catch { return new Response(null,{status:503}); }
+            }
+            if (req.method==="POST" && new URL(req.url).pathname==="/__local_expire") {
+              return env.AIRPORT_NOTAM.getByName("s2019-account").fetch(req);
+            }
+            return worker.fetch(req,env);
+          },
+        };`},
       { type:"ESModule", path:"airport-worker.mjs", contents:readFileSync(
         resolve(__dirname,"airport-worker.mjs"), "utf8",
       ).replace("../../data/reference/default/airports.csv", "./airports.csv") },
@@ -42,7 +68,8 @@ function runtime(dir, options={}) {
     ],
     compatibilityDate:"2026-10-19", resourcePersistencePath:dir,
     bindings:{ NOTAM_AIRPORT_FEED_ENABLED:enabled, NOTAM_S2019_DAILY_LIMIT:limit,
-      ACCOUNT_ID:"fixture-id", PASSWORD:"fixture-password-only" },
+      ACCOUNT_ID:"fixture-id", PASSWORD:"fixture-password-only",
+      NOTAM_REFRESH_AIRPORTS:airports },
     durableObjects:{ AIRPORT_NOTAM:{ className:"AirportNotam", useSQLite:true } },
     serviceBindings:{ PARSER:parser },
     outboundService:async (req) => {
@@ -73,14 +100,6 @@ function runtime(dir, options={}) {
     },
   }));
 }
-async function completed(mf, url, options) {
-  for (let i=0;i<100;i++) {
-    const a=await mf.dispatchFetch(url,options), body=await a.json();
-    if (a.status!==202) return [a.status,body];
-    await new Promise((ok)=>setTimeout(ok,50));
-  }
-  throw Error("Feed did not complete");
-}
 async function withRuntime(options, fn) {
   const dir=mkdtempSync(resolve(tmpdir(),"navmate-airport-test-"));
   let mf=runtime(dir,options);
@@ -93,59 +112,71 @@ async function withRuntime(options, fn) {
     rmSync(dir,{recursive:true,force:true});
   }
 }
-module.exports = { runtime };
-if (require.main === module) (async()=>{
-  await withRuntime({enabled:"0"},async mf=>{
-    assert.equal((await completed(mf,route))[0],503);
-    assert.equal(loginTimes.length,0);
-  });
-  await withRuntime({limit:""},async mf=>{
-    assert.equal((await completed(mf,route))[0],503);
-    assert.equal(loginTimes.length,0);
-  });
-  await withRuntime({limit:"2"},async (mf,restart)=>{
-    for (const invalid of ["ZZZZ.json", "RJFM.json?from=2026023008&to=2026023009",
-      "RJFM.json?from=2026120607&to=2026120810","RJFM.json?foo=bar"]) {
-      assert.equal((await completed(mf,airportURL+invalid))[0],404);
-    }
-    assert.equal((await completed(mf,"https://navmate.test/api/notam/fir/RJJJ.json"))[0],404);
-    assert.equal((await completed(mf,route,{method:"POST"}))[0],404);
-    assert.equal(loginTimes.length,0);
-    const requests=await Promise.all(Array.from({length:16},()=>mf.dispatchFetch(route,{
-      headers:{Authorization:"Bearer never-forward",Cookie:"do-not-forward"},
-    })));
-    assert.ok(requests.every(r=>r.status===202&&r.headers.get("retry-after")==="3"));
-    await Promise.all(requests.map(r=>r.json()));
-    const [status,document]=await completed(mf,route);
-    assert.equal(status,200);
-    assert.equal(document.status,"complete");
-    assert.equal(document.notices.length,1);
-    assert.equal(document.notices[0].id,"N0001/26");
-    assert.equal(document.notices[0].validity.startUtc,"2026-12-01T21:00:00.000Z");
-    assert.deepEqual(document.coverage,{fromUtc:"2026-12-06T07:00:00.000Z",toUtc:"2026-12-06T10:00:00.000Z"});
-    assert.deepEqual(sentScopes,[{airport:"RJFM",start:"202612060700",end:"202612061000"}]);
-    assert.equal(parses,1);
+const tick = (mf, ts) => mf.dispatchFetch("https://navmate.test/__local_mock_tick" +
+  (ts === undefined ? "" : "?ts=" + ts), {method:"POST"});
+const calls = () => [loginTimes.length,searchTimes.length];
+(async () => {
+  for (const options of [{enabled:"0"}, {limit:""}, {airports:"RJFM,RJFM"}, {airports:"RJFM,ZZZZ"}]) {
+    await withRuntime(options, async mf => {
+      assert.equal((await tick(mf)).status, 204);
+      const result=await mf.dispatchFetch(route);
+      assert.ok([404,503].includes(result.status));
+      assert.deepEqual(calls(),[0,0]);
+    });
+  }
+  await withRuntime({limit:"4"}, async (mf,restart) => {
+    const ts=Date.now();
+    const cold=await Promise.all(Array.from({length:20}, () => mf.dispatchFetch(route)));
+    assert.ok(cold.every(r=>r.status===503));
+    const bucket=Math.floor(ts / 900000);
+    const internal=new URL("/refresh/RJFM/"+bucket, route);
+    assert.equal((await mf.dispatchFetch(internal, {method:"POST"})).status,404);
+    assert.equal((await tick(mf,ts-900000)).status,204);
+    assert.deepEqual(calls(),[0,0]);
+    assert.equal((await tick(mf,ts)).status,204);
+    assert.deepEqual(calls(),[2,2]);
+    assert.equal(parses,2);
+    assert.deepEqual(sentScopes.map(s=>s.airport),["RJFM","RJFS"]);
     assert.ok(searchTimes[0]-loginTimes[0]>=950);
-    assert.equal((await completed(mf,route))[0],200);
-    assert.equal(loginTimes.length,1); assert.equal(searchTimes.length,1);
-    const again=await restart({limit:"2"});
-    assert.deepEqual(await completed(again,airportURL+"RJFU.json"+window),[429,{status:"limited"}]);
-    assert.equal(loginTimes.length,1); assert.equal(searchTimes.length,1);
-  });
-  await withRuntime({},async mf=>{
-    const [s,b]=await completed(mf,airportURL+"RJFU.json");
-    assert.equal(s,200); assert.equal(b.notices.length,1);
-    assert.equal(sentScopes.at(-1).airport,"RJFU");
-    assert.equal(Date.parse(b.coverage.toUtc)-Date.parse(b.coverage.fromUtc),86_400_000);
+    const warm=await Promise.all(Array.from({length:20},(_,i)=>
+      mf.dispatchFetch(i%2 ? route : airportURL+"RJFS.json",{
+        headers:{Authorization:"Bearer never-forward",Cookie:"do-not-forward"},
+      })));
+    const toRange = ms => new Date(ms).toISOString().slice(0,13).replace(/[-T]/g,"");
+    for (const r of warm) {
+      assert.equal(r.status,200);
+      const body=await r.json();
+      assert.equal(body.status,"complete");
+      assert.equal(body.notices[0].id,"N0001/26");
+      assert.equal(body.notices[0].validity.startUtc,"2026-12-01T21:00:00.000Z");
+      assert.equal(Date.parse(body.coverage.toUtc)-Date.parse(body.coverage.fromUtc), 26*3600000);
+      const query=route+"?from="+toRange(Date.parse(body.coverage.fromUtc))+"&to="+toRange(Date.parse(body.coverage.toUtc));
+      assert.equal((await mf.dispatchFetch(query)).status,200);
+    }
+    for (const invalid of ["ZZZZ.json", "RJFU.json", "RJFM.json?from=2026023008&to=2026023009",
+      "RJFM.json?from=2026120607&to=2026120810","RJFM.json?foo=bar"]) {
+      assert.equal((await mf.dispatchFetch(airportURL+invalid)).status,404);
+    }
+    assert.equal((await mf.dispatchFetch(route+"?from=2027010200&to=2027010201")).status,503);
+    assert.equal((await mf.dispatchFetch("https://navmate.test/api/notam/fir/RJJJ.json")).status,404);
+    const restarted=await restart({limit:"4"});
+    assert.equal((await tick(restarted,ts)).status,204);
+    assert.equal((await restarted.dispatchFetch(route)).status,200);
+    assert.equal((await restarted.dispatchFetch("https://navmate.test/__local_expire",{method:"POST"})).status,204);
+    assert.equal((await restarted.dispatchFetch(route)).status,503);
+    assert.deepEqual(calls(),[2,2]);
   });
   for (const [opts,status,kind] of [
     [{code:14},429,"limited"],[{code:1},200,"complete"],[{wrong:true},503,"failed"],
-    [{malformed:true},200,"partial"],[{redirect:true},503,"failed"],
-  ]) await withRuntime(opts,async mf=>{
-    const [s,b]=await completed(mf,route);
-    assert.equal(s,status);assert.equal(b.status,kind);
-    if(opts.code===1||opts.malformed)assert.deepEqual(b.notices,[]);
+    [{malformed:true},200,"partial"],[{redirect:true},503,"failed"],[{limit:"1"},429,"limited"],
+  ]) await withRuntime({...opts,airports:"RJFM"},async mf=>{
+    assert.equal((await tick(mf)).status,status===200 ? 204 : 503);
+    const res=await mf.dispatchFetch(route);
+    assert.equal(res.status,status);
+    const body=await res.json();
+    assert.equal(body.status,kind);
+    if(opts.code===1||opts.malformed)assert.deepEqual(body.notices,[]);
   });
   assert.ok(incomingHeaders.every(headers=>!headers.includes("authorization")));
-  console.log("Airport Worker: disabled, missing quota, route/window validation, 16-way coalescing, real XML parser, persistent budget, another airport, empty vs limited, partial, scope mismatch and no redirect passed.");
-})().catch((e)=>{console.error(e);process.exit(1)});
+  console.log("Airport Worker: scheduled-only refresh, persistent snapshots, duplicate and stale schedule, read isolation, range, real XML parser, caps, empty/partial/failure.");
+})().catch(e=>{console.error(e);process.exitCode=1});

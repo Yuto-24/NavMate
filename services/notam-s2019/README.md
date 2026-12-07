@@ -30,11 +30,13 @@
 
 空港用の取得処理をCloudflareに置く構成です。現行の取得サービスと中継Workerは変更しません。この構成を使えば、空港NOTAM用に自前の常時稼働サーバーを立てる必要はありません。FIR・経路沿いの取得は対象外です（[#624](https://github.com/Yuto-24/NavMate/issues/624)）。
 
-取得先は既存のWebと同じ `/api/notam/airports/<ICAO>.json` です。空港カタログに存在しない地点や不正な期間は、SWIMへ送信しません。1つのDurable Objectが対象全体の照会を直列化し、同じ空港・期間の同時要求をまとめます。ログインと検索をそれぞれ1回として送信前に計上し、日次上限は再起動後も引き継ぎます。取得結果は短時間だけメモリで共有し、失効した結果を返す場合は更新中・取得失敗を明示します。上限超過・部分取得・正常な0件は区別します。
+取得は[Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)からのみ開始します。対象空港ごとに15分のUTC枠で最大1回。1つのDurable Objectが照会を直列化し、ログインと検索をそれぞれ1回として、送信前に日次上限に計上します。枠と保存済み結果は再起動後も引き継ぎます。
 
-- 2つの設定テンプレート（`wrangler.airport.jsonc`、`wrangler.airport-parser.jsonc`）はURL・プレビュー・ログを無効にしています。解析Workerは専用のサービスバインディングからのみ使います。秘密設定は取得側の `ACCOUNT_ID` と `PASSWORD` のみです。実行には `NOTAM_AIRPORT_FEED_ENABLED=1` と承認済みの `NOTAM_S2019_DAILY_LIMIT` が必要です。設定が欠ければ上流へ通信しません。
-- SWIMの一般公開条件と、本番での利用枠の保護（公開トラフィックによって枠が使い切られないこと）を確認するまでは、ルートを追加せず、公開を有効にしません。APIの利用承認と二次利用の可否は別です。
-- 検証は架空のSWIM応答を使います。既存のPythonテストに加えて、Miniflareがインストール済みの環境から `node services/notam-s2019/test_airport_worker.cjs` を実行します。ミラーなど別の既存Miniflareを使う場合は `NAVMATE_MINIFLARE` にモジュールのパスを指定します。Workerの取得経路・既存のXML解析器・再起動後の利用上限を照合し、外部への問い合わせはテストで置き換えます。本番や検証用クラウドへのデプロイは行いません。Cloudflareへの実SWIM接続は、2026-12-07の別試作でRJFMの3件を解析した範囲まで確認済みで、この構成での受入とは区別します。
+Webは既存の `/api/notam/airports/<ICAO>.json` から保存済み結果を読みます。閲覧からSWIMを呼ぶことはありません。対象外・期限切れ・指定時間帯をカバーしない結果は「該当なし」にしません。定期検索範囲は、その時点のUTC正時から1時間前〜25時間後、保存結果の有効期間は取得から30分です。部分取得では、有効な全件取得結果を上書きしません。
+
+- `wrangler.airport.jsonc` と `wrangler.airport-parser.jsonc` は公開ルート・プレビュー・ログなし。定期実行は空、取得も無効です。
+- 承認済みの環境で有効にするには、取得側の秘密設定 `ACCOUNT_ID` と `PASSWORD`、`NOTAM_AIRPORT_FEED_ENABLED=1`、日次上限 `NOTAM_S2019_DAILY_LIMIT`、空港をカンマ区切りで最大8件指定する `NOTAM_REFRESH_AIRPORTS`、および合意したCron設定（15分ごとの例: `*/15 * * * *`）が必要です。例は本番設定値やSWIMの許容値ではありません。一般公開はS2019の二次利用条件を確認してから別途行います。
+- 検証は架空のSWIM応答を使います。Miniflareをインストール済みの環境で `node services/notam-s2019/test_airport_worker.cjs` を実行します。別の既存Miniflareを使う場合は `NAVMATE_MINIFLARE` にモジュールのパスを指定します。
 
 ## 検証
 

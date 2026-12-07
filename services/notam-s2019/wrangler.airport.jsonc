@@ -7,7 +7,8 @@
   "logpush": false,
   "observability": {"enabled": false, "logs": {"enabled": false, "invocation_logs": false, "persist": false}, "traces": {"enabled": false, "persist": false}},
   "rules": [{"type": "Text", "globs": ["**/*.csv"], "fallthrough": true}],
-  "vars": {"NOTAM_AIRPORT_FEED_ENABLED": "0", "NOTAM_S2019_DAILY_LIMIT": ""},
+  "triggers": {"crons": []},
+  "vars": {"NOTAM_AIRPORT_FEED_ENABLED": "0", "NOTAM_S2019_DAILY_LIMIT": "", "NOTAM_REFRESH_AIRPORTS": ""},
   "services": [{"binding": "PARSER", "service": "navmate-notam-airport-parser"}],
   "durable_objects": {"bindings": [{"name": "AIRPORT_NOTAM", "class_name": "AirportNotam"}]},
   "migrations": [{"tag": "v1", "new_sqlite_classes": ["AirportNotam"]}]

@@ -5,17 +5,16 @@ const AIRPORTS = new Set(airportsCsv.split(/\r?\n/).slice(1)
 const LOGIN = "https://top.swim.mlit.go.jp/swim/webapi/login";
 const SEARCH = "https://web.swim.mlit.go.jp/f2dnrq/web/search";
 const MAX_BODY = 8 * 1024 * 1024;
-const MAX_PENDING = 12;
-const MAX_KEYS = 16;
-const TTL = 900_000;
-const MAX_STALE = 3_600_000;
+const REFRESH_TTL = 30 * 60_000;
+const TICK_MS = 15 * 60_000;
+const HOUR_MS = 3_600_000;
+const PUBLIC_MAX_BYTES = 2 * 1024 * 1024;
 const iso = (ms) => new Date(ms).toISOString();
 const compact = (ms) => iso(ms).slice(0, 16).replace(/[-:T]/g, "");
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function reply(body, status = 200) {
   const headers = { "Cache-Control": "private, no-store" };
-  if (status === 202) headers["Retry-After"] = "3";
   return Response.json(body, { status, headers });
 }
 function problem(kind = "failed", status = { limited: 429, "auth-required": 403 }[kind] ?? 503) {
@@ -29,16 +28,22 @@ function hour(value) {
 function requestKey(url, method) {
   const match = /^\/api\/notam\/airports\/([A-Z]{4})\.json$/.exec(url.pathname);
   if (method !== "GET" || !match || !AIRPORTS.has(match[1])) return null;
-  if (!url.search) return { airport: match[1], key: match[1] };
+  if (!url.search) return { airport: match[1] };
   const range = /^\?from=(\d{10})&to=(\d{10})$/.exec(url.search);
   if (!range) return null;
   const from = hour(range[1]), to = hour(range[2]);
   if (!(to > from && to - from <= 172_800_000)) return null;
-  return { airport: match[1], key: match[1] + url.search, from, to };
+  return { airport: match[1], from, to };
 }
 function configured(env) {
   return env.NOTAM_AIRPORT_FEED_ENABLED === "1" && env.ACCOUNT_ID && env.PASSWORD &&
     /^[1-9]\d{0,5}$/.test(env.NOTAM_S2019_DAILY_LIMIT ?? "") && env.PARSER && env.AIRPORT_NOTAM;
+}
+
+function refreshAirports(env) {
+  const airfields = (env.NOTAM_REFRESH_AIRPORTS ?? "").split(",");
+  return airfields.length <= 8 && new Set(airfields).size === airfields.length &&
+    airfields.every(airport => AIRPORTS.has(airport)) ? airfields : [];
 }
 
 async function boundedJson(response, maxBytes) {
@@ -86,56 +91,58 @@ function session(headers) {
 function httpKind(status) {
   return status === 401 || status === 403 ? "auth-required" : status === 429 ? "limited" : "failed";
 }
-const boundedSet = (map, key, value) => {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > MAX_KEYS) map.delete(map.keys().next().value);
-};
 
 export class AirportNotam {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    this.pending = new Set();
-    this.cache = new Map();
-    this.failures = new Map();
-    this.cacheBytes = 0;
     this.queue = Promise.resolve();
   }
 
   async fetch(request) {
-    const query = requestKey(new URL(request.url), request.method);
+    const url = new URL(request.url);
+    const refresh = /^\/refresh\/([A-Z]{4})\/(\d{6,})$/.exec(url.pathname);
+    if (request.method === "POST" && refresh && !url.search) {
+      return this.refresh(refresh[1], Number(refresh[2]));
+    }
+    const query = requestKey(url, request.method);
     if (!query) return problem("failed", 404);
-    if (!configured(this.env)) return problem();
-    const { key } = query;
+    return this.readSnapshot(query);
+  }
+
+  async readSnapshot({airport, from, to}) {
+    if (!refreshAirports(this.env).includes(airport)) return problem("failed", 404);
+    const entry = await this.ctx.storage.get("snapshot:" + airport);
     const now = Date.now();
-    let cached = this.cache.get(key);
-    if (cached && cached.expires + MAX_STALE <= now) {
-      this.cache.delete(key);
-      this.cacheBytes -= cached.bytes;
-      cached = undefined;
+    if (!entry || Date.parse(entry.expiresAtUtc) <= now) {
+      const last = await this.ctx.storage.get("attempt:" + airport);
+      return problem(last?.kind);
     }
-    if (cached && cached.expires > now) return reply(cached.snapshot);
-    const failure = this.failures.get(key);
-    if (failure && failure.until > now) {
-      return cached ? reply({ ...cached.snapshot, refreshFailure: failure.kind }) : problem(failure.kind);
-    }
-    if (!this.pending.has(key)) {
-      if (this.pending.size >= MAX_PENDING) {
-        return cached ? reply({ ...cached.snapshot, refreshFailure: "limited" }) : problem("limited");
-      }
-      this.pending.add(key);
-      const job = this.queue.then(async () => {
-        // Expired queue work must not spend the upstream budget after the UI has moved on.
-        if (Date.now() - now > 20_000) return "limited";
-        return await this.pull(query);
-      }).catch(() => "failed").then((kind) => {
-        if (kind) boundedSet(this.failures, key, { until: Date.now() + 60_000, kind });
-      }).finally(() => this.pending.delete(key));
-      this.queue = job;
-      this.ctx.waitUntil(job);
-    }
-    return cached ? reply({ ...cached.snapshot, refreshing: true }) : reply({ status: "loading" }, 202);
+    if (Date.parse(entry.retrievedAtUtc) > now ||
+        (from !== undefined && Date.parse(entry.coverage.fromUtc) > from) ||
+        (to !== undefined && Date.parse(entry.coverage.toUtc) < to)) return problem();
+    return reply(entry);
+  }
+
+  async refresh(airport, tick) {
+    if (!configured(this.env) || !refreshAirports(this.env).includes(airport)) return problem();
+    const key = "snapshot:" + airport;
+    // Reserve each airport's tick before external work, even if the runtime restarts.
+    const job = this.queue.then(async () => {
+      if (Math.floor(Date.now() / TICK_MS) !== tick) return "limited";
+      const tickKey = "attempt:" + airport;
+      const previous = await this.ctx.storage.get(tickKey);
+      if (previous?.tick >= tick) return previous.kind;
+      await this.ctx.storage.put(tickKey, {tick});
+      const hourFloor = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
+      const kind = await this.pull({key, airport, from: hourFloor - HOUR_MS, to: hourFloor + 25 * HOUR_MS})
+        .catch(() => "failed");
+      await this.ctx.storage.put(tickKey, {tick, kind});
+      return kind;
+    }).catch(() => "failed");
+    this.queue = job;
+    const failure = await job;
+    return failure ? problem(failure) : new Response(null,{status:204});
   }
 
   async request(url, options) {
@@ -151,9 +158,6 @@ export class AirportNotam {
   }
 
   async pull({ key, airport, from, to }) {
-    const originalTime = Math.floor(Date.now() / 60_000) * 60_000;
-    from ??= originalTime;
-    to ??= from + 86_400_000;
     const { ACCOUNT_ID, PASSWORD, PARSER } = this.env;
     const login = await this.request(LOGIN, {
       method: "POST",
@@ -185,26 +189,32 @@ export class AirportNotam {
     if (result.kind === "limited") return "limited";
     if (!["complete", "partial"].includes(result.kind) ||
         !Array.isArray(result.notices) || result.notices.length > 500) return "failed";
-    const now = Date.now(), expires = now + TTL;
+    const now = Date.now(), expires = now + REFRESH_TTL;
     const snapshot = { version: 1, status: result.kind, retrievedAtUtc: iso(now), expiresAtUtc: iso(expires),
       coverage: { fromUtc: iso(from), toUtc: iso(to) }, notices: result.notices };
     const bytes = new TextEncoder().encode(JSON.stringify(snapshot)).length;
-    if (bytes > MAX_BODY) return "failed";
-    this.cacheBytes -= this.cache.get(key)?.bytes ?? 0;
-    this.cache.delete(key);
-    while (this.cache.size >= MAX_KEYS || this.cacheBytes + bytes > MAX_BODY) {
-      const first = this.cache.keys().next().value;
-      this.cacheBytes -= this.cache.get(first).bytes;
-      this.cache.delete(first);
-    }
-    this.cache.set(key, { snapshot, bytes, expires });
-    this.cacheBytes += bytes;
-    this.failures.delete(key);
+    if (bytes > PUBLIC_MAX_BYTES) return "failed";
+    const previous = await this.ctx.storage.get(key);
+    if (snapshot.status === "partial" && previous?.status === "complete" &&
+        Date.parse(previous.expiresAtUtc) > now) return "failed";
+    await this.ctx.storage.put(key, snapshot);
     return null;
   }
 }
 
 export default {
+  async scheduled(event, env) {
+    if (!configured(env)) return;
+    const tick = Math.floor(event.scheduledTime / TICK_MS);
+    if (tick !== Math.floor(Date.now() / TICK_MS)) return;
+    const instance = env.AIRPORT_NOTAM.getByName("s2019-account");
+    let failed = false;
+    for (const airport of refreshAirports(env)) {
+      const result = await instance.fetch("https://airport-notam.internal/refresh/" + airport + "/" + tick, {method: "POST"});
+      if (!result.ok) failed = true;
+    }
+    if (failed) throw new Error("Airport NOTAM scheduled refresh incomplete");
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!requestKey(url, request.method)) return problem("failed", 404);
