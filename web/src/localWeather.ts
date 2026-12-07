@@ -202,7 +202,7 @@ export class LocalWeatherTransport {
     try { bytes = await this.download(url, MAX_PAYLOAD, false, signal); }
     catch (error) {
       signal?.throwIfAborted();
-      if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT", checkConnection);
+      if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT", error instanceof WeatherError ? error.message : checkConnection);
       throw error;
     }
     validate(bytes);

@@ -113,9 +113,21 @@ test("corrupt prepared cache is reacquired once and reports cache corruption if 
 
   await expect(transport.prepared(asset, () => {})).rejects.toMatchObject({
     code: "WEATHER_CACHE_CORRUPT",
-    message: "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。",
+    message: "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。",
   });
   expect(fetches).toBe(2);
+
+  await cache.put(assetUrl, cachedResponse(Uint8Array.of(9)));
+  install(cache, async () => {
+    fetches++;
+    throw new TypeError("offline");
+  });
+
+  await expect(transport.prepared(asset, () => {})).rejects.toMatchObject({
+    code: "WEATHER_CACHE_CORRUPT",
+    message: "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。",
+  });
+  expect(fetches).toBe(3);
 });
 
 test("interrupted forecast reception reports the transport error in Japanese", async () => {

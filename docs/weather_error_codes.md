@@ -29,11 +29,11 @@ Local（Static Web）の FORECAST 計算で、気象の取得や検証に失敗�
 | `FORECAST_RUN_OUT_OF_COVERAGE` | 飛行時間帯の確認 | 保存済みの Run が、経路の必要時間帯を覆わない。最終経路時刻を選択済みの Run が覆わない |
 | `WEATHER_COMMUNICATION_FAILED` | 通信環境の確認 | 配信元へ接続できない（オフライン、タイムアウト等） |
 | `WEATHER_TRANSPORT_FAILED` | 通信環境の確認 | 配信データの受信が途中で中断した。404・503 以外の HTTP エラー |
-| `WEATHER_CACHE_CORRUPT` | 通信環境の確認 | 端末内キャッシュが破損し、再取得にも失敗した |
+| `WEATHER_CACHE_CORRUPT` | 通信環境の確認／配信側の復旧待ち | 端末内キャッシュが破損し、再取得にも失敗した（接続失敗・受信中断なら通信環境の確認、404・503・上限超過なら配信側の復旧待ちを表示） |
 | `WEATHER_SOURCE_UNAVAILABLE` | 配信側の復旧待ち | 配信データが 404 または 503 を返した |
-| `WEATHER_DISCOVERY_FAILED` | 配信側の復旧待ち | 配信カタログが HTTP エラーを返した。必要な一覧を取得できない、または解析できない |
+| `WEATHER_DISCOVERY_FAILED` | 配信側の復旧待ち | 配信カタログが HTTP エラーを返した。必要な配信一覧を取得できない、またはディレクトリ一覧を解析できない |
 | `WEATHER_DOWNLOAD_FAILED` | 配信側の復旧待ち | 配信データがサイズ上限を超えた。応答本文がない |
-| `WEATHER_CATALOG_INVALID` | 配信側の復旧待ち | カタログの形式が不正。ファイル情報が不正。一覧が検証できない |
+| `WEATHER_CATALOG_INVALID` | 配信側の復旧待ち | カタログの UTF-8・JSON・形式が不正。ファイル情報が不正。一覧が検証できない |
 | `WEATHER_CATALOG_EXPIRED` | 配信側の復旧待ち | GSM のカタログが有効期限切れ（MSM の期限切れ単独では停止しません） |
 | `WEATHER_PAYLOAD_INTEGRITY_FAILED` | 配信側の復旧待ち | 配信データの長さ・ハッシュ・形式・Run がカタログと一致しない |
 | `WEATHER_PROCESSING_FAILED` | 再読み込み | 端末内の気象処理が想定外に失敗した。取得の再試行が収束しなかった。共通計算層で想定外の例外が起きた（例外の詳細は課題の `metadata.detail` に残し、画面には表示しません） |
