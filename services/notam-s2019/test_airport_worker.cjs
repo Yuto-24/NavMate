@@ -37,6 +37,11 @@ function runtime(dir, options={}) {
         import {AirportNotam as ActualAirportNotam} from "./airport-worker.mjs";
         export class AirportNotam extends ActualAirportNotam {
           async fetch(req) {
+            if (req.method==="POST" && new URL(req.url).pathname==="/__local_reserve") {
+              const tick=Number(new URL(req.url).searchParams.get("tick"));
+              await this.ctx.storage.put("attempt:RJFM",{tick});
+              return new Response(null,{status:204});
+            }
             if (req.method==="POST" && new URL(req.url).pathname==="/__local_expire") {
               const key="snapshot:RJFM";
               const entry=await this.ctx.storage.get(key);
@@ -53,7 +58,7 @@ function runtime(dir, options={}) {
               try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts") ?? Date.now())},env); return new Response(null,{status:204}); }
               catch { return new Response(null,{status:503}); }
             }
-            if (req.method==="POST" && new URL(req.url).pathname==="/__local_expire") {
+            if (req.method==="POST" && ["/__local_expire","/__local_reserve"].includes(new URL(req.url).pathname)) {
               return env.AIRPORT_NOTAM.getByName("s2019-account").fetch(req);
             }
             return worker.fetch(req,env);
@@ -116,14 +121,26 @@ const tick = (mf, ts) => mf.dispatchFetch("https://navmate.test/__local_mock_tic
   (ts === undefined ? "" : "?ts=" + ts), {method:"POST"});
 const calls = () => [loginTimes.length,searchTimes.length];
 (async () => {
-  for (const options of [{enabled:"0"}, {limit:""}, {airports:"RJFM,RJFM"}, {airports:"RJFM,ZZZZ"}]) {
+  for (const [options,expected] of [
+    [{enabled:"0"},204], [{limit:""},503], [{airports:""},503],
+    [{airports:"RJFM,RJFM"},503], [{airports:"RJFM,ZZZZ"},503],
+  ]) {
     await withRuntime(options, async mf => {
-      assert.equal((await tick(mf)).status, 204);
+      assert.equal((await tick(mf)).status, expected);
       const result=await mf.dispatchFetch(route);
       assert.ok([404,503].includes(result.status));
       assert.deepEqual(calls(),[0,0]);
     });
   }
+  await withRuntime({airports:"RJFM"}, async (mf,restart) => {
+    const ts=Date.now();
+    const reserve="https://navmate.test/__local_reserve?tick="+Math.floor(ts/900000);
+    assert.equal((await mf.dispatchFetch(reserve,{method:"POST"})).status,204);
+    const restarted=await restart({airports:"RJFM"});
+    assert.equal((await tick(restarted,ts)).status,503);
+    assert.equal((await restarted.dispatchFetch(route)).status,503);
+    assert.deepEqual(calls(),[0,0]);
+  });
   await withRuntime({limit:"4"}, async (mf,restart) => {
     const ts=Date.now();
     const cold=await Promise.all(Array.from({length:20}, () => mf.dispatchFetch(route)));

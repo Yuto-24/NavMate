@@ -132,7 +132,8 @@ export class AirportNotam {
       if (Math.floor(Date.now() / TICK_MS) !== tick) return "limited";
       const tickKey = "attempt:" + airport;
       const previous = await this.ctx.storage.get(tickKey);
-      if (previous?.tick >= tick) return previous.kind;
+      // A reservation without a terminal result can survive an interrupted refresh.
+      if (previous?.tick >= tick) return previous.kind === undefined ? "failed" : previous.kind;
       await this.ctx.storage.put(tickKey, {tick});
       const hourFloor = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
       const kind = await this.pull({key, airport, from: hourFloor - HOUR_MS, to: hourFloor + 25 * HOUR_MS})
@@ -204,12 +205,16 @@ export class AirportNotam {
 
 export default {
   async scheduled(event, env) {
-    if (!configured(env)) return;
+    if (env.NOTAM_AIRPORT_FEED_ENABLED !== "1") return;
+    const airports = refreshAirports(env);
+    if (!configured(env) || airports.length === 0) {
+      throw new Error("Airport NOTAM scheduled refresh is not configured");
+    }
     const tick = Math.floor(event.scheduledTime / TICK_MS);
     if (tick !== Math.floor(Date.now() / TICK_MS)) return;
     const instance = env.AIRPORT_NOTAM.getByName("s2019-account");
     let failed = false;
-    for (const airport of refreshAirports(env)) {
+    for (const airport of airports) {
       const result = await instance.fetch("https://airport-notam.internal/refresh/" + airport + "/" + tick, {method: "POST"});
       if (!result.ok) failed = true;
     }
