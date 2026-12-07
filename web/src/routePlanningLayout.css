@@ -328,12 +328,14 @@
 .planning-pane .loading-screen { min-height:0; height:auto; padding:12px; }
 
 
-/* Keep WX in view without making the route editor or right-hand pane taller. */
+/* Size the flex container so its route child fills the actual remaining viewport. */
 @media (min-width: 701px) {
+ .app-workspace:has(> .route-workspace.has-wx-profile) {
+  height: max(546px, calc(100dvh - var(--workspace-top, 56px)));
+ }
  .app-workspace > .route-workspace.has-wx-profile {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
-  height: max(546px, calc(100dvh - var(--workspace-top, 56px)));
   row-gap: 6px;
  }
 }
