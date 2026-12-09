@@ -228,6 +228,44 @@ def test_navlog_summary_uses_canonical_split_zones_and_hhmm_rounding() -> None:
     assert summary.time.text == "1:00"
 
 
+def test_arita_split_keeps_original_distance_allocation_across_checkpoints(airports):
+    # Each half rounds to 1.0 NM on its own, but the original 2.42 NM rounds to 2.5.
+    omaru, umk, arita = uuid4(), uuid4(), uuid4()
+    legs = [
+        NavLogPhysicalLeg((omaru, umk), FlightPhase.CRUISE, "OMARU", "ARITA", 1.21),
+        NavLogPhysicalLeg(
+            (arita,), FlightPhase.VISUAL_ARRIVAL, "ARITA", "RJFM", 1.21, is_arita_arrival=True,
+        ),
+    ]
+    source = _summary_zone()
+    zones = [
+        source.model_copy(update={
+            "section_id": section, "sequence": index, "to_name": endpoint,
+            "phase": phase, "zone_distance_nm": _automatic_value(distance),
+        })
+        for index, (section, endpoint, phase, distance) in enumerate([
+            (omaru, "UMK", FlightPhase.CRUISE, 1.04),
+            (umk, "ARITA", FlightPhase.DESCENT, 0.17),
+            (arita, "CP", FlightPhase.VISUAL_ARRIVAL, 0.65),
+            (arita, "RJFM", FlightPhase.VISUAL_ARRIVAL, 0.56),
+        ])
+    ]
+    rows = build_navlog_display_rows(
+        legs, zones, airports.get("RJFO"), airports.get("RJFM"), None, None, None,
+        total_usable_fuel_gal=90, run_up_included=False,
+    )
+    assert [(r.to_name, r.distance.text) for r in rows if r.row_type == "CALCULATION_ZONE"] == [
+        ("UMK", "1.0"), ("ARITA", "0.5"), ("CP", "0.5"),
+    ]
+    assert [r.distance.text for r in rows if r.row_type == "PHYSICAL_LEG_SUMMARY"] == [
+        "1.5 / 1.5", "1.0 / 2.5",
+    ]
+    assert [(r.row_type, r.to_name) for r in rows if r.section_id == arita] == [
+        ("PHYSICAL_LEG_SUMMARY", "RJFM"), ("CALCULATION_ZONE", "CP"), ("DESTINATION_INFO", "RJFM"),
+    ]
+    assert build_navlog_summary(zones, legs).distance.text == "2.5"
+
+
 def test_navlog_summary_keeps_distance_when_an_early_ete_is_unavailable() -> None:
     first = _summary_zone()
     unavailable_first = first.model_copy(

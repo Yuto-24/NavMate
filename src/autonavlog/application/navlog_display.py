@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import floor, isclose, isfinite
 from re import sub
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from autonavlog.application.thirty_degree_cut import solve_thirty_degree_cut
@@ -44,6 +44,7 @@ class NavLogPhysicalLeg:
     end_node_id: UUID | None = None
     vrep_node_id: UUID | None = None
     show_child_courses: bool = False
+    is_arita_arrival: bool = False
     summary_true_course_deg: float | None = None
     summary_variation_deg_east: float | None = None
     summary_magnetic_course_deg: float | None = None
@@ -435,52 +436,63 @@ def _display_rounded_combined(
     )
 
 
+def _distance_ticks(canonical: float | None, zones: list[SectionResult]) -> list[int] | None:
+    adopted_values = [zone.zone_distance_nm.adopted() for zone in zones]
+    values = [float(value) for value in adopted_values if value is not None]
+    if (
+        canonical is None
+        or not isfinite(canonical)
+        or canonical < 0
+        or len(values) != len(zones)
+        or not isclose(sum(values), canonical, rel_tol=0.0, abs_tol=1e-7)
+    ):
+        return None
+    return _allocate_proportional_largest_remainder_ticks(
+        values, int(round_half_up(canonical, 0.5) / 0.5)
+    )
+
+
+def _arita_distance_ticks(
+    legs: list[NavLogPhysicalLeg], sections: list[SectionResult],
+) -> dict[UUID, list[int]]:
+    """Keep the original OMARU→RJFM half-mile allocation across both displayed parents."""
+    if len(legs) < 2 or not legs[-1].is_arita_arrival:
+        return {}
+    inbound, arrival = legs[-2:]
+    section_ids = {*inbound.section_ids, arrival.section_id}
+    zones = [zone for zone in sections if zone.section_id in section_ids]
+    distance = None
+    if inbound.adopted_distance_nm is not None and arrival.adopted_distance_nm is not None:
+        distance = inbound.adopted_distance_nm + arrival.adopted_distance_nm
+    ticks = _distance_ticks(distance, zones)
+    boundary = sum(zone.section_id != arrival.section_id for zone in zones)
+    # An empty allocation propagates an unavailable distance to both parents.
+    ticks = ticks or []
+    return {inbound.section_id: ticks[:boundary], arrival.section_id: ticks[boundary:]}
+
+
 def _display_distance_cells(
     leg: NavLogPhysicalLeg,
     zones: list[SectionResult],
     *,
     prior_display_cumulative: float | None,
+    allocated_ticks: list[int] | None = None,
 ) -> tuple[NavLogDisplayCell, float | None, list[NavLogDisplayCell]]:
-    """Project DIST from the rounded Physical Leg total into its Calculation Zones.
-
-    A Physical Leg's adopted distance is the canonical display total.  Its
-    0.5-NM ticks are allocated to child zones by largest remainder, using route
-    order to break exact fractional ties.  This intentionally changes only
-    child ``text``: their effective values remain the exact calculation values.
-    """
-
-    fallback_reason = "DISPLAY_DISTANCE_ALLOCATION_UNAVAILABLE"
-    adopted_values = [zone.zone_distance_nm.adopted() for zone in zones]
-    exact_values = [float(value) for value in adopted_values if value is not None]
-    canonical = leg.adopted_distance_nm
-    if (
-        canonical is None
-        or not isfinite(canonical)
-        or canonical < 0
-        or len(exact_values) != len(zones)
-        or not isclose(sum(exact_values), canonical, rel_tol=0.0, abs_tol=1e-7)
-    ):
-        unavailable = _unavailable(fallback_reason)
+    if allocated_ticks is None:
+        allocated_ticks = _distance_ticks(leg.adopted_distance_nm, zones)
+    if not allocated_ticks or prior_display_cumulative is None:
+        unavailable = _unavailable("DISPLAY_DISTANCE_ALLOCATION_UNAVAILABLE")
         return unavailable, None, [unavailable for _ in zones]
 
-    target_ticks = int(round_half_up(canonical, 0.5) / 0.5)
-    allocated_ticks = _allocate_proportional_largest_remainder_ticks(
-        exact_values,
-        target_ticks,
-    )
-    if allocated_ticks is None or prior_display_cumulative is None:
-        unavailable = _unavailable(fallback_reason)
-        return unavailable, None, [unavailable for _ in zones]
-
-    display_total = target_ticks * 0.5
+    display_total = sum(allocated_ticks) * 0.5
     display_cumulative = prior_display_cumulative + display_total
     child_cells = [
         _display(
             _distance(ticks * 0.5),
-            value,
+            cast(float, zone.zone_distance_nm.adopted()),
             manual=zone.zone_distance_nm.adopted_source == AdoptedSource.MANUAL,
         )
-        for zone, value, ticks in zip(zones, exact_values, allocated_ticks, strict=True)
+        for zone, ticks in zip(zones, allocated_ticks, strict=True)
     ]
     return (
         _display(
@@ -519,6 +531,7 @@ def build_navlog_summary(
 
     display_cumulative_distance: float | None = 0.0
     display_cumulative_ete_seconds: float | None = 0.0
+    arita_ticks = _arita_distance_ticks(physical_legs, sections)
     inbound_ete_display_seconds = _inbound_ete_display_seconds(sections)
     for leg in physical_legs:
         # A SectionResult can contain several Calculation Zones with the same
@@ -535,12 +548,14 @@ def build_navlog_summary(
                 leg,
                 zones,
                 prior_display_cumulative=display_cumulative_distance,
+                allocated_ticks=arita_ticks.get(leg.section_id),
             )
 
         if display_cumulative_ete_seconds is None:
             continue
-        if inbound_ete_display_seconds and any(
-            zone.sequence in inbound_ete_display_seconds for zone in zones
+        if inbound_ete_display_seconds and (
+            leg.is_arita_arrival
+            or any(zone.sequence in inbound_ete_display_seconds for zone in zones)
         ):
             _, display_cumulative_ete_seconds = _display_fixed_ete_combined(
                 zones,
@@ -971,6 +986,7 @@ def build_navlog_display_rows(
     """Build the Golden NAV LOG projection without changing calculation totals."""
 
     estimated_altitudes = _estimated_descent_altitudes(sections)
+    arita_ticks = _arita_distance_ticks(physical_legs, sections)
     inbound_ete_display_seconds = _inbound_ete_display_seconds(sections)
     rows: list[NavLogDisplayRow] = []
     display_cumulative_distance_nm: float | None = 0.0
@@ -1007,9 +1023,11 @@ def build_navlog_display_rows(
             leg,
             zones,
             prior_display_cumulative=display_cumulative_distance_nm,
+            allocated_ticks=arita_ticks.get(leg.section_id),
         )
-        if inbound_ete_display_seconds and any(
-            zone.sequence in inbound_ete_display_seconds for zone in zones
+        if inbound_ete_display_seconds and (
+            leg.is_arita_arrival
+            or any(zone.sequence in inbound_ete_display_seconds for zone in zones)
         ):
             ete_cell, display_cumulative_ete_seconds = _display_fixed_ete_combined(
                 zones,
@@ -1132,7 +1150,7 @@ def build_navlog_display_rows(
             )
         )
 
-        if not is_final_visual:
+        if not is_final_visual or leg.is_arita_arrival:
             context: dict[str, NavLogDisplayCell | None] = {
                 "pa": parent_pa,
                 **{
@@ -1149,6 +1167,9 @@ def build_navlog_display_rows(
                 zip(zones, candidate_cells, zone_distance_cells, strict=True)
             ):
                 is_endpoint = zone_index == len(zones) - 1
+                if is_final_visual and is_endpoint:
+                    # The destination information row represents the airport endpoint.
+                    break
                 is_vrep = (
                     zone.to_node_id == leg.vrep_node_id
                     if leg.vrep_node_id is not None
@@ -1195,7 +1216,10 @@ def build_navlog_display_rows(
                     "wca",
                     "mh",
                 ):
-                    if (leg.show_child_courses and name in {"tc", "mc"}) or (
+                    explicit_course = (leg.show_child_courses or leg.is_arita_arrival) and name in {
+                        "tc", "mc",
+                    }
+                    if explicit_course or (
                         eoc_phase_boundary and name in {"toat", "wind", "wca", "mh"}
                     ):
                         # Keep child courses explicit and refresh the EOC phase environment.
