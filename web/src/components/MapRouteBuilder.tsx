@@ -1,9 +1,10 @@
+import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { type ReactNode, useMemo, useState } from "react";
 import { clusterCandidates, referencePoints, type ReferencePointSnapshot } from "../referencePoints";
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
-import type { AirportOption } from "../types";
+import type { AirportOption, RouteNode } from "../types";
 import { canConfirmMapDraft, type MapRoutePoint } from "../mapRouteDraft";
 
 
@@ -100,7 +101,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {[...selected.values()].map(renderPoint)}
   </>;
 }
-export function RouteStrip({ points, busy, onRemove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
+export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"
     : "地図をクリックし、経路を作成してください";
@@ -108,11 +109,14 @@ export function RouteStrip({ points, busy, onRemove, onClear, onConfirm, childre
     <h2 className="draft-card-title" aria-label="経路作成">経路</h2>
     <p>{instruction}</p>
     <ol className="route-strip" aria-label="経路リスト">
-      {points.map((point, index) => <li key={point.id}>
-        <span>{index + 1}. {point.name}{index === 0 ? " (FROM)" : ""}</span>
-        {index > 0 && <button type="button" disabled={busy} onClick={() => onRemove(point.id)}
-          aria-label={`${index + 1}番目の${point.name}を削除`}>削除</button>}
-      </li>)}
+      {points.map((point, index) => {
+        const name = draftPointName(point, originalNodes?.get(point.original_node_id ?? ""));
+        return <li key={point.id}>
+          <span>{index + 1}. {name}{index === 0 ? " (FROM)" : ""}</span>
+          {index > 0 && <button type="button" disabled={busy} onClick={() => onRemove(point.id)}
+            aria-label={`${index + 1}番目の${name}を削除`}>削除</button>}
+        </li>;
+      })}
     </ol>
     {points.length >= 500 && <p role="status">経路は500地点までです。</p>}
     {children}

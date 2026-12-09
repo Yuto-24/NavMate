@@ -59,6 +59,7 @@ for (const width of [1100, 1440]) {
     expect(hitArea.width).toBe(28);
     await page.mouse.click(hitArea.x + 2, hitArea.y + hitArea.height / 2);
     await expect(strip(page).locator("li")).toHaveCount(3);
+    await expect(strip(page).locator("li").nth(1)).toContainText("一ツ葉");
     await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(12, 124, 120)");
     await expect(vrep(page).locator(".vrep-inner-ring")).toHaveCSS("border-top-color", "rgb(255, 255, 255)");
     await expectConcentricVrep(page);
@@ -109,6 +110,7 @@ for (const width of [1100, 1440]) {
     const project = (await snapshot(page)).working.project;
     const selected = project.route_nodes.filter((node: any) => node.reference_snapshot);
     expect(selected).toHaveLength(3);
+    expect(selected[0].name).toBe("Hitotsuba");
     expect(new Set(selected.map((node: any) => node.id)).size).toBe(3);
     expect(selected.every((node: any) => JSON.stringify(node.reference_snapshot) === JSON.stringify(selected[0].reference_snapshot))).toBe(true);
     expect(selected[0].reference_snapshot.source.format).toBe("AIP_SHAPEFILE");
@@ -163,6 +165,7 @@ for (const width of [1100, 1440]) {
         tx.onabort = () => { db.close(); reject(tx.error); };
       };
     }), savedId);
+    await expect(page.locator(".route-name-display strong", { hasText: /^一ツ葉$/ })).toHaveCount(3);
     expect(durable.draft.route_nodes).toEqual(project.route_nodes);
     expect(durable.checkpoint.route_nodes).toEqual(project.route_nodes);
     await page.screenshot({ path: info.outputPath(`vrep-${width}.png`), fullPage: true });

@@ -1,3 +1,4 @@
+import { routeNodeName } from "../routePointDisplay";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
@@ -1045,7 +1046,7 @@ export function RouteWorkspace({
       <div className="planning-pane"><div className="planning-pane-scroll">
 
       {!mapBuilder && planningPanel}
-      {mapBuilder && <RouteStrip {...mapBuilder}>{planningPanel}</RouteStrip>}
+      {mapBuilder && <RouteStrip {...mapBuilder} originalNodes={nodeById}>{planningPanel}</RouteStrip>}
       {!mapBuilder && <>
       <div className="route-timeline-heading">
         <strong>経路</strong>
@@ -1073,6 +1074,7 @@ export function RouteWorkspace({
       )}
       <ol className="route-timeline">
             {!mapBuilder && nodes.map((node, index) => {
+              const displayName = routeNodeName(node);
               const section = sectionByFromNode.get(node.id);
               const legResults = section ? outcome?.sections.filter(r => r.section_id === section.id) ?? [] : [];
               const currentLeg = calculationIsCurrent ? legResults[0] : null;
@@ -1115,7 +1117,7 @@ export function RouteWorkspace({
                   {editingNodeId === node.id ? (
                     <div className="route-name-editor">
                       <input
-                        aria-label={`${node.name}の名称`}
+                        aria-label={`${displayName}の名称`}
                         autoFocus
                         disabled={busy || nodeNameSaving}
                         value={nodeNameDraft}
@@ -1151,11 +1153,11 @@ export function RouteWorkspace({
                     </div>
                   ) : (
                     <div className="route-name-display">
-                      <strong>{node.name}</strong>
+                      <strong>{displayName}</strong>
                       {node.role !== "AIRPORT" && node.role !== "DESTINATION" && (
                         <button
                           className="route-name-edit"
-                          aria-label={`${node.name}を編集`} title="名称を編集"
+                          aria-label={`${displayName}を編集`} title="名称を編集"
                           type="button"
                           disabled={busy}
                           onClick={() => {
@@ -1178,7 +1180,7 @@ export function RouteWorkspace({
                       {section && fixedLabels ? (
                         <div
                           className="fixed-altitude-control"
-                          aria-label={`${node.name}出発Legの固定高度`}
+                          aria-label={`${displayName}出発Legの固定高度`}
                         >
                           <strong>{fixedLabels.primary}</strong>
                           <small>{fixedLabels.detail}</small>
@@ -1191,8 +1193,8 @@ export function RouteWorkspace({
                                 className="table-select altitude-candidate-select"
                                 aria-label={
                                   section.phase === "CRUISE"
-                                    ? node.name + "出発Legの巡航高度候補"
-                                    : node.name +
+                                    ? displayName + "出発Legの巡航高度候補"
+                                    : displayName +
                                       "出発Legの" +
                                       altitudeBasisLabels[section.phase] +
                                       "候補"
@@ -1219,7 +1221,7 @@ export function RouteWorkspace({
                             )}
                             {(!guidance?.appliesToCruisingAltitudeInput || !isCandidateAltitude || customAltitudeSections[section.id]) && <span className="altitude-unit-input"><input
                               className="table-number-input"
-                              aria-label={isVrepAltitude ? node.name + "のVREP通過高度" : node.name + "出発Legの計画高度"}
+                              aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
                               type="number"
                               min="100"
                               max="25000"
@@ -1282,14 +1284,14 @@ export function RouteWorkspace({
               return (
                 <li key={node.id} className="timeline-stop" data-node-id={node.id} data-node-role={node.role}>
                   <div className={`timeline-node${isVrepAltitude || node.role === "DESTINATION" ? " has-node-altitude" : ""}`}>{pointContent}{(isVrepAltitude || node.role === "DESTINATION") && <div className="timeline-node-altitude">{altitudeControl}</div>}<small className="timeline-node-kind">{index === 0 ? "FROM" : node.role === "DESTINATION" ? "TO" : node.role === "VISUAL_REPORTING_POINT" ? "VREP" : "WP"}</small></div>
-                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}` : "timeline-arrival"} aria-label={section ? `${node.name}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
+                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}` : "timeline-arrival"} aria-label={section ? `${displayName}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
                     {section && <div className="timeline-leg-metrics">{currentLeg && <><span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span><span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span></>}{currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}</div>}
                     <div className="timeline-leg-controls">
                     {!isVrepAltitude && node.role !== "DESTINATION" && altitudeControl}
                     {(fixedLabels || (section && descentSectionId === section.id)) && (
                       <div className="timeline-phase">
                         {fixedLabels && (
-                          <span className="fixed-phase" aria-label={`${node.name}出発Legの固定Phase`}>
+                          <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
                             {fixedLabels.phase}
                           </span>
                         )}
