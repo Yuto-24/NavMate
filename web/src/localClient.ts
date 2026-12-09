@@ -10,6 +10,7 @@ export class LocalClient {
   private failed: Promise<never>;
   private terminalError: Error | undefined;
   private fail!: (error: Error) => void;
+  private nextCalculationId = 0;
   private onStartup?: (progress: StartupProgress) => void;
 
   constructor() {
@@ -34,8 +35,14 @@ export class LocalClient {
   }
 
   async request<T>(path: string, body?: unknown, onStartup?: (progress: StartupProgress) => void,
-    onCalculationPhase?: (phase: LocalCalculationPhase, percent: number) => void): Promise<T> {
+    onCalculationPhase?: (phase: LocalCalculationPhase, percent: number) => void, signal?: AbortSignal): Promise<T> {
     if (this.terminalError) throw this.terminalError;
+    signal?.throwIfAborted();
+    const calculationId = signal ? ++this.nextCalculationId : undefined;
+    const cancel = () => {
+      if (calculationId !== undefined) void this.remote.cancelCalculation(calculationId).catch(() => undefined);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     this.onStartup = onStartup;
     // LocalApplication serializes requests. Observe phases only while this request is active.
     const receivePhase = ({ data }: MessageEvent) => {
@@ -46,7 +53,7 @@ export class LocalClient {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const json = await Promise.race([
-        this.remote.request(path, body),
+        this.remote.request(path, body, calculationId),
         this.failed,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
@@ -67,6 +74,7 @@ export class LocalClient {
       }
       return payload as T;
     } finally {
+      signal?.removeEventListener("abort", cancel);
       clearTimeout(timer);
       if (onCalculationPhase) this.worker.removeEventListener("message", receivePhase);
     }

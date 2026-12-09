@@ -2,7 +2,7 @@ import { atProjectStage } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
-import type { AutoNavLogApplication, CalculationOptions, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
+import type { AutoNavLogApplication, CalculationOptions, CalculationCancellation, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
 import { sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
@@ -18,6 +18,7 @@ type ApplicationClient = Pick<LocalClient, "request" | "dispose"> &
   Partial<Pick<LocalClient, "getWxProfile">>;
 
 export class LocalApplication implements AutoNavLogApplication {
+  readonly supportsCalculationCancellation = true;
   readonly startup = new StartupProgressStore();
   readonly checkpointLoads = true;
   workingCheckpoint: Project | null = null;
@@ -61,6 +62,7 @@ export class LocalApplication implements AutoNavLogApplication {
   private readonly repository: LocalProjectRepository;
   private tokens = new Map<string, string>();
   private listedTokens = new Map<string, string>();
+  private cancelledWorkingState?: WebState;
   private queue: Promise<unknown> = Promise.resolve();
   constructor(createRepository: LocalProjectRepositoryFactory,
     private readonly createClient: () => ApplicationClient = () => new LocalClient(),
@@ -76,14 +78,14 @@ export class LocalApplication implements AutoNavLogApplication {
     this.client = undefined;
   }
   private assertActive() { if (!this.active) throw accountBoundaryClosed(); }
-  private async request<T>(operation: string, input?: unknown, progress?: ProgressListener): Promise<T> {
+  private async request<T>(operation: string, input?: unknown, progress?: ProgressListener, signal?: AbortSignal): Promise<T> {
     this.assertActive();
     try {
       const result = await (this.client ??= this.createClient()).request<T>(operation, input, progress => {
         if (this.active) this.startup.update(progress);
       }, progress && ((phase, percent) => {
-        if (this.active) progress({ percent, message: calculationPhaseMessages[phase] });
-      }));
+        if (this.active && !signal?.aborted) progress({ percent, message: calculationPhaseMessages[phase] });
+      }), signal);
       this.assertActive();
       return result;
     }
@@ -93,9 +95,21 @@ export class LocalApplication implements AutoNavLogApplication {
     }
   }
   private serial<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(() => { this.assertActive(); return operation(); }).then(value => { this.assertActive(); return value; });
+    const next = this.queue.then(async () => {
+      this.assertActive();
+      // Retry an interrupted rollback before letting another operation use the worker.
+      if (this.cancelledWorkingState) await this.restoreCancelledCalculation();
+      return operation();
+    }).then(value => { this.assertActive(); return value; });
     this.queue = next.catch(() => undefined);
     return next;
+  }
+  private async restoreCancelledCalculation() {
+    const before = this.cancelledWorkingState!;
+    await this.request("refreshSavedWork", {
+      working: before.workingRecovery, rounding_mode: before.roundingMode ?? true,
+    });
+    this.cancelledWorkingState = undefined;
   }
   private async present(state: WebState): Promise<WebState> {
     if (state.workingRecovery && state.project) {
@@ -173,19 +187,36 @@ export class LocalApplication implements AutoNavLogApplication {
     const status = this.sync?.getState();
     if (status?.conflicts.length || status?.imports.length) throw new ApplicationError("表示中のプロジェクトの選択を完了してください。", "PROJECT_REVISION_CONFLICT");
   }
-  private execute(operation: string, input?: unknown, progress?: ProgressListener): Promise<WebState> {
+  private execute(operation: string, input?: unknown, progress?: ProgressListener, cancellation?: CalculationCancellation): Promise<WebState> {
     if (operation !== "updateSea") this.tafGeneration++;
     const tafGeneration = this.tafGeneration;
     return this.serial(async () => {
       this.assertResolved();
+      const signal = cancellation?.signal;
+      signal?.throwIfAborted();
+      const before = cancellation && await this.request<WebState>("state");
+      signal?.throwIfAborted();
+      let resetDraft: WebState | undefined;
       let state: WebState;
       try {
-        state = await this.request<WebState>(operation, input, progress);
+        if (cancellation?.resetWind) resetDraft = await this.request<WebState>("updateProject", cancellation.resetWind);
+        signal?.throwIfAborted();
+        state = await this.request<WebState>(operation, input, progress, signal);
+        signal?.throwIfAborted();
+        cancellation?.beginCommit();
       }
       catch (error) {
-        // update/recalculate may have committed its validated draft before calculation failed.
-        if (operation === "updateAndRecalculate") {
-          const committed = await this.request<WebState>("state");
+        if (signal?.aborted && before?.workingRecovery) {
+          // The worker may have finished Python calculation after the user cancelled.
+          // Restore it before the queue admits another save, edit or calculation.
+          this.cancelledWorkingState = before;
+          await this.restoreCancelledCalculation();
+          throw signal.reason;
+        }
+        // A regular calculation failure retains validated input changes.
+        if (operation === "updateAndRecalculate" || resetDraft) {
+          cancellation?.beginCommit();
+          const committed = resetDraft ?? await this.request<WebState>("state");
           let presented: WebState;
           try { presented = await this.persist(committed); }
           catch (storageError) {
@@ -258,9 +289,27 @@ export class LocalApplication implements AutoNavLogApplication {
   renameRouteNode(nodeId: string, name: string) { return this.execute("renameRouteNode", { node_id: nodeId, name }); }
   replaceCheckPoints(checkPoints: CheckPointInput[]) { return this.execute("replaceCheckPoints", { check_points: checkPoints }); }
   acknowledge(key: string, checked: boolean) { return this.execute("acknowledge", { key, checked }); }
-  async calculate(onProgress?: ProgressListener, options?: CalculationOptions) {
+  async calculate(onProgress?: ProgressListener, options?: CalculationOptions, cancellation?: CalculationCancellation) {
     onProgress?.({ percent: 20, message: "計算を開始しています。" });
-    return this.execute("calculate", options && { rounding_mode: options.roundingMode }, onProgress);
+    const input = options && { rounding_mode: options.roundingMode };
+    if (!cancellation) return this.execute("calculate", input, onProgress);
+    // Release the UI immediately. The serial queue still owns the worker until rollback.
+    const { signal } = cancellation;
+    signal.throwIfAborted();
+    let cancel!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+    const pending = this.execute("calculate", input, onProgress, {
+      ...cancellation,
+      beginCommit() {
+        signal.removeEventListener("abort", cancel);
+        cancellation.beginCommit();
+      },
+    });
+    try { return await Promise.race([pending, cancelled]); }
+    finally { signal.removeEventListener("abort", cancel); }
   }
   exportProject() { return this.serial(() => this.request<string>("exportProject")); }
   importProject(text: string) {

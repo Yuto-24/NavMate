@@ -198,6 +198,8 @@ npm --prefix web run test:notification
 ```
 
 `test:local:full`はLocal configの全ケースを収集する手動の拡張確認。
+手動計算のキャンセルは `local-weather.spec.ts` で実 Worker の計算済み応答を保留して検証する。キャンセル後の編集、遅延応答の破棄、再読込後の入力・前回結果、次の再計算までを確認する。
+
 固定 MSM の catalog が 503 を返すと、初回計算と NAV LOG 編集後の再計算で取得失敗を表示する。Local のブラウザ検証は予備 API への通信を拒否し、旧予備計算の出典、編集後の入力、保存済み Project、Last Calculation と再読込後の stale 状態を確認する。
 移管前の混在UIを調べる場合だけ、既存の[Worktree手順](development_worktrees.md)で隔離した
 Legacy runtimeを用意し、`AUTONAVLOG_WEB_URL=<隔離URL> npm --prefix web run test:legacy`を使う。
