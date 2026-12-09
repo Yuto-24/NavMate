@@ -95,6 +95,7 @@ def split_route_into_phase_segments(
     rca_distance_nm: float | None = None,
     eoc_distance_nm: float | None = None,
     descent_end_distance_nm: float | None = None,
+    earlier_descent: tuple[float, float] | None = None,
     visual_leg_source_id: SourceId | None = None,
     additional_boundaries: Sequence[RouteBoundary] = (),
 ) -> PhaseSegmentation:
@@ -127,6 +128,14 @@ def split_route_into_phase_segments(
     _add_boundary(cuts, rca_distance_nm, RCA_LABEL)
     _add_boundary(cuts, eoc_distance_nm, EOC_LABEL)
     _add_boundary(cuts, descent_end_distance_nm, DESCENT_END_LABEL)
+    if earlier_descent is not None:
+        start, end = earlier_descent
+        _validate_phase_boundaries(total_distance_nm, rca_distance_nm, start, end)
+        if eoc_distance_nm is None or end >= eoc_distance_nm:
+            raise PhaseSegmentationError("earlier descent must end before arrival descent")
+        # Moving this fixed-rate EOC would change the altitude reached at OMARU.
+        _add_boundary(cuts, start, EOC_LABEL)
+        _add_boundary(cuts, end, DESCENT_END_LABEL)
     for boundary in additional_boundaries:
         _add_boundary(cuts, boundary.distance_nm, boundary.label)
     cuts.sort(key=lambda item: item[0])
@@ -163,6 +172,8 @@ def split_route_into_phase_segments(
             descent_end_distance_nm,
             visual_leg_index,
         )
+        if earlier_descent is not None and earlier_descent[0] <= midpoint < earlier_descent[1]:
+            phase = FlightPhase.DESCENT
         segments.append(
             PhaseSegment(
                 sequence=len(segments),
@@ -194,6 +205,8 @@ def split_route_into_phase_segments(
             "the designated visual leg has no distance available for VISUAL_ARRIVAL"
         )
 
+    # The named EOC and descent end refer to the final arrival descent.
+    # All descent starts remain marked on their own calculation segments.
     marker_points = {marker: point for point in points.values() for marker in point.markers}
     return PhaseSegmentation(
         segments=tuple(segments),

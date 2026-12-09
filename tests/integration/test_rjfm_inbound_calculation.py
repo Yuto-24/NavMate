@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,6 +11,7 @@ from autonavlog.application.rjfm_inbound_plan import (
     RjfmInboundReferences,
     apply_rjfm_inbound_exception,
 )
+from autonavlog.application.vertical_profile import project_vertical_profile
 from autonavlog.domain.enums import (
     AdoptedSource,
     FlightPhase,
@@ -26,7 +28,13 @@ from autonavlog.domain.planning import (
     RjfmCoordinate,
     load_persisted_ui_state,
 )
-from autonavlog.domain.project import NavSection, Project, RouteNode, VisualReference
+from autonavlog.domain.project import (
+    ManualWindOverride,
+    NavSection,
+    Project,
+    RouteNode,
+    VisualReference,
+)
 from autonavlog.nav.geodesy import geodesic_leg, point_along_leg
 from autonavlog.nav.variation import variation_for_departure_latitude
 from autonavlog.nav.wind_triangle import solve_wind_triangle
@@ -238,22 +246,26 @@ def test_inbound_operational_profile_preserves_physical_route_and_uses_formula(
     )
 
     assert not outcome.blockers
-    inbound = [result for result in outcome.sections if result.phase is FlightPhase.DESCENT]
+    inbound = [
+        result for result in outcome.sections
+        if result.performance_metadata.get("type") == "rjfm_inbound_operational_descent"
+    ]
     assert len(inbound) >= 2
     nodes = {node.id: node for node in project.route_nodes}
     sections_by_id = {section.id: section for section in project.ordered_sections()}
     for result in outcome.sections:
         if result.section_id not in sections_by_id:
             continue
-        start = nodes[result.from_node_id]
-        end = nodes[result.to_node_id]
+        physical = sections_by_id[result.section_id]
+        start, end = nodes[physical.from_node_id], nodes[physical.to_node_id]
         leg = geodesic_leg(
-            start.latitude_deg,
-            start.longitude_deg,
-            end.latitude_deg,
-            end.longitude_deg,
+            start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg,
         )
-        assert result.zone_distance_nm.adopted() == pytest.approx(leg.distance_nm, abs=1e-9)
+        zone = geodesic_leg(
+            result.from_latitude_deg, result.from_longitude_deg,
+            result.to_latitude_deg, result.to_longitude_deg,
+        )
+        assert result.zone_distance_nm.adopted() == pytest.approx(zone.distance_nm, abs=1e-7)
         assert result.true_course_deg.adopted() == pytest.approx(
             leg.initial_true_course_deg,
             abs=1e-9,
@@ -292,19 +304,102 @@ def test_inbound_operational_profile_preserves_physical_route_and_uses_formula(
         abs=1.0,
     )
     assert inbound[0].from_name.startswith("UMK")
-    assert all("EOC" not in result.from_name for result in outcome.sections[:2])
-    assert all(
-        point.type.value != "EOC"
-        or point.along_route_distance_nm
-        >= (sum((item.zone_distance_nm.adopted() or 0.0) for item in outcome.sections[:2]))
-        for point in outcome.derived_points
+    approach, arrival = [point for point in outcome.derived_points if point.type.value == "EOC"]
+    assert approach.section_id == project.ordered_sections()[0].id
+    assert arrival.section_id == inbound[0].section_id
+    assert approach.along_route_distance_nm < arrival.along_route_distance_nm
+    assert {node.id for node in project.ordered_nodes()[1:]} <= {
+        zone.to_node_id for zone in outcome.sections
+    }
+
+
+
+@pytest.mark.parametrize(("rate", "near_turn"), [(500, False), (1000, False), (500, True)])
+def test_omaru_approach_backtracks_across_turn_and_keeps_two_profiles(
+    airports, performance_repository, rate, near_turn,
+):
+    project, refs = _inbound_project()
+    project.descent_rate_fpm = rate
+    nodes, sections = project.ordered_nodes(), project.ordered_sections()
+    turn = nodes[1].model_copy(update={
+        "id": uuid4(), "name": "TURN", "longitude_deg": nodes[1].longitude_deg + 0.02,
+    })
+    nodes.insert(1, turn)
+    final_leg = sections[0].model_copy(update={
+        "id": uuid4(), "from_node_id": turn.id, "planned_altitude_ft_msl": 6500.0,
+    })
+    final_leg.manual_wind_by_phase[FlightPhase.DESCENT] = ManualWindOverride(
+        direction_deg_from=270, speed_kt=20,
     )
-    assert [
-        item.to_node_id
-        for item in outcome.sections
-        if item.to_node_id in {node.id for node in project.route_nodes}
-    ]  # all endpoints remain physical route nodes
-    assert len(outcome.derived_points) <= 1  # inbound does not add virtual route points
+    if near_turn:
+        # At 120 kt the fixed-rate descent needs 8 NM; the last turn is 7.8 NM out.
+        turn.manual_distance_nm = 7.8
+        final_leg.manual_tas_kt_by_phase[FlightPhase.DESCENT] = 120.0
+        final_leg.manual_wind_by_phase[FlightPhase.DESCENT] = ManualWindOverride(speed_kt=0)
+    sections[0].to_node_id = turn.id
+    sections[0].planned_altitude_ft_msl = 6500.0
+    sections.insert(1, final_leg)
+    for index, node in enumerate(nodes):
+        node.sequence = index
+    for index, section in enumerate(sections):
+        section.sequence = index
+    project.route_nodes, project.sections = nodes, sections
+    plan = apply_rjfm_inbound_exception(project, refs, adopted_vrep_altitude_ft_msl=1500)
+    assert plan is not None
+    outcome = _service(airports, performance_repository).calculate(project, FakeWeatherProvider())
+    assert not outcome.blockers
+    approach = [z for z in outcome.sections
+                if z.performance_metadata.get("type") == "rjfm_omaru_approach_descent"]
+    assert [z.section_id for z in approach] == [sections[0].id, final_leg.id]
+    assert approach[0].from_name == "EOC"
+    assert approach[-1].to_node_id == plan.omaru_node_id
+    seconds = 2000 / rate * 60
+    assert sum(z.zone_ete_seconds.adopted() for z in approach) == pytest.approx(seconds)
+    assert sum(z.section_fuel_gal.adopted() for z in approach) == pytest.approx(seconds / 300)
+    if near_turn:
+        assert approach[0].zone_distance_nm.adopted() == pytest.approx(0.2)
+    else:
+        assert approach[0].ground_speed_kt.adopted() != pytest.approx(
+            approach[1].ground_speed_kt.adopted()
+        )
+        assert all(z.cas_kt.adopted() == pytest.approx(outcome.sections[0].cas_kt.adopted())
+                   for z in approach)
+    for z in approach:
+        assert z.zone_ete_seconds.adopted() == pytest.approx(
+            z.zone_distance_nm.adopted() / z.ground_speed_kt.adopted() * 3600
+        )
+        assert z.performance_metadata["deceleration_duration_seconds"] == 0
+        assert z.pressure_altitude_exact_ft.adopted() == 5500
+    profile = project_vertical_profile(project, outcome)
+    assert [m.point.altitude_ft_msl for m in profile.markers if m.kind == "EOC"] == [
+        pytest.approx(6500), pytest.approx(4500),
+    ]
+    fixed = next(z for z in outcome.sections if z.from_node_id == plan.omaru_node_id)
+    assert fixed.phase == FlightPhase.CRUISE
+    assert fixed.planned_altitude_ft_msl.adopted() == 4500
+
+
+@pytest.mark.parametrize("altitude", [3500, 4500])
+def test_omaru_approach_only_adds_a_descent_from_above(airports, performance_repository, altitude):
+    project, refs = _inbound_project()
+    project.sections[0].planned_altitude_ft_msl = altitude
+    apply_rjfm_inbound_exception(project, refs, adopted_vrep_altitude_ft_msl=1500)
+    outcome = _service(airports, performance_repository).calculate(project, FakeWeatherProvider())
+    assert not outcome.blockers
+    assert len([p for p in outcome.derived_points if p.type.value == "EOC"]) == 1
+    assert not any(z.performance_metadata.get("type") == "rjfm_omaru_approach_descent"
+                   for z in outcome.sections)
+
+
+def test_short_omaru_approach_rejects_unreachable_altitude(airports, performance_repository):
+    project, refs = _inbound_project()
+    project.route_nodes[0].manual_distance_nm = 1.0
+    project.sections[0].planned_altitude_ft_msl = 6500.0
+    apply_rjfm_inbound_exception(project, refs, adopted_vrep_altitude_ft_msl=1500)
+    outcome = _service(airports, performance_repository).calculate(project, FakeWeatherProvider())
+    issue = next(i for i in outcome.blockers if i.code == "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE")
+    assert issue.metadata["required_seconds"] == 240
+    assert issue.metadata["constraint_transitions"][0]["target_altitude_ft_msl"] == 4500
 
 
 def test_inbound_display_ete_children_sum_to_once_rounded_profile_total(
@@ -460,7 +555,10 @@ def test_inbound_manual_vrep_altitude_is_authoritative(
     assert not outcome.blockers
     assert outcome.arrival_altitude is not None
     assert outcome.arrival_altitude.adopted_altitude_ft_msl == 1700
-    inbound = [result for result in outcome.sections if result.phase is FlightPhase.DESCENT]
+    inbound = [
+        result for result in outcome.sections
+        if result.performance_metadata.get("type") == "rjfm_inbound_operational_descent"
+    ]
     assert sum(result.zone_ete_seconds.adopted() or 0.0 for result in inbound) == pytest.approx(
         (4500 - 1700) / descent_rate * 60 + 60,
         abs=1e-6,

@@ -187,9 +187,10 @@ async def test_real_inbound_route_calculation_and_project_roundtrip(
         assert inbound_guidance["rounded_dme_nm"] == 12.5
         assert inbound_guidance["reference_revision"] == current_reference.revision
         eoc = [point for point in calculated["outcome"]["derived_points"] if point["type"] == "EOC"]
-        assert len(eoc) == 1
-        assert eoc[0]["latitude_deg"] == pytest.approx(31.985137767624444)
-        assert eoc[0]["longitude_deg"] == pytest.approx(131.42429852046251)
+        approach_eoc, arrival_eoc = eoc
+        assert approach_eoc["section_id"] == project["sections"][0]["id"]
+        assert arrival_eoc["latitude_deg"] == pytest.approx(31.985137767624444)
+        assert arrival_eoc["longitude_deg"] == pytest.approx(131.42429852046251)
 
         ui_state = calculated_project["metadata"]["ui_state"]
         assert ui_state["state_schema_version"] == 8
