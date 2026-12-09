@@ -140,9 +140,10 @@ def test_missing_inbound_umk_reaches_navlog_and_survives_restore_and_recalculati
             sum(float(row["ete"]["text"]) for row in children)
         )
         eoc = [point for point in calculated["outcome"]["derived_points"] if point["type"] == "EOC"]
-        assert len(eoc) == 1
-        assert eoc[0]["latitude_deg"] == nodes[2]["latitude_deg"]
-        assert eoc[0]["longitude_deg"] == nodes[2]["longitude_deg"]
+        approach_eoc, arrival_eoc = eoc
+        assert approach_eoc["section_id"] == project["sections"][0]["id"]
+        assert arrival_eoc["latitude_deg"] == nodes[2]["latitude_deg"]
+        assert arrival_eoc["longitude_deg"] == nodes[2]["longitude_deg"]
 
         restored = json.loads(local.dispatch("bootstrap", calculated["workingRecovery"]))
         assert restored["readiness"]["calculationIsCurrent"]

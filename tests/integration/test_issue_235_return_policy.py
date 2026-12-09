@@ -222,7 +222,7 @@ def test_return_completion_geometry_descent_and_restore(
         local.close()
 
 
-@pytest.mark.parametrize("version, seconds", [("V1", 420), ("V2", 360)])
+@pytest.mark.parametrize("version, seconds", [("V1", 420), ("V2", 360), ("V3", 360)])
 def test_explicit_arita_legacy_result_becomes_stale(monkeypatch, version, seconds):
     from unittest.mock import patch
 
@@ -231,20 +231,22 @@ def test_explicit_arita_legacy_result_becomes_stale(monkeypatch, version, second
     monkeypatch.setattr("autonavlog.web.facade.build_rjfm_inbound_guidance", lambda *a, **k: None)
     local = LocalApplication(ROOT / "data")
     try:
-        # Keep old V1/V2 results readable but stale under the new input contract.
+        # Keep prior calculations readable but stale under the new input contract.
         old = (
             "RJFM_INBOUND_OMARU_UMK_VREP_V1" if version == "V1"
-            else "RJFM_INBOUND_OMARU_UMK_ARITA_V2"
+            else f"RJFM_INBOUND_OMARU_UMK_ARITA_{version}"
         )
         with (
             patch("autonavlog.application.project_fingerprints.RJFM_INBOUND_RULE_VERSION", old),
+            patch("autonavlog.application.calculation_service.CalculationService._omaru_approach_index",
+                  return_value=None),
             patch(
                 "autonavlog.application.rjfm_inbound_plan.RjfmInboundPlan",
                 side_effect=lambda **kw: RjfmInboundPlan(rule_version=old, **kw),
             ),
             patch(
                 "autonavlog.application.calculation_service.is_arita_node",
-                return_value=version == "V2",
+                return_value=version != "V1",
             ),
         ):
             INBOUND_KML = (

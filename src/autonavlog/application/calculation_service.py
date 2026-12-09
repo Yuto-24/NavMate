@@ -604,6 +604,7 @@ class CalculationService:
 
         if validate_only:
             return self._empty_outcome(working, issues, check_point_projections, arrival_altitude)
+        omaru_index = self._omaru_approach_index(geometries, rjfm_inbound_plan)
         report(25, "気象データを準備しています。")
         initial_requirement = self.forecast_service.build_initial_requirement(working)
         if isinstance(provider, ForecastWeatherProvider):
@@ -611,6 +612,7 @@ class CalculationService:
                 "coverage_requests": tuple(self._weather_requests(
                     working, departure, destination, geometries, {}, arrival_altitude_ft_msl,
                     fixed_rca_distance_nm=self._fixed_rca_distance(rjfm_departure_plan, geometries),
+                    omaru_index=omaru_index,
                 )),
             })
             initial_requirement = self._merge_requirement(requirement_override, initial_requirement)
@@ -644,6 +646,7 @@ class CalculationService:
                 arrival_altitude_ft_msl,
                 previous_arrival_time_utc=previous_arrival_time_utc,
                 fixed_rca_distance_nm=self._fixed_rca_distance(rjfm_departure_plan, geometries),
+                omaru_index=omaru_index,
             )
             results = self._query_weather(provider, selected_run_id, requests, issues)
             iteration_result = self._calculate_iteration(
@@ -1109,6 +1112,19 @@ class CalculationService:
         return distance if distance < sum(g.distance_nm for g in geometries) - 1e-9 else None
 
     @staticmethod
+    def _omaru_approach_index(
+        geometries: list[_Geometry], plan: RjfmInboundPlan | None,
+    ) -> int | None:
+        if plan is None:
+            return None
+        for index, leg in enumerate(geometries):
+            if leg.end.id == plan.omaru_node_id:
+                if any(g.section.planned_altitude_ft_msl > 4500 for g in geometries[:index + 1]):
+                    return index
+                break
+        return None
+
+    @staticmethod
     def _weather_request_id(section: NavSection, phase: FlightPhase) -> str:
         suffix = "aloft" if phase == section.phase else phase.value.lower()
         return f"section:{section.id}:{suffix}"
@@ -1124,6 +1140,7 @@ class CalculationService:
         *,
         previous_arrival_time_utc: datetime | None = None,
         fixed_rca_distance_nm: float | None = None,
+        omaru_index: int | None = None,
     ) -> list[WeatherRequest]:
         requests: list[WeatherRequest] = []
         elapsed = 0.0
@@ -1150,6 +1167,7 @@ class CalculationService:
                     destination,
                     arrival_altitude_ft_msl,
                     phase,
+                    omaru_index=omaru_index,
                 )
                 requests.append(
                     WeatherRequest(
@@ -1225,6 +1243,8 @@ class CalculationService:
         destination: Airport,
         arrival_altitude_ft_msl: float | None,
         phase: FlightPhase | None = None,
+        *,
+        omaru_index: int | None = None,
     ) -> tuple[float, dict[str, Any]]:
         section = geometries[index].section
         phase = section.phase if phase is None else phase
@@ -1251,6 +1271,10 @@ class CalculationService:
             lower_altitude = float(departure.elevation_ft_msl)
             upper_altitude = float(geometries[climb_index].section.planned_altitude_ft_msl)
             altitude_basis = "DEPARTURE_AIRPORT_ELEVATION_AND_CRUISE_ALTITUDE"
+        elif phase == FlightPhase.DESCENT and omaru_index is not None and index <= omaru_index:
+            lower_altitude = 4500.0
+            upper_altitude = float(section.planned_altitude_ft_msl)
+            altitude_basis = "CRUISE_ALTITUDE_AND_OMARU_ALTITUDE"
         elif phase == FlightPhase.DESCENT:
             lower_altitude = float(
                 cls._descent_target_altitude(
@@ -1353,6 +1377,7 @@ class CalculationService:
         destination: Airport,
         arrival_altitude_ft_msl: float | None,
         fixed_rca_distance_nm: float | None = None,
+        omaru_index: int | None = None,
     ) -> list[_LegEnvironment]:
         environments: list[_LegEnvironment] = []
         descent_basis_index = self._descent_basis_index(geometries)
@@ -1378,6 +1403,7 @@ class CalculationService:
                     destination,
                     arrival_altitude_ft_msl,
                     phase,
+                    omaru_index=omaru_index,
                 )
                 # Project policy PA=MSL: representative MSL altitude is used
                 # directly for airspeed/performance calculations.
@@ -1669,7 +1695,6 @@ class CalculationService:
         *,
         eoc_distance_nm: float,
         rca_distance_nm: float | None,
-        descent_end_distance_nm: float,
         nose_fairing_enabled: bool,
         air_conditioning_enabled: bool,
     ) -> tuple[float, int] | None:
@@ -1682,22 +1707,15 @@ class CalculationService:
         the source to the preceding physical leg.
         """
         offsets = self._route_leg_offsets(geometries)
-        normalized_eoc_distance = _snap_eoc_to_physical_turn(
-            eoc_distance_nm,
-            (0.0, *(end for _, end in offsets)),
-            excluded_boundaries=(descent_end_distance_nm,),
-        )
-        assert normalized_eoc_distance is not None
-
         cruise_start_distance = 0.0 if rca_distance_nm is None else rca_distance_nm
-        if normalized_eoc_distance <= cruise_start_distance + 1e-9:
+        if eoc_distance_nm <= cruise_start_distance + 1e-9:
             return None
 
         source_index = next(
             (
                 index
                 for index in range(len(offsets) - 1, -1, -1)
-                if offsets[index][0] < normalized_eoc_distance - 1e-9
+                if offsets[index][0] < eoc_distance_nm - 1e-9
             ),
             None,
         )
@@ -1705,7 +1723,7 @@ class CalculationService:
             return None
         source_start_distance, source_end_distance = offsets[source_index]
         zone_start_distance = max(source_start_distance, cruise_start_distance)
-        zone_end_distance = min(source_end_distance, normalized_eoc_distance)
+        zone_end_distance = min(source_end_distance, eoc_distance_nm)
         zone_distance_nm = zone_end_distance - zone_start_distance
         if zone_distance_nm <= 1e-9:
             return None
@@ -1963,28 +1981,52 @@ class CalculationService:
         rca_distance_nm: float | None = None,
         _cruise_cas_seed_kt: float | None = None,
         _cas_resolution_attempt: int = 0,
+        *,
+        omaru_index: int | None = None,
     ) -> _DescentPlan | None:
-        descent_index = self._descent_basis_index(geometries)
+        descent_index = (
+            omaru_index if omaru_index is not None else self._descent_basis_index(geometries)
+        )
+        deceleration_seconds = 0.0 if omaru_index is not None else 60.0
         if descent_index is None:
             return None
         descent_environment = environments[descent_index]
         section = descent_environment.geometry.section
-        target_altitude = self._descent_target_altitude(
+        target_altitude = 4500.0 if omaru_index is not None else self._descent_target_altitude(
             descent_index,
             geometries,
             destination,
             arrival_altitude_ft_msl,
         )
         offsets = self._route_leg_offsets(geometries)
+        if omaru_index is not None and _cas_resolution_attempt == 0:
+            reached = self._cruise_altitude_at_eoc(
+                environments, cruise_policy, eoc_distance_nm=offsets[descent_index][1],
+                rca_distance_nm=rca_distance_nm, nose_fairing_enabled=nose_fairing_enabled,
+                air_conditioning_enabled=air_conditioning_enabled,
+            )
+            if reached is not None and reached <= target_altitude + 1e-6:
+                return None
+        # A pre-OMARU descent has no level-off allowance to absorb a snap.
+        # Only an EOC already at the turn can preserve both the rate and altitude.
+        snap_boundaries = (0.0, *(end for _, end in offsets)) if omaru_index is None else ()
+        route_end_distance = offsets[descent_index][1]
+
+        def normalize_eoc(distance: float) -> float:
+            normalized = _snap_eoc_to_physical_turn(
+                distance, snap_boundaries, excluded_boundaries=(route_end_distance,),
+            )
+            assert normalized is not None
+            return normalized
+
         cruise_cas = _cruise_cas_seed_kt
         if cruise_cas is None:
             provisional = self._effective_cruise_cas_at_eoc(
                 environments,
                 geometries,
                 cruise_policy,
-                eoc_distance_nm=offsets[descent_index][1],
+                eoc_distance_nm=normalize_eoc(route_end_distance),
                 rca_distance_nm=rca_distance_nm,
-                descent_end_distance_nm=offsets[descent_index][1],
                 nose_fairing_enabled=nose_fairing_enabled,
                 air_conditioning_enabled=air_conditioning_enabled,
             )
@@ -2051,6 +2093,10 @@ class CalculationService:
                 return cached
             wind_speed = descent_wind_environment.wind_speed_kt
             if wind_speed is None:
+                if omaru_index is not None:
+                    issues.append(self._blocker(
+                        "WIND_UNAVAILABLE", "風を取得できません。手動入力が必要です。", section.id,
+                    ))
                 return None
             descent_tas = descent_tas_for_leg(index)
             if descent_tas is None:
@@ -2079,7 +2125,6 @@ class CalculationService:
             }
             return solution.ground_speed_kt
 
-        route_end_distance = offsets[descent_index][1]
         eoc_leg_index = descent_index
         cruise_altitude: float | None = None
         vertical_descent_duration_seconds: float | None = None
@@ -2090,7 +2135,7 @@ class CalculationService:
             candidate_vertical_seconds = (
                 (candidate_altitude - target_altitude) / descent_rate_fpm * 60.0
             )
-            required_seconds = candidate_vertical_seconds + 60.0
+            required_seconds = candidate_vertical_seconds + deceleration_seconds
             available_seconds = 0.0
             reached_altitude: float | None = None
             for index in range(eoc_leg_index, descent_index + 1):
@@ -2117,12 +2162,7 @@ class CalculationService:
                         )
                         break
                     remaining_seconds -= leg_seconds
-                normalized_eoc = _snap_eoc_to_physical_turn(
-                    route_start_distance,
-                    (0.0, *(end for _, end in offsets)),
-                    excluded_boundaries=(route_end_distance,),
-                )
-                assert normalized_eoc is not None
+                normalized_eoc = normalize_eoc(route_start_distance)
                 reached_altitude = self._cruise_altitude_at_eoc(
                     environments, cruise_policy,
                     eoc_distance_nm=normalized_eoc,
@@ -2153,7 +2193,7 @@ class CalculationService:
                         if candidate_vertical_seconds >= 0
                         else None
                     ),
-                    "deceleration_duration_seconds": 60.0,
+                    "deceleration_duration_seconds": deceleration_seconds,
                     "target_kind": "DESCENT_TARGET",
                 }
                 descent_path_section_ids = [
@@ -2163,7 +2203,8 @@ class CalculationService:
                 issues.append(
                     self._blocker(
                         "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE",
-                        (
+                        f"小丸までに{descent_rate_fpm} fpmの降下で4,500 ftに到達できません。"
+                        if omaru_index is not None else (
                             f"計画した経路と高度では、VREPまでの{descent_rate_fpm} fpmの降下と減速1分を満たすEOCを設定できません。"  # noqa: E501
                             "計画高度、経路、VREP高度を見直してください。"
                         ),
@@ -2201,7 +2242,7 @@ class CalculationService:
                 previous_vertical_seconds = (
                     (previous_altitude - target_altitude) / descent_rate_fpm * 60.0
                 )
-                required_with_previous_seconds = previous_vertical_seconds + 60.0
+                required_with_previous_seconds = previous_vertical_seconds + deceleration_seconds
                 available_with_previous_seconds = available_seconds + (
                     previous_leg.distance_nm / previous_ground_speed * 3600.0
                 )
@@ -2218,7 +2259,7 @@ class CalculationService:
                         if previous_vertical_seconds >= 0
                         else None
                     ),
-                    "deceleration_duration_seconds": 60.0,
+                    "deceleration_duration_seconds": deceleration_seconds,
                     "target_kind": "DESCENT_TARGET",
                 }
                 issues.append(
@@ -2254,14 +2295,13 @@ class CalculationService:
 
         assert cruise_altitude is not None
         assert vertical_descent_duration_seconds is not None
-        duration_seconds = vertical_descent_duration_seconds + 60.0
+        duration_seconds = vertical_descent_duration_seconds + deceleration_seconds
         resolved_cruise = self._effective_cruise_cas_at_eoc(
             environments,
             geometries,
             cruise_policy,
-            eoc_distance_nm=route_start_distance,
+            eoc_distance_nm=normalized_eoc,
             rca_distance_nm=rca_distance_nm,
-            descent_end_distance_nm=route_end_distance,
             nose_fairing_enabled=nose_fairing_enabled,
             air_conditioning_enabled=air_conditioning_enabled,
         )
@@ -2309,6 +2349,7 @@ class CalculationService:
                 rca_distance_nm,
                 resolved_cruise_cas,
                 _cas_resolution_attempt + 1,
+                omaru_index=omaru_index,
             )
         descent_path_section_ids = [
             str(geometries[index].section.id)
@@ -2320,22 +2361,16 @@ class CalculationService:
                 "start_altitude_ft_msl": cruise_altitude,
                 "target_altitude_ft_msl": target_altitude,
                 "vertical_duration_seconds": vertical_descent_duration_seconds,
-                "deceleration_duration_seconds": 60.0,
+                "deceleration_duration_seconds": deceleration_seconds,
                 "target_kind": "DESCENT_TARGET",
             }
         ]
         snap_metadata: dict[str, Any] = {}
-        snapped_eoc = _snap_eoc_to_physical_turn(
-            route_start_distance,
-            (0.0, *(end for _, end in offsets)),
-            excluded_boundaries=(route_end_distance,),
-        )
-        assert snapped_eoc is not None
-        if abs(snapped_eoc - route_start_distance) > 1e-9:
+        if abs(normalized_eoc - route_start_distance) > 1e-9:
             snapped_seconds = 0.0
             for index in range(descent_index + 1):
                 start, end = offsets[index]
-                length = end - max(start, snapped_eoc)
+                length = end - max(start, normalized_eoc)
                 if length <= 0:
                     continue
                 ground_speed = descent_ground_speed(index)
@@ -2346,7 +2381,7 @@ class CalculationService:
             # drawing profile may absorb only this attributable snap difference.
             snap_metadata["eoc_snap"] = {
                 "original_distance_nm": route_start_distance,
-                "snapped_distance_nm": snapped_eoc,
+                "snapped_distance_nm": normalized_eoc,
                 "duration_adjustment_seconds": snapped_seconds - duration_seconds,
             }
 
@@ -2364,15 +2399,18 @@ class CalculationService:
             route_end_distance_nm=route_end_distance,
             cruise_cas_kt=cruise_cas,
             metadata={
-                "type": "descent",
+                "type": "descent" if omaru_index is None else "rjfm_omaru_approach_descent",
                 **snap_metadata,
                 "descent_rate_fpm": float(descent_rate_fpm),
                 "target_altitude_ft_msl": target_altitude,
                 "cruise_altitude_ft_msl": cruise_altitude,
                 "planned_duration_seconds": duration_seconds,
                 "vertical_descent_duration_seconds": vertical_descent_duration_seconds,
-                "deceleration_duration_seconds": 60.0,
-                "phase_profile_rule": "DESCEND_LEVEL_OFF_DECELERATE_V1",
+                "deceleration_duration_seconds": deceleration_seconds,
+                "phase_profile_rule": (
+                    "DESCEND_LEVEL_OFF_DECELERATE_V1" if omaru_index is None
+                    else "DESCEND_TO_OMARU_AT_SELECTED_RATE"
+                ),
                 "eoc_source_section_id": str(geometries[eoc_leg_index].section.id),
                 "constraint_section_ids": descent_path_section_ids,
                 "constraint_transitions": constraint_transitions,
@@ -2404,6 +2442,7 @@ class CalculationService:
         descent_plan: _DescentPlan | None,
         additional_boundaries: tuple[RouteBoundary, ...],
         issues: list[Issue],
+        omaru_descent: _DescentPlan | None = None,
     ) -> PhaseSegmentation:
         physical_legs = tuple(
             PhysicalRouteLeg(
@@ -2464,6 +2503,10 @@ class CalculationService:
             return split_route_into_phase_segments(
                 physical_legs,
                 rca_distance_nm=(None if climb_plan is None else climb_plan.route_end_distance_nm),
+                earlier_descent=(
+                    (omaru_descent.route_start_distance_nm, omaru_descent.route_end_distance_nm)
+                    if omaru_descent is not None else None
+                ),
                 eoc_distance_nm=(
                     None if descent_plan is None else descent_plan.route_start_distance_nm
                 ),
@@ -2597,29 +2640,15 @@ class CalculationService:
                         along_route_distance_nm=(segmentation.rca_point.along_route_distance_nm),
                     )
                 )
-        if segmentation.eoc_point is not None:
-            containing = next(
-                (
-                    segment
-                    for segment in segmentation.segments
-                    if segment.phase == FlightPhase.DESCENT
-                    and abs(
-                        segment.start_distance_nm - segmentation.eoc_point.along_route_distance_nm
-                    )
-                    <= 1e-9
-                ),
-                None,
-            )
-            if containing is not None and isinstance(containing.source_id, UUID):
-                points.append(
-                    DerivedRoutePoint(
-                        type=DerivedPointType.EOC,
-                        section_id=containing.source_id,
-                        latitude_deg=segmentation.eoc_point.latitude_deg,
-                        longitude_deg=segmentation.eoc_point.longitude_deg,
-                        along_route_distance_nm=(segmentation.eoc_point.along_route_distance_nm),
-                    )
-                )
+        for segment in segmentation.segments:
+            if (segment.phase == FlightPhase.DESCENT and "EOC" in segment.start.markers
+                    and isinstance(segment.source_id, UUID)):
+                points.append(DerivedRoutePoint(
+                    type=DerivedPointType.EOC, section_id=segment.source_id,
+                    latitude_deg=segment.start.latitude_deg,
+                    longitude_deg=segment.start.longitude_deg,
+                    along_route_distance_nm=segment.start_distance_nm,
+                ))
         return points
 
     def _calculate_iteration(
@@ -2671,6 +2700,7 @@ class CalculationService:
         )
         unique_weights = sorted({row.weight_lb for row in self.performance.climb_rows})
         fixed_rca_distance = self._fixed_rca_distance(rjfm_departure_plan, geometries)
+        omaru_index = self._omaru_approach_index(geometries, rjfm_inbound_plan)
         environments = self._build_leg_environments(
             geometries,
             weather_by_id,
@@ -2679,6 +2709,7 @@ class CalculationService:
             destination,
             arrival_altitude_ft_msl,
             fixed_rca_distance,
+            omaru_index=omaru_index,
         )
         climb_plan = self._build_climb_plan(
             departure,
@@ -2719,7 +2750,7 @@ class CalculationService:
                         },
                     )
                 )
-        descent_plan = (
+        arrival_descent = (
             self._build_rjfm_inbound_descent_plan(
                 environments, geometries, cruise_policy, issues, arrival_altitude_ft_msl,
                 project.nose_fairing_enabled, project.air_conditioning_enabled,
@@ -2733,12 +2764,22 @@ class CalculationService:
                 None if climb_plan is None else climb_plan.route_end_distance_nm,
             )
         )
+        omaru_descent = None
+        if omaru_index is not None:
+            omaru_descent = self._build_descent_plan(
+                environments, geometries, destination, cruise_policy, issues,
+                arrival_altitude_ft_msl, project.nose_fairing_enabled,
+                project.air_conditioning_enabled, project.descent_rate_fpm,
+                None if climb_plan is None else climb_plan.route_end_distance_nm,
+                omaru_index=omaru_index,
+            )
         segmentation = self._build_phase_segmentation(
             geometries,
             climb_plan,
-            descent_plan,
+            arrival_descent,
             additional_boundaries,
             issues,
+            omaru_descent,
         )
         if rjfm_departure_plan is not None and segmentation.rca_point is not None:
             segmentation = self._label_rjfm_rca(
@@ -2748,8 +2789,8 @@ class CalculationService:
                     == RjfmMainRouteMode.OMARU_VIRTUAL_UMK
                 ),
             )
-        descent_plan = self._align_descent_metadata_with_segmentation(
-            descent_plan,
+        arrival_descent = self._align_descent_metadata_with_segmentation(
+            arrival_descent,
             segmentation,
         )
 
@@ -2773,24 +2814,7 @@ class CalculationService:
             if climb_plan is not None
             else None
         )
-        descent_source_environment = (
-            next(
-                (
-                    environment
-                    for environment in environments
-                    if descent_plan is not None
-                    and environment.geometry.section.id == descent_plan.source_section_id
-                ),
-                None,
-            )
-            if descent_plan is not None
-            else None
-        )
-        descent_source = (
-            None
-            if descent_source_environment is None
-            else descent_source_environment.geometry.section
-        )
+        descent_sources = {env.geometry.section.id: env for env in environments}
         raw_ui_state = project.metadata.get("ui_state")
         departure_vor = (
             None if raw_ui_state is None else load_persisted_ui_state(raw_ui_state).departure_vor
@@ -2799,6 +2823,18 @@ class CalculationService:
             environment = environments[segment.source_index]
             geometry = environment.geometry
             section = geometry.section
+            descent_plan = (
+                omaru_descent if omaru_descent is not None
+                and segment.start_distance_nm < omaru_descent.route_end_distance_nm
+                else arrival_descent
+            )
+            descent_source_environment = (
+                descent_sources[descent_plan.source_section_id]
+                if descent_plan is not None else None
+            )
+            descent_source = (
+                descent_source_environment.geometry.section if descent_source_environment else None
+            )
             # EOC can span physical legs.  Each transformed DESCENT zone keeps
             # its source Leg's PA/OAT and TC, while every zone from EOC through
             # VREP uses the selected DESCENT basis Leg's common wind.  A manual
