@@ -141,6 +141,13 @@ const calls = () => [loginTimes.length,searchTimes.length];
       assert.deepEqual(calls(),[0,0]);
     });
   }
+  await withRuntime({airports:"RJFC,RJFE,RJFG,RJFK,RJFM,RJFO,RJFS,RJFT,RJFU"}, async mf => {
+    const enrolled = await mf.dispatchFetch(airportURL+"RJFU.json");
+    const absent = await mf.dispatchFetch(airportURL+"RJOA.json");
+    assert.equal(enrolled.status,503,"ninth enrolled airport has no snapshot yet, but is supported");
+    assert.equal(absent.status,404,"valid but unconfigured airports remain excluded");
+    assert.deepEqual(calls(),[0,0],"viewing does not trigger upstream calls");
+  });
   await withRuntime({airports:"RJFM"}, async (mf,restart) => {
     const reserve="https://navmate.test/__local_reserve?tick="+Math.floor(now / tickMs);
     assert.equal((await mf.dispatchFetch(reserve,{method:"POST"})).status,204);

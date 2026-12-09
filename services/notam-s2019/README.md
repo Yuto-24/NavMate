@@ -35,7 +35,7 @@
 Webは既存の `/api/notam/airports/<ICAO>.json` から保存済み結果を読みます。閲覧からSWIMを呼ぶことはありません。対象外・期限切れ・指定時間帯をカバーしない結果は「該当なし」にしません。定期検索範囲は、その時点のUTC正時から1時間前〜25時間後、保存結果の有効期間は取得から30分です。部分取得では、有効な全件取得結果を上書きしません。
 
 - `wrangler.airport.jsonc` と `wrangler.airport-parser.jsonc` は公開ルート・プレビュー・ログなし。定期実行は空、取得も無効です。
-- 承認済みの環境で有効にするには、取得側の秘密設定 `ACCOUNT_ID` と `PASSWORD`、`NOTAM_AIRPORT_FEED_ENABLED=1`、日次上限 `NOTAM_S2019_DAILY_LIMIT`、空港をカンマ区切りで最大8件指定する `NOTAM_REFRESH_AIRPORTS`、および合意したCron設定（15分ごとの例: `*/15 * * * *`）が必要です。例は本番設定値やSWIMの許容値ではありません。一般公開はS2019の二次利用条件を確認してから別途行います。
+- 承認済みの環境で有効にするには、取得側の秘密設定 `ACCOUNT_ID` と `PASSWORD`、`NOTAM_AIRPORT_FEED_ENABLED=1`、日次上限 `NOTAM_S2019_DAILY_LIMIT`、空港カタログから重複なく1件以上をカンマ区切りで指定する `NOTAM_REFRESH_AIRPORTS`、および合意したCron設定（15分ごとの例: `*/15 * * * *`）が必要です。例は本番設定値やSWIMの許容値ではありません。一般公開はS2019の二次利用条件を確認してから別途行います。
 - 検証は架空のSWIM応答を使います。Miniflareをインストール済みの環境で `node services/notam-s2019/test_airport_worker.cjs` を実行します。別の既存Miniflareを使う場合は `NAVMATE_MINIFLARE` にモジュールのパスを指定します。
 
 ## 検証

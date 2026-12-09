@@ -66,6 +66,22 @@ class TestAirportDeployment(unittest.TestCase):
         _, worker = deployment.operational_config(profile, accepted)
         self.assertEqual(worker["vars"]["NOTAM_REFRESH_AIRPORTS"], "RJFM,RJCC,RJCB")
 
+    def test_airport_count_is_limited_by_catalog_and_the_daily_budget_not_eight(self):
+        airports = [f"QZZ{chr(65 + index)}" for index in range(20)]
+        env = {**self.settings, "NOTAM_OPERATION": "publish",
+               "NOTAM_REFRESH_AIRPORTS": ",".join(airports), "NOTAM_S2019_DAILY_LIMIT": "3840"}
+        _, worker = deployment.operational_config(env, set(airports))
+        self.assertEqual(worker["vars"]["NOTAM_REFRESH_AIRPORTS"], ",".join(airports))
+        self.assertEqual(worker["triggers"], {"crons": ["*/15 * * * *"]})
+        for invalid in (
+            {"NOTAM_S2019_DAILY_LIMIT": "3839"},
+            {"NOTAM_REFRESH_AIRPORTS": ",".join(airports + [airports[0]])},
+            {"NOTAM_REFRESH_AIRPORTS": ",".join(airports + ["XXXX"])},
+            {"NOTAM_REFRESH_AIRPORTS": ""},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(deployment.ConfigError):
+                deployment.operational_config({**env, **invalid}, set(airports))
+
     def test_disabling_requires_neither_swim_values_nor_flags(self):
         parser, worker = deployment.operational_config({"NOTAM_OPERATION": "disable"}, set())
         self.assertEqual(parser["routes"], [])
