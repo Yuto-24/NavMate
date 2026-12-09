@@ -86,8 +86,8 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     const footer = pane?.querySelector(".planning-pane-footer");
     return !!(map.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && !!(el.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && el.previousElementSibling === airspace
-      && el.parentElement?.classList.contains("planning-pane-scroll")
+      && el.closest(".notam-desktop-slot")?.previousElementSibling === airspace
+      && !!el.closest(".planning-pane-scroll")
       && footer?.parentElement === pane
       && !airspace?.hasAttribute("open");
   })).toBe(true);
@@ -98,6 +98,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   })).toBe(true);
   await page.screenshot({ path: info.outputPath("notam-desktop.png") });
 
+  await page.getByRole("button", { name: "経路全体を表示" }).click();
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
   await fir.locator(".notam-disclosure > summary").click();
   await expect(area).toBeHidden();
@@ -161,12 +162,34 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   expect(kml).not.toContain("DEMO-RJFM-3");
 
   await page.setViewportSize({ width: 390, height: 850 });
-  await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
+  const mapFrame = page.locator("#route-map-frame");
+  const mobileList = page.locator(".notam-mobile-slot").getByRole("region", { name: "NOTAM", exact: true });
+  await expect(mobileList).toBeVisible();
+  // Start reading from the map/list workspace, as after a mobile calculation.
+  await mapFrame.evaluate(el => el.scrollIntoView({ block: "start" }));
+  const top = await page.evaluate(() => scrollY);
+  const mapBounds = await mapFrame.boundingBox();
+  const listBounds = await mobileList.boundingBox();
+  expect(mapBounds!.y + mapBounds!.height).toBeLessThanOrEqual(listBounds!.y);
+  expect(listBounds!.y + listBounds!.height).toBeLessThanOrEqual(850);
+  // Disclosure state survives the layout change. Opening a located row brings
+  // its position into view without leaving the list.
+  await expect(coordinate.locator("details")).toHaveJSProperty("open", true);
+  await coordinate.locator("summary").click();
+  await coordinate.locator("summary").click();
   await expect(point).toBeInViewport();
+  await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
   await point.click();
   await expect(coordinate).toBeFocused();
   await expect(coordinate).toBeInViewport();
   await expect(coordinate.locator(".notam-original pre")).toBeVisible();
+  const wide = mobileList.getByRole("list", { name: "広域等" }).locator("summary").first();
+  await wide.click();
+  await expect(wide.locator("..")).toHaveJSProperty("open", true);
+  await expect(page.locator(".notam-map-point.is-selected")).toHaveCount(0);
+  expect(await mobileList.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => scrollY)).toBe(top);
+  expect([...requests.values()]).toEqual([1, 1, 1, 1, 1, 1]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
 });
@@ -185,6 +208,7 @@ test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) 
 });
 
 test("KML omits unknown or inconsistent validity and airport notices outside the airport event", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
   await page.route(/\/api\/notam\/airports\/RJFM\.json(?:\?.*)?$/, async route => {
     const response = await route.fetch();
     const body = await response.json();
@@ -199,6 +223,11 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   });
   await goldenPlan(page);
   await calculateForNotam(page, 1, true);
+  const list = panel(page);
+  await expect(list).toBeFocused();
+  await expect(list).toHaveJSProperty("scrollTop", 0);
+  await expect(page.locator("#route-map-frame")).toBeInViewport({ ratio: 0.99 });
+  await expect(list).toBeInViewport({ ratio: 0.99 });
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
   const reference = from.getByText("飛行時間との重なり未確認（2件）", { exact: true });

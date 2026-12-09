@@ -47,7 +47,7 @@ import { rjfmCandidateClass, rjfmStatusLabels } from "./RjfmGuidancePanel";
 import { RouteConfirmation } from "./RouteConfirmation";
 import "./RouteWorkspacePhase.css";
 import { localMode } from "../executionMode";
-import { NotamPanel, scrollToNotam, type LocatedNotam } from "./NotamPanel";
+import { NotamLayout, NotamPanel, revealNotamMapIfOffscreen, scrollToNotam, type LocatedNotam } from "./NotamPanel";
 import { NotamBandOutline, NotamMapOverlay } from "./NotamMapOverlay";
 import { notamProjectScope, type NotamExportEntry } from "../notamPresentation";
 import { notamAirportPath, notamDepartureUtc, notamFeedPath, notamFirPath, notamFlightWindow } from "../notamFeed";
@@ -305,6 +305,7 @@ export function RouteWorkspace({
   useEffect(() => { if (!routeBuilding) setFullscreen(false); }, [routeBuilding]);
   const mapRef = useRef<LeafletMap>(null);
   const mapFrameRef = useRef<HTMLDivElement>(null);
+  const mobileNotamSlot = useRef<HTMLDivElement>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
   const [checkpointSlots, setCheckpointSlots] = useState<Record<string, HTMLElement>>({});
   const [checkpointAddSlot, setCheckpointAddSlot] = useState<HTMLSpanElement | null>(null);
@@ -547,9 +548,7 @@ export function RouteWorkspace({
         map.fitBounds(bounds, { maxZoom, padding: [24, 24], animate: false });
       }
     }
-    if (window.matchMedia("(max-width: 700px)").matches) {
-      map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "start" });
-    }
+    revealNotamMapIfOffscreen();
   };
   const inspectNotam = useCallback((item: LocatedNotam) => {
     if (!notamKey) return;
@@ -1030,6 +1029,7 @@ export function RouteWorkspace({
         )}
       </div>
 
+      {routeNotamSource && showPlanningRoute && <div className="notam-mobile-slot" ref={mobileNotamSlot} />}
       <RouteConfirmation
         visible={Boolean(candidate && !project && !mapBuilder)}
         polygon={candidate?.kind === "polygon"}
@@ -1309,21 +1309,25 @@ export function RouteWorkspace({
       </ol>
       </>}
       {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} failed={aipFailed} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
-      {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
-        key={notamKey}
-        route={coordinates}
-        endpoint={routeNotamEndpoint}
-        airports={deliveryPreview || airportReview || liveAirports ? notamAirports : undefined}
-        airportPath={airportNotamPath}
-        source={routeNotamSource}
-        flight={notamFlight}
-        departure={notamDepartureUtc(project.planned_departure_time_jst)}
-        onOpenExternalUrl={onOpenExternalUrl}
-        onShow={showNotam}
-        onSelect={selectNotam}
-        onMapReport={reportMapNotams}
-        onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
-      />}
+      {routeNotamSource && showPlanningRoute && project && notamKey && <NotamLayout key={notamKey} mobileSlot={mobileNotamSlot}>
+        <NotamPanel
+          route={coordinates}
+          endpoint={routeNotamEndpoint}
+          airports={deliveryPreview || airportReview || liveAirports ? notamAirports : undefined}
+          airportPath={airportNotamPath}
+          source={routeNotamSource}
+          flight={notamFlight}
+          departure={notamDepartureUtc(project.planned_departure_time_jst)}
+          onOpenExternalUrl={onOpenExternalUrl}
+          onShow={showNotam}
+          onSelect={item => {
+            if (window.matchMedia("(max-width: 700px)").matches && mapNotams?.some(n => n.detailId === item.detailId)) showNotam(item);
+            else selectNotam(item);
+          }}
+          onMapReport={reportMapNotams}
+          onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
+        />
+      </NotamLayout>}
       </div><div className="planning-pane-footer">{readinessPanel}</div></div>
       {weatherProfile}
     </section>
