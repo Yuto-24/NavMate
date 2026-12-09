@@ -28,8 +28,9 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     expect(requests.size).toBe(0);
   });
   const preflight = page.getByRole("region", { name: "出発空港", exact: true });
-  const preflightRow = preflight.getByRole("list", { name: "飛行時間との重なり未確認" }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
+  const preflightRow = preflight.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
   await expect(preflightRow.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("heading", { name: /飛行時間との重なり未確認/ })).toHaveCount(0);
   await expect(preflightRow.locator(".notam-original")).toBeHidden();
   await preflightRow.locator("summary").click();
   await expect(preflightRow.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();

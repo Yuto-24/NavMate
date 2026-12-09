@@ -248,8 +248,9 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
     {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
   </>;
   const lists = <>
-    <Notices label={copy.heading} items={active} sectionId={sectionId} opened={opened} onShow={onShow} onToggle={toggle} />
-    {!!grouped?.reference.length && <div className="notam-reference">
+    <Notices label={copy.heading} items={flight ? active : grouped?.reference ?? noEntries}
+      sectionId={sectionId} opened={opened} onShow={onShow} onToggle={toggle} />
+    {flight && !!grouped?.reference.length && <div className="notam-reference">
       <h5>{copy.reference}（{grouped.reference.length}件）</h5>
       <Notices label={copy.reference} items={grouped.reference} sectionId={sectionId} opened={opened} onShow={onShow} onToggle={toggle} />
     </div>}
