@@ -26,10 +26,18 @@ class ConfigError(ValueError):
 
 
 def accepted_airports(root: Path = ROOT) -> set[str]:
-    with (root / "data/reference/default/airports.csv").open(newline="", encoding="utf-8") as file:
-        rows = csv.reader(file)
-        next(rows)
-        return {row[1] for row in rows if len(row) >= 2 and re.fullmatch(r"[A-Z]{4}", row[1])}
+    sources = (
+        ("data/reference/default/airports.csv", 1),
+        ("services/notam-s2019/airport-extra-codes.csv", 0),
+    )
+    codes = set()
+    for filename, column in sources:
+        with (root / filename).open(newline="", encoding="utf-8") as file:
+            rows = csv.reader(file)
+            next(rows)
+            codes.update(row[column] for row in rows
+                         if len(row) > column and re.fullmatch(r"[A-Z]{4}", row[column]))
+    return codes
 
 
 def operational_config(env: Mapping[str, str], known_airports: set[str]) -> tuple[dict, dict]:
@@ -172,7 +180,8 @@ def run(env: Mapping[str, str], cli: Path) -> None:
         airports = staging / "code/data/reference/default/airports.csv"
         airports.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "data/reference/default/airports.csv", airports)
-        for name in ("airport-worker.mjs", "airport_parser.py", "airport_parser_core.py", "s2019.py"):
+        for name in ("airport-worker.mjs", "airport-extra-codes.csv", "airport_parser.py",
+                     "airport_parser_core.py", "s2019.py"):
             shutil.copyfile(SERVICE / name, directory / name)
         parser_path = write_private(directory, "parser.json", parser)
         worker_path = write_private(directory, "worker.json", worker)

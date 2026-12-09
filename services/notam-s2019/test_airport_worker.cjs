@@ -75,6 +75,9 @@ function runtime(dir, options={}) {
       { type:"Text",path:"airports.csv",contents:readFileSync(
         resolve(__dirname,"../../data/reference/default/airports.csv"),"utf8",
       ) },
+      { type:"Text",path:"airport-extra-codes.csv",contents:readFileSync(
+        resolve(__dirname,"airport-extra-codes.csv"),"utf8",
+      ) },
     ],
     compatibilityDate:"2026-10-19", resourcePersistencePath:dir,
     bindings:{ NOTAM_AIRPORT_FEED_ENABLED:enabled, NOTAM_S2019_DAILY_LIMIT:limit,
@@ -211,6 +214,13 @@ const calls = () => [loginTimes.length,searchTimes.length];
     const body=await res.json();
     assert.equal(body.status,kind);
     if(opts.code===1||opts.malformed)assert.deepEqual(body.notices,[]);
+  });
+  await withRuntime({airports:"RJFM,RJCC",limit:"4"},async mf=>{
+    const previousSearches=sentScopes.length;
+    assert.equal((await tick(mf)).status,204);
+    assert.deepEqual(sentScopes.slice(previousSearches).map(x=>x.airport),["RJFM","RJCC"]);
+    assert.equal((await mf.dispatchFetch(airportURL+"RJCC.json")).status,200);
+    assert.equal((await mf.dispatchFetch(airportURL+"RJCR.json")).status,404);
   });
   assert.ok(incomingHeaders.every(headers=>!headers.includes("authorization")));
   console.log("Airport Worker: scheduled-only refresh, persistent snapshots, duplicate and stale schedule, read isolation, range, real XML parser, caps, empty/partial/failure.");

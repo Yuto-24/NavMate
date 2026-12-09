@@ -1,7 +1,11 @@
 import airportsCsv from "../../data/reference/default/airports.csv";
 
-const AIRPORTS = new Set(airportsCsv.split(/\r?\n/).slice(1)
-  .map((row) => row.split(",", 2)[1]).filter((icao) => /^[A-Z]{4}$/.test(icao ?? "")));
+import extraAirportCodes from "./airport-extra-codes.csv";
+
+const AIRPORTS = new Set([
+  ...airportsCsv.split(/\r?\n/).slice(1).map((row) => row.split(",", 2)[1]),
+  ...extraAirportCodes.split(/\r?\n/).slice(1),
+].filter((icao) => /^[A-Z]{4}$/.test(icao ?? "")));
 const LOGIN = "https://top.swim.mlit.go.jp/swim/webapi/login";
 const SEARCH = "https://web.swim.mlit.go.jp/f2dnrq/web/search";
 const MAX_BODY = 8 * 1024 * 1024;
