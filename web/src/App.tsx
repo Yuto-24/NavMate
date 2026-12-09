@@ -134,6 +134,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const restoredPattern = useRef<string | null>(null);
   const lifecycle = useRef(0);
   const calculationInFlight = useRef(false);
+  const cancellableCalculation = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
@@ -739,6 +740,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       return result;
     } catch (reason) {
       if (epoch !== lifecycle.current) return undefined;
+      if (reason instanceof ApplicationError && reason.code === "CALCULATION_CANCELLED") {
+        setNotice(reason.message);
+        return undefined;
+      }
       applyCommittedFailure(reason);
       const message = reason instanceof Error ? reason.message : options.fallbackError ?? "処理に失敗しました。";
       recordOperationError(options.errorKey ?? "operation", message);
@@ -1767,6 +1772,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     }
     const resetWind = roundingMode === undefined && !pendingDrafts
       && calculationInputsAreLocallyCurrent && state?.readiness.calculationIsCurrent;
+    const epoch = lifecycle.current;
+    const controller = application.supportsCalculationCancellation ? new AbortController() : null;
+    cancellableCalculation.current = controller;
     calculationInFlight.current = true;
     cancelPendingRecalculation();
     const generation = calculationInputGenerationRef.current;
@@ -1777,21 +1785,27 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       const saved = await flushDraftAutosave(true);
       if (!saved) throw new Error(DRAFT_AUTOSAVE_FAILURE);
       await navLogRecalculationRef.current;
+      let windReset: UpdateProjectInput | undefined;
       if (project && pendingDrafts) {
-        await application.updateProject(updatePayload(project.sections.map(
+        const edited = await application.updateProject(updatePayload(project.sections.map(
           section => applyDraftToSection(section, pendingDrafts[section.id]),
         )));
+        if (epoch === lifecycle.current && generation === calculationInputGenerationRef.current) {
+          applyState(edited, { syncCalculationInputs: true });
+        }
       } else if (project && resetWind && project.sections.some(section =>
         section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
         Object.keys(section.manual_wind_by_phase ?? {}).length > 0,
       )) {
-        await application.updateProject(updatePayload(project.sections.map(section => ({
+        windReset = updatePayload(project.sections.map(section => ({
           ...section,
           manual_wind_direction_deg: null,
           manual_wind_speed_kt: null,
           manual_wind_by_phase: {},
-        }))));
+        })));
+        if (!controller) await application.updateProject(windReset);
       }
+      controller?.signal.throwIfAborted();
       setCalculationProgress({ percent: 1, message: "計算を開始しています。" });
       const next = await application.calculate(
         progress => setCalculationProgress(previous => ({
@@ -1799,6 +1813,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           percent: Math.max(previous.percent ?? 0, Math.min(progress.percent ?? 0, 99)),
         })),
         roundingMode === undefined ? undefined : { roundingMode },
+        controller ? {
+          signal: controller.signal,
+          beginCommit: () => { cancellableCalculation.current = null; },
+          resetWind: windReset,
+        } : undefined,
       );
       if (generation === calculationInputGenerationRef.current && next.readiness.calculationIsCurrent) {
         scrollToCalculatedNavLogRef.current = next.outcome;
@@ -1822,6 +1841,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     } else {
       scrollToCalculatedNavLogRef.current = null;
     }
+    cancellableCalculation.current = null;
     calculationInFlight.current = false;
   };
 
@@ -2504,7 +2524,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       )}
 
       {activeOperation === "calculate" && (
-        <CalculationProgressOverlay {...calculationProgress} />
+        <CalculationProgressOverlay {...calculationProgress} onCancel={cancellableCalculation.current ? () => {
+          cancellableCalculation.current?.abort(new ApplicationError("NAV LOGの計算をキャンセルしました。", "CALCULATION_CANCELLED"));
+        } : undefined} />
       )}
 
       <ImportCandidateDialog open={importSelectionOpen} candidates={state.import.candidates}

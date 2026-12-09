@@ -46,6 +46,11 @@ export class ApplicationError extends Error {
 export interface CalculationProgress { percent?: number; message: string }
 export type ProgressListener = (progress: CalculationProgress) => void;
 export interface CalculationOptions { roundingMode: boolean }
+export interface CalculationCancellation {
+  signal: AbortSignal;
+  beginCommit: () => void;
+  resetWind?: UpdateProjectInput;
+}
 export interface LoadProjectOptions {
   // Sync resolution opens the chosen working branch, not its older checkpoint.
   restoreDraft?: boolean;
@@ -54,6 +59,7 @@ export interface LoadProjectOptions {
 
 // Operation boundaries intentionally preserve draft commits and atomic update/recalculate.
 export interface AutoNavLogApplication {
+  readonly supportsCalculationCancellation?: boolean;
   readonly startup?: import("./startupProgress").StartupProgressSource;
   readonly checkpointLoads?: boolean;
   readonly workingCheckpoint?: Project | null;
@@ -74,7 +80,7 @@ export interface AutoNavLogApplication {
   renameRouteNode(nodeId: string, name: string): Promise<ApplicationSnapshot>;
   replaceCheckPoints(checkPoints: CheckPointInput[]): Promise<ApplicationSnapshot>;
   acknowledge(key: string, checked: boolean): Promise<ApplicationSnapshot>;
-  calculate(onProgress?: ProgressListener, options?: CalculationOptions): Promise<ApplicationSnapshot>;
+  calculate(onProgress?: ProgressListener, options?: CalculationOptions, cancellation?: CalculationCancellation): Promise<ApplicationSnapshot>;
   saveProject(name: string): Promise<ApplicationSnapshot>;
   loadProject(projectId: string, options?: LoadProjectOptions): Promise<ApplicationSnapshot | null>;
   deleteProject(projectId: string): Promise<ApplicationSnapshot>;
