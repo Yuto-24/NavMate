@@ -1,4 +1,4 @@
-"""Agreed OMARU return: real geometry, separate descent clock, one parent."""
+"""Agreed OMARU return: real geometry, separate descent clock, parent boundary at ARITA."""
 
 import json
 from pathlib import Path
@@ -157,19 +157,30 @@ def test_return_completion_geometry_descent_and_restore(
         assert sum(
             z.zone_distance_nm.adopted() / z.ground_speed_kt.adopted() * 3600 for z in descent
         ) != pytest.approx(360 if rate == 500 else 180)
-        parent = next(
-            r
-            for r in outcome.display_rows
-            if r.row_type == "PHYSICAL_LEG_SUMMARY" and str(r.from_node_id) == nodes[1]["id"]
+        rows = outcome.display_rows
+        inbound, arrival = [r for r in rows if r.row_type == "PHYSICAL_LEG_SUMMARY"][-2:]
+        assert (str(inbound.from_node_id), str(inbound.to_node_id)) == (
+            nodes[1]["id"],
+            nodes[3]["id"],
         )
-        assert str(parent.to_node_id) == nodes[-1]["id"]
-        children = [
+        assert (str(arrival.from_node_id), str(arrival.to_node_id)) == (
+            nodes[3]["id"],
+            nodes[4]["id"],
+        )
+        assert inbound.tc.state == inbound.mc.state == "BLANK"
+        inbound_children = [
             r
-            for r in outcome.display_rows
+            for r in rows[inbound.sequence + 1 : arrival.sequence]
             if r.row_type == "CALCULATION_ZONE"
-            and str(r.section_id) in {s["id"] for s in p["sections"][2:]}
         ]
-        assert len(children) == 3
+        arrival_children = [
+            r for r in rows[arrival.sequence + 1 :] if r.row_type == "CALCULATION_ZONE"
+        ]
+        children = inbound_children + arrival_children
+        assert [str(c.section_id) for c in inbound_children] == [
+            s["id"] for s in p["sections"][2:4]
+        ]
+        assert [str(c.section_id) for c in arrival_children] == [p["sections"][4]["id"]]
         for child, start, end in zip(children, nodes[1:-1], nodes[2:], strict=True):
             geometry = geodesic_leg(
                 start["latitude_deg"],
@@ -181,10 +192,13 @@ def test_return_completion_geometry_descent_and_restore(
             assert zone.zone_distance_nm.adopted() == pytest.approx(geometry.distance_nm)
             assert child.tc.effective_value == pytest.approx(geometry.initial_true_course_deg)
             assert child.mc.effective_value == pytest.approx(zone.magnetic_course_deg.adopted())
-        for field in ("distance", "ete", "fuel"):
-            assert float(getattr(parent, field).text.split(" / ")[0]) == pytest.approx(
-                sum(float(getattr(c, field).text) for c in children)
-            )
+        for parent, zones in ((inbound, inbound_children), (arrival, arrival_children)):
+            for field in ("distance", "ete", "fuel"):
+                assert float(getattr(parent, field).text.split(" / ")[0]) == pytest.approx(
+                    sum(float(getattr(c, field).text) for c in zones)
+                )
+        assert arrival.tc.effective_value == children[-1].tc.effective_value
+        assert arrival.mc.effective_value == children[-1].mc.effective_value
         assert children[1].pa.effective_value == 1500
         info = [r for r in outcome.display_rows if r.row_type == "DESTINATION_INFO"]
         assert len(info) == 1

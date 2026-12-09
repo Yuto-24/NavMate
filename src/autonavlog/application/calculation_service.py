@@ -3526,15 +3526,10 @@ class CalculationService:
                 ),
                 None,
             )
-            vrep = next(
-                (g.end for g in geometries if g.end.id == rjfm_inbound_plan.vrep_node_id), None
+            end = next(
+                (i for i, g in enumerate(geometries) if g.end.id == rjfm_inbound_plan.vrep_node_id),
+                None,
             )
-            end_node_id = (
-                geometries[-1].end.id
-                if vrep is not None and is_arita_node(vrep)
-                else rjfm_inbound_plan.vrep_node_id
-            )
-            end = next((i for i, g in enumerate(geometries) if g.end.id == end_node_id), None)
             if start is not None and end is not None and start < end:
                 grouped = geometries[start : end + 1]
                 parent = NavLogPhysicalLeg(
@@ -3548,6 +3543,8 @@ class CalculationService:
                     show_child_courses=True,
                     vrep_node_id=rjfm_inbound_plan.vrep_node_id,
                 )
+                if end == len(geometries) - 2 and is_arita_node(grouped[-1].end):
+                    default[-1] = replace(default[-1], is_arita_arrival=True)
                 return [
                     *CalculationService._navlog_physical_legs(
                         geometries[:start], rjfm_departure_plan

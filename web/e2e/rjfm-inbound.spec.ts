@@ -185,13 +185,14 @@ test("real RJFO inbound KML keeps physical route and places EOC at UMK", async (
   expect(calculatedInboundSection?.from_node_id).toBe(physicalNodes[1]?.id);
   expect(calculatedInboundSection?.to_node_id).toBe(physicalNodes[2]?.id);
   expect(calculatedInboundSection?.planned_altitude_ft_msl.automatic_value).toBe(4500);
-  // The terminal summary groups OMARU through the destination; the physical
-  // OMARU-to-UMK section and its EOC remain checked separately.
-  const navLogInbound = calculated.outcome.display_rows.find(
-    (row) => row.row_type === "PHYSICAL_LEG_SUMMARY"
-      && row.from_node_id === physicalNodes[1]?.id && row.to_node_id === physicalNodes[4]?.id,
-  );
-  expect(navLogInbound?.pa.text).toBe("4500");
+  const returnParents = calculated.outcome.display_rows.filter(
+    (row) => row.row_type === "PHYSICAL_LEG_SUMMARY",
+  ).slice(-2);
+  expect(returnParents.map((row) => [row.from_node_id, row.to_node_id])).toEqual([
+    [physicalNodes[1]?.id, physicalNodes[3]?.id],
+    [physicalNodes[3]?.id, physicalNodes[4]?.id],
+  ]);
+  expect(returnParents[0]?.pa.text).toBe("4500");
   const eoc = calculated.outcome.derived_points.filter((point) => point.type === "EOC");
   expect(eoc).toHaveLength(1);
   expect(eoc[0]?.latitude_deg).toBeCloseTo(31.985137767624444, 5);
