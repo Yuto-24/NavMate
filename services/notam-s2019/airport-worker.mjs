@@ -42,7 +42,7 @@ function configured(env) {
 
 function refreshAirports(env) {
   const airfields = (env.NOTAM_REFRESH_AIRPORTS ?? "").split(",");
-  return airfields.length <= 8 && new Set(airfields).size === airfields.length &&
+  return new Set(airfields).size === airfields.length &&
     airfields.every(airport => AIRPORTS.has(airport)) ? airfields : [];
 }
 
