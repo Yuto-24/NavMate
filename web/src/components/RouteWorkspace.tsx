@@ -556,8 +556,8 @@ export function RouteWorkspace({
     const target = document.getElementById(item.detailId);
     if (!target) return;
     setNotamSelection({ key: notamKey, item });
-    const airport = target.closest<HTMLDetailsElement>("details.notam-airport-group");
-    if (airport) airport.open = true;
+    const group = target.closest<HTMLDetailsElement>("details.notam-disclosure");
+    if (group) group.open = true;
     const details = target.querySelector<HTMLDetailsElement>("details.notam-notice");
     if (details && !details.open) details.querySelector("summary")?.click();
     scrollToNotam(target, "nearest");

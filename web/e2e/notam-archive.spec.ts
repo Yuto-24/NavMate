@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "./helpers/importWorkflow";
 import { calculateForNotam } from "./helpers/notamCalculate";
-import { notamDisplayValidity } from "../src/notamPresentation";
+import { notamDisplayValidity, notamTextGeometries } from "../src/notamPresentation";
 import { decodeNotamSnapshot, notamDepartureUtc } from "../src/notamFeed";
 import { outsideTime, type NotamCandidate } from "../src/notamRoute";
 
@@ -54,15 +54,15 @@ test("private NOTAM source review renders an expired archive without making a ne
     await confirmImportedDraft(page);
     const departure = notamDepartureUtc(await calculateForNotam(page, 1, !candidates.length))!;
     const expired = (notice: NotamCandidate) => outsideTime(notice.validity, { fromUtc: departure, toUtc: departure });
-    const expected = notices.filter(n => !expired(n) && n.location.kind === "unresolved");
+    const expected = notices.filter(n => !expired(n) && n.location.kind === "unresolved" && ![...notamTextGeometries(n.text)].length);
     const picked = candidates[0]?.notice;
     if (picked && !expired(picked)) expected.push(picked);
-    const geographyMayAddRows = notices.some(n => !expired(n) && n.location.kind === "geographic" && n !== picked);
+    const geographyMayAddRows = notices.some(n => !expired(n) && (n.location.kind === "geographic" || [...notamTextGeometries(n.text)].length > 0) && n !== picked);
     await expect(page.getByRole("note", { name: "試用情報" })).toHaveText("保存データ・運航使用不可");
     await expect(page.locator(".notam-header").getByText("保存データ・運航使用不可")).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
-    const summary = region.locator(".notam-reference > h5");
+    const summary = region.locator(".notam-reference > h5, .notam-broad > h4").first();
     if (expected.length || geographyMayAddRows) {
       await expect(summary.or(region.getByText("確認不可", { exact: true }))).toBeVisible();
       if (expected.length) await expect(summary).toBeVisible();
@@ -138,7 +138,7 @@ for (const withOverlappingDuplicate of [false, true]) {
     await calculateForNotam(page, 1, true);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     if (withOverlappingDuplicate) {
-      await expect(region.getByRole("heading", { name: "要確認（1件）" })).toBeVisible();
+      await expect(region.getByRole("heading", { name: "広域等（1件）" })).toBeVisible();
       const row = region.locator(".notam-row").filter({ hasText: "DEMO-PAST" });
       await row.locator("summary").click();
       await expect(row.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();

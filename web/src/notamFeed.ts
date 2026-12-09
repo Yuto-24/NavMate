@@ -1,4 +1,4 @@
-import { notamTextBoundaries } from "./notamPresentation";
+import { notamTextGeometries } from "./notamPresentation";
 import { assessNotamRoute, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow,
   type NotamGeometry, type NotamLocation, type NotamResult, type NotamSource, type NotamValidity } from "./notamRoute";
 
@@ -225,14 +225,11 @@ export function screenNotamSnapshot(
   window: NotamFlightWindow | undefined,
 ) {
   const { snapshot } = acquisition;
-  const assessment = assessNotamRoute(route, window, 30_000);
+  const assessment = assessNotamRoute(route, window);
   const relevant: Listed[] = [];
   const review: Listed[] = [];
   for (const notice of snapshot.notices) {
-    const rings = notice.location.kind === "unresolved" ? notamTextBoundaries(notice.text) : [];
-    const result = assessment(rings.length ? {
-      ...notice, location: { kind: "geographic", positiveOnly: true, geometries: rings.map(ring => ({ kind: "polygon", rings: [ring] })) },
-    } : notice);
+    const result = assessment(notice, notamTextGeometries(notice.text));
     if (result.kind === "in-corridor") relevant.push({ notice, result });
     if (result.kind === "manual-review") review.push({ notice, result });
   }

@@ -28,7 +28,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     expect(requests.size).toBe(0);
   });
   const preflight = page.getByRole("region", { name: "出発空港", exact: true });
-  const preflightRow = preflight.getByRole("list", { name: "要確認" }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
+  const preflightRow = preflight.getByRole("list", { name: "飛行時間との重なり未確認" }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
   await expect(preflightRow.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
   await expect(preflightRow.locator(".notam-original")).toBeHidden();
   await preflightRow.locator("summary").click();
@@ -47,11 +47,11 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const to = page.getByRole("region", { name: "目的地空港", exact: true });
   const fir = page.getByRole("region", { name: "経路沿い", exact: true });
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
-  const fromAirport = from.locator("details.notam-airport-group");
-  const toAirport = to.locator("details.notam-airport-group");
+  const fromAirport = from.locator("details.notam-disclosure");
+  const toAirport = to.locator("details.notam-disclosure");
   await expect(fromAirport).toHaveJSProperty("open", true);
   await expect(toAirport).toHaveJSProperty("open", true);
-  await expect(fir.locator("details.notam-airport-group")).toHaveCount(0);
+  await expect(fir.locator("details.notam-disclosure")).toHaveJSProperty("open", true);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
@@ -70,6 +70,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
   await expect.poll(() => requests.size).toBe(6);
+  await expect(panel(page).locator(".notam-completion")).toHaveText("NOTAMを一部取得しました");
   const queried = [...requests.keys()].filter(path => path.includes("?"));
   expect(queried).toHaveLength(3);
   expect(new Set(queried.map(path => path.split("?")[1])).size).toBe(1);
@@ -97,6 +98,10 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await page.screenshot({ path: info.outputPath("notam-desktop.png") });
 
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
+  await fir.locator(".notam-disclosure > summary").click();
+  await expect(area).toBeHidden();
+  await expect(fir.getByRole("list", { name: "広域等" })).toBeVisible();
+  await expect(fir.getByText("DEMO-RJJJ-FAR", { exact: true })).toHaveCount(0);
   await page.locator(".notam-map-area:not(.is-selected)").click();
   await expect(area).toBeFocused();
   await expect(area.locator(".notam-notice")).toHaveJSProperty("open", true);
@@ -167,6 +172,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
 
 test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) => {
   await goldenPlan(page);
+  await page.getByRole("button", { name: "経路全体を表示" }).click();
   const overlay = page.locator(".notam-map-area:not(.is-selected)");
   await expect(overlay).toBeVisible();
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
@@ -194,7 +200,7 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   await calculateForNotam(page, 1, true);
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
-  const reference = from.getByText("要確認（2件）", { exact: true });
+  const reference = from.getByText("飛行時間との重なり未確認（2件）", { exact: true });
   await expect(reference).toBeVisible();
   await expect(from.getByText("DEMO-UNKNOWN-TIME", { exact: true })).toBeVisible();
   await expect(from.getByText("DEMO-REVERSED-TIME", { exact: true })).toBeVisible();
@@ -227,7 +233,7 @@ test("outside coverage is not reported as a clear flight and its collapsed entri
   await expect(from.getByText("飛行時間を取得範囲でカバーできていません")).toHaveCount(0);
   await expect(from.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
-  await expect(from.getByText("要確認（2件）")).toBeVisible();
+  await expect(from.getByText("飛行時間との重なり未確認（2件）")).toBeVisible();
   await expect(panel(page).locator(".notam-header .notam-coverage")).toHaveCount(0);
   await expect(from.getByRole("group", { name: "取得範囲" })).toBeVisible();
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
