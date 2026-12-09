@@ -461,6 +461,7 @@ for (const width of [1100, 1440]) {
     if (explicit) {
       await expect(page.getByRole("radio", { name: "1000 fpm", exact: true })).toBeChecked();
       const inbound = calculatedRecord("inbound");
+      expect(inbound.lastCalculation.outcome.rjfm_inbound_guidance.status).toBe("AVAILABLE");
       await openCalculatedProject(page, inbound);
       const panel = page.getByRole("complementary", { name: "RJFM帰路の経路延長案内" });
       await expect(panel.locator(".rjfm-guidance-intro")).toHaveText(inbound.lastCalculation.outcome.rjfm_inbound_guidance.message);

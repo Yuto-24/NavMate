@@ -302,7 +302,17 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
 });
 
 async function prepareSeaReview(page: Page, mode: "delay" | "failure") {
-  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
+  // A single reacquisition can read hundreds of missing tiles before reaching the save under test.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://cyberjapandata.gsi.go.jp/xyz/dem_png/")) {
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return fetch(input, init);
+    };
+  });
   const harness = `/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`;
   if (mode === "failure") {
     await openCalculatedProject(page, calculatedRecord(), harness);

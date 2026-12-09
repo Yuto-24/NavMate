@@ -142,6 +142,7 @@ test("compressed Project and Last Calculation survive fresh browser, editing and
   const account = "compression-" + randomUUID(), subject = "compression-" + randomUUID();
   const initial = oldShape(calculatedRecord());
   const fresh = await browser.newContext(), next = await fresh.newPage();
+  let expectedRecord;
   try {
     await start(old, { old: true, account, subject, device: "old-device" });
     await call(old, "write", initial, null); await call(old, "flush");
@@ -154,28 +155,31 @@ test("compressed Project and Last Calculation survive fresh browser, editing and
     expect(Buffer.byteLength(JSON.stringify(large))).toBeGreaterThan(1_048_576);
     await call(next, "write", large, base.token); await call(next, "flush");
     const expected = await call(next, "remoteList");
+    expectedRecord = expected[0].record;
     expect(expected[0].record.lastCalculation).toEqual(initial.lastCalculation);
     expect(await call(old, "attempt", "finishPending", [])).toBe("SYNC_DATA_INVALID");
     expect(await call(next, "remoteList")).toEqual(expected);
     expect((await call(old, "snapshot"))[0].sync.sent.value.record.draft.pilot_name).toBe("pending old edit");
-    // A separate browser context restores from Firestore without any Local copy.
-    await call(next, "dispose");
-    const second = await browser.newContext(), device = await second.newPage();
-    try {
-      await start(device, { account, subject, device: "fresh-device" }); await call(device, "flush");
-      const token = randomUUID(), pilot = "new edit";
-      // Edit the restored record on the device; pass only the changed fields through Playwright.
-      const restored = await device.evaluate(async ({ id, token, pilot }) => {
-        const app = (window as any).upgrade;
-        const record = await app.read(id);
-        await app.write({ ...record, token, draft: { ...record.draft, pilot_name: pilot } }, record.token);
-        return record;
-      }, { id: initial.id, token, pilot });
-      expect(restored).toEqual(expected[0].record);
-      await call(device, "flush");
-      expect((await call(device, "remoteList"))[0].record).toEqual({
-        ...restored, token, draft: { ...restored.draft, pilot_name: pilot },
-      });
-    } finally { await call(device, "dispose"); await second.close(); }
-  } finally { await call(old, "dispose"); await fresh.close(); }
+  } finally {
+    await fresh.close();
+    await old.close();
+  }
+  // Both earlier devices have finished. Only the emulator should survive into the fresh-device check.
+  const second = await browser.newContext(), device = await second.newPage();
+  try {
+    await start(device, { account, subject, device: "fresh-device" }); await call(device, "flush");
+    const token = randomUUID(), pilot = "new edit";
+    // Edit the restored record on the device; pass only the changed fields through Playwright.
+    const restored = await device.evaluate(async ({ id, token, pilot }) => {
+      const app = (window as any).upgrade;
+      const record = await app.read(id);
+      await app.write({ ...record, token, draft: { ...record.draft, pilot_name: pilot } }, record.token);
+      return record;
+    }, { id: initial.id, token, pilot });
+    expect(restored).toEqual(expectedRecord);
+    await call(device, "flush");
+    expect((await call(device, "remoteList"))[0].record).toEqual({
+      ...restored, token, draft: { ...restored.draft, pilot_name: pilot },
+    });
+  } finally { await call(device, "dispose"); await second.close(); }
 });

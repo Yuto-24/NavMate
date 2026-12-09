@@ -333,7 +333,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(page.locator(".sea-caution").first()).toContainText("自動SEA（11000 ft）");
   const altitude = page.locator(".nav-log-table").getByRole("spinbutton", { name: /計画高度$/ }).first();
   await altitude.fill("3500");
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  // The NAV LOG editor commits on blur. The existing caution still applies to the committed altitude.
+  await expect(page.locator(".sea-caution").first()).toContainText("自動SEA（11000 ft）");
   await altitude.blur();
   // This short route has no valid RCA/EOC at 3,500 ft. A stale reference
   // must not produce a caution until valid cruise bounds are restored.
