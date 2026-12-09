@@ -32,7 +32,7 @@ const parser = async (req) => {
   return new Response(json, { headers:{ "Content-Type": "application/json" } });
 };
 function runtime(dir, options={}) {
-  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false, loginStatus=200, airports="RJFM,RJFS" } = options;
+  const { enabled="1", limit="12", code=0, wrong=false, malformed=false, redirect=false, loginStatus=200, airports="RJFM,RJFS", rejectAirport } = options;
   return new Miniflare(convertV4MiniflareOptions({
     modules: [
       {type:"ESModule", path:"stage-entry.mjs", contents:`
@@ -60,8 +60,28 @@ function runtime(dir, options={}) {
         export default {
           async fetch(req,env) {
             if (req.method==="POST" && new URL(req.url).pathname==="/__local_mock_tick") {
-              try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts"))},env); return new Response(null,{status:204}); }
-              catch { return new Response(null,{status:503}); }
+              const rejectAirport = ${JSON.stringify(rejectAirport ?? null)};
+              let stubFailed = false;
+              let dispatched = [];
+              const testEnv = rejectAirport ? {...env, AIRPORT_NOTAM: {
+                getByName(name) {
+                  const actual = env.AIRPORT_NOTAM.getByName(name);
+                  let poisoned = false;
+                  return { async fetch(url, init) {
+                    const airport = new URL(url).pathname.split("/")[2];
+                    dispatched.push(airport);
+                    if (poisoned || (!stubFailed && airport === rejectAirport)) {
+                      stubFailed = poisoned = true;
+                      throw new Error("local fixture: Durable Object RPC rejected");
+                    }
+                    return actual.fetch(url, init);
+                  }};
+                }
+              }} : env;
+              let status = 204;
+              try { await worker.scheduled({scheduledTime: Number(new URL(req.url).searchParams.get("ts"))},testEnv); }
+              catch { status = 503; }
+              return new Response(null,{status,headers:{"X-Test-Dispatched":dispatched.join(",")}});
             }
             if (req.method==="POST" && ["/__local_expire","/__local_reserve"].includes(new URL(req.url).pathname)) {
               return env.AIRPORT_NOTAM.getByName("s2019-account").fetch(req);
@@ -138,6 +158,16 @@ const calls = () => [loginTimes.length,searchTimes.length];
       assert.deepEqual(calls(),[0,0]);
     });
   }
+  await withRuntime({airports:"RJFM,RJFS,RJFU", rejectAirport:"RJFS", limit:"4"}, async mf => {
+    const before = sentScopes.length;
+    const result = await tick(mf);
+    assert.equal(result.status,503,"a rejected airport still marks the tick incomplete");
+    assert.equal(result.headers.get("X-Test-Dispatched"),"RJFM,RJFS,RJFU","dispatch each airport exactly once");
+    assert.deepEqual(sentScopes.slice(before).map(s=>s.airport),["RJFM","RJFU"]);
+    assert.equal((await mf.dispatchFetch(airportURL+"RJFU.json")).status,200);
+    assert.equal((await mf.dispatchFetch(airportURL+"RJFS.json")).status,503);
+    loginTimes=[]; searchTimes=[]; sentScopes=[]; incomingHeaders=[]; parses=0;
+  });
   await withRuntime({airports:"RJFM"}, async (mf,restart) => {
     const reserve="https://navmate.test/__local_reserve?tick="+Math.floor(now / tickMs);
     assert.equal((await mf.dispatchFetch(reserve,{method:"POST"})).status,204);

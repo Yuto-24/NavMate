@@ -215,11 +215,18 @@ export default {
     }
     const tick = Math.floor(event.scheduledTime / TICK_MS);
     if (tick !== Math.floor(Date.now() / TICK_MS)) return;
-    const instance = env.AIRPORT_NOTAM.getByName("s2019-account");
+    let instance;
     let failed = false;
     for (const airport of airports) {
-      const result = await instance.fetch("https://airport-notam.internal/refresh/" + airport + "/" + tick, {method: "POST"});
-      if (!result.ok) failed = true;
+      try {
+        instance ??= env.AIRPORT_NOTAM.getByName("s2019-account");
+        const result = await instance.fetch("https://airport-notam.internal/refresh/" + airport + "/" + tick, {method: "POST"});
+        if (!result.ok) failed = true;
+      } catch {
+        // A rejected call can invalidate the stub. Do not retry this airport.
+        instance = undefined;
+        failed = true;
+      }
     }
     if (failed) throw new Error("Airport NOTAM scheduled refresh incomplete");
   },
