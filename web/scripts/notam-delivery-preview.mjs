@@ -38,6 +38,8 @@ export function notamDeliveryPreview() {
             validity: { startUtc: validityAt(-12 * hour), end: { kind: "fixed", utc: validityAt(-8 * hour) } } },
         ] : [
           { ...notice("DEMO-RJJJ-1", "AREA BOUNDED BY FLW POINTS 315000N1311000E - 315100N1312000E - 314800N1311600E", ""), location: nearCorridor },
+          notice("DEMO-RJJJ-WIDE", "FIR INFORMATION", ""),
+          notice("DEMO-RJJJ-FAR", "PSN 3600N13800E", ""),
           { ...notice("DEMO-RJJJ-2", "OBS REPORTED NEAR 315100N1311800E", ""), location: nearCorridor },
         ];
         res.setHeader("Content-Type", "application/json");

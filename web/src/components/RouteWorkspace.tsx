@@ -1,4 +1,5 @@
 import { routeNodeName } from "../routePointDisplay";
+import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
@@ -548,17 +549,14 @@ export function RouteWorkspace({
         map.fitBounds(bounds, { maxZoom, padding: [24, 24], animate: false });
       }
     }
-    if (window.matchMedia("(max-width: 700px)").matches) {
-      map.getContainer().closest("#route-map-frame")?.scrollIntoView({ block: "start" });
-    }
   };
   const inspectNotam = useCallback((item: LocatedNotam) => {
     if (!notamKey) return;
     const target = document.getElementById(item.detailId);
     if (!target) return;
     setNotamSelection({ key: notamKey, item });
-    const airport = target.closest<HTMLDetailsElement>("details.notam-airport-group");
-    if (airport) airport.open = true;
+    const group = target.closest<HTMLDetailsElement>("details.notam-disclosure");
+    if (group) group.open = true;
     const details = target.querySelector<HTMLDetailsElement>("details.notam-notice");
     if (details && !details.open) details.querySelector("summary")?.click();
     scrollToNotam(target, "nearest");
@@ -1029,6 +1027,7 @@ export function RouteWorkspace({
             <span>KML/KMZを読み込み、飛行経路候補を選択してください。</span>
           </div>
         )}
+        {!fullscreen && <MapResizeHandle />}
       </div>
 
       <RouteConfirmation
@@ -1322,7 +1321,10 @@ export function RouteWorkspace({
         departure={notamDepartureUtc(project.planned_departure_time_jst)}
         onOpenExternalUrl={onOpenExternalUrl}
         onShow={showNotam}
-        onSelect={selectNotam}
+        onSelect={item => {
+          if (window.matchMedia("(max-width: 700px)").matches && mapNotams?.some(n => n.detailId === item.detailId)) showNotam(item);
+          else selectNotam(item);
+        }}
         onMapReport={reportMapNotams}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}

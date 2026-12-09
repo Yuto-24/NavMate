@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { explainNotam, notamTextBoundaries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, notamTextGeometries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import type { NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -108,9 +108,11 @@ test("KML emits the explicit polygon without duplicating its vertices as pins or
 
 test("a following excluded boundary is display-only and a dateline ring closes once", () => {
   const text = triangle + "\nEXCEPT THE FOLLOWING AREA:\n" + triangle;
-  expect(notamTextBoundaries(text)).toEqual([]);
+  expect([...notamTextGeometries(text)].some(g => g !== "unsupported" && g.kind === "polygon")).toBe(false);
   expect(notamPlace(fixture(text)).areas).toHaveLength(1);
-  const ring = notamTextBoundaries("AREA BOUNDED BY FLW POINTS 1000N18000E - 1100N17900E - 1200N18000E - 1000N18000W");
+  const [shape] = notamTextGeometries("AREA BOUNDED BY FLW POINTS 1000N18000E - 1100N17900E - 1200N18000E - 1000N18000W");
+  if (shape === "unsupported" || shape?.kind !== "polygon") throw new Error("expected polygon");
+  const ring = shape.rings;
   expect(ring[0]).toHaveLength(4);
   expect(ring[0]?.at(-1)).toEqual(ring[0]?.[0]);
 });

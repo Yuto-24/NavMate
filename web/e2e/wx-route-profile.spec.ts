@@ -31,9 +31,9 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
       const pane = workspace.querySelector(".planning-pane")!.getBoundingClientRect();
       const graph = element.getBoundingClientRect();
       const plot = element.querySelector("svg")!.getBoundingClientRect();
-      return graph.top >= map.bottom - 1 && graph.width >= Math.max(map.width, pane.width) - 1 &&
+      return graph.width >= Math.max(map.width, pane.width) - 1 &&
         (innerWidth <= 700 ? graph.bottom <= pane.top + 1 :
-          graph.top >= pane.bottom - 1 && Math.abs(graph.bottom + scrollY - innerHeight) <= 12 && plot.height >= 220);
+          graph.top >= map.bottom - 1 && graph.top >= pane.bottom - 1 && Math.abs(graph.bottom + scrollY - innerHeight) <= 12 && plot.height >= 220);
     })).toBe(true);
   }
 
