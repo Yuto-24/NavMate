@@ -54,6 +54,18 @@ class TestAirportDeployment(unittest.TestCase):
             with self.subTest(mode=mode, args=kwargs), self.assertRaises(deployment.ConfigError):
                 self.profile(mode, **kwargs)
 
+    def test_worker_catalog_supports_hokkaido_without_changing_the_planning_catalog(self):
+        accepted = deployment.accepted_airports()
+        hokkaido = {"RJCB", "RJCC", "RJCH", "RJCJ", "RJCK", "RJCM", "RJCN", "RJCO",
+                    "RJCW", "RJEB", "RJEC", "RJEO", "RJER"}
+        self.assertTrue(hokkaido <= accepted)
+        self.assertTrue({"RJFM", "RJFU"} <= accepted)
+        self.assertNotIn("RJCR", accepted)
+        profile = {**self.settings, "NOTAM_OPERATION": "validate",
+                   "NOTAM_REFRESH_AIRPORTS": "RJFM,RJCC,RJCB"}
+        _, worker = deployment.operational_config(profile, accepted)
+        self.assertEqual(worker["vars"]["NOTAM_REFRESH_AIRPORTS"], "RJFM,RJCC,RJCB")
+
     def test_airport_count_is_limited_by_catalog_and_the_daily_budget_not_eight(self):
         airports = [f"QZZ{chr(65 + index)}" for index in range(20)]
         env = {**self.settings, "NOTAM_OPERATION": "publish",
@@ -85,6 +97,7 @@ class TestAirportDeployment(unittest.TestCase):
             nonlocal staging
             config_path = Path(command[command.index("--config") + 1])
             config = json.loads(config_path.read_text())
+            self.assertIn("RJCC", (cwd / "airport-extra-codes.csv").read_text())
             calls.append(config["name"])
             self.assertNotIn("NOTAM_S2019_ACCOUNT_ID", env)
             self.assertNotIn("NOTAM_S2019_PASSWORD", env)
