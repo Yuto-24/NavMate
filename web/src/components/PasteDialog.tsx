@@ -80,7 +80,6 @@ export function PasteDialog({
           onChange={(event) => onChange(event.target.value)}
           rows={16}
           spellCheck={false}
-          placeholder="<?xml version=...><kml ...>"
         />
         <div className="modal-actions">
           {onChooseFile && (
