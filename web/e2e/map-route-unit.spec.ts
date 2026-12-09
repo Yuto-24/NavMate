@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { draftPointName, routeEndpointName, routeNodeName } from "../src/routePointDisplay";
+import type { RouteNode } from "../src/types";
 import { checkPointRuler } from "../src/checkPointRuler";
 import { planningMapMaxZoom, planningRoutePaths } from "../src/planningRouteGeometry";
 import { canConfirmMapDraft, nextWaypointName, validMapDraft, routeDraftFromProject } from "../src/mapRouteDraft";
@@ -41,6 +43,33 @@ test("confirmed draft preserves occurrence identities and leaves Project untouch
 });
 
 import { clusterCandidates, referencePoints, validReferenceSnapshot } from "../src/referencePoints";
+
+test("#528 registered names follow the saved occurrence, including compound NAV LOG labels", () => {
+  const ref = referencePoints.find(point => point.reference_id === "RJFM-VREP-HITOTSUBA")!;
+  const node: RouteNode = { id: "first", sequence: 1, role: "WAYPOINT", name: ref.name,
+    latitude_deg: ref.latitude_deg, longitude_deg: ref.longitude_deg, reference_snapshot: ref,
+    name_source: "GENERATED", source: `REFERENCE:${ref.reference_id}` };
+  const manual: RouteNode = { ...node, id: "second", name_source: "USER" };
+  const label = routeEndpointName([node, manual]);
+  expect(label(node.id, "Hitotsuba / EOC")).toBe("一ツ葉 / EOC");
+  expect(label(node.id, "")).toBe("");
+  expect(label(node.id, "EOC")).toBe("EOC");
+  expect(label(null, "Hitotsuba")).toBe("Hitotsuba");
+  expect(label(manual.id, "Hitotsuba")).toBe("Hitotsuba");
+  for (const changed of [
+    { name: "手動名" }, { latitude_deg: 32 }, { source: "MAP" }, { reference_snapshot: null },
+    { reference_snapshot: { ...ref, name_ja: " " } },
+  ]) {
+    const point = { ...node, ...changed };
+    expect(routeNodeName(point)).toBe(point.name);
+  }
+  const draft = { id: "draft", airport_id: null, name: ref.name, reference_snapshot: ref,
+    latitude_deg: ref.latitude_deg, longitude_deg: ref.longitude_deg };
+  expect(draftPointName(draft)).toBe("一ツ葉");
+  expect(draftPointName({ ...draft, original_node_id: node.id }, node)).toBe("一ツ葉");
+  expect(draftPointName({ ...draft, original_node_id: manual.id }, manual)).toBe("Hitotsuba");
+  expect(draftPointName({ ...draft, original_node_id: "missing" })).toBe("Hitotsuba");
+});
 
 test("airports and references cluster together by screen distance", () => {
   const mixed = [

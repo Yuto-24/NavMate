@@ -1,3 +1,4 @@
+import { routeNodeName } from "../routePointDisplay";
 import { createPortal } from "react-dom";
 import type { Dispatch, SetStateAction } from "react";
 import { emptyCheckPointDraft as initialDraft } from "../applicationSession";
@@ -217,11 +218,11 @@ export function CheckPointEditor({
               >
                 <option value="">Legを選択</option>
                 {matchingSections.map((section) => {
-                  const from = nodeById.get(section.from_node_id)?.name ?? "?";
-                  const to = nodeById.get(section.to_node_id)?.name ?? "?";
+                  const from = nodeById.get(section.from_node_id);
+                  const to = nodeById.get(section.to_node_id);
                   return (
                     <option key={section.id} value={section.id}>
-                      Leg {section.sequence + 1}: {from} → {to}
+                      Leg {section.sequence + 1}: {from ? routeNodeName(from) : "?"} → {to ? routeNodeName(to) : "?"}
                     </option>
                   );
                 })}
