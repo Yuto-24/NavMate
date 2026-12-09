@@ -161,6 +161,8 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   expect(kml).toContain("DEMO-RJFM-2");
   expect(kml).not.toContain("DEMO-RJFM-3");
 
+  const grip = page.getByRole("separator", { name: "地図の高さを調整" });
+  await expect(grip).toBeHidden();
   await page.setViewportSize({ width: 390, height: 850 });
   const mapFrame = page.locator("#route-map-frame");
   const mobileList = panel(page);
@@ -170,6 +172,19 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect.poll(() => mapFrame.evaluate(el => el.getBoundingClientRect().top)).toBe(headerBottom);
   await mobileList.evaluate(el => el.scrollIntoView({ block: "start" }));
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(inputScroll);
+  const gripBox = (await grip.boundingBox())!;
+  const height = () => mapFrame.evaluate(el => el.getBoundingClientRect().height);
+  const initialHeight = await height();
+  const x = gripBox.x + gripBox.width / 2;
+  const y = gripBox.y + gripBox.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 75, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(height).toBeCloseTo(initialHeight - 75, 0);
+  await grip.press("ArrowDown");
+  await expect.poll(height).toBeCloseTo(initialHeight - 50, 0);
+  await mobileList.evaluate(el => el.scrollIntoView({ block: "start" }));
   const mapBottom = await mapFrame.evaluate(el => el.getBoundingClientRect().bottom);
   expect(await mobileList.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
   expect(await mobileList.evaluate(el => el.previousElementSibling?.classList.contains("aip-layer-control"))).toBe(true);

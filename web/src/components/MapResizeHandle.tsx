@@ -1,23 +1,37 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
-interface MapResizeHandleProps {
-  value: number;
-  min: number;
-  max: number;
-  onChange: (height: number) => void;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-export function MapResizeHandle({
-  value,
-  min,
-  max,
-  onChange,
-}: MapResizeHandleProps) {
+export function MapResizeHandle() {
+  const handle = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ min: 0, max: 0, value: 0 });
+  useLayoutEffect(() => {
+    const grip = handle.current!;
+    const frame = grip.parentElement!;
+    const measure = () => {
+      if (!grip.offsetHeight) return;
+      const style = getComputedStyle(frame);
+      const min = Math.round(parseFloat(style.minHeight));
+      const max = Math.round(parseFloat(style.maxHeight));
+      const value = Math.round(frame.getBoundingClientRect().height);
+      setRange(previous => previous.min === min && previous.max === max && previous.value === value
+        ? previous : { min, max, value });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    observer.observe(grip);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  const { min, max, value } = range;
+  function resize(height: number) {
+    // Keep the choice for this page, including the transition from startup to planning.
+    document.documentElement.style.setProperty("--requested-mobile-map-height",
+      `${Math.min(max, Math.max(min, height))}px`);
+  }
   const drag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(
     null,
   );
@@ -32,13 +46,13 @@ export function MapResizeHandle({
     if (event.key === "End") next = max;
     if (next === null) return;
     event.preventDefault();
-    onChange(clamp(next, min, max));
+    resize(next);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    onChange(clamp(current.startHeight + event.clientY - current.startY, min, max));
+    resize(current.startHeight + event.clientY - current.startY);
   };
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -49,6 +63,7 @@ export function MapResizeHandle({
 
   return (
     <div
+      ref={handle}
       className="map-resize-handle"
       role="separator"
       aria-label="地図の高さを調整"
@@ -60,6 +75,7 @@ export function MapResizeHandle({
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
         drag.current = {
           pointerId: event.pointerId,
           startY: event.clientY,

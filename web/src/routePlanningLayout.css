@@ -265,7 +265,10 @@
 @media(max-width:700px) {
  .app-workspace > .route-workspace { display:flex; flex-direction:column; height:auto; padding:14px; gap:0; }
  .route-workspace {
-   --mobile-map-height: min(360px, 42dvh);
+   --mobile-map-min: min(200px, 30dvh);
+   --mobile-map-max: 65dvh;
+   --mobile-map-height: clamp(var(--mobile-map-min), var(--requested-mobile-map-height, min(360px, 42dvh)), var(--mobile-map-max));
+   --map-grip-height: 24px;
    --mobile-toolbar-height: 0px;
  }
  .route-workspace > .map-frame:not(.is-fullscreen) {
@@ -273,8 +276,20 @@
    top: calc(var(--app-header-height) + var(--mobile-toolbar-height));
    z-index: 1000;
    height: var(--mobile-map-height);
-   min-height: 0;
+   min-height: var(--mobile-map-min);
+   max-height: var(--mobile-map-max);
+   padding-bottom: var(--map-grip-height);
    flex: none;
+ }
+ .map-frame:not(.is-fullscreen) > .map-resize-handle {
+   display: flex;
+   position: absolute;
+   inset: auto 0 0;
+   height: var(--map-grip-height);
+   border: 0;
+ }
+ .map-frame > .rjfm-map-legend {
+   bottom: calc(var(--map-grip-height) + var(--map-attribution-height, 14px) + 8px);
  }
  .route-workspace :is(.planning-pane, .wx-profile),
  .route-workspace :is(.planning-pane, .wx-profile) * {

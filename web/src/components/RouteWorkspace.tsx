@@ -1,3 +1,4 @@
+import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
@@ -1025,6 +1026,7 @@ export function RouteWorkspace({
             <span>KML/KMZを読み込み、飛行経路候補を選択してください。</span>
           </div>
         )}
+        {!fullscreen && <MapResizeHandle />}
       </div>
 
       <RouteConfirmation

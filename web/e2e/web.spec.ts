@@ -1680,7 +1680,7 @@ test("mobile route confirmation follows the map without scrolling back", async (
   }
   expect(confirmationBox.y).toBeGreaterThanOrEqual(mapBox.y + mapBox.height - 1);
   expect(routeListBox.y).toBeLessThan(confirmBox.y);
-  await expect(page.getByRole("separator", { name: "地図の高さを調整" })).toBeHidden();
+  await expect(page.getByRole("separator", { name: "地図の高さを調整" })).toBeVisible();
 
   await expect(page.getByLabel("地図とKML記載順を確認しました")).toHaveCount(0);
   await confirm.click();
@@ -2246,28 +2246,6 @@ test("RJFM to UMK and UMK to OMARU inputs are fixed while OMARU outgoing stays e
   await expect(umk.locator(".table-number-input, .table-select")).toHaveCount(0);
   await expect(omaru.locator(".table-number-input")).toBeVisible();
   await expect(omaru.getByLabel(/出発LegのPhase/)).toBeVisible();
-});
-
-test("desktop map height is keyboard adjustable and fixed below breakpoint", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/");
-  await importKmlCandidate(page);
-  await confirmImportedDraft(page);
-
-  const map = page.locator("#route-map-frame");
-  const separator = page.getByRole("separator", { name: "地図の高さを調整" });
-  await expect(separator).toBeVisible();
-  await expect(separator).toHaveAttribute("aria-valuenow", "425");
-  expect((await map.boundingBox())?.height).toBeCloseTo(425, 0);
-
-  await separator.focus();
-  await separator.press("ArrowDown");
-  await expect(separator).toHaveAttribute("aria-valuenow", "450");
-  expect((await map.boundingBox())?.height).toBeCloseTo(450, 0);
-
-  await page.setViewportSize({ width: 1240, height: 1000 });
-  await expect(separator).toBeHidden();
-  expect((await map.boundingBox())?.height).toBeCloseTo(500, 0);
 });
 
 test("RJFM departure guidance renders route overlays and runway diagnostics", async ({ page }) => {
