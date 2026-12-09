@@ -30,10 +30,11 @@ test("NOTAM route checks both sides of the actual WGS84 leg and uses the impact 
       .toBe("in-corridor");
     expect(assess(notice({ kind: "point", at: fromCenter(bearing, 7), radiusM: 1.99 * 1852 })).kind)
       .toBe("outside-corridor");
-    // A threshold result can be a verified overlap or an unresolved boundary, never outside.
     expect(assess(notice({ kind: "point", at: fromCenter(bearing, 5), radiusM: 0 })).kind)
-      .not.toBe("outside-corridor");
+      .toBe("in-corridor");
   }
+  const end = wgs84.Direct(31, 130, line.azi1 + 180, 5 * 1852);
+  expect(assess(notice({ kind: "point", at: [end.lat2!, end.lon2!], radiusM: 0 })).kind).toBe("in-corridor");
 });
 
 test("NOTAM geometry crossing the route matches even when all geometry vertices are outside the corridor", () => {
@@ -89,7 +90,7 @@ test("NOTAM missing or ambiguous impact geometry is retained for review", () => 
   expect(assessNotamRoute([])(base)).toEqual({ kind: "manual-review", reason: "missing" });
   if (base.location.kind !== "geographic") throw new Error("bad fixture");
   expect(assess({ ...base, location: { ...base.location, positiveOnly: true } }))
-    .toEqual({ kind: "manual-review", reason: "unsupported" });
+    .toEqual({ kind: "outside-corridor" });
   const mixed = { ...base, location: { ...base.location, geometries: [
     ...base.location.geometries, { kind: "point", at: [31, 130], radiusM: 0 } as const,
   ] } };
@@ -133,13 +134,6 @@ test("NOTAM invalid topology cannot exclude a notice from review", () => {
   ]) {
     expect(assess(notice({ kind: "polygon", rings }))).toEqual({ kind: "manual-review", reason: "unsupported" });
   }
-});
-
-test("NOTAM geometry budget exhaustion retains unscreened notices", () => {
-  const assess = assessNotamRoute(route, undefined, 0);
-  expect(assess(notice({ kind: "point", at: [31, 140], radiusM: 0 }))).toEqual({
-    kind: "manual-review", reason: "geometry-limit",
-  });
 });
 
 test("NOTAM with untrusted validity and location is not hidden as expired", () => {

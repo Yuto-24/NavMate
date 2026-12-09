@@ -59,6 +59,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 h1, h2, h3, p { margin-top: 0; }
 
 .app-shell {
+  --app-header-height: 56px;
   min-height: 100vh;
   min-height: 100dvh;
   background: #ffffff;
@@ -68,7 +69,7 @@ h1, h2, h3, p { margin-top: 0; }
   position: sticky;
   top: 0;
   z-index: 1200;
-  height: 56px;
+  height: var(--app-header-height);
   display: flex;
   align-items: center;
   gap: 16px;
@@ -635,8 +636,7 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
 }
 
 .map-resize-handle {
-  height: 18px;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   color: var(--slate-500);
@@ -1616,7 +1616,6 @@ button.checkpoint-add-button:not(:disabled) { background: #fff; border-color: #a
   .flight-time-field { grid-column: auto; }
   .endpoint-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .map-frame { height: 500px; }
-  .map-resize-handle { display: none; }
 }
 
 @media (max-width: 820px) {

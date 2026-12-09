@@ -28,8 +28,9 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     expect(requests.size).toBe(0);
   });
   const preflight = page.getByRole("region", { name: "出発空港", exact: true });
-  const preflightRow = preflight.getByRole("list", { name: "要確認" }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
+  const preflightRow = preflight.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: /DEMO-RJFM-1/ });
   await expect(preflightRow.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("heading", { name: /飛行時間との重なり未確認/ })).toHaveCount(0);
   await expect(preflightRow.locator(".notam-original")).toBeHidden();
   await preflightRow.locator("summary").click();
   await expect(preflightRow.getByText("E) RWY 09/27 CLSD", { exact: true })).toBeVisible();
@@ -47,11 +48,11 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const to = page.getByRole("region", { name: "目的地空港", exact: true });
   const fir = page.getByRole("region", { name: "経路沿い", exact: true });
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
-  const fromAirport = from.locator("details.notam-airport-group");
-  const toAirport = to.locator("details.notam-airport-group");
+  const fromAirport = from.locator("details.notam-disclosure");
+  const toAirport = to.locator("details.notam-disclosure");
   await expect(fromAirport).toHaveJSProperty("open", true);
   await expect(toAirport).toHaveJSProperty("open", true);
-  await expect(fir.locator("details.notam-airport-group")).toHaveCount(0);
+  await expect(fir.locator("details.notam-disclosure")).toHaveJSProperty("open", true);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
@@ -70,6 +71,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
   await expect.poll(() => requests.size).toBe(6);
+  await expect(panel(page).locator(".notam-completion")).toHaveText("NOTAMを一部取得しました");
   const queried = [...requests.keys()].filter(path => path.includes("?"));
   expect(queried).toHaveLength(3);
   expect(new Set(queried.map(path => path.split("?")[1])).size).toBe(1);
@@ -85,7 +87,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     return !!(map.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && !!(el.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING)
       && el.previousElementSibling === airspace
-      && el.parentElement?.classList.contains("planning-pane-scroll")
+      && !!el.closest(".planning-pane-scroll")
       && footer?.parentElement === pane
       && !airspace?.hasAttribute("open");
   })).toBe(true);
@@ -96,7 +98,12 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   })).toBe(true);
   await page.screenshot({ path: info.outputPath("notam-desktop.png") });
 
+  await page.getByRole("button", { name: "経路全体を表示" }).click();
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
+  await fir.locator(".notam-disclosure > summary").click();
+  await expect(area).toBeHidden();
+  await expect(fir.getByRole("list", { name: "広域等" })).toBeVisible();
+  await expect(fir.getByText("DEMO-RJJJ-FAR", { exact: true })).toHaveCount(0);
   await page.locator(".notam-map-area:not(.is-selected)").click();
   await expect(area).toBeFocused();
   await expect(area.locator(".notam-notice")).toHaveJSProperty("open", true);
@@ -154,19 +161,61 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   expect(kml).toContain("DEMO-RJFM-2");
   expect(kml).not.toContain("DEMO-RJFM-3");
 
+  const grip = page.getByRole("separator", { name: "地図の高さを調整" });
+  await expect(grip).toBeHidden();
   await page.setViewportSize({ width: 390, height: 850 });
-  await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
+  const mapFrame = page.locator("#route-map-frame");
+  const mobileList = panel(page);
+  const headerBottom = await page.locator(".app-header").evaluate(el => el.getBoundingClientRect().bottom);
+  await page.getByLabel("DATE", { exact: true }).evaluate(el => el.scrollIntoView({ block: "start" }));
+  const inputScroll = await page.evaluate(() => scrollY);
+  await expect.poll(() => mapFrame.evaluate(el => el.getBoundingClientRect().top)).toBe(headerBottom);
+  await mobileList.evaluate(el => el.scrollIntoView({ block: "start" }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(inputScroll);
+  const gripBox = (await grip.boundingBox())!;
+  const height = () => mapFrame.evaluate(el => el.getBoundingClientRect().height);
+  const initialHeight = await height();
+  const x = gripBox.x + gripBox.width / 2;
+  const y = gripBox.y + gripBox.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 75, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(height).toBeCloseTo(initialHeight - 75, 0);
+  await grip.press("ArrowDown");
+  await expect.poll(height).toBeCloseTo(initialHeight - 50, 0);
+  await mobileList.evaluate(el => el.scrollIntoView({ block: "start" }));
+  const mapBottom = await mapFrame.evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await mobileList.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  expect(await mobileList.evaluate(el => el.previousElementSibling?.classList.contains("aip-layer-control"))).toBe(true);
+
+  await expect(coordinate.locator("details")).toHaveJSProperty("open", true);
+  await coordinate.locator("summary").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await coordinate.locator("summary").click();
+  await coordinate.locator("summary").click();
   await expect(point).toBeInViewport();
+  await coordinate.getByRole("button", { name: /の位置を地図で表示/ }).click();
   await point.click();
   await expect(coordinate).toBeFocused();
   await expect(coordinate).toBeInViewport();
   await expect(coordinate.locator(".notam-original pre")).toBeVisible();
+  const wide = mobileList.getByRole("list", { name: "広域等" }).locator("summary").first();
+  await wide.evaluate(el => el.scrollIntoView({ block: "start" }));
+  await wide.click();
+  await expect(wide.locator("..")).toHaveJSProperty("open", true);
+  await expect(page.locator(".notam-map-point.is-selected")).toHaveCount(0);
+  expect(await wide.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  expect(await mapFrame.evaluate(el => el.getBoundingClientRect().top)).toBe(headerBottom);
+  expect([...requests.values()]).toEqual([1, 1, 1, 1, 1, 1]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
+  await page.locator(".nav-log-focus-target").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await expect.poll(() => mapFrame.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(headerBottom);
 });
 
 test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) => {
   await goldenPlan(page);
+  await page.getByRole("button", { name: "経路全体を表示" }).click();
   const overlay = page.locator(".notam-map-area:not(.is-selected)");
   await expect(overlay).toBeVisible();
   await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
@@ -178,6 +227,7 @@ test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) 
 });
 
 test("KML omits unknown or inconsistent validity and airport notices outside the airport event", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
   await page.route(/\/api\/notam\/airports\/RJFM\.json(?:\?.*)?$/, async route => {
     const response = await route.fetch();
     const body = await response.json();
@@ -192,9 +242,16 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   });
   await goldenPlan(page);
   await calculateForNotam(page, 1, true);
+  const list = panel(page);
+  await expect(list).toBeFocused();
+  await expect(list).toHaveJSProperty("scrollTop", 0);
+  await expect(page.locator("#route-map-frame")).toBeInViewport({ ratio: 0.99 });
+  const mapBottom = await page.locator("#route-map-frame").evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await list.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  await expect(list.locator(".notam-header")).toBeInViewport({ ratio: 0.99 });
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
-  const reference = from.getByText("要確認（2件）", { exact: true });
+  const reference = from.getByText("飛行時間との重なり未確認（2件）", { exact: true });
   await expect(reference).toBeVisible();
   await expect(from.getByText("DEMO-UNKNOWN-TIME", { exact: true })).toBeVisible();
   await expect(from.getByText("DEMO-REVERSED-TIME", { exact: true })).toBeVisible();
@@ -227,7 +284,7 @@ test("outside coverage is not reported as a clear flight and its collapsed entri
   await expect(from.getByText("飛行時間を取得範囲でカバーできていません")).toHaveCount(0);
   await expect(from.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
-  await expect(from.getByText("要確認（2件）")).toBeVisible();
+  await expect(from.getByText("飛行時間との重なり未確認（2件）")).toBeVisible();
   await expect(panel(page).locator(".notam-header .notam-coverage")).toHaveCount(0);
   await expect(from.getByRole("group", { name: "取得範囲" })).toBeVisible();
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();

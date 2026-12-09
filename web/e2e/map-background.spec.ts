@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { expect, test, type Page } from "@playwright/test";
 import { aipCategories } from "../src/aipAirspace";
 import { openProjectMenu } from "./helpers/header";
@@ -130,7 +131,7 @@ async function expectAirspacePane(page: Page, width: number) {
   if (width > 700) {
     expect(boxes.map.right).toBeLessThanOrEqual(boxes.pane.left + 2);
     expect(Math.abs(boxes.map.top - boxes.pane.top)).toBeLessThanOrEqual(2);
-  } else expect(boxes.pane.top).toBeGreaterThanOrEqual(boxes.map.bottom - 1);
+  } else await expectMobileMapBeforePane(page);
 }
 
 for (const width of [1100, 1440]) {

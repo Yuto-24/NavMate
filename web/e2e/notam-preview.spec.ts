@@ -26,12 +26,16 @@ const feed = () => {
 
 test("the calculated corridor lists confirmed matches and groups uncertainty separately", async ({ page }) => {
   let requests = 0;
+  let respond!: () => void;
+  const hold = new Promise<void>(resolve => { respond = resolve; });
   await page.route("**/demo/notam.json", async route => {
     requests++;
     expect(new URL(route.request().url()).search).toBe("");
     expect(route.request().method()).toBe("GET");
     expect(route.request().headers()).not.toHaveProperty("authorization");
     expect(route.request().headers()).not.toHaveProperty("cookie");
+    if (requests === 1) return route.fulfill({ status: 503 });
+    await hold;
     return route.fulfill({ json: feed() });
   });
   await page.goto("/");
@@ -40,10 +44,20 @@ test("the calculated corridor lists confirmed matches and groups uncertainty sep
   await input.setInputFiles("../tests/fixtures/issue_43_golden.kml");
   await confirmImportedDraft(page);
   const panel = page.getByRole("region", { name: "NOTAM", exact: true });
-  await expect(panel.getByRole("heading", { name: "要確認（3件）" })).toBeVisible();
+  await expect(panel.getByText("取得できません")).toBeVisible();
+  await expect(panel.locator(".notam-spinner")).toHaveCount(0);
+  await expect(panel.locator(".notam-completion")).toBeEmpty();
+  await panel.getByRole("button", { name: "再取得" }).click();
+  await expect(panel.locator(".notam-spinner")).toBeVisible();
+  await expect(panel.locator(".notam-completion")).toBeEmpty();
+  respond();
+  await expect(panel.locator(".notam-completion")).toHaveText("NOTAMを取得しました");
+  await expect(panel.locator(".notam-spinner")).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "広域等（1件）" })).toBeVisible();
   await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
   await expect(panel.getByText("MANUAL CHECK", { exact: true })).toBeHidden();
-  expect(requests).toBe(1);
+  await expect(page.locator(".notam-map-point")).toHaveCount(2);
+  expect(requests).toBe(2);
   await calculateForNotam(page, 1, true);
   const confirmed = panel.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: "TEST-A" });
   await confirmed.locator("summary").click();
@@ -51,9 +65,9 @@ test("the calculated corridor lists confirmed matches and groups uncertainty sep
   await expect(source.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
   await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
   await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "要確認（2件）" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "飛行時間との重なり未確認（1件）" })).toBeVisible();
   await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
   await expect(panel.getByText("TEST-TIME", { exact: true })).toBeVisible();
   await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);
-  expect(requests).toBe(1);
+  expect(requests).toBe(2);
 });
