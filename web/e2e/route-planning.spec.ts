@@ -139,7 +139,7 @@ test("CP header restores automatic Leg selection, distance order and map-preserv
   await relatedLeg.selectOption({index:1});
   await expect(form.getByRole("textbox",{name:/^名称/})).toBeFocused();
   await form.getByRole("textbox",{name:/^名称/}).press("Enter");
-  await expect(page.getByText("Boundary CP",{exact:true})).toBeVisible();
+  await expect(page.locator(".timeline-leg .checkpoint-item").getByText("Boundary CP",{exact:true})).toBeVisible();
 
   await page.getByRole("button",{name:"チェックポイントを追加",exact:true}).click();
   await pick(32.7,131.0);
@@ -230,7 +230,7 @@ test("resumed unsaved CP accepts a direct new map pick without an activation but
   expect((await draft()).linkedSectionId).toBe(before.linkedSectionId);
   await page.locator(".checkpoint-form").getByRole("textbox",{name:/^名称/}).fill("Resume CP");
   await page.locator(".checkpoint-form").getByRole("button",{name:"追加",exact:true}).click();
-  await expect(page.getByText("Resume CP",{exact:true})).toBeVisible();
+  await expect(page.locator(".timeline-leg .checkpoint-item").getByText("Resume CP",{exact:true})).toBeVisible();
 });
 
 for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preserves direct input at ${width}px`, async ({page}, info) => {
@@ -253,7 +253,9 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
   await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeHidden();
   await input.focus();
   await expect(input).toHaveValue('12:34');
-  await input.fill('09:17');await trigger.click();
+  await input.fill('09:17');
+  await input.press('Escape');
+  await trigger.click();
   const dialog=page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true});
   await expect(dialog).toBeVisible();
   await info.attach('ETD clock', { body: await page.screenshot({path: `/tmp/navmate-ui-etd-${info.project.name}-${width}.png`}), contentType: 'image/png' });
@@ -280,7 +282,9 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('13:00');
   for (const key of ['Enter', 'Space']) {
-    await input.fill('09:17'); await trigger.click();
+    await input.fill('09:17');
+    await input.press('Escape');
+    await trigger.click();
     await dialog.getByRole('button', {name:'09時',exact:true}).focus();
     await page.keyboard.press(key);
     await expect(dialog.getByRole('button', {name:'15分',exact:true})).toBeFocused();
@@ -387,6 +391,8 @@ test("#548 saved Project accepts map drags and planning edits throughout automat
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
   await expect.poll(projectId).toBe(savedId);
   release();
+  const projectMenu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
+  if (await projectMenu.getAttribute("aria-expanded") === "true") await projectMenu.click();
 
   const map = page.locator(".leaflet-container").first();
   const pane = map.locator(".leaflet-map-pane");

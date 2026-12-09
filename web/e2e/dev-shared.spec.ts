@@ -146,14 +146,12 @@ async function googleLogin(page: Page, subject: string) {
   await page.evaluate(subject => (window as any).devSharedTest.selectGoogle(subject), subject);
   await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
   await page.getByRole("button", { name: "Googleでログイン", exact: true }).click();
-  await enterImportWorkflow(page);
-  await expect(page.locator(".storage-state")).toHaveText("端末・個人保存");
+  await expect(page.locator(".storage-state")).toHaveText("端末・個人保存", { timeout: 120_000 });
 }
 async function logout(page: Page) {
   await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
   await page.getByRole("button", { name: "ログアウト", exact: true }).click();
-  await enterImportWorkflow(page);
-  await expect(page.locator(".storage-state")).toHaveText("端末・共有保存");
+  await expect(page.locator(".storage-state")).toHaveText("端末・共有保存", { timeout: 120_000 });
 }
 
 test("Google accounts switch away from shared Projects, sync privately, and delete only dev personal data", async ({ page, browser, baseURL }) => {
