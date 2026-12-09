@@ -112,3 +112,33 @@ test("NOTAM flight requests floor and ceil the hour then pad both ends by an hou
     return Response.json(fixture);
   })).toMatchObject({ kind: "complete" });
 });
+
+test("FIR screening does not turn later distant notices into review when earlier notices consume the old shared budget", () => {
+  const longRoute: NotamCoordinate[] = Array.from({ length: 301 }, (_, i) => [31, 130 + i / 300] as const);
+  const notices = Array.from({ length: 110 }, (_, i) => ({
+    ...field, id: `FAR-${i}`, location: {
+      kind: "geographic", geometries: [{ kind: "point", at: [37, 135], radiusM: 0 }],
+    },
+  }));
+  const response = decodeNotamSnapshot({ ...fixture, notices: [...notices, field] }, true);
+  if (!("snapshot" in response)) throw new Error("bad fixture");
+  const checked = screenNotamSnapshot(response, longRoute, undefined);
+  expect(checked.review.map(x => x.notice.id)).toEqual([]);
+  expect(checked.relevant.map(x => x.notice.id)).toEqual(["TEST-1"]);
+});
+
+test("FIR uses a complete text-only wide-area boundary but retains ambiguous or unlocated notices", () => {
+  const near = "AREA: BOUNDED BY FLW POINTS\n305500N1302300E - 310500N1302300E - 310000N1303600E";
+  const far = "AREA: BOUNDED BY FLW POINTS\n355500N1342300E - 360500N1342300E - 360000N1343600E";
+  const wide = { kind: "unresolved", reason: "wide-area" };
+  const response = decodeNotamSnapshot({ ...fixture, notices: [
+    { ...field, id: "NEAR-TEXT", text: near, location: wide },
+    { ...field, id: "FAR-TEXT", text: far, location: wide },
+    { ...field, id: "MIXED-TEXT", text: `ADDITIONAL AREA POSSIBLE\n${far}`, location: wide },
+    { ...field, id: "NO-PLACE", location: wide },
+  ] });
+  if (!("snapshot" in response)) throw new Error("bad fixture");
+  const checked = screenNotamSnapshot(response, route, undefined);
+  expect(checked.relevant.map(x => x.notice.id)).toEqual(["NEAR-TEXT"]);
+  expect(checked.review.map(x => x.notice.id)).toEqual(["MIXED-TEXT", "NO-PLACE"]);
+});

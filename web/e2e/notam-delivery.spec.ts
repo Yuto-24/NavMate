@@ -47,11 +47,11 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const to = page.getByRole("region", { name: "目的地空港", exact: true });
   const fir = page.getByRole("region", { name: "経路沿い", exact: true });
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
-  const fromAirport = from.locator("details.notam-airport-group");
-  const toAirport = to.locator("details.notam-airport-group");
+  const fromAirport = from.locator("details.notam-collapsible-group");
+  const toAirport = to.locator("details.notam-collapsible-group");
   await expect(fromAirport).toHaveJSProperty("open", true);
   await expect(toAirport).toHaveJSProperty("open", true);
-  await expect(fir.locator("details.notam-airport-group")).toHaveCount(0);
+  await expect(fir.locator("details.notam-collapsible-group")).toHaveJSProperty("open", true);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);

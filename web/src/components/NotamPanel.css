@@ -27,8 +27,13 @@
   border-block-start: 1px solid var(--border, #d5dfe3);
 }
 .notam-group-header { margin-bottom: 0.12rem; }
-.notam-airport-group > summary { width: fit-content; cursor: pointer; }
-.notam-airport-group > summary > h4 { display: inline; }
+.notam-collapsible-group > summary { cursor: pointer; padding: 0.22rem 0.4rem; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 0.25rem; }
+.notam-collapsible-group > :not(summary), .notam-wide > .notam-list { margin-inline-start: 0.65rem; }
+.notam-status { display: inline-flex; align-items: center; gap: 0.25rem; }
+.notam-spinner { animation: notam-spin 0.8s linear infinite; }
+@keyframes notam-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .notam-spinner { animation: none; } }
+.notam-collapsible-group > summary > h4 { display: inline; }
 .notam-list { list-style: none; padding: 0; }
 
 .notam-row { position: relative; padding: 0.28rem 0; }
@@ -90,7 +95,7 @@
 
 #route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point, .notam-map-line) { pointer-events: none; }
 
-.notam-airport-group > summary .notam-coverage { margin-inline-start: 0.55rem; }
+.notam-collapsible-group > summary .notam-coverage { margin-inline-start: 0.55rem; }
 
 .notam-map-band { filter: url(#notam-band); }
 .notam-map-band.is-selected { filter: url(#notam-band-selected); }

@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { outsideTime, samePoint, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamValidity } from "./notamRoute";
+import { outsideTime, samePoint, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamGeometry, type NotamValidity } from "./notamRoute";
 
 import type { Project } from "./types";
 
@@ -128,6 +128,34 @@ export function notamTextBoundaries(text: string): NotamCoordinate[][] {
     const ring = footprint.kind === "boundary" && !footprint.excluded && closedBoundary(footprint.positions.map(({ at }) => at));
     return ring ? [ring] : [];
   });
+}
+
+/** Only an explicit, fully parsed wide-area description can exclude a notice.
+ * Incidental coordinates are useful for display but never establish absence.
+ */
+export function notamTextRouteLocation(notice: NotamCandidate): NotamCandidate["location"] {
+  if (notice.location.kind !== "unresolved") return notice.location;
+  const footprints = textFootprints(notice.text);
+  const geometries = footprints.flatMap((footprint): NotamGeometry[] => {
+    const coordinates = footprint.positions.map(({ at }) => at);
+    if (footprint.kind === "circle") {
+      return coordinates.map(at => ({ kind: "point", at, radiusM: footprint.radiusM }));
+    }
+    if (footprint.kind !== "boundary" || footprint.excluded) return [];
+    const ring = closedBoundary(coordinates);
+    if (ring) return [{ kind: "polygon", rings: [ring] }];
+    return coordinates.length === 2 && !samePoint(coordinates[0]!, coordinates[1]!)
+      ? [{ kind: "line", coordinates }] : [];
+  });
+  if (!geometries.length) return notice.location;
+  // A single AREA clause at the beginning, with no discarded AREA clauses,
+  // describes the footprint. Preambles and other clauses are not exhaustive.
+  const complete = notice.location.reason === "wide-area"
+    && /^\s*AREA(?:\s*:|\s+BOUNDED BY)/i.test(notice.text)
+    && (notice.text.match(/[^\r\n]+/g) ?? []).filter(line => areaStart.test(line)).length === 1
+    && footprints.length === 1
+    && (footprints[0]?.kind !== "boundary" || geometries.every(geometry => geometry.kind === "polygon"));
+  return { kind: "geographic", geometries, positiveOnly: !complete };
 }
 
 function direct([lat, lon]: NotamCoordinate, azimuth: number, meters: number): NotamCoordinate {
