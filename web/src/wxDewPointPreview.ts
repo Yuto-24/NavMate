@@ -1,4 +1,4 @@
-import type { WxForecastResult, WxStation } from "./wxForecast";
+import type { WxForecastResult, WxMoistureResult, WxStation } from "./wxForecast";
 
 type Forecast = Exclude<WxForecastResult, { error: unknown } | { prefetched: true }>;
 export const wxDewPointPreviewEnabled = import.meta.env?.VITE_WX_RH_PREVIEW === "1";
@@ -125,6 +125,16 @@ export function wxDewPointField(stations: Station[], base?: BaseLayer): Field {
 }
 
 
+
+export function moistureField(result: WxMoistureResult) {
+  return wxDewPointField(result.stations.map(station => ({ levels: station.levels.map(level => {
+    const t = level.temperature_k === null ? null : level.temperature_k - 273.15;
+    return {
+      height_ft_msl: level.height_gpm === null ? null : level.height_gpm / 0.3048,
+      spread_c: t === null || level.rh === null ? null : surfaceDepression(t, level.rh),
+    };
+  }) })));
+}
 
 function surfaceDepression(t: number, rh: number): number | null {
   if (!finite(t) || t < -40 || t > 60 || !finite(rh) || rh <= 0 || rh > 100) return null;

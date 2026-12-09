@@ -97,7 +97,7 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
     window.Worker = class extends Original {
       postMessage(message: { path?: string[]; argumentList?: { value: { run: string | null } }[] },
         transfer?: Transferable[]) {
-        if (message.path?.[0] === "getWxProfile" && message.argumentList?.[0]) {
+        if (message.path?.[0] === "getWxProfile" && message.argumentList?.[0] && !("moisture" in message.argumentList[0].value)) {
           endpoint.wxQueries.push(message.argumentList[0].value);
         }
         super.postMessage(message, transfer ?? []);
@@ -124,7 +124,7 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   expect(payloads).toBeGreaterThan(0);
   expect(await chart.locator(".wx-profile-waypoint").count()).toBeGreaterThan(3);
   await chart.locator(".wx-profile-legend summary").click();
-  await expect(chart.getByText("雲は未対応", { exact: true })).toBeVisible();
+  await expect(chart.getByText("湿域データなし", { exact: true })).toBeVisible();
   const winds = chart.getByRole("table", { name: "予報風（kt）" });
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "11000", exact: true }) }).first()).toContainText("kt");

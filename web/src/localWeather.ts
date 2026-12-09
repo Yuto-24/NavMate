@@ -15,7 +15,12 @@ export class LocalWeatherTransport {
   constructor(
     private readonly base = new URL(`${import.meta.env.BASE_URL}weather/msm/`, self.location.origin),
     private readonly cacheName = CACHE,
+    private readonly optional = false,
   ) {}
+
+  moistureWindow(run: string, firstHour: number) {
+    return new LocalWeatherTransport(new URL(`wx/${run}/${firstHour}/`, this.base), this.cacheName, true);
+  }
 
   private async cache(): Promise<Cache | undefined> {
     try { return await caches.open(this.cacheName); } catch { return undefined; }
@@ -40,20 +45,23 @@ export class LocalWeatherTransport {
   }
 
   private async store(url: URL, bytes: Uint8Array, cachedAt = Date.now()) {
-    try {
+    const write = async () => {
       const cache = await this.cache();
       if (!cache) return;
       let total = bytes.byteLength;
       const entries = [];
       for (const key of await cache.keys()) {
+        if (key.url === url.href) continue;
         const entry = await cache.match(key);
         const size = Number(entry?.headers.get("Content-Length"));
         if (!Number.isFinite(size) || size < 0) { await cache.delete(key); continue; }
         total += size;
-        entries.push({ key, size });
+        const moisture = new URL(key.url).pathname.includes("/wx/");
+        if (moisture || !this.optional) entries.push({ key, size, moisture });
       }
       // Cache API key order is insertion order; discard oldest disposable data first.
-      for (const entry of entries) {
+      if (total - entries.reduce((sum, entry) => sum + entry.size, 0) > MAX_CACHE) return;
+      for (const entry of entries.sort((a, b) => Number(b.moisture) - Number(a.moisture))) {
         if (total <= MAX_CACHE) break;
         await cache.delete(entry.key);
         total -= entry.size;
@@ -61,6 +69,10 @@ export class LocalWeatherTransport {
       await cache.put(url, new Response(bytes.slice().buffer, { headers: {
         "Content-Length": String(bytes.byteLength), "X-AutoNavLog-Cached-At": String(cachedAt),
       } }));
+    };
+    try {
+      if (globalThis.navigator?.locks) await navigator.locks.request(this.cacheName, write);
+      else await write();
     } catch { /* Quota/denial affects warm reuse, never Project data or a valid result. */ }
   }
 
@@ -173,23 +185,23 @@ export class LocalWeatherTransport {
     return result as T;
   }
 
-  async prepared(asset: PreparedAsset, accept: (bytes: Uint8Array) => void, signal?: AbortSignal): Promise<void> {
+  async prepared(asset: PreparedAsset, accept: (bytes: Uint8Array) => void | Promise<void>, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (!/^[a-f0-9]{64}$/.test(asset.sha256) || asset.file !== `${asset.sha256}.npz`
       || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0 || asset.bytes > MAX_PAYLOAD) {
       throw new WeatherError("WEATHER_CATALOG_INVALID", tryLater);
     }
     const url = new URL(asset.file, this.base);
-    const validate = (bytes: Uint8Array) => {
+    const validate = async (bytes: Uint8Array) => {
       signal?.throwIfAborted();
       if (bytes.byteLength !== asset.bytes) throw new WeatherError(
         "WEATHER_PAYLOAD_INTEGRITY_FAILED", tryLater);
-      accept(bytes); // The upstream portable codec validates SHA-256, format and budgets.
+      await accept(bytes); // The upstream portable codec validates SHA-256, format and budgets.
     };
     const cached = await this.cached(url, PAYLOAD_TTL);
     let corrupt = false;
     if (cached) {
-      try { validate(await this.read(cached, MAX_PAYLOAD)); return; }
+      try { await validate(await this.read(cached, MAX_PAYLOAD)); return; }
       catch (error) {
         signal?.throwIfAborted(); // Abort is not corrupted data; retain the entry.
         // A valid snapshot can lack the requested time without being corrupt.
@@ -205,7 +217,7 @@ export class LocalWeatherTransport {
       if (corrupt) throw new WeatherError("WEATHER_CACHE_CORRUPT", error instanceof WeatherError ? error.message : checkConnection);
       throw error;
     }
-    validate(bytes);
+    await validate(bytes);
     await this.store(url, bytes);
   }
 }

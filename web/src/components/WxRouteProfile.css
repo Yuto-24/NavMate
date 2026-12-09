@@ -52,8 +52,8 @@
 .wx-profile-chart svg .wx-profile-waypoint-label { font-size: 10px; font-weight: 650; }
 
 .wx-profile-missing { color: #526977; }
-.wx-profile-chart[data-dew-point-preview="true"] { --wx-dew-blue: 29 108 177; }
-.wx-profile-chart[data-dew-point-preview="true"] .wx-profile-plot { fill: #fff; }
+.wx-profile-chart[data-moisture="true"] { --wx-dew-blue: 29 108 177; }
+.wx-profile-chart[data-moisture="true"] .wx-profile-plot { fill: #fff; }
 .wx-profile-dew-band { fill: rgb(var(--wx-dew-blue)); }
 .wx-profile-dew-legend { display: inline-flex; align-items: center; gap: 4px; }
 .wx-profile-dew-legend i {

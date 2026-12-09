@@ -15,7 +15,7 @@ const calculationPhaseMessages = {
 };
 
 type ApplicationClient = Pick<LocalClient, "request" | "dispose"> &
-  Partial<Pick<LocalClient, "getWxProfile">>;
+  Partial<Pick<LocalClient, "getWxProfile" | "getWxMoisture">>;
 
 export class LocalApplication implements AutoNavLogApplication {
   readonly supportsCalculationCancellation = true;
@@ -30,6 +30,11 @@ export class LocalApplication implements AutoNavLogApplication {
 
   getWxProfile(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult> {
     return this.client?.getWxProfile?.(input, signal) ?? Promise.resolve({ error: { code: "WX_UNAVAILABLE" } });
+  }
+
+  async getWxMoisture(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal) {
+    if (!this.client?.getWxMoisture) throw new Error("WX_UNAVAILABLE");
+    return this.client.getWxMoisture(input, signal);
   }
 
   private applyTaf(state: WebState, acquisition: TafAcquisition) {

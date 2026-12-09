@@ -60,7 +60,7 @@ COPY .github/workflows/static-production.yml ./.github/workflows/static-producti
 COPY .github/workflows/release-preflight.yml .github/workflows/publish-github-release.yml ./.github/workflows/
 
 RUN chmod 755 scripts/run_ci_checks.sh \
-    && python -m pip install vendor/jma_gpv_weather-0.6.0-py3-none-any.whl ".[test]" \
+    && python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl ".[test]" \
     && rm -rf build dist src/autonavlog.egg-info
 
 CMD ["/opt/autonavlog/scripts/run_ci_checks.sh"]
@@ -68,15 +68,15 @@ CMD ["/opt/autonavlog/scripts/run_ci_checks.sh"]
 
 # Batch-only producer for static Weather files; no application endpoint or Project input.
 FROM python-base AS weather-feed
-RUN python -m pip install vendor/jma_gpv_weather-0.6.0-py3-none-any.whl .
-COPY scripts/prepare_msm_feed.py ./scripts/prepare_msm_feed.py
+RUN python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl .
+COPY scripts/prepare_msm_feed.py scripts/prepare_wx_feed.py ./scripts/
 ENTRYPOINT ["python", "/opt/autonavlog/scripts/prepare_msm_feed.py"]
 CMD ["--help"]
 
 FROM python-base AS runtime
 
 RUN chmod -R a=rX /opt/autonavlog \
-    && python -m pip install vendor/jma_gpv_weather-0.6.0-py3-none-any.whl . \
+    && python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl . \
     && rm -rf build dist src/autonavlog.egg-info
 
 USER autonavlog

@@ -48,7 +48,7 @@ GitHub の定期起動が遅れた場合に備え、Cloudflare の補完起動 W
 
 ## 2. Weather library wheel and installer contract
 
-- Tooling and the current application use the vendored `jma-gpv-weather==0.6.0` wheel (`vendor/README.md`).
+- Tooling and the current application use the vendored `jma-gpv-weather==0.8.0` wheel (`vendor/README.md`).
 - When rebuilding an older approved application for a forecast-only update, resolve that application's own single vendored weather wheel with its exact `pyproject.toml` pin; do not force a newer tooling pin onto an older approved checkout.
 - Missing or ambiguous candidate wheels stop the build; `pip` rejects pin mismatches (`test_candidate_weather_dependency.py`).
 - Upstream delivery record (2026-09-26 JST): [jma-gpv-weather PR #19](https://github.com/Yuto-24/jma-gpv-weather/pull/19) (`208f288fc95bcd1d1e951e7b62046b490d1b7958`, v0.6.0; 239 upstream tests + live RISH GSM 264h crop + Pyodide Node/Chromium round-trip); AutoNavLog integration tracked in [PR #217](https://github.com/Yuto-24/AutoNavLog/pull/217). Synthetic GSM policy fixtures are documented in [tests/fixtures/forecast-policy-README.md](../tests/fixtures/forecast-policy-README.md).
@@ -92,3 +92,11 @@ Generate a fresh feed and pass the exact same `--flight-date` and `--departure-t
   - Windows Edge `153.0.4234.32` (Win32) vs static production build (no fixtures, `/api/**` aborted): cold Weather body 5,629,561 bytes (warm 0 bytes), cold calc 1,744 ms (warm 424 ms), max process-tree RSS sample ~1,147–1,175 MB, 2-Run native decode 36.8 s / 308,048 KiB max RSS, parity within `1e-8` ([windows-acceptance.json](evidence/issue-144/windows-acceptance.json), [producer.json](evidence/issue-144/producer.json); CORS rejection evidence in [windows-source.json](evidence/issue-144/windows-source.json)). Single-host single-trial only; not a mobile memory guarantee.
   - Physical iPad Safari cold/warm fresh real-MSM completion and failure retention recorded in [ipad-safari-acceptance.md](evidence/issue-144/ipad-safari-acceptance.md).
 - For offline live-MSM release validation, see [real_msm_acceptance.md](real_msm_acceptance.md).
+
+## WX 断面の湿域フィード（#375）
+
+MSM と GSM の湿域は、風と同じ Run の上流ファイルを使って12時間単位で生成します。各窓は補間に必要な終端時刻を含みます。経路の通過時刻に対応する `wx/<Run>/<開始予報時間>/catalog.json` が、モデル、Run、有効時間、NPZのサイズとSHA-256を示します。ブラウザは風が採用したモデル・Runと一致する窓を取得します。
+
+MSM は風の生成に成功した後に完了した湿域の窓を Static アプリに同梱します。再公開時には保持対象の Run の湿域も復元します。復元・生成は時間を制限し、未完了の窓があっても風のフィードは公開できます。GSM は既存バケットへの風の公開後に湿域のNPZ、次に窓のカタログをアップロードします。既存の7日間のライフサイクルが湿域にも適用されます。配信元、認証設定、購入する気象資料の追加はありません。
+
+同一端末では検証済みの窓をモデル別128 MiBの既存キャッシュで再利用します。湿域の追加で風のキャッシュを追い出さず、容量が足りなければ表示中の値だけを使います。[受入時の実測](evidence/issue-375/moisture.md)

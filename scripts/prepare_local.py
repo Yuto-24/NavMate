@@ -53,7 +53,7 @@ with ZipFile(target / "data.zip", "w", ZIP_DEFLATED) as archive:
         for path in sorted((root / "tests/fixtures/msm").glob("*")):
             if path.suffix in {".npz", ".json"}:
                 archive.write(path, Path("data/msm-fixture") / path.name)
-msm_wheel = root / "vendor/jma_gpv_weather-0.6.0-py3-none-any.whl"
+msm_wheel = root / "vendor/jma_gpv_weather-0.8.0-py3-none-any.whl"
 shutil.copyfile(msm_wheel, target / msm_wheel.name)
 assets = [application_wheel, msm_wheel.name, "data.zip"]
 pyodide_version = json.loads((root / "web/package.json").read_text())["dependencies"]["pyodide"]
@@ -80,6 +80,8 @@ for model in ("MSM", "GSM"):
     weather_target.mkdir(parents=True, exist_ok=True)
     for stale in [weather_target / "catalog.json", *weather_target.glob("*.npz")]:
         stale.unlink(missing_ok=True)
+    if (weather_target / "wx").is_dir():
+        shutil.rmtree(weather_target / "wx")
     if feed_directory := os.environ.get(f"AUTONAVLOG_{model}_FEED"):
         from autonavlog.weather.local_msm import WeatherCatalog
 
@@ -94,3 +96,7 @@ for model in ("MSM", "GSM"):
                 raise ValueError(f"{model} feed asset integrity failure: {asset.file}")
             shutil.copyfile(source, weather_target / asset.file)
         shutil.copyfile(feed / "catalog.json", weather_target / "catalog.json")
+        if (feed / "wx").is_dir():
+            from autonavlog.weather.wx_moisture import copy_windows
+
+            copy_windows(feed, weather_target, model, {asset.run for asset in catalog.assets})

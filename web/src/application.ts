@@ -66,6 +66,7 @@ export interface AutoNavLogApplication {
   readonly auth?: AuthProvider;
   readonly sync?: import("./accountSync").AccountSyncControl;
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;
+  getWxMoisture?(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<import("./wxForecast").WxMoistureResult>;
   getWxProfile?(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult>;
   seaPlan?(): Promise<import("./sea").SeaPlan>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;

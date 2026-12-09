@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -290,6 +291,18 @@ def main() -> None:
             file=sys.stderr,
         )
         raise SystemExit(1) from error
+    # The wind catalog is already complete. Limit optional processing within
+    # the publisher's 30-minute freshness window, retaining finished WX windows.
+    if report["runs"]:
+        command = [sys.executable, str(Path(__file__).with_name("prepare_wx_feed.py")),
+                   "--feed", str(args.output), "--cache", str(args.cache), "--model", args.model,
+                   "--runs", *(item["run"] for item in report["runs"])]
+        if args.bounds:
+            command.extend(["--bounds", *(str(value) for value in args.bounds)])
+        try:
+            subprocess.run(command, check=True, timeout=120, stdout=sys.stderr)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Optional WX generation incomplete: {error}", file=sys.stderr)
     print(json.dumps(report, indent=2))
 
 

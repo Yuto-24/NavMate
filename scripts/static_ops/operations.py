@@ -8,6 +8,9 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NoReturn
@@ -292,7 +295,55 @@ def release(origin: str, sha: str) -> dict:
     return value
 
 
-def restore(origin: str, target: Path, now: datetime) -> dict:
+def restore_wx(origin: str, target: Path) -> None:
+    """Restore optional files indexed by the published release, for retained wind runs only."""
+    runs = {a["run"] for a in json.loads((target / "catalog.json").read_bytes())["assets"]}
+    if not runs:
+        return
+    inventory = json.loads(fetch(origin.rstrip("/") + "/release.json", 8 * 1024 * 1024))["files"]
+    prefix = "weather/msm/"
+    pattern = re.compile(r"wx/([0-9]{14})/([0-9]{1,3})/catalog\.json")
+
+    def verified(name: str, limit: int) -> bytes:
+        record = inventory[prefix + name]
+        size = record["bytes"]
+        if type(size) is not int or not 0 < size <= limit:
+            raise ValueError("Invalid published WX size")
+        raw = fetch(origin.rstrip("/") + "/" + prefix + name, size)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != record["sha256"]:
+            raise ValueError("Published WX content differs from inventory")
+        return raw
+
+    def window(name: str) -> None:
+        try:
+            raw = verified(name, 4096)
+            index = json.loads(raw)
+            asset = index["asset"]
+            folder = Path(name).parent
+            if (index["model"] != "MSM" or asset["run"] != folder.parent.name
+                or not re.fullmatch(r"[a-f0-9]{64}\.npz", asset["file"])):
+                raise ValueError("Invalid retained WX identity")
+            payload = verified(str(folder / asset["file"]), 25 * 1024 * 1024)
+            if (len(payload) != asset["bytes"]
+                    or hashlib.sha256(payload).hexdigest() != asset["sha256"]):
+                raise ValueError("Retained WX content differs from manifest")
+            (target / folder).mkdir(parents=True, exist_ok=True)
+            (target / folder / asset["file"]).write_bytes(payload)
+            (target / name).write_bytes(raw)
+        except (KeyError, ValueError, OSError, TypeError) as error:
+            print(f"Skipping retained WX {name}: {type(error).__name__}", file=sys.stderr)
+
+    manifests = []
+    for path in inventory:
+        name = path.removeprefix(prefix)
+        match = pattern.fullmatch(name) if path.startswith(prefix) else None
+        if match and match[1] in runs and int(match[2]) in range(0, 79, 12):
+            manifests.append(name)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(window, sorted(manifests, reverse=True)))
+
+
+def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = False) -> dict:
     """Restore retained immutable assets from canonical production, not an evictable CI cache."""
     base = origin.rstrip("/") + "/weather/msm/"
     raw = fetch(base + "catalog.json", 8 * 1024 * 1024)
@@ -332,6 +383,15 @@ def restore(origin: str, target: Path, now: datetime) -> dict:
         retained.append(asset)
     catalog["assets"] = retained
     (target / "catalog.json").write_text(json.dumps(catalog))
+    if include_wx and retained:
+        try:
+            subprocess.run(
+                [sys.executable, __file__, "restore-wx",
+                 "--origin", origin, "--output", str(target)],
+                check=True, timeout=45, stdout=sys.stderr,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Optional WX restore incomplete: {error}", file=sys.stderr)
     return {"retained_assets": len(retained)}
 
 
@@ -400,7 +460,9 @@ def monitor_catalog(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["quota", "monitor", "restore", "preflight"])
+    parser.add_argument(
+        "command", choices=["quota", "monitor", "restore", "restore-wx", "preflight"]
+    )
     parser.add_argument("--publication", action="store_true")
     parser.add_argument("--origin")
     parser.add_argument("--sha")
@@ -421,8 +483,11 @@ def main() -> None:
         )
     elif args.command == "monitor":
         result = monitor(args.origin, now)
+    elif args.command == "restore-wx":
+        restore_wx(args.origin, args.output)
+        return
     elif args.command == "restore":
-        result = restore(args.origin, args.output, now)
+        result = restore(args.origin, args.output, now, include_wx=True)
     else:
         current = release(args.origin, args.sha)
         result = {"commit": current["commit"], "version": current["version"]}
