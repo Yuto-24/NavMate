@@ -125,6 +125,7 @@ for (const failure of ["denied", "cancelled", "failed", "unsupported"] as const)
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("alert")).toContainText(failure === "unsupported" ? "この環境では" : "読み取れませんでした");
     await expect(dialog.getByRole("textbox")).toHaveValue("");
+    await expect(dialog.getByRole("textbox")).not.toHaveAttribute("placeholder", /\S/);
     await expect(dialog.getByRole("button", { name: "貼付KMLを読み込む" })).toBeDisabled();
     expect((await snapshot(page)).working.import_result).toEqual(previous);
     if (failure === "cancelled") {
