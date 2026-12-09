@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useId, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState, useId } from "react";
 import { ExternalLink as LinkIcon, LoaderCircle, MapPin } from "lucide-react";
 import { ExternalLink } from "./ExternalLink";
 import { notamPaddedPath, notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type FeedSnapshot, type NotamAcquisition } from "../notamFeed";
@@ -53,36 +52,11 @@ function hasLocation(item: Entry) {
 type SnapshotResult = Extract<NotamAcquisition, { snapshot: FeedSnapshot }>;
 const noEntries: readonly Entry[] = [];
 
-// Move the same list between layout slots so rotation keeps disclosure state,
-// focus targets, and in-flight requests for the confirmed route.
-export function NotamLayout({ mobileSlot, children }: {
-  mobileSlot: RefObject<HTMLDivElement | null>; children: ReactNode;
-}) {
-  const desktopSlot = useRef<HTMLDivElement>(null);
-  const [host] = useState(() => document.createElement("div"));
-  useLayoutEffect(() => {
-    const mobile = window.matchMedia("(max-width: 700px)");
-    const place = () => {
-      const slot = mobile.matches ? mobileSlot.current : desktopSlot.current;
-      const focused = host.contains(document.activeElement) ? document.activeElement : null;
-      slot?.appendChild(host);
-      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-    };
-    place();
-    mobile.addEventListener("change", place);
-    return () => {
-      mobile.removeEventListener("change", place);
-      host.remove();
-    };
-  }, [host, mobileSlot]);
-  return <><div ref={desktopSlot} className="notam-desktop-slot" />{createPortal(children, host)}</>;
-}
-
-// Scroll the list within its pane without moving the map.
+// On desktop leave the page and the map where they are, even when the list is tall.
 export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
-  const pane = target.closest<HTMLElement>(".notam-mobile-slot .notam-panel, .planning-pane-scroll");
-  if (!pane) {
-    target.scrollIntoView({ block });
+  const pane = target.closest<HTMLElement>(".planning-pane-scroll");
+  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
+    target.scrollIntoView({ block: "start" });
     return;
   }
   const row = target.getBoundingClientRect();
@@ -94,27 +68,14 @@ export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
   }
 }
 
-export function revealNotamMapIfOffscreen() {
-  const map = document.getElementById("route-map-frame");
-  if (!map || !window.matchMedia("(max-width: 700px)").matches) return;
-  const bounds = map.getBoundingClientRect();
-  const headerBottom = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
-  if (bounds.bottom <= headerBottom || bounds.top >= window.innerHeight) map.scrollIntoView({ block: "start" });
-}
-
 export function focusCalculatedNotam(target: HTMLElement): (() => void) | undefined {
   target.focus({ preventScroll: true });
-  if (target.closest(".notam-mobile-slot")) {
-    target.scrollTop = 0;
-    revealNotamMapIfOffscreen();
-    return;
-  }
   const pane = target.closest<HTMLElement>(".planning-pane-scroll");
-  if (!pane) {
+  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
     scrollToNotam(target, "start");
     return;
   }
-  const preceding = target.closest(".notam-desktop-slot")?.previousElementSibling;
+  const preceding = target.previousElementSibling;
   const heading = preceding instanceof HTMLElement && preceding.classList.contains("aip-layer-control")
     ? preceding : target;
   scrollToNotam(heading, "start");

@@ -86,7 +86,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     const footer = pane?.querySelector(".planning-pane-footer");
     return !!(map.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && !!(el.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && el.closest(".notam-desktop-slot")?.previousElementSibling === airspace
+      && el.previousElementSibling === airspace
       && !!el.closest(".planning-pane-scroll")
       && footer?.parentElement === pane
       && !airspace?.hasAttribute("open");
@@ -163,18 +163,19 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
 
   await page.setViewportSize({ width: 390, height: 850 });
   const mapFrame = page.locator("#route-map-frame");
-  const mobileList = page.locator(".notam-mobile-slot").getByRole("region", { name: "NOTAM", exact: true });
-  await expect(mobileList).toBeVisible();
-  // Start reading from the map/list workspace, as after a mobile calculation.
-  await mapFrame.evaluate(el => el.scrollIntoView({ block: "start" }));
-  const top = await page.evaluate(() => scrollY);
-  const mapBounds = await mapFrame.boundingBox();
-  const listBounds = await mobileList.boundingBox();
-  expect(mapBounds!.y + mapBounds!.height).toBeLessThanOrEqual(listBounds!.y);
-  expect(listBounds!.y + listBounds!.height).toBeLessThanOrEqual(850);
-  // Disclosure state survives the layout change. Opening a located row brings
-  // its position into view without leaving the list.
+  const mobileList = panel(page);
+  const headerBottom = await page.locator(".app-header").evaluate(el => el.getBoundingClientRect().bottom);
+  await page.getByLabel("DATE", { exact: true }).evaluate(el => el.scrollIntoView({ block: "start" }));
+  const inputScroll = await page.evaluate(() => scrollY);
+  await expect.poll(() => mapFrame.evaluate(el => el.getBoundingClientRect().top)).toBe(headerBottom);
+  await mobileList.evaluate(el => el.scrollIntoView({ block: "start" }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(inputScroll);
+  const mapBottom = await mapFrame.evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await mobileList.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  expect(await mobileList.evaluate(el => el.previousElementSibling?.classList.contains("aip-layer-control"))).toBe(true);
+
   await expect(coordinate.locator("details")).toHaveJSProperty("open", true);
+  await coordinate.locator("summary").evaluate(el => el.scrollIntoView({ block: "start" }));
   await coordinate.locator("summary").click();
   await coordinate.locator("summary").click();
   await expect(point).toBeInViewport();
@@ -184,14 +185,17 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect(coordinate).toBeInViewport();
   await expect(coordinate.locator(".notam-original pre")).toBeVisible();
   const wide = mobileList.getByRole("list", { name: "広域等" }).locator("summary").first();
+  await wide.evaluate(el => el.scrollIntoView({ block: "start" }));
   await wide.click();
   await expect(wide.locator("..")).toHaveJSProperty("open", true);
   await expect(page.locator(".notam-map-point.is-selected")).toHaveCount(0);
-  expect(await mobileList.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => scrollY)).toBe(top);
+  expect(await wide.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  expect(await mapFrame.evaluate(el => el.getBoundingClientRect().top)).toBe(headerBottom);
   expect([...requests.values()]).toEqual([1, 1, 1, 1, 1, 1]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("notam-mobile.png") });
+  await page.locator(".nav-log-focus-target").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await expect.poll(() => mapFrame.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(headerBottom);
 });
 
 test("passive NOTAM areas do not intercept checkpoint clicks", async ({ page }) => {
@@ -227,7 +231,9 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   await expect(list).toBeFocused();
   await expect(list).toHaveJSProperty("scrollTop", 0);
   await expect(page.locator("#route-map-frame")).toBeInViewport({ ratio: 0.99 });
-  await expect(list).toBeInViewport({ ratio: 0.99 });
+  const mapBottom = await page.locator("#route-map-frame").evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await list.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
+  await expect(list.locator(".notam-header")).toBeInViewport({ ratio: 0.99 });
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
   const reference = from.getByText("飛行時間との重なり未確認（2件）", { exact: true });

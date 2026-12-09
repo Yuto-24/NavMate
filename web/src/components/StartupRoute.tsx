@@ -8,7 +8,7 @@ import { MapViewport } from "./MapViewport";
 export function StartupRoute({ builder, storage, scope, children, confirmDisabled, retry }: {
   builder: MapRouteBuilderProps; storage: KeyValueStorage; scope: string; children: ReactNode; confirmDisabled: boolean; retry: ReactNode;
 }) {
-  return <div className="app-shell">
+  return <div className="app-shell startup-route">
     <div className="app-workspace is-route-building">
       <section className="route-workspace is-route-building">
         <div className="map-frame">

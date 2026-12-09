@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { expect, test, type Page } from "@playwright/test";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 
@@ -135,7 +136,7 @@ test("PCA overlay uses GSI altitude limits while operational limits, geometry an
       return { x:r.x,y:r.y,width:r.width,height:r.height };
     }));
     for(const b of boxes) {expect(b.width).toBeGreaterThan(0);expect(b.height).toBeGreaterThan(0);}
-    if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
+    if(width<=700) await expectMobileMapBeforePane(page);
     else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await page.locator(".map-frame").screenshot({ path: info.outputPath(`pca-${width}.png`) });

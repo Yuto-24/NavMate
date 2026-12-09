@@ -109,18 +109,3 @@
 
 .notam-map-band { filter: url(#notam-band); }
 .notam-map-band.is-selected { filter: url(#notam-band-selected); }
-
-.notam-mobile-slot { display: none; }
-@media (max-width: 700px) {
-  .notam-desktop-slot { display: none; }
-  .notam-mobile-slot { display: block; }
-  .route-workspace:has(> .notam-mobile-slot) > .map-frame {
-    height: min(360px, 42dvh);
-    min-height: 0;
-  }
-  .notam-mobile-slot .notam-panel {
-    box-sizing: border-box;
-    max-height: calc(100dvh - min(360px, 42dvh) - 5rem);
-    overflow-y: auto;
-  }
-}

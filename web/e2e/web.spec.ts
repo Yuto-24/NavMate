@@ -1,4 +1,4 @@
-import { expectPlanningLayout } from "./helpers/planningLayout";
+import { expectMobileMapBeforePane, expectPlanningLayout } from "./helpers/planningLayout";
 import { zoomMapTo } from "./helpers/mapCandidates";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { openProjectMenu } from "./helpers/header";
@@ -1803,7 +1803,7 @@ test("route-node inline rename reprojects the current table, map, and NAV LOG", 
       page.getByLabel("計算済みNAV LOG").boundingBox(),
     ]);
     if(!map || !pane || !navLog) throw new Error(`Route-name workflow layout is missing at ${width}px`);
-    if(width<=700) expect(pane.y).toBeGreaterThanOrEqual(map.y+map.height-1);
+    if(width<=700) await expectMobileMapBeforePane(page);
     else {expect(pane.x).toBeGreaterThanOrEqual(map.x+map.width-1);expect(Math.abs(pane.y-map.y)).toBeLessThanOrEqual(1);}
     expect(navLog.y).toBeGreaterThanOrEqual(Math.max(map.y+map.height,pane.y+pane.height)-1);
     expect(
@@ -2070,7 +2070,7 @@ test("responsive workflow keeps a one-way order at intermediate width", async ({
   if (mobile.some((box) => box === null)) {
     throw new Error("Mobile workflow regions are missing");
   }
-  expect(mobile[0]!.y).toBeGreaterThanOrEqual(mobile[1]!.y + mobile[1]!.height - 1);
+  await expectMobileMapBeforePane(page);
   expect(mobile[3]!.y).toBeGreaterThanOrEqual(mobile[0]!.y + mobile[0]!.height - 1);
   expect(mobile[4]!.y).toBeGreaterThanOrEqual(mobile[3]!.y + mobile[3]!.height - 1);
   const mobileOverflow = await page.evaluate(

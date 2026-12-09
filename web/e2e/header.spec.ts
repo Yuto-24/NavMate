@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,7 @@ async function assertWorkflow(page: Page, width: number) {
     const { x, y, width, height } = document.querySelector(selector)!.getBoundingClientRect();
     return { x, y, width, height };
   }));
-  if (width <= 700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y + boxes[0]!.height - 1);
+  if (width <= 700) await expectMobileMapBeforePane(page);
   else {
     expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x + boxes[0]!.width - 1);
     expect(Math.abs(boxes[1]!.y - boxes[0]!.y)).toBeLessThanOrEqual(1);
