@@ -1167,6 +1167,9 @@ def build_navlog_display_rows(
                 zip(zones, candidate_cells, zone_distance_cells, strict=True)
             ):
                 is_endpoint = zone_index == len(zones) - 1
+                if is_final_visual and is_endpoint:
+                    # The destination information row represents the airport endpoint.
+                    break
                 is_vrep = (
                     zone.to_node_id == leg.vrep_node_id
                     if leg.vrep_node_id is not None

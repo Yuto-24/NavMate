@@ -176,34 +176,38 @@ def test_return_completion_geometry_descent_and_restore(
         arrival_children = [
             r for r in rows[arrival.sequence + 1 :] if r.row_type == "CALCULATION_ZONE"
         ]
-        children = inbound_children + arrival_children
         assert [str(c.section_id) for c in inbound_children] == [
             s["id"] for s in p["sections"][2:4]
         ]
-        assert [str(c.section_id) for c in arrival_children] == [p["sections"][4]["id"]]
-        for child, start, end in zip(children, nodes[1:-1], nodes[2:], strict=True):
+        assert arrival_children == []
+        # The final visual section uses the usual summary and airport information row.
+        course_rows = [*inbound_children, arrival]
+        for row, start, end in zip(course_rows, nodes[1:-1], nodes[2:], strict=True):
             geometry = geodesic_leg(
                 start["latitude_deg"],
                 start["longitude_deg"],
                 end["latitude_deg"],
                 end["longitude_deg"],
             )
-            zone = next(z for z in outcome.sections if z.sequence == child.source_result_sequence)
+            zone = next(z for z in outcome.sections if z.sequence == row.source_result_sequence)
             assert zone.zone_distance_nm.adopted() == pytest.approx(geometry.distance_nm)
-            assert child.tc.effective_value == pytest.approx(geometry.initial_true_course_deg)
-            assert child.mc.effective_value == pytest.approx(zone.magnetic_course_deg.adopted())
-        for parent, zones in ((inbound, inbound_children), (arrival, arrival_children)):
-            for field in ("distance", "ete", "fuel"):
-                assert float(getattr(parent, field).text.split(" / ")[0]) == pytest.approx(
-                    sum(float(getattr(c, field).text) for c in zones)
-                )
-        assert arrival.tc.effective_value == children[-1].tc.effective_value
-        assert arrival.mc.effective_value == children[-1].mc.effective_value
-        assert children[1].pa.effective_value == 1500
+            assert row.tc.effective_value == pytest.approx(geometry.initial_true_course_deg)
+            assert row.mc.effective_value == pytest.approx(zone.magnetic_course_deg.adopted())
+        for field in ("distance", "ete", "fuel"):
+            assert float(getattr(inbound, field).text.split(" / ")[0]) == pytest.approx(
+                sum(float(getattr(c, field).text) for c in inbound_children)
+            )
+        assert inbound_children[-1].pa.effective_value == 1500
         info = [r for r in outcome.display_rows if r.row_type == "DESTINATION_INFO"]
         assert len(info) == 1
+        assert [r for r in rows[arrival.sequence + 1 :] if r.to_name == "RJFM"] == info
         assert info[0].to_name == "RJFM"
-        assert info[0].pa.effective_value == children[-1].pa.effective_value
+        assert info[0].pa.effective_value == pytest.approx(
+            visual_arrival[-1]["points"][-1]["altitude_ft_msl"]
+        )
+        assert all(
+            getattr(info[0], field).state == "BLANK" for field in ("distance", "ete", "fuel")
+        )
         assert info[0].toat.effective_value is not None
         restored = json.loads(local.dispatch("bootstrap", calculated["workingRecovery"]))
         assert restored["readiness"]["calculationIsCurrent"]

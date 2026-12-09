@@ -255,10 +255,13 @@ def test_arita_split_keeps_original_distance_allocation_across_checkpoints(airpo
         total_usable_fuel_gal=90, run_up_included=False,
     )
     assert [(r.to_name, r.distance.text) for r in rows if r.row_type == "CALCULATION_ZONE"] == [
-        ("UMK", "1.0"), ("ARITA", "0.5"), ("CP", "0.5"), ("RJFM", "0.5"),
+        ("UMK", "1.0"), ("ARITA", "0.5"), ("CP", "0.5"),
     ]
     assert [r.distance.text for r in rows if r.row_type == "PHYSICAL_LEG_SUMMARY"] == [
         "1.5 / 1.5", "1.0 / 2.5",
+    ]
+    assert [(r.row_type, r.to_name) for r in rows if r.section_id == arita] == [
+        ("PHYSICAL_LEG_SUMMARY", "RJFM"), ("CALCULATION_ZONE", "CP"), ("DESTINATION_INFO", "RJFM"),
     ]
     assert build_navlog_summary(zones, legs).distance.text == "2.5"
 
