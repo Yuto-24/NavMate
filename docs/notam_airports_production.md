@@ -14,7 +14,7 @@ Slack に貼らず Environment に入力する。
 | 種別 | 名前 | 設定 |
 | --- | --- | --- |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | NavMate の Cloudflare アカウント ID |
-| Variable | `NOTAM_REFRESH_AIRPORTS` | ICAOを空白なしのカンマ区切り（登録空港1〜8、重複不可） |
+| Variable | `NOTAM_REFRESH_AIRPORTS` | 空港カタログのICAOを空白なしのカンマ区切り（1件以上、重複不可） |
 | Variable | `NOTAM_REFRESH_MINUTES` | `15`。現実装の15分枠と30分有効期限に合わせる |
 | Variable | `NOTAM_S2019_DAILY_LIMIT` | 承認済みの日次通信上限。ログインと検索を各1回としてUTC日単位で計上 |
 | Variable | `NOTAM_AIRPORT_DEPLOY_ENABLED` | 実SWIMへの定期照会を意図したときだけ `true` |

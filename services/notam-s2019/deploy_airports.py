@@ -54,9 +54,9 @@ def operational_config(env: Mapping[str, str], known_airports: set[str]) -> tupl
         return parser, worker
 
     airports = env.get("NOTAM_REFRESH_AIRPORTS", "").split(",")
-    if (not 1 <= len(airports) <= 8 or len(set(airports)) != len(airports)
+    if (len(set(airports)) != len(airports)
             or any(airport not in known_airports for airport in airports)):
-        raise ConfigError("Set NOTAM_REFRESH_AIRPORTS to 1-8 distinct, supported ICAO identifiers")
+        raise ConfigError("Set NOTAM_REFRESH_AIRPORTS to a nonempty comma-separated list of distinct, supported ICAO identifiers")
     period = env.get("NOTAM_REFRESH_MINUTES")
     if period != "15":
         raise ConfigError("NOTAM_REFRESH_MINUTES must be 15 for the current 15-minute slots / 30-minute TTL")
