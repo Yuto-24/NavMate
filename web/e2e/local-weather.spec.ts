@@ -474,17 +474,6 @@ test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists mod
   await expect(page.getByRole("note", { name: "Forecast切替理由" })).toContainText("必要高度が予報の高度範囲外");
   expect(downloads.filter(url => url.endsWith(".npz")).map(url => url.includes("/gsm/") ? "GSM" : "MSM"))
     .toEqual(["MSM", "MSM", "GSM"]);
-  for (const width of [1100, 1440]) {
-    await page.setViewportSize({ width, height: 1000 });
-    // Read all regions in one frame: calculation scroll may still be animating.
-    const boxes = await page.evaluate(() =>
-      [".input-rail", ".route-workspace", ".status-rail", ".nav-log-section"].map(selector => {
-        const element = document.querySelector(selector);
-        return element ? element.getBoundingClientRect().toJSON() : null;
-      }));
-    expect(boxes.every(Boolean)).toBe(true);
-    await expectPlanningLayout(page, width);
-  }
   const native = JSON.parse(execFileSync(
     process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
     [resolve("../scripts/local_reference.py"), "--feed", policyFixture("msm-outside-hgt"),

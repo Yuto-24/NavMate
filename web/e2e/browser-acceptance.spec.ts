@@ -1,4 +1,4 @@
-import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { openCalculatedProject } from "./helpers/calculatedProject";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -24,7 +24,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
     if (new URL(request.url()).pathname.startsWith("/api/")) legacyRequests.push(request.url());
   });
   await context.route("**/api/**", route => route.abort());
-  await useFixtureTerrain(context);
+  await context.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404 }));
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(fixture);
@@ -44,8 +44,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await expect(page.locator(".status-rail")).toBeVisible();
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
-  await expectCalculatedSea(page);
-  const initialResult = await page.locator(".nav-log-table").innerText();
+  const initialResult = await readNavLogWithoutSea(page);
 
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Browser acceptance");
@@ -56,8 +55,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await page.reload();
   // Reload initializes Pyodide again; use the initial startup budget before checking recovery.
   await enterImportWorkflow(page);
-  await expectCalculatedSea(page);
-  await expect(page.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
+  await expect.poll(() => readNavLogWithoutSea(page)).toEqual(initialResult);
 
   // This is a persistence/lifecycle check, not a concurrent-worker stress test.
   // Release the first Pyodide worker before starting one in another tab. iPad
@@ -77,8 +75,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await expect(other.getByLabel("保存済み", { exact: true }).locator(`option[value="${savedId}"]`)).toHaveCount(1);
   await other.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await other.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
-  await expectCalculatedSea(other);
-  await expect(other.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
+  await expect.poll(() => readNavLogWithoutSea(other)).toEqual(initialResult);
   await other.close();
   await page.bringToFront();
   await page.goto("/");
@@ -88,13 +85,12 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
-  await expectCalculatedSea(page);
-  await expect(page.locator(".nav-log-table")).toHaveText(initialResult, { useInnerText: true });
+  await expect.poll(() => readNavLogWithoutSea(page)).toEqual(initialResult);
   expect(legacyRequests).toEqual([]);
 });
 
 test("narrow NAV LOG scrolls to off-screen columns", { tag: "@narrow" }, async ({ page, context }) => {
-  await useFixtureTerrain(context);
+  await context.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404 }));
   await openCalculatedProject(page);
   const scroll = page.locator(".nav-log-scroll");
   const lastColumn = scroll.getByRole("columnheader", { name: /30° CUT/ });

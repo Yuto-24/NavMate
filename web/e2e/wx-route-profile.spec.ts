@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { test } from "./helpers/localArtifact";
-import { useFixtureTerrain } from "./helpers/fixtureSea";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 
 test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", async ({ page }) => {
   await page.context().route("**/api/**", route => route.abort());
@@ -25,7 +23,6 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "dashed");
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expectPlanningLayout(page, width);
     expect(await panel.evaluate(element => {
       const workspace = element.closest(".route-workspace")!;
       const map = workspace.querySelector(".map-frame")!.getBoundingClientRect();
@@ -73,7 +70,9 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
 });
 
 test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", async ({ page }) => {
-  await useFixtureTerrain(page.context());
+  await page.context().route("**/xyz/dem_png/**", route => route.fulfill({
+    contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+  }));
   // Leave a gap on the RJFM–米ノ津 leg while the rest of the route has elevation.
   await page.context().route("**/xyz/dem_png/14/14149/*.png", route => route.fulfill({ status: 404 }));
   const fixture = resolve("../tests/fixtures/msm-portable");

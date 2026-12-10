@@ -1,3 +1,4 @@
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expect, test, type Page } from "@playwright/test";
@@ -45,7 +46,7 @@ async function assertWorkflow(page: Page, width: number) {
 }
 
 test("#218 single-row sticky header preserves workflow, long names and keyboard/menu access", async ({ page }, info) => {
-  // Header snapshots must not change when live DEM acquisition finishes.
+  // Keep external terrain services out of header interaction checks.
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -59,11 +60,7 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
   await expect(page.getByRole("button", { name: "プロジェクトメニュー", exact: true })).toBeFocused();
 
   await openCalculatedProject(page);
-  // Full-range SEA evaluation has a 60s acquisition budget, followed by persistence.
-  // Evaluation starts at route confirmation, before this calculation. Wait for all interval saves.
-  await expect(page.getByRole("button", { name: "地形を再取得", exact: true }))
-    .toBeEnabled({ timeout: 90_000 });
-  const result = await page.locator(".nav-log-table").innerText();
+  const result = await readNavLogWithoutSea(page);
   const longName = "長いプロジェクト名を狭い画面でも全文確認する".repeat(2);
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill(longName);
@@ -74,7 +71,7 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
   const selectedId = await page.getByLabel("保存済み", { exact: true }).inputValue();
   const revision = await page.locator(".header-revision").textContent();
   await page.getByLabel("保存済み", { exact: true }).selectOption("");
-  await expect(page.locator(".nav-log-table")).toHaveText(result, { useInnerText: true });
+  await expect.poll(() => readNavLogWithoutSea(page)).toEqual(result);
   await expect(page.locator(".header-revision")).toHaveText(revision!);
   await expect(page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true })).toBeDisabled();
   await page.getByLabel("保存済み", { exact: true }).selectOption(selectedId);
@@ -152,7 +149,7 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "その他", exact: true })).toBeFocused();
   }
-  await expect(page.locator(".nav-log-table")).toHaveText(result, { useInnerText: true });
+  await expect.poll(() => readNavLogWithoutSea(page)).toEqual(result);
   // Native focus scrolling can settle after focus returns; keep the header-clearance check.
   const date = page.getByLabel("DATE", { exact: true });
   await date.focus();

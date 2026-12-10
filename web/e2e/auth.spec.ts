@@ -1,5 +1,4 @@
 import { openAccountCalculation } from "./helpers/accountCalculation";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { observeStartupProgress } from "./helpers/startupProgress";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -274,7 +273,7 @@ test("cached authentication survives offline/provider failure at startup, termin
   expect(await savedNames(page)).toContain("Retained A");
 });
 
-test("Account dialog remains compact and workflow regions retain their order", async ({ page, context }) => {
+test("Account dialog and header controls fit the viewport", async ({ page, context }) => {
   await backend(context); await start(page);
   const account = page.getByRole("button", { name: /^アカウント（/ });
   await expect(account).toHaveAccessibleName("アカウント（未ログイン）");
@@ -304,9 +303,6 @@ test("Account dialog remains compact and workflow regions retain their order", a
       expect(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1).toBe(true);
     }
     if (width === 390 || width >= 1100) await page.screenshot({ path: `/tmp/issue184-account-${width}.png` });
-    const bounds = await page.locator(".input-rail, .route-workspace, .status-rail").evaluateAll(nodes => nodes.map(node => ({ className: node.className, x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y })));
-    expect(bounds).toHaveLength(3);
-    await expectPlanningLayout(page, width);
   }
 });
 

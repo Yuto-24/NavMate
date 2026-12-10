@@ -17,12 +17,18 @@ export async function revealAirport(page: Page, icao: string) {
   const cluster = page.locator(".candidate-cluster").filter({ has: page.locator(`[data-candidates~="airport:${icao}"]`) });
   for (let attempt = 0; attempt < 20; attempt++) {
     await expect(page.locator(".route-map")).not.toHaveClass(/leaflet-zoom-anim/);
-    const map = (await page.locator(".route-map").boundingBox())!;
-    const target = await marker.count() ? marker : cluster;
-    const box = await target.boundingBox();
+    const target = marker.or(cluster).first();
+    // Read both bounds in one render: creating a draft can replace the map element.
+    const candidate = await target.evaluate(element => {
+      const map = element.closest(".route-map")?.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      const inside = map && box.width > 0 && box.height > 0 && box.left >= map.left && box.top >= map.top
+        && box.right <= map.right && box.bottom <= map.bottom;
+      return { inside, isMarker: element.classList.contains("airport-draft-marker") };
+    });
     const zoom = await mapZoom(page);
-    if (box && box.x >= map.x && box.y >= map.y && box.x + box.width <= map.x + map.width && box.y + box.height <= map.y + map.height) {
-      if (target === marker) return marker;
+    if (candidate.inside) {
+      if (candidate.isMarker) return marker;
       // Zoom completion replaces cluster DOM; retry lookup if the prior render disappears.
       try { await cluster.click({ timeout: 1500 }); }
       catch { continue; }

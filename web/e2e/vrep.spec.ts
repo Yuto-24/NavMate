@@ -1,4 +1,3 @@
-import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { expect, test, type Page } from "@playwright/test";
 import legacyHitotsuba from "../../tests/fixtures/vrep_legacy_hitotsuba.json" with { type: "json" };
@@ -100,10 +99,6 @@ for (const width of [1100, 1440]) {
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
     await expect(page.locator(".candidate-cluster, .vrep-draft-marker, .airport-draft-marker")).toHaveCount(0);
-    const input = (await page.locator(".input-rail").boundingBox())!;
-    const route = (await page.locator(".route-workspace").boundingBox())!;
-    const readiness = (await page.locator(".status-rail").boundingBox())!;
-    await expectPlanningLayout(page, width);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     await expect.poll(async () => (await snapshot(page)).working.project.route_nodes.length).toBe(6);

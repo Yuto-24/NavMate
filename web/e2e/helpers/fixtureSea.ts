@@ -1,10 +1,4 @@
-import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
-
-export async function useFixtureTerrain(context: BrowserContext) {
-  const body = readFileSync(new URL("../fixtures/terrain/dem-signed.png", import.meta.url));
-  await context.route("**/xyz/dem_png/**", route => route.fulfill({ contentType: "image/png", body }));
-}
+import { expect, type Page } from "@playwright/test";
 
 export async function expectCalculatedSea(page: Page) {
   const values = page.locator('.nav-log-table .nav-log-sea-cell:not([data-display-text=""])');
