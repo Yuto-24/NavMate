@@ -226,6 +226,7 @@ test("anonymous workflow, account switch, logout, reauthentication and cross-tab
   expect(await savedNames(other)).toContain("Account A route");
   await page.evaluate(() => (window as any).authTest.signOut());
   await expect.poll(async () => (await authState(other)).account).toBeNull();
+  await expect(page.getByRole("button", { name: "アカウント（未ログイン）", exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(page.getByLabel("プロジェクト", { exact: true })).toBeDisabled();
   expect(await savedNames(page)).toContain("Anonymous route");
   expect(await savedNames(page)).not.toContain("Account A route");

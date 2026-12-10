@@ -5,6 +5,7 @@ import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
 import { AlertCircle, CheckCircle2, ChevronDown, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
 const noSubscribe = () => () => {};
@@ -12,7 +13,7 @@ const noSubscribe = () => () => {};
 const projectListMessages = {
   loading: { label: "同期中…", message: "保存済みプロジェクトを同期中…" },
   waiting: { label: "同期待ち", message: "保存済みプロジェクトを同期できませんでした。自動で再試行します。" },
-  unavailable: { label: "読込エラー", message: "保存済みプロジェクトの一覧を読み込めません。" },
+  unavailable: { label: "読込エラー", message: projectListReadError },
 };
 
 interface HeaderProps {

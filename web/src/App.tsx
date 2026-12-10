@@ -12,6 +12,7 @@ import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
 import { canConfirmMapDraft, validMapDraft, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
+import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
 import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
@@ -200,8 +201,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const syncNotice = useSyncExternalStore(application.sync?.subscribe ?? (() => () => {}), () => application.sync?.getState().notice ?? null);
   const initialProjectList = useSyncExternalStore(application.sync?.subscribe ?? (() => () => {}),
     () => application.sync?.getState().initialProjectList);
-  const [receivedListStatus, setReceivedListStatus] = useState<"loading" | "unavailable" | undefined>("loading");
-  const savedProjectsStatus = initialProjectList === "received" ? receivedListStatus : initialProjectList;
+  const [receivedListChecked, setReceivedListChecked] = useState(false);
+  const syncListStatus = initialProjectList === "received"
+    ? (receivedListChecked ? undefined : "loading") : initialProjectList;
+  const savedProjectsStatus = initialProjectList && state?.storageWarning ? "unavailable" : syncListStatus;
   const [operationErrors, setOperationErrors] = useState<Record<string, string>>({});
   const operationErrorsRef = useRef(operationErrors);
   operationErrorsRef.current = operationErrors;
@@ -2196,11 +2199,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         syncResolutionGeneration.current = workChanges.capture();
         return true;
       }} onChange={() => {
-        const received = application.sync?.getState().initialProjectList === "received";
+        const phase = application.sync?.getState().initialProjectList;
         if (application.refreshProjects) void application.refreshProjects().then(next => {
           setState(current => current ? { ...current, savedProjects: next.savedProjects, unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning } : current);
-          if (received) setReceivedListStatus(next.storageWarning ? "unavailable" : undefined);
-        }).catch(() => { if (received) setReceivedListStatus("unavailable"); });
+        }).catch(() => {
+          if (phase) setState(current => current && { ...current, storageWarning: current.storageWarning ?? projectListReadError });
+        }).finally(() => { if (phase === "received") setReceivedListChecked(true); });
       }} onResolved={async id => {
         const epoch = lifecycle.current;
         const generation = syncResolutionGeneration.current;
