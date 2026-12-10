@@ -285,6 +285,7 @@ for (const width of [390, 1100, 1440]) {
       }
       const boundary = page.locator(".rjfm-pca-boundary");
       await expect(boundary).toHaveAttribute("stroke-width", "1.5");
+      await expect(boundary).toHaveCSS("filter", "none");
       const pcaStroke = await boundary.evaluate(el => getComputedStyle(el).stroke);
       await expect(pca).toHaveCSS("border-top-color", pcaStroke);
     }
