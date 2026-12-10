@@ -3,6 +3,11 @@ import { initializeApp, deleteApp } from "firebase/app";
 import { connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, setDoc, terminate } from "firebase/firestore";
 import { MAX_DECODED_BYTES, SYNC_PAYLOAD_PREFIX } from "../src/syncPayload";
 import { FirestoreSyncRepository } from "../src/firestoreSyncRepository";
+import { IDBFactory } from "fake-indexeddb";
+import { AccountProjectRepository } from "../src/accountProjectRepository";
+import { AccountSyncController } from "../src/accountSyncController";
+import type { LocalProjectRecord } from "../src/localProjectRepository";
+import type { Project } from "../src/types";
 import type { SyncProject } from "../src/accountSync";
 
 test("Firestore Rules enforce Google ownership, CAS, atomic batches and irreversible expiry", async () => {
@@ -95,17 +100,98 @@ test("Firestore adapter rejects missing/mismatched payload identities and malfor
   const id = crypto.randomUUID(), ref = doc(db, "googleAccounts", subject, "projects", id);
   let version: string | null = null, revision = 0;
   try {
-    for (const payload of [JSON.stringify({ id: "different" }), "{}", "null", "{broken"]) {
+    for (const payload of [JSON.stringify({ id: "different" }), "{}", "null", "{broken", SYNC_PAYLOAD_PREFIX + "invalid"]) {
       const next = crypto.randomUUID();
       await setDoc(ref, { schema: 1, id, version: next, baseVersion: version, revision: ++revision,
         latestDeviceId: null, deletion: "ACTIVE", undoUntil: null, payload });
       version = next;
+      const unreadable = new Set<string>();
+      expect(await repository.list(unreadable)).toEqual([]);
+      expect([...unreadable]).toEqual([id]);
+      await expect(repository.get(id)).rejects.toMatchObject({ code: "SYNC_DATA_INVALID" });
       await expect(repository.list()).rejects.toMatchObject({ code: "SYNC_DATA_INVALID" });
       await expect(repository.commit([{ expectedVersion: next, value: { id } as SyncProject }])).rejects.toMatchObject({ code: "SYNC_DATA_INVALID" });
     }
   } finally { repository.dispose(); await terminate(db); await deleteApp(app); }
 });
 
+
+test("#650 isolates an unreadable active document and resumes after a confirmed repair", async () => {
+  const subject = "partial-" + crypto.randomUUID();
+  const app = initializeApp({ projectId: "demo-autonavlog-sync", apiKey: "test" }, subject);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, "127.0.0.1", 8088, { mockUserToken: { sub: "owner",
+    firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } } });
+  const remote = new FirestoreSyncRepository(db, subject, () => {});
+  const ref = (id: string) => doc(db, "googleAccounts", subject, "projects", id);
+  const context = { account_id: subject, assertActive() {}, onClose() { return () => {}; } };
+  const factory = new IDBFactory();
+  const local = new AccountProjectRepository(async raw => raw as LocalProjectRecord, context,
+    "device", async record => record, () => factory);
+  const record = (name: string, saved = true): LocalProjectRecord => {
+    const id = crypto.randomUUID(), updatedAt = new Date().toISOString();
+    const draft = { id, name, revision: 0, status: "DRAFT", updated_at: updatedAt } as Project;
+    return { schemaVersion: 2, id, token: crypto.randomUUID(), draft, checkpoint: saved ? draft : null,
+      lastCalculation: null, updatedAt };
+  };
+  const upload = record("unrelated upload"), download = record("healthy download");
+  const previous = record("previous Latest", false), edit = record("pending save"), anonymous = record("anonymous Latest", false);
+  const envelope = (id: string, payload: string) => ({ schema: 1, id, version: crypto.randomUUID(),
+    revision: 1, baseVersion: null, latestDeviceId: null, deletion: "ACTIVE", undoUntil: null, payload });
+  const broken = envelope(edit.id, "{broken");
+  let controller: AccountSyncController | undefined;
+  try {
+    await local.write(previous, null, false);
+    await local.write(edit, null, true); // Saving also retires the previous Latest in the same commit.
+    await local.write(upload, null, false);
+    await setDoc(ref(download.id), envelope(download.id, JSON.stringify(download)));
+    await setDoc(ref(edit.id), broken);
+    controller = new AccountSyncController(local, context, async () => remote, async () => [anonymous]);
+    await controller.run();
+    expect(controller.getState()).toMatchObject({ initialProjectList: "received", unreadableCloud: [edit.id] });
+    expect(await local.read(download.id)).toEqual(download);
+    expect((await remote.get(upload.id))?.record).toEqual(upload);
+    expect(await local.read(edit.id)).toEqual(edit);
+    expect((await local.pending()).map(group => group.map(m => m.value.id).sort()))
+      .toEqual([[previous.id, edit.id].sort()]);
+    expect((await getDoc(ref(edit.id))).data()).toEqual(broken);
+    expect(await remote.get(previous.id)).toBeNull();
+    expect(await remote.get(anonymous.id)).toBeNull();
+
+    const repaired = { ...edit, draft: { ...edit.draft, name: "repaired cloud version" } };
+    await setDoc(ref(edit.id), { ...broken, revision: 2, version: crypto.randomUUID(),
+      baseVersion: broken.version, payload: JSON.stringify(repaired) });
+    await expect.poll(() => controller!.getState().unreadableCloud).toEqual([]);
+    expect(controller.getState().conflicts.map(item => item.id)).toEqual([edit.id]);
+    expect(await local.read(edit.id)).toEqual(edit);
+    expect((await remote.get(edit.id))?.record).toEqual(repaired);
+  } finally { controller?.dispose(); remote.dispose(); await terminate(db); await deleteApp(app); }
+});
+
+test("#650 an untrusted envelope or unreadable deletion rejects the whole list", async () => {
+  const subject = "envelope-" + crypto.randomUUID();
+  const projectId = "demo-autonavlog-sync";
+  const app = initializeApp({ projectId, apiKey: "test" }, subject);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, "127.0.0.1", 8088, { mockUserToken: { sub: "owner",
+    firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } } });
+  const remote = new FirestoreSyncRepository(db, subject, () => {});
+  const id = crypto.randomUUID();
+  // Seed malformed historical metadata through the emulator admin endpoint; normal writes enforce Rules.
+  const url = `http://127.0.0.1:8088/v1/projects/${projectId}/databases/(default)/documents/googleAccounts/${subject}/projects/${id}`;
+  try {
+    for (const [documentId, deletion] of [[id, "UNKNOWN"], ["wrong-id", "ACTIVE"], [id, "PENDING_DELETE"], [id, "DELETED"]]) {
+      const response = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { schema: { integerValue: "1" }, revision: { integerValue: "1" },
+          version: { stringValue: "one" }, id: { stringValue: documentId }, deletion: { stringValue: deletion },
+          undoUntil: { integerValue: "1" }, payload: { stringValue: "{broken" } } }) });
+      expect(response.status).toBe(200);
+      const unreadable = new Set<string>();
+      await expect(remote.list(unreadable)).rejects.toMatchObject({ code: "SYNC_DATA_INVALID" });
+      expect(unreadable.size).toBe(0);
+    }
+  } finally { remote.dispose(); await terminate(db); await deleteApp(app); }
+});
 
 test("large compressed records retain CAS, lost-ACK replay and atomic failures", async () => {
   const subject = `compressed-${crypto.randomUUID()}`;

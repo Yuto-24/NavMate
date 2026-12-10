@@ -15,7 +15,8 @@ export type SyncCommit = { committed: true } | { committed: false; conflicts: Sy
 // One commit is atomic, including copy + original during conflict resolution.
 // Versions are opaque CAS identities, independent of explicit Save revisions.
 export interface AccountSyncRepository {
-  list(): Promise<SyncProject[]>;
+  // Without a collector the caller requires every document to be readable.
+  list(unreadableActive?: Set<string>): Promise<SyncProject[]>;
   get?(id: string): Promise<SyncProject | null>;
   commit(mutations: SyncMutation[]): Promise<SyncCommit>;
   subscribe(changed: () => void, failed: (error: unknown) => void): () => void;

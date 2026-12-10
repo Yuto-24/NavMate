@@ -9,16 +9,28 @@ import { deletionState, type AccountSyncRepository, type SyncProject, type SyncM
 import type { LocalAccountContext } from "./localProjectRepository";
 
 const invalid = () => new ApplicationError("他の端末の保存データを読み込めません。端末内のデータは保持されています。", "SYNC_DATA_INVALID");
-async function decode(data: DocumentData, id: string): Promise<SyncProject> {
-  if (data.schema !== 1 || typeof data.payload !== "string" || typeof data.version !== "string" || !Number.isSafeInteger(data.revision) || data.revision < 1 ||
-    !["ACTIVE", "PENDING_DELETE", "DELETED"].includes(data.deletion)) {
+async function decode(data: DocumentData, id: string): Promise<SyncProject | null> {
+  if (data.schema !== 1 || data.id !== id || typeof data.version !== "string" || !Number.isSafeInteger(data.revision) || data.revision < 1 ||
+    !["ACTIVE", "PENDING_DELETE", "DELETED"].includes(data.deletion) ||
+    (data.deletion === "PENDING_DELETE" && !Number.isFinite(data.undoUntil))) {
     throw invalid();
   }
   let record;
-  try { record = JSON.parse(await decodeSyncPayload(data.payload)); } catch { throw invalid(); }
-  if (data.id !== id || !record || typeof record !== "object" || record.id !== id) throw invalid();
+  try {
+    if (typeof data.payload !== "string") throw invalid();
+    record = JSON.parse(await decodeSyncPayload(data.payload));
+    if (!record || record.id !== id) throw invalid();
+  } catch {
+    if (data.deletion === "ACTIVE") return null;
+    throw invalid();
+  }
   return { id: data.id, version: data.version, revision: data.revision, record, latestDeviceId: data.latestDeviceId,
     deletion: data.deletion, undoUntil: data.undoUntil };
+}
+async function requireReadable(data: DocumentData, id: string): Promise<SyncProject> {
+  const value = await decode(data, id);
+  if (!value) throw invalid();
+  return value;
 }
 export async function createFirestoreSyncRepository(context: LocalAccountContext): Promise<AccountSyncRepository> {
   const auth = getAuth(getApp());
@@ -52,17 +64,22 @@ export class FirestoreSyncRepository implements AccountSyncRepository {
     this.assert();
     const row = await getDocFromServer(doc(this.projects, id));
     this.assertConfirmed(row.metadata);
-    const value = row.exists() ? await decode(row.data(), row.id) : null;
+    const value = row.exists() ? await requireReadable(row.data(), row.id) : null;
     this.assert();
     return value;
   }
-  async list() {
+  async list(unreadableActive?: Set<string>) {
     this.assert();
     const snapshot = await getDocsFromServer(this.projects);
     this.assertConfirmed(snapshot.metadata);
     const values = await Promise.all(snapshot.docs.map(row => decode(row.data(), row.id)));
     this.assert();
-    return values;
+    return values.flatMap((value, index) => {
+      if (value) return [value];
+      if (!unreadableActive) throw invalid();
+      unreadableActive.add(snapshot.docs[index]!.id);
+      return [];
+    });
   }
   async commit(mutations: SyncMutation[]): Promise<SyncCommit> {
     this.assert();
@@ -75,7 +92,7 @@ export class FirestoreSyncRepository implements AccountSyncRepository {
       for (let index = 0; index < mutations.length; index++) {
         const mutation = mutations[index]!;
         const snapshot = snapshots[index]!;
-        const current = snapshot.exists() ? await decode(snapshot.data(), snapshot.id) : null;
+        const current = snapshot.exists() ? await requireReadable(snapshot.data(), snapshot.id) : null;
         if (current?.version === mutation.value.version) continue; // retry after lost acknowledgement
         if ((current?.version ?? null) !== mutation.expectedVersion ||
           (current && deletionState(current) === "DELETED" && deletionState(mutation.value) !== "DELETED")) {

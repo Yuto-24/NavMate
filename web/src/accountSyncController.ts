@@ -109,10 +109,11 @@ export class AccountSyncController implements AccountSyncControl {
         this.remoteChanged = false;
         try {
           const generation = this.remoteGeneration;
-          const received = await atProjectStage("cloud-fetch", () => this.remote!.list());
+          const unreadableBodies = new Set<string>();
+          const received = await atProjectStage("cloud-fetch", () => this.remote!.list(unreadableBodies));
           const { unreadable, repaired } = await this.local.receive(received, { allowInvalidActive: true,
             stillCurrent: () => this.active && generation === this.remoteGeneration });
-          this.unreadable = unreadable;
+          this.unreadable = new Set([...unreadableBodies, ...unreadable]);
           this.setInitialProjectList("received");
           if (repaired.length) await this.publish(undefined, true);
         } catch (error) { this.remoteChanged = true; throw error; }
