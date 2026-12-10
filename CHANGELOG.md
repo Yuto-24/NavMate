@@ -2,6 +2,42 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.9.0
+
+### 利用者向け
+
+#### 追加
+- 飛行計画の「WX 断面図」で、NAV LOG の計算前から経路上の予報風を高度別に確認できます。地形を重ねて表示し、湿域の予報がある区間では湿った空気の分布も確認できます。
+- NOTAM の取得が有効な環境では、NAV LOG の計算前から出発・到着空港の通知や経路沿いの通知を地図と見比べられます。経路沿いの通知は左右各 5 NM で絞り込み、位置を特定できない通知は「広域等」に表示します。
+- NAV LOG の計算を途中でキャンセルし、入力内容と前回の計算結果を残したまま編集を続けられます。
+
+#### 改善
+- 起動直後からヘッダーを表示し、準備が完了しても地図の位置がずれないようにしました。ログイン後はプロジェクトの同期状況が分かり、同期中も端末にあるプロジェクトを開けます。
+- 端末で読めなくなったプロジェクトは、同期済みのクラウド版がある場合に、その1件だけを復旧できるようになりました。
+- 登録 VREP の日本語名を、経路一覧、NAV LOG、保存した PNG、SEA の警告で確認できます。
+- 巡航高度が参考 SEA を下回る区間を、NAV LOG の表のすぐ下に黄色い警告枠でまとめて表示します。
+- 小丸経由で宮崎に戻る NAV LOG では、有田までの巡航・降下と、有田から宮崎空港までの到着区間を分けて確認できます。小丸までの巡航高度が 4,500 ft を超える場合は、小丸に 4,500 ft で到達するための降下開始点を NAV LOG と Google Earth 用の出力で確認できます。
+- 特別管制区の境界を細くし、衛星・空中写真で経路線と見分けやすくしました。
+
+#### 修正
+- 経路の作成・編集中も確定後と同じ線を地図に表示し、確定時に線の位置がずれないようにしました。
+- WX 断面図を画面の高さに合わせ、NAV LOG の末尾に大きな空白ができる問題を修正しました。
+- 予報の取得に失敗した場合は、原因を表示し、入力内容と前回の NAV LOG を残したまま再計算できます。
+- 空港座標が不正なプロジェクトの保存・同期を防ぎ、ほかのプロジェクトは引き続き同期できるようにしました。
+- Google Earth からの貼り付けでクリップボードを読めなかった場合は、空の手動入力欄を表示します。
+
+### 開発者向け
+
+- [#622](https://github.com/Yuto-24/NavMate/pull/622)・[#628](https://github.com/Yuto-24/NavMate/pull/628)・[#630](https://github.com/Yuto-24/NavMate/pull/630)・[#646](https://github.com/Yuto-24/NavMate/pull/646) は、WX 断面図、表示領域、地形と湿域の配信・表示を追加・調整
+- [#602](https://github.com/Yuto-24/NavMate/pull/602)・[#623](https://github.com/Yuto-24/NavMate/pull/623)・[#638](https://github.com/Yuto-24/NavMate/pull/638) は、空港・経路沿いの NOTAM 表示、配信設定、スマートフォンでの地図連動を追加
+- [#629](https://github.com/Yuto-24/NavMate/pull/629)・[#632](https://github.com/Yuto-24/NavMate/pull/632)・[#634](https://github.com/Yuto-24/NavMate/pull/634)・[#637](https://github.com/Yuto-24/NavMate/pull/637) は、既定無効の空港 NOTAM 定期取得基盤、空港数制限の撤廃、空港単位の障害分離、北海道の対象空港追加
+- [#635](https://github.com/Yuto-24/NavMate/pull/635)・[#636](https://github.com/Yuto-24/NavMate/pull/636)・[#641](https://github.com/Yuto-24/NavMate/pull/641)・[#643](https://github.com/Yuto-24/NavMate/pull/643) は、宮崎帰投時の区間分割と降下計算、登録 VREP の日本語名、SEA の警告表示を更新
+- [#627](https://github.com/Yuto-24/NavMate/pull/627)・[#640](https://github.com/Yuto-24/NavMate/pull/640) は、旧サーバーへの予備計算切替を撤去し、端末内計算の中止を追加
+- [#620](https://github.com/Yuto-24/NavMate/pull/620)・[#625](https://github.com/Yuto-24/NavMate/pull/625)・[#645](https://github.com/Yuto-24/NavMate/pull/645) は、保存前の空港座標検証、同期済みプロジェクトの個別復旧、起動時の表示と初回同期の案内を改善
+- [#639](https://github.com/Yuto-24/NavMate/pull/639)・[#657](https://github.com/Yuto-24/NavMate/pull/657)・[#660](https://github.com/Yuto-24/NavMate/pull/660) は、KML の貼り付け、特別管制区の境界表示、下書き経路の描画を修正
+- [#642](https://github.com/Yuto-24/NavMate/pull/642)・[#644](https://github.com/Yuto-24/NavMate/pull/644)・[#647](https://github.com/Yuto-24/NavMate/pull/647)・[#656](https://github.com/Yuto-24/NavMate/pull/656) は、保存・同期・復元・地図操作の CI を整理
+- [#631](https://github.com/Yuto-24/NavMate/pull/631)・[#661](https://github.com/Yuto-24/NavMate/pull/661) は、基本仕様の事前承認とレビュー運用を明文化
+
 ## 2.8.0
 
 ### 利用者向け
