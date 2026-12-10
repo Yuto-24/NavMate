@@ -20,10 +20,10 @@
 
 ## Scope and review gates
 
-- 変更は要求と受入条件に必要な範囲に限る。[差分の範囲と検証](docs/agent_workflow.md#差分の範囲と検証) と既存のテスト手順を着手前に確認する。
-- 明示依頼なしに CI やレビューを継続監視しない。[調査・検証・待機](docs/agent_workflow.md#調査検証待機の進め方)
-- 実装担当は、自分が対応しているレビュー指摘を自己判断で `Resolved` にしない。操作できるのはリポジトリ所有者からそのスレッドを指定した明示依頼がある場合だけ。 [指摘への返信手順](docs/agent_workflow.md#prレビューと補完依頼)
-- CodeRabbitの初回自動レビューとマージ条件は [レビュー手順](docs/agent_workflow.md#prレビューと補完依頼) に従う。未着や手動補完の扱いは既存の運用を変えない。
+- Limit changes to what the request and acceptance criteria require. Before starting, read [change scope and validation](docs/agent_workflow.md#差分の範囲と検証) and the applicable test procedures.
+- Do not monitor CI or reviews without an explicit request. See [investigation, validation, and waiting](docs/agent_workflow.md#調査検証待機の進め方).
+- Implementers must not mark a review finding they are addressing as `Resolved` on their own. Resolve it only if the repository owner explicitly asks you to close that specific thread. [responding to review findings](docs/agent_workflow.md#prレビューと補完依頼)
+- Follow the [review procedure](docs/agent_workflow.md#prレビューと補完依頼) for initial automatic CodeRabbit review and merge requirements. Keep the existing policy on missing reviews and manual requests.
 
 ## Product constraints
 
