@@ -17,7 +17,7 @@ export const PcaAirspace = memo(function PcaAirspace({ color, reference }: { col
     return <Shape key={index} positions={area.positions as [number, number][][]}
       smoothFactor={0} attribution={attribution}
       className={!polygon && area.name === miyazaki ? "pca-airspace rjfm-pca-boundary" : "pca-airspace"}
-      pathOptions={{ color, stroke: !polygon, weight: 3, opacity: 0.95, fill: polygon, fillColor: "#f2a43a", fillOpacity: 0.12 }}>
+      pathOptions={{ color, stroke: !polygon, weight: 1.5, opacity: 0.95, fill: polygon, fillColor: "#f2a43a", fillOpacity: 0.12 }}>
       <Tooltip sticky>
         <span>{area.name}（PCA）<br />
           高度範囲（地理院地図） {area.lower}–{area.upper}

@@ -607,6 +607,7 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
 .map-background-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
 .map-background-picker select { width: auto; }
 .map-frame.is-imagery .leaflet-overlay-pane path { filter: drop-shadow(0 0 1px white) drop-shadow(0 0 1px white); }
+.map-frame.is-imagery .leaflet-overlay-pane .pca-airspace { filter: none; }
 
 /* A light core and dark halo stay distinct over both forest and bright roofs. */
 .map-frame.is-imagery .leaflet-overlay-pane :is(.planning-route-line, .checkpoint-distance-ruler) {

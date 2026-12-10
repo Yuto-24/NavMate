@@ -28,7 +28,7 @@ export const defaultHiddenAipCategories: string[] = aipCategories
     "Restricted_area_Airspace_restrictions",
     "Take_off_flight_path_area",
   ].includes(id));
-export const pcaColors = { standard: "#a45b13", imagery: "#ffd38a" } as const;
+export const pcaColors = { standard: "#a45b13", imagery: "#bd925e" } as const;
 export const pcaPreferenceKey = "autonavlog.pca-visible.v1";
 export const aipPreferenceKey = "autonavlog.aip-layers.v1";
 interface Asset { file: string; sha256: string; bytes: number }
