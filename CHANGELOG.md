@@ -2,6 +2,12 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.9.1
+
+### 開発者向け
+
+- [#664](https://github.com/Yuto-24/NavMate/pull/664)：MSM使用時のブラウザテストで、予報取得とNAV LOG計算の応答を取り違えないように修正しました。アプリの動作は v2.9.0 と同じです。
+
 ## 2.9.0
 
 ### 利用者向け
