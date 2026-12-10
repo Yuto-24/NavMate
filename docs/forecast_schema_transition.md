@@ -1,5 +1,7 @@
 # Manual Project schema 4 → 5 transition (#423)
 
+> この移行の固定操作は現行Actionsから削除済み。以下は当時の作業記録であり、新しいリリースには使用しない。
+
 Project schema 4 → 5（`selected_forecast_model` 追加）の手動移行契約と互換検証証拠の正本です。**2026-11-15（JST）に v2.3.2（`f1a5ef49eeab41744635232cddd51c2257871aed`）の本番公開を完了しました**（実行手順と当日の公開結果は [schema431_actions_prepare.md](schema431_actions_prepare.md) を参照）。
 
 以下は該当移行における不変境界・互換確認条件（`old_to_new` / `old_writer_coexistence` / `storage_sync_roundtrip`）・WSL helper の再現手順・WIF readback 境界を残したものであり、別の将来リリースへ本証拠を流用してはなりません。
