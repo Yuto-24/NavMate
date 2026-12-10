@@ -131,6 +131,7 @@ GitHub Actions の実行一覧は最新の attempt の結果を表示します�
 | #621 個別再取得（Chromium 同期コンポーネント） | 対象を押して失敗すると警告が消える、または成功時に別の行まで消える | 2件のうち安全な行だけで再取得し、失敗後の再操作と残る行を実 DOM で確認。既存の永続化テストでは、別件の警告を表示したまま正常な Project を開き、デスクトップで「NAV LOGを作る」ボタン全体が初期表示範囲に収まることを確認。版の照合・保護条件・競合は同期ユニットテストで確認 |
 | #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
 | #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
+| #651 経路線（既存の #176 KML 取込） | 長い区間の測地線が作成・確定・再編集でずれる、経由点の削除やキャンセルで古い線が残る | 同じ表示範囲で、既知の WGS84 中点が実際に線上にあるかを確認する。短区間と日付変更線の分割は `map-route-unit.spec.ts` |
 | MAP 作成・#523、再計算、Run 更新、予報フォールバック、TAF | MAP で確定した経路と CP が出力 KML から欠落する、更新後も古い結果を保存する、キャッシュ消去後に端末内 Worker が予報を選択できない | 入力変更から実際の結果の反映・保存までを確認。CP の燃料・ETE は `test_calculation_checkpoints.py`。保存済み Run の初期状態には固定結果を使用 |
 | #376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change | 高度・ETD の編集後も計算済みの高度線が残る。390 px で地図・断面・入力欄の順序が崩れる、または 1100／1440 px で断面が操作欄と重なる | Chromium の画面から FTD を計算し、Worker の応答から描画した高度線・凡例を確認する。時刻と風の補間は `wx-route-profile-unit.spec.ts` |
 | #376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG | 高度未入力で予報風を読めない、または計算後に NAV LOG が選んだ Run や通過時刻が断面に反映されない。計算後、読み上げ用の表が参照できない、または 1440／390 px 幅で表がページ末尾のスクロール範囲を広げる（#626） | 固定 MSM 配信を Chromium で読み、Worker への要求と画面の風・時刻を照合する。経路途中の標高タイルを欠落させ、通常の断面で地形が途切れることも確認する。高度別の抽出は `test_wx_profile.py` |

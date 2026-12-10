@@ -38,6 +38,14 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   await page.reload();
   await expect(strip(page).locator("li")).toHaveCount(longLeg ? 4 : 3);
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);
+  const planningMap = page.locator(".route-map");
+  const routeLine = planningMap.locator(".planning-route-line");
+  const crossesMidpoint = () => routeLine.evaluate((line: SVGPathElement) => {
+    const box = line.closest(".route-map")!.getBoundingClientRect();
+    const center = new DOMPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return line.isPointInStroke(center.matrixTransform(line.getScreenCTM()!.inverse()));
+  });
+  if (longLeg) await expect.poll(crossesMidpoint).toBe(true);
   await page.getByRole("button", { name: "経路を確定", exact: true }).click();
   await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Google Earth からペースト", exact: true })).toHaveCount(0);
@@ -52,16 +60,19 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
       [name, latitude_deg, longitude_deg]);
   expect(namesAndCoordinates(project.route_nodes)).toEqual(namesAndCoordinates(before));
 
-  const planningMap = page.locator(".route-map");
-  const routeLine = planningMap.locator(".planning-route-line");
   const rulers = planningMap.locator(".checkpoint-distance-ruler");
   await expect(rulers).toHaveCount(0);
   await expect(routeLine).toBeVisible();
-  expect(await routeLine.evaluate((line: SVGPathElement) => {
-    const box = line.closest(".route-map")!.getBoundingClientRect();
-    const center = new DOMPoint(box.left + box.width / 2, box.top + box.height / 2);
-    return line.isPointInStroke(center.matrixTransform(line.getScreenCTM()!.inverse()));
-  })).toBe(true);
+  await expect.poll(crossesMidpoint).toBe(true);
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  await expect(strip(page)).toBeVisible();
+  await expect.poll(crossesMidpoint).toBe(true);
+  await strip(page).locator("li").nth(1).getByRole("button").click();
+  await expect.poll(crossesMidpoint).toBe(false);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(strip(page)).toHaveCount(0);
+  await expect.poll(crossesMidpoint).toBe(true);
   // The middle Leg crosses this longitude near 32.903°. Pick beside it,
   // inside the existing 10 NM checkpoint association limit.
   for (const [index, latitude] of [viewport.latitude + 0.025, 32.95].entries()) {
