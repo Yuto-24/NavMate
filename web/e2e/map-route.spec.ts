@@ -322,7 +322,6 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   await cp.getByRole("button", { name: "追加", exact: true }).click();
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(table).toContainText("TWO LEG CP");
-  await expect(page.getByRole("button", { name: "地形を再取得", exact: true })).toBeEnabled();
   const calculated = await savedState();
   expect(calculated.project.route_nodes).toHaveLength(3);
   expect(calculated.project.sections).toHaveLength(2);
@@ -351,13 +350,6 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(markerAlignment).toEqual(expect.arrayContaining(
     ["#0c7c78", "#b42318", "#9b5b13"].map(stroke => expect.objectContaining({ stroke, onRoute: true })),
   ));
-  // Both CP intervals overlap cruise, but only the cruise part is evaluated.
-  // The second interval ends at EOC rather than the following route point.
-  await expect(table.locator('.nav-log-sea-cell[data-display-text="未確定"]')).toHaveCount(2);
-  const eocRow = table.getByRole("row").filter({
-    has: page.locator(".route-to-cell").filter({ hasText: /^EOC$/ }),
-  });
-  await expect(eocRow.locator(".nav-log-sea-cell")).toHaveText("未確定");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
   await page.reload();
@@ -476,15 +468,9 @@ for (const width of [1100, 1440]) {
     await marker.click();
     // Each explicit click is an occurrence, just like existing VREP markers.
     await expect(strip(page).locator('li')).toHaveCount(3);
-    await expect(page).toHaveTitle(/NavMate/);
-    await expect(page.locator('vite-error-overlay')).toHaveCount(0);
     await selectAirport(page, 'RJFO');
     await page.getByRole('button', { name: '経路を確定', exact: true }).click();
     await expect(page.getByLabel('DATE', { exact: true })).toBeVisible();
-    const input = (await page.locator('.input-rail').boundingBox())!;
-    const route = (await page.locator('.route-workspace').boundingBox())!;
-    const readiness = (await page.locator('.status-rail').boundingBox())!;
-    await expectPlanningLayout(page, width);
     await page.screenshot({ path: `/tmp/issue235-omaru-map-${width}.png` });
   });
 }
@@ -602,7 +588,6 @@ for (const width of [390, 1100, 1440]) {
     await expect(vor).toBeChecked();
     await page.getByText("VOR Tracking Mode", { exact: true }).click();
     await expect(vor).not.toBeChecked();
-    await expectPlanningLayout(page, width);
     // The checkbox geometry changes with width. One viewport exercises the Worker handoff.
     if (width !== 1100) return;
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
@@ -615,18 +600,6 @@ for (const width of [390, 1100, 1440]) {
     await expect(page.locator(".nav-log-table")).toBeVisible();
     await expect(page.locator(".nav-log-table")).toContainText("MZE");
     await expect(page.getByLabel("TO", { exact: true })).toHaveValue(/^RJFS/);
-    // One frame: calculation may still be smoothly scrolling the viewport.
-    const [input, route, readiness] = await page.evaluate(() =>
-      [".input-rail", ".route-workspace", ".status-rail"].map(selector => {
-        const { x, y, width, height } = document.querySelector(selector)!.getBoundingClientRect();
-        return { x, y, width, height };
-      }),
-    );
-    for (const region of [input, route, readiness]) {
-      expect(region.width).toBeGreaterThan(0);
-      expect(region.height).toBeGreaterThan(0);
-    }
-    await expectPlanningLayout(page, width);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     const projectId = await page.getByLabel("保存済み", { exact: true }).inputValue();

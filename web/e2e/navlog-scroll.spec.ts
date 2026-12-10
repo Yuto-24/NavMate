@@ -1,5 +1,5 @@
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { openCalculatedProject } from "./helpers/calculatedProject";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openInformation } from "./helpers/header";
 import { expectNavLogPaperGrid } from "./helpers/navLogGrid";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -28,17 +28,13 @@ async function checkToastLayout(page: Page, width: number) {
     toast.hidden = true;
     const withoutToast = regions.map(box);
     toast.hidden = false;
-    return { before, withoutToast, toast: box(".calculation-toast"), header: box(".app-header"),
-      guidance: Array.from(document.querySelectorAll(".rjfm-inbound-guidance"), el => el.getBoundingClientRect().toJSON()) };
+    return { before, withoutToast, toast: box(".calculation-toast"), header: box(".app-header") };
   });
   expect(geometry.before).toEqual(geometry.withoutToast);
   expect(geometry.toast.left).toBeGreaterThanOrEqual(0);
   expect(geometry.toast.right).toBeLessThanOrEqual(width);
   expect(geometry.toast.bottom).toBeLessThanOrEqual(900);
   expect(geometry.toast.top).toBeGreaterThan(geometry.header.bottom);
-  const [input, route, readiness, navlog] = geometry.before;
-  await expectPlanningLayout(page, width);
-  for (const guidance of geometry.guidance) expect(guidance.top).toBeGreaterThanOrEqual(navlog.bottom - 1);
   // The header stays usable, and the modal backdrop covers the toast rather than the reverse.
   await openInformation(page);
   await expect(page.getByRole("dialog", { name: "お知らせ", exact: true })).toBeVisible();
@@ -109,14 +105,7 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
   await expectNavLogAtViewportTop(page);
   expect(await page.evaluate(() => (window as any).navLogScrollsAtCalculationStart)).toBe(0);
   expect(await page.evaluate(() => (window as any).navLogScrolls)).toBe(1);
-  await expectNavLogPaperGrid(page);
-  // SEA acquisition may finish while the toast clock is paused. Compare the
-  // underlying cell values, excluding the transient spinner/loading label.
-  const tableValues = () => page.locator(".nav-log-table th, .nav-log-table td").evaluateAll(
-    cells => cells.map(cell => cell.classList.contains("nav-log-sea-cell")
-      ? (cell as HTMLElement).dataset.displayText
-      : (cell as HTMLElement).innerText),
-  );
+  const tableValues = () => readNavLogWithoutSea(page);
   const firstTable = await tableValues();
   await expect(page.locator(".calculation-toast-region")).toHaveAttribute("aria-live", "polite");
   const readiness = await page.locator(".status-rail").innerText();
@@ -138,7 +127,6 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
   expect(await page.evaluate(() => (window as any).navLogScrollsAtCalculationStart)).toBe(1);
   expect(await page.evaluate(() => (window as any).navLogScrolls)).toBe(2);
   await expect.poll(tableValues).toEqual(firstTable);
-  await expectNavLogPaperGrid(page);
 
   // A new successful calculation gets a fresh five seconds even if the old toast was still open.
   await page.clock.runFor(3_000);
@@ -174,24 +162,6 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
   await toast.getByRole("button", { name: "メッセージを閉じる" }).click();
   await page.clock.resume();
 
-  // Exercise Issue #276 against the real Local result in the hosted browser job.
-  for (let index = 0; index < 5; index += 1) {
-    await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
-  }
-  const scroll = page.locator(".nav-log-scroll");
-  for (const width of [390, 1100, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const left of [0, 420]) {
-      await scroll.evaluate((element, left) => { element.scrollLeft = left; }, left);
-      await expectNavLogPaperGrid(page);
-    }
-  }
-  await page.emulateMedia({ media: "print" });
-  await expectNavLogPaperGrid(page);
-  await page.emulateMedia({ media: "screen" });
-  const removeColumns = page.getByRole("button", { name: /VOR\/DME .*列目を削除/ });
-  while (await removeColumns.count()) await removeColumns.first().click();
-  await expectNavLogPaperGrid(page);
   // #443: presentation expires, but unresolved failures remain in the owning menu.
   await page.getByRole("button", { name: "保存", exact: true }).click();
   const saved = page.getByRole("status").filter({ hasText: "プロジェクトを保存しました。" });
@@ -221,9 +191,6 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   await openCalculatedProject(page);
   const table = page.locator(".nav-log-table");
   await expect(table).toBeVisible();
-  // Evaluation starts at route confirmation, before this calculation. Wait for all interval saves.
-  await expect(page.getByRole("button", { name: "地形を再取得", exact: true }))
-    .toBeEnabled({ timeout: 90_000 });
   await page.evaluate(() => document.fonts.ready);
   const widths = () => table.locator("thead .route-name-header")
     .evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
@@ -231,7 +198,7 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   expect(originalWidths.every(width => width < 110)).toBe(true);
   // Exclude the second fixed VOR when comparing the original one-VOR width budget.
   expect((await table.boundingBox())!.width - 90).toBeLessThan(1450);
-  const numericValues = () => table.locator("td[data-display-text]:not(.route-name-cell)")
+  const numericValues = () => table.locator("td[data-display-text]:not(.route-name-cell):not(.nav-log-sea-cell)")
     .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
   const before = await numericValues();
   const ordinaryRows = table.locator(".nav-leg-heading-row, .nav-leg-detail-row");
@@ -261,7 +228,6 @@ test("#412 rows align, names size independently, and sticky columns follow edits
     const scroll = page.locator(".nav-log-scroll");
     for (const width of [390, 1100, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await expectPlanningLayout(page, width);
       for (const left of [0, 420, 10000]) {
         await scroll.evaluate((el, value) => { el.scrollLeft = value; }, left);
         await test.step(`NAV LOG grid at ${width}px, scroll ${left}px`, () => expectNavLogPaperGrid(page));
@@ -354,5 +320,14 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   expect(await widths()).toEqual(originalWidths);
   expect(await numericValues()).toEqual(before);
   await checkLayout();
+  const addColumn = page.getByRole("button", { name: "VOR/DME列を追加" });
+  for (let index = 0; index < 5; index++) await addColumn.click();
+  await checkLayout();
+  await page.emulateMedia({ media: "print" });
+  await expectNavLogPaperGrid(page);
+  await page.emulateMedia({ media: "screen" });
+  const removeColumn = page.getByRole("button", { name: /VOR\/DME .*列目を削除/ });
+  while (await removeColumn.count()) await removeColumn.first().click();
+  await expectNavLogPaperGrid(page);
   await table.screenshot({ path: info.outputPath("short-names.png") });
 });

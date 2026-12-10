@@ -6,7 +6,7 @@ import { artifactDatabase } from "./localArtifact";
 import { openProjectMenu } from "./header";
 import { enterImportWorkflow } from "./importWorkflow";
 
-type Sample = "ftd" | "msm" | "msm-latest" | "visual-cp" | "inbound";
+type Sample = "ftd-with-terrain" | "ftd" | "msm" | "msm-latest" | "visual-cp" | "inbound";
 
 export function calculatedRecord(mode: Sample = "ftd") {
   const script = fileURLToPath(new URL("../../../tests/integration/recorded_calculation.py", import.meta.url));

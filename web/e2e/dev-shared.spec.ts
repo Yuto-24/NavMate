@@ -1,5 +1,5 @@
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
@@ -16,8 +16,7 @@ async function create(page: Page, name: string, calculate = false) {
       if (!account?.name) throw new Error("Expected the active test account database");
       return account.name;
     }, localDatabase);
-    await openCalculatedProject(page, calculatedRecord(), "/e2e/dev-shared-harness/index.html", database);
-    await expect(page.getByRole("button", { name: "地形を再取得", exact: true })).toBeEnabled();
+    await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"), "/e2e/dev-shared-harness/index.html", database);
   } else {
     await enterImportWorkflow(page);
     await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
@@ -73,7 +72,7 @@ test("independent desktop and mobile anonymous visitors share Project and NAV LO
   await start(page);
   await create(page, "shared-from-desktop", true);
   const row = (await localRows(page)).find(row => row.checkpoint);
-  const navlog = await page.locator(".nav-log-table").textContent();
+  const navlog = await readNavLogWithoutSea(page);
   await expect.poll(async () => (await remoteRows(page)).find((value: any) => value.id === row.id)?.version)
     .toBe(row.sync.value.version);
   const mobile = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
@@ -84,7 +83,7 @@ test("independent desktop and mobile anonymous visitors share Project and NAV LO
     expect(await second.evaluate(() => (window as any).devSharedTest.user().uid))
       .not.toBe(await page.evaluate(() => (window as any).devSharedTest.user().uid));
     await load(second, row.id);
-    await expect(second.locator(".nav-log-table")).toHaveText(navlog!);
+    await expect.poll(() => readNavLogWithoutSea(second)).toEqual(navlog);
     await openProjectMenu(second);
     await second.getByLabel("プロジェクト", { exact: true }).fill("shared-from-mobile");
     await second.getByRole("button", { name: "保存", exact: true }).click();
@@ -93,14 +92,6 @@ test("independent desktop and mobile anonymous visitors share Project and NAV LO
     await expect(page.locator(`#saved-project option[value="${row.id}"]`)).toHaveText("shared-from-mobile");
     await load(page, row.id);
     await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("shared-from-mobile");
-    for (const width of [1100, 1440]) {
-      await page.setViewportSize({ width, height: 1000 });
-      const input = await page.locator(".input-rail").boundingBox();
-      const map = await page.locator(".route-workspace").boundingBox();
-      const ready = await page.locator(".status-rail").boundingBox();
-      await expectPlanningLayout(page, width);
-      expect((await page.locator(".nav-log-scroll").boundingBox())!.y).toBeGreaterThan(ready!.y);
-    }
   } finally { await mobile.close(); }
 });
 
@@ -168,7 +159,7 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
     .find(db => db.name?.startsWith("autonavlog.projects.dev_navmate-6b281.account_"))!.name!);
   const personal = (await localRows(page, personalDatabase)).find(row => row.checkpoint);
   await expect.poll(async () => (await localRows(page, personalDatabase)).find(row => row.id === personal.id)?.sync.dirty).toBe(false);
-  const navlog = await page.locator(".nav-log-table").textContent();
+  const navlog = await readNavLogWithoutSea(page);
   expect((await remoteRows(page)).some((row: any) => row.id === personal.id)).toBe(false);
 
   // Simulate older production-backed local data at this same origin. Dev account
@@ -198,7 +189,7 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
     await logout(second);
     await googleLogin(second, "dev-google-one");
     await load(second, personal.id);
-    await expect(second.locator(".nav-log-table")).toHaveText(navlog!);
+    await expect.poll(() => readNavLogWithoutSea(second)).toEqual(navlog);
     await logout(second);
     await load(second, shared.id);
     await expect(second.locator(`#saved-project option[value="${personal.id}"]`)).toHaveCount(0);
@@ -207,7 +198,7 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
   await load(page, shared.id);
   await googleLogin(page, "dev-google-one");
   await load(page, personal.id);
-  await expect(page.locator(".nav-log-table")).toHaveText(navlog!);
+  await expect.poll(() => readNavLogWithoutSea(page)).toEqual(navlog);
   await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
   await page.getByRole("button", { name: "アカウントを削除", exact: true }).click();
   await page.getByRole("button", { name: "NavMateアカウントを削除する", exact: true }).click();

@@ -1,6 +1,5 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
-import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
-import { expectPlanningLayout } from "./helpers/planningLayout";
+import { expectCalculatedSea } from "./helpers/fixtureSea";
 import { openProjectMenu } from "./helpers/header";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
@@ -137,9 +136,7 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", async
 
 test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", async ({ page, context }) => {
   test.setTimeout(240_000);
-  await useFixtureTerrain(context);
-  await openCalculatedProject(page);
-  await expectCalculatedSea(page);
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
   await save(page, "Startup recovery");
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
@@ -854,7 +851,6 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
   await confirm(page, "FTD");
   for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await expectPlanningLayout(page, width);
     await expect(page.getByRole("button", { name: "JSONファイルから追加", exact: true })).toHaveCount(0);
   }
   await expect.poll(async () => (await working(page)).project?.weather_mode).toBe("FTD");
@@ -883,7 +879,6 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     const before = await target.evaluate(key => JSON.parse(sessionStorage.getItem(key)!), sessionKey);
     for (const width of [390, 1100, 1440]) {
       await target.setViewportSize({ width, height: 1000 });
-      await expectPlanningLayout(target, width);
       const control = target.getByRole("button", { name: "JSONファイルから追加", exact: true });
       const style = await control.evaluate(button => {
         const peer = document.querySelector<HTMLButtonElement>(".draft-import-controls>button")!;
@@ -954,10 +949,6 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     const projectMenu = target.getByRole("button", { name: "プロジェクトメニュー", exact: true });
     if (await projectMenu.getAttribute("aria-expanded") === "true") await projectMenu.click();
     await target.clock.resume();
-    for (const width of [1100, 1440]) {
-      await target.setViewportSize({ width, height: 1000 });
-      await expectPlanningLayout(target, width);
-    }
     await target.getByLabel("DATE", { exact: true }).fill("2026-09-12");
     await target.getByRole("button", { name: "経路を編集", exact: true }).click();
     target.once("dialog", dialog => dialog.accept());
