@@ -101,6 +101,10 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {[...selected.values()].map(renderPoint)}
   </>;
 }
+export function RouteDraftHeading() {
+  return <div className="draft-mobile-heading"><h2>経路</h2><p>地図で経路を作成</p></div>;
+}
+
 export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"

@@ -312,8 +312,7 @@
  .draft-mobile-heading { display:block; margin:0 0 12px; }
  .draft-mobile-heading h2 { margin:0; font-size:17px; }
  .draft-mobile-heading p { margin:4px 0 0; font-size:11px; color:#66788a; }
- .startup-route { --app-header-height: 0px; }
- .route-workspace.is-route-building:has(.map-toolbar) { --mobile-toolbar-height: 46px; }
+ .route-workspace.is-route-building { --mobile-toolbar-height: 46px; }
  .is-route-building > .map-frame:not(.is-fullscreen) { margin-top:var(--mobile-toolbar-height); }
  .is-route-building > .map-frame:not(.is-fullscreen) .map-toolbar { top:calc(-1 * var(--mobile-toolbar-height)); right:0; left:0; height:var(--mobile-toolbar-height); background:#fff; }
  .is-route-building > .map-frame:not(.is-fullscreen) .map-background-picker { display:flex; align-items:center; gap:8px; }

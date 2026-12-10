@@ -12,6 +12,7 @@ import { LegacyMigrationBoundary } from "./components/LegacyAccountControl";
 import { browserPlatform } from "./browserPlatform";
 import { BrowserFileInput } from "./BrowserFileInput";
 import { startApplication } from "./createApplication";
+import { StartupLayout } from "./components/Header";
 import { StartupScreen } from "./components/StartupScreen";
 import { authenticationProgress, StartupProgressStore } from "./startupProgress";
 
@@ -21,7 +22,7 @@ if (!root) {
 }
 
 const view = createRoot(root);
-if (localMode) flushSync(() => view.render(<StartupScreen />));
+if (localMode) flushSync(() => view.render(<StartupLayout><StartupScreen /></StartupLayout>));
 let generation = 0;
 let migrationStartup: StartupProgressStore | undefined;
 startApplication(browserPlatform, ({ application, platform }) => {
@@ -36,12 +37,12 @@ startApplication(browserPlatform, ({ application, platform }) => {
 }, progress => {
   migrationStartup ??= new StartupProgressStore(authenticationProgress);
   migrationStartup.update({ stage: "migration", percent: Math.min(100, Math.max(0, progress.percent)) * 0.4 });
-  flushSync(() => view.render(progress.error
+  flushSync(() => view.render(<StartupLayout>{progress.error
     ? <main className="loading-screen"><p role="alert">{progress.error}</p><p>Legacyのデータは保持されています。</p><button onClick={progress.retry}>再試行</button><button onClick={progress.signOut}>ログアウト</button></main>
-    : <StartupScreen source={migrationStartup} message={progress.message} onSignOut={progress.signOut} />));
+    : <StartupScreen source={migrationStartup} message={progress.message} onSignOut={progress.signOut} />}</StartupLayout>));
 }).catch(() => view.render(
-  <main className="loading-screen">
+  <StartupLayout><main className="loading-screen">
     <p role="alert">起動できませんでした。画面を再読み込みしてください。</p>
     <button className="secondary-button" onClick={() => window.location.reload()}>再読み込み</button>
-  </main>,
+  </main></StartupLayout>,
 ));

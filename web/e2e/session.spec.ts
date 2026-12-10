@@ -75,6 +75,14 @@ test("#564 #530 #422 deferred route confirmation during suspended assets", async
     };
   });
   await open(page); // An empty same-tab session must still allow early input on reload.
+  const header = page.getByRole("banner");
+  const mapTop = () => page.locator("#route-map-frame").evaluate(el => el.getBoundingClientRect().top);
+  const originalViewport = page.viewportSize()!;
+  const readyMapTop = new Map<number, number>();
+  for (const width of [390, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    readyMapTop.set(width, await mapTop());
+  }
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await context.route("**/local/data.zip", async route => { await pending; await route.continue(); });
@@ -84,10 +92,11 @@ test("#564 #530 #422 deferred route confirmation during suspended assets", async
   try {
     await assetsRequested;
     await expect(bar).toHaveCount(0);
-    const originalViewport = page.viewportSize()!;
+    await expect(header).toBeVisible();
     for (const width of [390, 1100, 1280]) {
       await page.setViewportSize({ width, height: 850 });
       await expectPlanningLayout(page, width);
+      expect(Math.abs(await mapTop() - readyMapTop.get(width)!)).toBeLessThanOrEqual(1);
     }
     await page.setViewportSize(originalViewport);
     await selectAirport(page, "RJFM");

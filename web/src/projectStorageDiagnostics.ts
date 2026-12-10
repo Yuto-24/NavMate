@@ -1,5 +1,7 @@
 import { ApplicationError } from "./application";
 
+export const projectListReadError = "保存済みプロジェクトの一覧を読み込めません。";
+
 export const invalidProjectRecord = (error: unknown) =>
   error instanceof ApplicationError && error.code === "LOCAL_PROJECT_RECORD_INVALID";
 
