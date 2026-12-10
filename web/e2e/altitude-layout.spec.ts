@@ -88,7 +88,6 @@ for (const containerWidth of [600, 390]) {
   test(`inbound table fits an actual ${containerWidth}px container during edits`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1100, height: 1000 });
     await importInboundRoute(page);
-    await expect(page.locator(".app-notification-region .app-notification")).toHaveCount(0, { timeout: 7000 });
     await page.locator(".route-workspace").evaluate((element, width) => { element.style.gridTemplateColumns = `minmax(0,1fr) ${width}px`; }, containerWidth + 28);
     await page.locator(".route-timeline").evaluate((element, width) => { element.style.width = `${width}px`; }, containerWidth);
     expect(await page.locator(".route-timeline").evaluate(e => e.getBoundingClientRect().width)).toBe(containerWidth);

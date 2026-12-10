@@ -437,20 +437,13 @@ for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await open(page);
     await expect(page.getByText("ファイルを選択", { exact: true })).toBeVisible();
-    const initial = await page.locator(".input-rail").boundingBox();
-    const initialMap = await page.locator(".route-workspace").boundingBox();
     await expectPlanningLayout(page, width);
     await drop(page, "route.kml", kml);
-    await expect(page.getByLabel("飛行経路候補")).toHaveValue("line:0");
-    await expect(page.getByRole("heading", { name: "準備状況", exact: true })).toBeVisible();
+    await expectImportedDraft(page);
     await expect(paste(page)).toBeVisible();
-    const regions = await page.evaluate(() => [".input-rail", ".route-workspace", ".status-rail"].map(selector => {
-      const rect = document.querySelector(selector)!.getBoundingClientRect();
-      return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom };
-    }));
-    for (let i = 1; i < regions.length; i++) {
-      await expectPlanningLayout(page, width);
-    }
+    await confirmImportedDraft(page);
+    await expect(page.locator(".status-rail")).toBeVisible();
+    await expectPlanningLayout(page, width);
   });
 }
 

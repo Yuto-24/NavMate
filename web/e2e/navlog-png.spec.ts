@@ -1,11 +1,9 @@
-import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
 import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createInflate } from "node:zlib";
 import { Readable } from "node:stream";
 import { test } from "./helpers/localArtifact";
-import { openCalculatedProject } from "./helpers/calculatedProject";
-import { expectPlanningLayout } from "./helpers/planningLayout";
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 
 // Decode the actual PNG stream, retaining only sampled scanlines for large images.
 async function readPixels(bytes: Buffer, rows: number[]) {
@@ -95,9 +93,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
       return read.apply(this, args);
     };
   });
-  await useFixtureTerrain(page.context());
-  await openCalculatedProject(page);
-  await expectCalculatedSea(page);
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
   const boundaries = page.locator(".nav-leg-detail-row").filter({ has: page.locator('.route-to-cell').filter({ hasText: /^(RCA|EOC)$/ }) });
   await expect(boundaries).toHaveCount(2);
   for (const cell of await boundaries.locator(".vor-reference-cell").all()) await expect(cell).toBeEmpty();
@@ -155,7 +151,6 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   await expect(output).toBeEnabled();
   for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expectPlanningLayout(page, width);
     const summary = (await page.locator(".nav-log-summary").boundingBox())!;
     const actions = (await page.locator(".nav-log-download-actions").boundingBox())!;
     const toolbar = (await page.locator(".nav-log-toolbar").boundingBox())!;

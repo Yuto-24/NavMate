@@ -3,8 +3,7 @@ import { calculatedRecord } from "./calculatedProject";
 import { openProjectMenu } from "./header";
 import { waitForSyncAccount } from "./sync-auth";
 
-export async function openAccountCalculation(page: Page) {
-  const record = calculatedRecord();
+export async function openAccountCalculation(page: Page, record = calculatedRecord()) {
   const subject = await page.evaluate(async record => {
     const auth = (window as any).authTest;
     await auth.contexts.at(-1).repository.write(record, null, false);

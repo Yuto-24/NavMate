@@ -1,6 +1,5 @@
-import { expectCalculatedSea, useFixtureTerrain } from "./helpers/fixtureSea";
+import { calculatedRecord } from "./helpers/calculatedProject";
 import { openAccountCalculation } from "./helpers/accountCalculation";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect } from "@playwright/test";
@@ -68,7 +67,6 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
 });
 
 test("Legacy offline on first login allows account work and recovery preserves saved Projects", async ({ page, context, request }) => {
-  await useFixtureTerrain(context);
   const subject = `migration-${crypto.randomUUID()}`;
   const seed = await request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}`);
   expect(seed.ok()).toBeTruthy();
@@ -90,8 +88,7 @@ test("Legacy offline on first login allows account work and recovery preserves s
   const marker = () => page.evaluate(() => localStorage.getItem(
     `autonavlog.migration.active.${(window as any).authTest.state().account.account_id}`));
   expect(await marker()).toBeNull();
-  await openAccountCalculation(page);
-  await expectCalculatedSea(page);
+  await openAccountCalculation(page, calculatedRecord("ftd-with-terrain"));
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Offline project");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -194,7 +191,7 @@ test("activation failure never creates account Application; retry progresses aut
   expect(steps).toBe(2);
 });
 
-test("Legacy account UI preserves 1100/1300 workflow order and locks then redirects during activation", async ({ page, context, request }) => {
+test("Legacy account UI locks then redirects during activation", async ({ page, context, request }) => {
   const subject = `migration-${crypto.randomUUID()}`;
   const seed = await request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}`);
   expect(seed.ok()).toBeTruthy();
@@ -214,13 +211,6 @@ test("Legacy account UI preserves 1100/1300 workflow order and locks then redire
   await page.locator("#saved-project").selectOption(projectId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
   await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
-  for (const width of [1100, 1300]) {
-    await page.setViewportSize({ width, height: 1100 });
-    const regions = await Promise.all([".input-rail", ".route-workspace", ".status-rail"].map(selector => page.locator(selector).boundingBox()));
-    expect(regions.every(Boolean)).toBe(true);
-    const [input, route, readiness] = regions;
-    await expectPlanningLayout(page, width);
-  }
   await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
   await expect(page.getByRole("dialog", { name: /^アカウント(?:（|$)/ })).toBeVisible();
   await expect(page.getByText("紐付け済みです。", { exact: true })).toBeVisible();

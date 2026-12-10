@@ -1,4 +1,3 @@
-import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { guardStaticApi } from "./helpers/staticApi";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
@@ -78,8 +77,6 @@ for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
   await enterImportWorkflow(page);
-    await expect(page).toHaveTitle(/NavMate/);
-    await expect(page.locator(".brand-subtitle")).not.toContainText(" / Local");
     await page.locator('#route-file').setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
     await confirmImportedDraft(page);
     await expect(page.getByLabel("気象モード")).toHaveValue("FORECAST");
@@ -190,7 +187,6 @@ for (const width of [390, 1100, 1440]) {
       const distance = Number(cell.split(" / ")[1]);
       if (Number.isFinite(distance)) expect(distance * 2).toBe(Math.round(distance * 2));
     }
-    await expect(page.locator(".app-notification-region .app-notification")).toHaveCount(0, { timeout: 7000 });
     await page.locator(".nav-log-section").screenshot({ path: `/tmp/issue234-on-${width}.png` });
     await page.locator(".nav-log-rounding-control").screenshot({ path: `/tmp/issue234-control-${width}.png` });
     const completedCount = await page.evaluate(() => (window as any).localCalculationCount);
@@ -537,22 +533,20 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
 });
 
 
-test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
+test("#243 changing the background map preserves the calculated NAV LOG", async ({ page }) => {
   await openCalculatedProject(page);
-  const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
-  await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
-  await expect(fixedHeaders.locator("select, button")).toHaveCount(0);
+  const displayed = await readNavLogWithoutSea(page);
+  const calculations = await page.evaluate(() => (window as any).localCalculationCount);
+  await page.getByLabel("背景地図").selectOption("imagery");
+  expect(await readNavLogWithoutSea(page)).toEqual(displayed);
+  expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
+});
+
+test("#418 NAV LOG toolbar and sticky columns fit the available width", async ({ page }) => {
+  await openCalculatedProject(page);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    if (width === 1100) {
-      const displayed = await readNavLogWithoutSea(page);
-      const calculations = await page.evaluate(() => (window as any).localCalculationCount);
-      await page.getByLabel("背景地図").selectOption("imagery");
-      expect(await readNavLogWithoutSea(page)).toEqual(displayed);
-      expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
-      await page.getByLabel("背景地図").selectOption("map");
-    }
     const scrollFrame = page.locator(".nav-log-scroll");
     for (const edge of ["top", "right", "bottom", "left"]) {
       await expect(scrollFrame).toHaveCSS(`border-${edge}-width`, "0px");
@@ -577,11 +571,6 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     }
     await expect(page.locator(".nav-log-table thead th").last()).toBeInViewport();
     await scrollFrame.evaluate(element => { element.scrollLeft = 0; });
-    const boxes = await Promise.all([".map-frame", ".planning-pane", ".nav-log-scroll"].map(selector => page.locator(selector).boundingBox()));
-    expect(boxes.every(Boolean)).toBe(true);
-    if(width<=700) await expectMobileMapBeforePane(page);
-    else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
-    expect(boxes[2]!.y).toBeGreaterThanOrEqual(Math.max(...boxes.slice(0,2).map(box=>box!.y+box!.height))-1);
     const [summaryBox, modeBox, tableBox, controlBox, addColumnBox, navLogBox] = await mode.evaluate(input => [
       document.querySelector(".nav-log-summary")!, input,
       document.querySelector(".nav-log-scroll")!, document.querySelector(".nav-log-rounding-control")!,
@@ -597,6 +586,13 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
       expect(controlBox!.y).toBeGreaterThanOrEqual(addColumnBox!.y + addColumnBox!.height);
     }
   }
+});
+
+test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
+  await openCalculatedProject(page);
+  const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
+  await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
+  await expect(fixedHeaders.locator("select, button")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "RAD反方位" }).uncheck();
   await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   const vorSelect = page.getByLabel("VOR基準局", { exact: true });

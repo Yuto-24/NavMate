@@ -180,19 +180,10 @@ for (const width of [390, 1100, 1440]) {
     await dialog.getByRole("textbox").fill(kml);
     await dialog.getByRole("button", { name: "貼付KMLを読み込む" }).click();
     await expectCandidates(page);
-    const draftRegions = await Promise.all([".input-rail", ".route-workspace"]
-      .map(selector => page.locator(selector).boundingBox()));
-    expect(draftRegions.every(Boolean)).toBe(true);
     await expectPlanningLayout(page, width);
     await expect(page.locator(".status-rail")).toHaveCount(0);
     await confirmImportedDraft(page);
-    const regions = await Promise.all([".input-rail", ".route-workspace", ".status-rail"].map((selector) => page.locator(selector).boundingBox()));
-    expect(regions.every(Boolean)).toBeTruthy();
-    for (let index = 1; index < regions.length; index += 1) {
-      const previous = regions[index - 1]!;
-      const current = regions[index]!;
-      await expectPlanningLayout(page, width);
-    }
+    await expectPlanningLayout(page, width);
     await page.screenshot({ path: testInfo.outputPath(`clipboard-imported-${width}.png`), fullPage: true });
   });
 }

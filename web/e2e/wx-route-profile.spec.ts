@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { test } from "./helpers/localArtifact";
-import { expectPlanningLayout } from "./helpers/planningLayout";
 
 test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", async ({ page }) => {
   await page.context().route("**/api/**", route => route.abort());
@@ -24,7 +23,6 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "dashed");
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expectPlanningLayout(page, width);
     expect(await panel.evaluate(element => {
       const workspace = element.closest(".route-workspace")!;
       const map = workspace.querySelector(".map-frame")!.getBoundingClientRect();

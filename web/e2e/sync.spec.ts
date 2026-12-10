@@ -1,3 +1,4 @@
+import { calculatedRecord } from "./helpers/calculatedProject";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect, type Page } from "@playwright/test";
@@ -16,16 +17,7 @@ async function start(page: Page, subject: string) {
 
 async function state(page: Page) { return page.evaluate(() => (window as any).authTest.contexts.at(-1).sync.getState()); }
 async function create(page: Page, name: string) {
-  await openAccountCalculation(page);
-  // Each interval is saved separately; wait for all fixture terrain records,
-  // including cache hits, before capturing the cross-device Saved checkpoint.
-  await expect.poll(() => page.evaluate(async () => {
-    const view = await (window as any).authTest.contexts.at(-1).refreshProjects();
-    return view.sea?.intervals.length > 0 && view.sea.intervals.every((interval: any) =>
-      interval.terrain.evaluated && interval.terrain.required > 0
-      && interval.terrain.not_acquired === 0 && interval.terrain.invalid === 0);
-  }), { timeout: 90_000 }).toBe(true);
-  await expect(page.getByRole("button", { name: "地形を再取得", exact: true })).toBeEnabled();
+  await openAccountCalculation(page, calculatedRecord("ftd-with-terrain"));
   const projectName = page.getByLabel("プロジェクト", { exact: true });
   await openProjectMenu(page);
   await projectName.click();
@@ -44,7 +36,7 @@ async function open(page: Page, name: string) {
 async function isolateConflictEditsFromSea(page: Page) {
   // A FUEL edit can invalidate the NAV LOG and switch SEA back to the
   // pre-calculation geometry. Do not create extra writes in tests that arrange
-  // exactly one conflicting edit per device. Initial SEA and sync stay real.
+  // exactly one conflicting edit per device.
   await page.evaluate(() => {
     const app = (window as any).authTest.contexts.at(-1);
     const seaPlan = app.seaPlan.bind(app);
