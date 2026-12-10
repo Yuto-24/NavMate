@@ -23,7 +23,7 @@
 - Limit changes to what the request and acceptance criteria require. Before starting, read [change scope and validation](docs/agent_workflow.md#差分の範囲と検証) and the applicable test procedures.
 - Do not monitor CI or reviews without an explicit request. See [investigation, validation, and waiting](docs/agent_workflow.md#調査検証待機の進め方).
 - Implementers must not mark a review finding they are addressing as `Resolved` on their own. Resolve it only if the repository owner explicitly asks you to close that specific thread. [responding to review findings](docs/agent_workflow.md#prレビューと補完依頼)
-- Follow the [review procedure](docs/agent_workflow.md#prレビューと補完依頼) for initial automatic CodeRabbit review and merge requirements. Keep the existing policy on missing reviews and manual requests.
+- Require the initial CodeRabbit review. Follow the [review procedure](docs/agent_workflow.md#prレビューと補完依頼) for the initial automatic review, non-duplicative fallback, and merge requirements.
 
 ## Product constraints
 
