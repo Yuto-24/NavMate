@@ -94,7 +94,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const windDistances = useMemo(() => profile ? wxWindMidpoints(profile) : [], [profile]);
 
   // Terrain is a read-only ground reference, independent of the forecast and SEA.
-  const terrainKey = useMemo(() => project && wxDewPointPreviewEnabled ? JSON.stringify(
+  const terrainKey = useMemo(() => project && profile?.kind ? JSON.stringify(
     wxTerrainSamples(project.route_nodes, profile?.kind === "calculated" ? visual ?? undefined : undefined),
   ) : null, [project?.route_nodes, profile?.kind, visual]);
   const [terrain, setTerrain] = useState<{ key: string; result: Awaited<ReturnType<typeof wxTerrainProfile>> } | null>(null);
@@ -193,8 +193,12 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const windSamples = forecast?.wind.filter(cell => !wxDewPointPreviewEnabled || cell.altitude_ft_msl <= wxPreviewCeiling) ?? [];
   const heights = forecast ? [...new Set(windSamples.map(wind => wind.altitude_ft_msl))].sort((a, b) => a - b) : [];
   const settings = form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null;
-  const maxAltitude = profile ? Math.max(5000, ...heights, ...profile.lines.flat().map(p => p.altitudeFtMsl)) : 5000;
-  const minAltitude = profile ? Math.min(0, ...profile.lines.flat().map(p => p.altitudeFtMsl)) : 0;
+  const sectionAltitudes = [
+    ...(profile?.lines.flat().map(point => point.altitudeFtMsl) ?? []),
+    ...(ground?.flatMap(point => point ? [point.feet] : []) ?? []),
+  ];
+  const maxAltitude = Math.max(5000, ...heights, ...sectionAltitudes);
+  const minAltitude = Math.min(0, ...sectionAltitudes);
   const scale = maxAltitude > 15000 ? 5000 : maxAltitude > 8000 ? 2500 : maxAltitude > 5000 ? 2000 : 1250;
   const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / scale) * scale;
   const floor = Math.floor(minAltitude / scale) * scale;

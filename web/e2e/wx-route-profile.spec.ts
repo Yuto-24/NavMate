@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { test } from "./helpers/localArtifact";
+import { useFixtureTerrain } from "./helpers/fixtureSea";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 
 test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", async ({ page }) => {
@@ -72,6 +73,9 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
 });
 
 test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", async ({ page }) => {
+  await useFixtureTerrain(page.context());
+  // Leave a gap on the RJFM–米ノ津 leg while the rest of the route has elevation.
+  await page.context().route("**/xyz/dem_png/14/14149/*.png", route => route.fulfill({ status: 404 }));
   const fixture = resolve("../tests/fixtures/msm-portable");
   const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
   let requests = 0;
@@ -124,6 +128,8 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   expect(payloads).toBeGreaterThan(0);
   expect(await chart.locator(".wx-profile-waypoint").count()).toBeGreaterThan(3);
   await chart.locator(".wx-profile-legend summary").click();
+  await expect(chart.getByText("地形（地理院）", { exact: true })).toBeVisible();
+  await expect(chart.locator(".wx-profile-terrain")).toHaveCount(2);
   await expect(chart.getByText("湿域データなし", { exact: true })).toBeVisible();
   const winds = chart.getByRole("table", { name: "予報風（kt）" });
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
