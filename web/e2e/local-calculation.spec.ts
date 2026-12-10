@@ -31,21 +31,29 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const root = window as any;
     root.localStates = [];
+    root.localCalculationReplies = [];
     root.localCalculationCount = 0;
     const Original = window.Worker;
     root.Worker = class extends Original {
+      calculationIds = new Set<string>();
+
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener("error", () => { root.localWorkerFailed = true; });
         this.addEventListener("message", (event) => {
-          if (typeof event.data.value === "string") {
-            try { const value = JSON.parse(event.data.value); if (value.workingRecovery || value.error) root.localStates.push(value); } catch { /* not a state */ }
-          }
+          const calculationReply = this.calculationIds.delete(event.data?.id);
+          if (typeof event.data?.value !== "string") return;
+          try {
+            const value = JSON.parse(event.data.value);
+            if (calculationReply) root.localCalculationReplies.push(value);
+            if (value?.workingRecovery || value?.error) root.localStates.push(value);
+          } catch { /* not a JSON reply */ }
         });
       }
       postMessage(message: any, options?: any) {
         if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
           root.localCalculationCount += 1;
+          if (message.path?.[0] === "request") this.calculationIds.add(message.id);
         }
         if (root.failLocalCalculation && message.type === "APPLY" &&
             message.argumentList?.[0]?.value === "calculate") {
@@ -346,8 +354,13 @@ test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback
     await input.fill(altitude!); await input.blur();
   }
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
+  // WX profile lookups share this worker but do not return the NAV LOG state.
+  await expect.poll(() => page.evaluate(() => (window as any).localCalculationReplies.length)).toBe(1);
+  const calculations = await page.evaluate(() => (window as any).localCalculationReplies);
+  const [state] = calculations;
+  expect(state?.error, "NAV LOG calculation error").toBeUndefined();
+  expect(state?.project, "NAV LOG calculation reply has a Project").toBeTruthy();
   await expect(page.locator(".nav-log-table")).toBeVisible();
-  const state = await page.evaluate(() => (window as any).localStates.at(-1));
   compare(calculationCoreGolden(state), calculationCoreGolden(expected));
   expect(state.runtime.weatherLabel).toBe(expected.runtime.weatherLabel);
   expect(state.outcome.selected_forecast_run_id).toBe("20260912030000");
