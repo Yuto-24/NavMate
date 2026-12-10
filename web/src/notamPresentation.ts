@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { outsideTime, samePoint, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamValidity } from "./notamRoute";
+import { outsideTime, samePoint, validNotamRings, type NotamCandidate, type NotamCoordinate, type NotamGeometry, type NotamValidity } from "./notamRoute";
 
 import type { Project } from "./types";
 
@@ -10,7 +10,7 @@ export const notamDisplayCopy = {
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2}(?:\\.\\d{1,6})?)?)([NS])[ \\t]*(\\d{5}(?:\\d{2}(?:\\.\\d{1,6})?)?)([EW])";
-const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.)\s*)?(?:(?:(?:EXP\s+)?FLT\s+)?AREA|AIRSPACE)(?:\s*:\s*|\s+(?=BOUNDED BY )|\s*$)/i;
+const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.)\s*)?(?:(?:(?:EXP\s+)?FLT\s+)?AREA|AIRSPACE)\b\s*:?\s*/i;
 const geometryQualifier = /\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)\b/i;
 const danglingQualifier = /^\s*\(?\s*(?:EXC|EXCEPT|EXCLUDING|EXCLUDED|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)[\s.:;)]*$/i;
 const isGeometryMetadata = (line: string) =>
@@ -76,7 +76,8 @@ const boundaryHead = /^BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*/i;
 const circleHead = /^RADIUS\s+(\d+(?:\.\d+)?)\s*(NM|M)\s+CENTER\s+(?:(THE (?:FLW|FOLLOWING) POINTS)\s*:?\s*)?/i;
 const bandHead = /^(\d+(?:\.\d+)?)\s*(NM|M)\s+EITHER SIDE OF (?:A )?LINE\s*:?\s*/i;
 
-function textFootprints(text: string): TextFootprint[] {
+const shapeDeclaration = /\b(?:BOUNDED BY|RADIUS|AROUND|EITHER SIDE OF|(?:NORTH|EAST|SOUTH|WEST) OF|WITHIN \d+(?:\.\d+)?\s*(?:NM|KM|M)|ARC (?:OF|FROM))\b/i;
+function textFootprints(text: string): (TextFootprint | "unsupported")[] {
   const lines = [...text.matchAll(/[^\r\n]+/g)];
   const starts = lines.flatMap((line, i) => areaStart.test(line[0]) ? [i] : []);
   // Inside an explicit area a bare RADIUS line may qualify or exclude part
@@ -86,13 +87,15 @@ function textFootprints(text: string): TextFootprint[] {
     if (standalone >= 0) starts.push(standalone);
   }
   if (!starts.length || lines.some(line => danglingQualifier.test(line[0]))
-    || lines.slice(0, starts[0]).some(line => geometryQualifier.test(line[0]))) return [];
-  return starts.slice(0, 64).flatMap((start, i): TextFootprint[] => {
+    || lines.slice(0, starts[0]).some(line => geometryQualifier.test(line[0]))) {
+    return shapeDeclaration.test(text) ? ["unsupported"] : [];
+  }
+  const footprints = starts.slice(0, 64).flatMap((start, i): (TextFootprint | "unsupported")[] => {
     const clause = lines.slice(start, starts[i + 1]);
     const first = clause[0]!;
     const firstOffset = first.index!;
     const metadataAt = clause.findIndex((line, j) => j > 0 && isGeometryMetadata(line[0]));
-    if (metadataAt >= 0 && !clause.slice(metadataAt).every(line => !line[0].trim() || isGeometryMetadata(line[0]))) return [];
+    if (metadataAt >= 0 && !clause.slice(metadataAt).every(line => !line[0].trim() || isGeometryMetadata(line[0]))) return ["unsupported"];
     const last = clause[metadataAt < 0 ? clause.length - 1 : metadataAt - 1]!;
     const bodyOffset = firstOffset + (areaStart.exec(first[0])?.[0].length ?? first[0].match(/^\s*/)?.[0].length ?? 0);
     const raw = text.slice(bodyOffset, last.index! + last[0].length);
@@ -102,15 +105,17 @@ function textFootprints(text: string): TextFootprint[] {
     const circle = circleHead.exec(body);
     const band = bandHead.exec(body);
     const head = boundary ?? circle ?? band;
-    if (!head) return [];
+    if (!head) return coordinateList(body.replace(/^PSN\s*:\s*/i, ""), contentOffset) ? [] : ["unsupported"];
     const positions = coordinateList(body.slice(head[0].length), contentOffset + head[0].length);
-    if (!positions) return [];
+    if (!positions) return ["unsupported"];
     if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions,
-      excluded: start > 0 && geometryQualifier.test(lines[start - 1]![0]) && /\b(?:FLW|FOLLOWING|BELOW)\b/i.test(lines[start - 1]![0]) }] : [];
-    if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return [];
+      excluded: start > 0 && geometryQualifier.test(lines[start - 1]![0]) && /\b(?:FLW|FOLLOWING|BELOW)\b/i.test(lines[start - 1]![0]) }] : ["unsupported"];
+    if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return ["unsupported"];
     const radiusM = Number(head[1]) * (head[2]?.toUpperCase() === "NM" ? 1852 : 1);
-    return radiusM > 0 && radiusM <= 500_000 ? [{ kind: band ? "band" : "circle", positions, radiusM }] : [];
+    return radiusM > 0 && radiusM <= 500_000 ? [{ kind: band ? "band" : "circle", positions, radiusM }] : ["unsupported"];
   });
+  if (starts.length > 64) footprints.push("unsupported");
+  return footprints;
 }
 
 function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | null {
@@ -123,11 +128,37 @@ function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | n
   return validNotamRings([ring]) ? ring : null;
 }
 
-export function notamTextBoundaries(text: string): NotamCoordinate[][] {
-  return textFootprints(text).flatMap(footprint => {
-    const ring = footprint.kind === "boundary" && !footprint.excluded && closedBoundary(footprint.positions.map(({ at }) => at));
-    return ring ? [ring] : [];
-  });
+function* textPoints(text: string) {
+  for (const match of text.matchAll(tokens())) {
+    const at = coordinateToken.test(match[0]) && position(match);
+    if (at) yield { at, original: match[0], offset: match.index };
+  }
+}
+
+function boundaryGeometry(path: NotamCoordinate[]): NotamGeometry | null {
+  if (path.every(at => samePoint(at, path[0]!))) return null;
+  const ring = closedBoundary(path);
+  return ring ? { kind: "polygon", rings: [ring] } : { kind: "line", coordinates: path };
+}
+
+/** Keep exact radii for screening. A band's component rings are a union, not holes. */
+export function* notamTextGeometries(text: string): Generator<NotamGeometry | "unsupported"> {
+  for (const footprint of textFootprints(text)) {
+    if (footprint === "unsupported") { yield "unsupported"; continue; }
+    const path = footprint.positions.map(({ at }) => at);
+    if (footprint.kind === "circle") {
+      for (const at of path) yield { kind: "point", at, radiusM: footprint.radiusM };
+    } else if (footprint.kind === "band") {
+      const rings = rangeBand(path, footprint.radiusM, 10_000);
+      if (!rings.length) yield "unsupported";
+      for (const ring of rings) yield { kind: "polygon", rings: [ring] };
+    } else if (footprint.kind === "boundary" && !footprint.excluded) {
+      const geometry = boundaryGeometry(path);
+      if (geometry) yield geometry;
+      if (path.length >= 3 && geometry?.kind !== "polygon") yield "unsupported";
+    }
+  }
+  for (const { at } of textPoints(text)) yield { kind: "point", at, radiusM: 0 };
 }
 
 function direct([lat, lon]: NotamCoordinate, azimuth: number, meters: number): NotamCoordinate {
@@ -179,23 +210,17 @@ export function hasNotamLocation(place: NotamPlace): boolean {
 }
 
 export function notamPlace(notice: NotamCandidate): NotamPlace {
-  const points: (NotamPlace["points"][number] & { offset: number })[] = [];
-  for (const match of notice.text.matchAll(tokens())) {
-    const at = coordinateToken.test(match[0]) && position(match);
-    if (at) points.push({ at, original: match[0], offset: match.index });
-  }
+  const points = [...textPoints(notice.text)];
   const areas: NotamPlace["areas"] = [];
   const feedPoints: NotamPlace["points"] = [];
   const lines: NotamPlace["lines"] = [];
   const officialCircles: { at: NotamCoordinate; radiusM: number }[] = [];
-  let hasOfficialPolygon = false;
   if (notice.location.kind === "geographic") for (const geometry of notice.location.geometries) {
     if (geometry.kind === "point" && geometry.radiusM === 0) feedPoints.push({ at: geometry.at });
     if (geometry.kind === "line" && geometry.coordinates.length >= 2)
       lines.push({ coordinates: geometry.coordinates, source: "aixm" });
     if (geometry.kind === "polygon" && validNotamRings(geometry.rings)) {
       areas.push({ rings: geometry.rings, source: "aixm" });
-      hasOfficialPolygon = true;
     }
     if (geometry.kind === "point" && geometry.radiusM > 0 && geometry.radiusM <= 500_000) {
       areas.push({ rings: [rangeCircle(geometry.at, geometry.radiusM)], source: "aixm" });
@@ -204,7 +229,8 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
   }
   const drawn = new Set<number>();
   let textVertexBudget = 10_000;
-  if (!hasOfficialPolygon) for (const footprint of textFootprints(notice.text)) {
+  for (const footprint of textFootprints(notice.text)) {
+    if (footprint === "unsupported") continue;
     const path = footprint.positions.map(({ at }) => at);
     if (footprint.kind === "circle") {
       if (path.length * 145 > textVertexBudget) continue;
@@ -214,8 +240,7 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
           && wgs84.Inverse(official.at[0], official.at[1], at[0], at[1]).s12! <= 1);
         if (!duplicate) areas.push({ rings: [rangeCircle(at, footprint.radiusM)], source: "text" });
       }
-    } else if (officialCircles.length) continue;
-    else if (footprint.kind === "band") {
+    } else if (footprint.kind === "band") {
       const rings = rangeBand(path, footprint.radiusM, textVertexBudget);
       if (!rings.length) continue;
       textVertexBudget -= rings.reduce((sum, ring) => sum + ring.length, 0);
@@ -223,9 +248,9 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
     } else {
       if (path.length + 1 > textVertexBudget) continue;
       textVertexBudget -= path.length + 1;
-      if (!path.some(([lat, lon]) => lat !== path[0]![0] || lon !== path[0]![1])) continue;
-      const ring = closedBoundary(path);
-      if (ring) areas.push({ rings: [ring], source: "text" });
+      const geometry = boundaryGeometry(path);
+      if (!geometry) continue;
+      if (geometry.kind === "polygon") areas.push({ rings: geometry.rings, source: "text" });
       else lines.push({ coordinates: path, source: "text" });
     }
     for (const { offset } of footprint.positions) drawn.add(offset);

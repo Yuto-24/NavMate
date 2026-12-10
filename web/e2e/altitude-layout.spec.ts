@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { openCalculatedProject } from "./helpers/calculatedProject";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,9 @@ async function importRoute(page: Page, fixture: string) {
   await page.getByLabel("地上風速 kt").fill("15");
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
   await page.getByLabel("5,000 ft風速 kt").fill("30");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
+  const etd = page.getByLabel("ETD JST", { exact: true });
+  await etd.fill("09:00");
+  await etd.press("Escape");
   await expect(page.locator(".timeline-stop:last-child")).toBeVisible();
 }
 
@@ -57,7 +60,7 @@ async function assertIntervalRows(page: Page) {
 
 async function assertWorkflowOrder(page: Page, width: number) {
   const boxes=await page.evaluate(() => [".map-frame",".planning-pane",".nav-log-focus-target"].map(selector=>{const r=document.querySelector(selector)!.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}));
-  if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
+  if(width<=700) await expectMobileMapBeforePane(page);
   else { expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1); }
   expect(boxes[2]!.y).toBeGreaterThanOrEqual(Math.max(...boxes.slice(0,2).map(b=>b.y+b.height))-1);
   for(const guide of await page.locator(".rjfm-inbound-guidance").all()) {const b=(await guide.boundingBox())!;expect(b.y).toBeGreaterThanOrEqual(boxes[2]!.y+boxes[2]!.height-1);}

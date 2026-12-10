@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { guardStaticApi } from "./helpers/staticApi";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
@@ -460,6 +461,7 @@ for (const width of [1100, 1440]) {
     if (explicit) {
       await expect(page.getByRole("radio", { name: "1000 fpm", exact: true })).toBeChecked();
       const inbound = calculatedRecord("inbound");
+      expect(inbound.lastCalculation.outcome.rjfm_inbound_guidance.status).toBe("AVAILABLE");
       await openCalculatedProject(page, inbound);
       const panel = page.getByRole("complementary", { name: "RJFM帰路の経路延長案内" });
       await expect(panel.locator(".rjfm-guidance-intro")).toHaveText(inbound.lastCalculation.outcome.rjfm_inbound_guidance.message);
@@ -577,7 +579,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
     await scrollFrame.evaluate(element => { element.scrollLeft = 0; });
     const boxes = await Promise.all([".map-frame", ".planning-pane", ".nav-log-scroll"].map(selector => page.locator(selector).boundingBox()));
     expect(boxes.every(Boolean)).toBe(true);
-    if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
+    if(width<=700) await expectMobileMapBeforePane(page);
     else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
     expect(boxes[2]!.y).toBeGreaterThanOrEqual(Math.max(...boxes.slice(0,2).map(box=>box!.y+box!.height))-1);
     const [summaryBox, modeBox, tableBox, controlBox, addColumnBox, navLogBox] = await mode.evaluate(input => [

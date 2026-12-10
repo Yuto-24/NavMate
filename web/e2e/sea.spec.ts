@@ -164,6 +164,12 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await page.goto("/"); await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
   await confirmImportedDraft(page);
+  // Finish the full-route acquisition before this test measures requests for changed cruise bounds.
+  await expect.poll(() => page.evaluate(key => {
+    const project = JSON.parse(sessionStorage.getItem(key)!).working.project;
+    const records = Object.values(project.metadata.sea?.records ?? {}) as { terrain: SeaTerrain }[];
+    return records.length === project.sections.length && records.every(record => record.terrain.evaluated);
+  }, artifactSessionKey), { timeout: 90_000 }).toBe(true);
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("地上風向 ° FROM").fill("360"); await page.getByLabel("地上風速 kt").fill("15");
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270"); await page.getByLabel("5,000 ft風速 kt").fill("30");
@@ -361,6 +367,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   }
   const altitude = page.locator(".nav-log-table").getByRole("spinbutton", { name: /計画高度$/ }).first();
   await altitude.fill("3500");
+  // The NAV LOG editor commits on blur. The existing caution still applies to the committed altitude.
+  await expect(rows.first()).toContainText("自動SEA（11000 ft）");
   await altitude.blur();
   await expect(cautionPanel).toHaveCount(0);
   // This short route has no valid RCA/EOC at 3,500 ft. A stale reference

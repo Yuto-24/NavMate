@@ -340,6 +340,33 @@ for (const storageFails of [false, true]) {
   });
 }
 
+test("#160 ordinary failure after resetting manual wind retains the draft and last good calculation", async () => {
+  const last = { retained: true };
+  const section = { manual_wind_speed_kt: 20 };
+  const project = { id: "route", revision: 0, metadata: {}, sections: [section] };
+  const snapshot = () => structuredClone({ project, workingRecovery: { project, last_calculation: last } });
+  const writes: { draft: typeof project; lastCalculation: typeof last }[] = [];
+  const app = new LocalApplication(() => ({
+    list: async () => ({ projects: [], unavailable: [] }),
+    write: async (row: typeof writes[number]) => { writes.push(row); },
+  } as unknown as LocalProjectRepository), () => ({
+    async request<T>(operation: string, input?: any) {
+      if (operation === "updateProject") project.sections = input.sections;
+      if (operation === "calculate") throw new ApplicationError("catalog unavailable", "WEATHER_DISCOVERY_FAILED");
+      return snapshot() as T;
+    },
+    dispose() {},
+  }));
+  const resetWind = { ...update, sections: [{ manual_wind_speed_kt: null }] } as UpdateProjectInput;
+  await expect(app.calculate(undefined, undefined, {
+    signal: new AbortController().signal, resetWind, beginCommit() {},
+  })).rejects.toMatchObject({ code: "WEATHER_DISCOVERY_FAILED", committedState: {
+    project: { sections: resetWind.sections }, workingRecovery: { last_calculation: last },
+  } });
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ draft: { sections: resetWind.sections }, lastCalculation: last });
+});
+
 test("Local route confirmation exposes committed Project after storage failure for save retry", async () => {
   const project = { id: "map-project", revision: 0, name: "Route", metadata: {} };
   let fail = true;

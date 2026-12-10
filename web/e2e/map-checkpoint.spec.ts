@@ -1,3 +1,4 @@
+import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { expect, test, type Page } from "@playwright/test";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 
@@ -90,7 +91,17 @@ for (const [geometry, selector] of [
 }
 
 test("PCA overlay uses GSI altitude limits while operational limits, geometry and acquisition feedback remain distinct", async ({ page }, info) => {
-  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
+  // Keep DEM fetches out of WebKit's network stack when the page reloads.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://cyberjapandata.gsi.go.jp/xyz/dem_png/")) {
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return fetch(input, init);
+    };
+  });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   let release!: () => void;
@@ -135,7 +146,7 @@ test("PCA overlay uses GSI altitude limits while operational limits, geometry an
       return { x:r.x,y:r.y,width:r.width,height:r.height };
     }));
     for(const b of boxes) {expect(b.width).toBeGreaterThan(0);expect(b.height).toBeGreaterThan(0);}
-    if(width<=700) expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height-1);
+    if(width<=700) await expectMobileMapBeforePane(page);
     else {expect(boxes[1]!.x).toBeGreaterThanOrEqual(boxes[0]!.x+boxes[0]!.width-1);expect(Math.abs(boxes[0]!.y-boxes[1]!.y)).toBeLessThanOrEqual(1);}
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await page.locator(".map-frame").screenshot({ path: info.outputPath(`pca-${width}.png`) });

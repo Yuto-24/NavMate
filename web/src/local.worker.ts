@@ -202,12 +202,21 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput, id: nu
 
 // Serialize mutations while the runtime initializes; Comlink supplies the RPC protocol.
 let queue = Promise.resolve();
+let activeCalculation: { id: number; controller: AbortController } | undefined;
 const workerApi = {
+  cancelCalculation(id: number) {
+    if (activeCalculation?.id === id) activeCalculation.controller.abort();
+  },
   getWxProfile,
   cancelWxProfile,
-  request(path: string, body?: unknown): Promise<string> {
+  request(path: string, body?: unknown, calculationId?: number): Promise<string> {
+    const calculation = path === "calculate" && calculationId !== undefined
+      ? { id: calculationId, controller: new AbortController() } : undefined;
+    if (calculation) activeCalculation = calculation;
+    const signal = calculation?.controller.signal;
     const result = queue.then(async () => {
       const pyodide = await (ready ??= initialize());
+      signal?.throwIfAborted();
       pyodide.globals.set("local_path", path);
       pyodide.globals.set("local_dispatch_path", path);
       pyodide.globals.set("local_body_json", JSON.stringify(body ?? {}));
@@ -248,10 +257,12 @@ local_application.dispatch_response(local_dispatch_path, json.loads(local_body_j
           if (!request) return response;
           try {
             reportPhase("weather");
-            await acquireWeather(pyodide, request);
+            await acquireWeather(pyodide, request, "local_application", signal);
+            signal?.throwIfAborted();
             // Replays can request another catalog after a prepared asset.
             percent = Math.max(percent, request.kind === "catalog" ? 50 : 70);
           } catch (error) {
+            signal?.throwIfAborted();
             if (request.model !== "MSM" || request.kind !== "prepared" || !request.asset
               || !(error instanceof WeatherError)) throw error;
             // Replay with explicit failure evidence so Python can try another
@@ -274,7 +285,7 @@ local_application.dispatch_response(local_dispatch_path, json.loads(local_body_j
       }
     });
     queue = result.then(() => undefined, () => undefined);
-    return result;
+    return result.finally(() => { if (activeCalculation === calculation) activeCalculation = undefined; });
   },
 };
 export type LocalWorker = typeof workerApi;

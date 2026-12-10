@@ -115,6 +115,36 @@ test.beforeEach(async ({ page, context }) => {
   });
 });
 
+test("#160 cancel a calculation, retain edits and discard the late Worker reply", async ({ page }) => {
+  await openCalculatedProject(page);
+  const previous = (await record(page)).lastCalculation;
+  await page.evaluate(() => { (window as any).holdCalculationReply = true; });
+  const tgl = page.getByLabel("TGL", { exact: true });
+  await tgl.fill("2");
+  const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
+  await recalculate.click();
+  // Python has finished. The delayed result must not reach the UI or IndexedDB.
+  await page.waitForFunction(() => Boolean((window as any).releaseCalculationReply));
+  await page.getByRole("button", { name: "計算をキャンセル" }).click();
+  await expect(recalculate).toBeEnabled();
+  await expect(page.getByText("NAV LOGの計算をキャンセルしました。", { exact: true }).first()).toBeVisible();
+  await expect(tgl).toHaveValue("2");
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await tgl.fill("3");
+  await page.evaluate(() => {
+    const root = window as any;
+    root.holdCalculationReply = false;
+    root.releaseCalculationReply();
+  });
+  await expect.poll(async () => (await record(page)).draft.tgl_count).toBe(3);
+  expect((await record(page)).lastCalculation).toEqual(previous);
+  await page.reload();
+  await expect(tgl).toHaveValue("3");
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await calculate(page);
+  await expect.poll(async () => (await record(page)).lastCalculation.project.tgl_count).toBe(3);
+});
+
 test("portable real MSM: cold, warm after reload, Python reference and saved NAV LOG after eviction", async ({ page, context }) => {
   // This test measures NAV LOG transport. The WX suite exercises its own Worker requests.
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });

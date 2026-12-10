@@ -625,7 +625,8 @@ test("confirmed route extension relocates arrival phases and preserves retained 
 
 for (const draftKind of ["map", "import", "unmatched import", "multiple unmatched import"] as const) {
   test(`deleting another saved Project preserves the new ${draftKind} Draft`, async ({ page }) => {
-    await confirmed(page);
+    await imported(page);
+    await confirmImportedDraft(page);
     await openProjectMenu(page);
     await page.getByLabel("プロジェクト", { exact: true }).fill("Saved route");
     await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -670,6 +671,7 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
     await openProjectMenu(page);
     const savedProjects = page.getByLabel("保存済み", { exact: true });
     const savedOption = savedProjects.locator(`option[value="${savedId}"]`);
+    await expect(savedOption).toHaveText("Saved route");
     await savedProjects.selectOption(savedId);
     await openProjectMenu(page);
     await expectConfirmation(page, "保存済みプロジェクト「Saved route」を削除しますか？", async () => {

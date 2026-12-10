@@ -71,6 +71,39 @@ test("NOTAM malformed records block complete status, but unsupported geography r
   expect(screenNotamSnapshot(response, route, { fromUtc: coverage.fromUtc, toUtc: "2026-12-02T15:00:01Z" }).outsideCoverage).toBe(true);
 });
 
+test("FIR screening considers any official or text shape, including positions in wide-area notices", () => {
+  const wide = { kind: "unresolved", reason: "wide-area" };
+  const far = { kind: "geographic", positiveOnly: true, geometries: [{ kind: "point", at: [36, 138], radiusM: 900 }] };
+  const notices = [
+    { ...field, id: "FAR-AIXM", location: far },
+    { ...field, id: "NEAR-TEXT", location: far, text: "PSN 3600N13800E AND 3100N13030E" },
+    { ...field, id: "FAR-TEXT", location: wide, text: "PSN 3600N13800E" },
+    { ...field, id: "CIRCLE", location: wide, text: "RADIUS 5NM CENTER 3108N13030E" },
+    { ...field, id: "CROSSING", location: wide, text: "AREA BOUNDED BY FLW POINTS 3000N13030E - 3200N13030E" },
+    { ...field, id: "WIDE", location: wide },
+    { ...field, id: "LONG-BAND", location: wide, text: "AREA: 1NM EITHER SIDE OF A LINE 3000N12000E - 3000N14000E" },
+    { ...field, id: "AROUND", location: wide, text: "AREA 20NM AROUND 3110N13030E" },
+    { ...field, id: "DISTANT-COORDS", location: wide, text: "AREA: 3600N13800E 3530N13800E" },
+    { ...field, id: "QUALIFIED", location: wide, text: "NORTH OF 2900N13030E" },
+  ];
+  const response = decodeNotamSnapshot({ ...fixture, notices }, true);
+  if (!("snapshot" in response)) throw new Error("bad fixture");
+  const result = screenNotamSnapshot(response, route, undefined);
+  expect(result.relevant.map(item => item.notice.id)).toEqual(["NEAR-TEXT", "CIRCLE", "CROSSING"]);
+  expect(result.review.map(item => item.notice.id)).toEqual(["WIDE", "LONG-BAND", "AROUND", "QUALIFIED"]);
+});
+
+test("later FIR records are still screened after more than 30000 route-edge comparisons", () => {
+  const fixes: NotamCoordinate[] = Array.from({ length: 11 }, (_, index) => [31, 130 + index / 10]);
+  const notices = Array.from({ length: 3100 }, (_, index) => ({ ...field, id: String(index),
+    location: { kind: "geographic", geometries: [{ kind: "point", at: [35, 135], radiusM: 0 }] } }));
+  const response = decodeNotamSnapshot({ ...fixture, notices: [...notices, field] }, true);
+  if (!("snapshot" in response)) throw new Error("bad fixture");
+  const result = screenNotamSnapshot(response, fixes, undefined);
+  expect(result.relevant.map(item => item.notice.id)).toEqual([field.id]);
+  expect(result.review).toHaveLength(0);
+});
+
 test("NOTAM planned flight window uses valid JST, rolls date and needs an available ETE", () => {
   expect(notamFlightWindow("2026-12-02T00:30:00+09:00", 3900)).toEqual({
     fromUtc: "2026-12-01T15:30:00.000Z", toUtc: "2026-12-01T16:35:00.000Z",
