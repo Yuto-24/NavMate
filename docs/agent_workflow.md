@@ -153,14 +153,14 @@ AGENTS.md に従います。
 
 ## 差分の範囲と検証
 
-- Make the smallest coherent change that satisfies the task's Goal, Acceptance Criteria, and required correctness, security, and compatibility constraints. Prefer fixing a verified root cause over a superficial workaround; allow only the structural changes necessary to do so.
-- Treat task requirements and Non-goals as the scope boundary. Include supporting changes only when necessary for the requested behavior or its safety, compatibility, or regression prevention. Do not fix unrelated discovered problems without authorization, even when serious; report them and hold merge if the risk or required gates warrant it.
-- Prefer existing implementations, standard APIs, libraries, and established repository patterns. Do not add abstractions, dependencies, configuration, compatibility layers, or future extensibility without a concrete need in the current task.
-- Do not bundle incidental refactoring, cleanup, optimization, or unrelated tests and documentation. Report worthwhile out-of-scope findings separately; propose follow-up work only when justified.
-- Choose focused verification during implementation. Before opening or updating a PR, complete the applicable local CI checks and confirm no failures remain. When the Python suite is selected for local validation, run the complete pytest suite and shared checks in the supported Docker test environment, not only targeted tests. The default `scripts/run_ci_checks.sh` runs both; CI assigns shared checks to shard 1 and requires both shards. Follow [the pre-PR local validation procedure](docs/agent_workflow.md#pr提出前のローカル検証). Preserve mandatory CI, independent review, and safety checks; do not rerun passed checks without a specific reason.
-- Retrieve evidence incrementally, batch related fixes before expensive validation, and avoid repeatedly inspecting unchanged CI/review state. Follow [the investigation, validation, and waiting procedure](docs/agent_workflow.md#調査検証待機の進め方); efficiency does not waive required gates.
-- Do not wait for or continuously monitor CI or external reviews unless the user explicitly requests monitoring. After push/PR updates, report pending checks and end the turn; fixes and new commits do not authorize restarting monitoring. A request to check results permits one snapshot only. This stop rule takes precedence over the default completion workflow; see the linked procedure for details.
-- Before completion, audit the diff for scope expansion and unnecessary complexity. Remove or separate changes not justified by the task.
+- 要求・受入条件を満たし、正しさ・安全性・互換性を保つ最小限の変更を行う。確認できた根本原因を直し、構造変更は必要な範囲に限る。
+- 要求と対象外の事項を作業範囲の境界とする。要求された動作、安全性、互換性、回帰防止に必要な変更だけを含める。重大でも無関係な問題は承認なしに直さず、影響を報告し、リスクや必須条件に応じてマージを保留する。
+- 既存実装、標準API・ライブラリ、リポジトリの慣例を優先する。具体的な必要性のない抽象化、依存関係、設定、互換レイヤー、拡張の仕組みは追加しない。
+- ついでの整理、最適化、無関係なテストや文書は混ぜない。重要な範囲外の発見は別途報告し、理由があるときだけ後続対応を提案する。
+- 実装中は影響に応じて検証を選ぶ。PR作成・更新前に該当するローカルCIを通す。Pythonの検証を選んだ場合は、対応するDockerテスト環境で対象テストだけでなくpytest全件と共通チェックを実行する。既定の `scripts/run_ci_checks.sh` は両方を実行し、CIではshard 1が共通チェックを担当する。両shardとも必須。詳しくは [PR提出前のローカル検証](#pr提出前のローカル検証)。必須CI・独立レビュー・安全確認を維持し、通過済みのチェックは具体的な理由なしに繰り返さない。
+- 根拠は必要な順に集め、関連の修正をまとめてから時間のかかる検証を行う。変わらないCIやレビューは繰り返し確認しない。[調査・検証・待機](#調査検証待機の進め方) に従い、効率化を理由に必須条件を省略しない。
+- 明示依頼がない限りCIや外部レビューを待機・継続監視しない。pushやPR更新後は残る確認を報告して終了する。修正や新コミットだけでは監視を再開しない。結果確認の依頼は一度の確認とし、この待機ルールを通常の完了手順より優先する。
+- 完了前に差分を見直す。必要性を説明できない範囲拡張や複雑化は取り除くか分ける。
 
 ## PRレビューと補完依頼
 
@@ -168,16 +168,16 @@ AGENTS.md に従います。
 
 ### 指摘の評価と範囲
 
-- Apply the same scope boundary to CodeRabbit, independent reviews, and other external findings. Treat findings as evidence to assess, not authorization to expand the PR; a severity label alone does not establish that a change belongs in scope.
-- Fix technically valid findings required for the requested behavior, correctness, security, compatibility, or regression prevention, including necessary root-cause fixes. Do not implement optional refactoring, architectural improvements, optimizations, speculative safeguards, or unrelated pre-existing fixes solely because a reviewer suggests them.
-- Explain deferred or rejected findings with reasons and evidence in the original review thread. Report serious out-of-scope problems without modifying unrelated code, and pause merge if an unresolved risk or required review/check prevents it. Do not dismiss or resolve blocking findings merely to bypass a merge gate.
-- Independent review must also identify unnecessary changes and scope expansion, not just missing fixes. Apply the same necessity test to the independent reviewer's suggestions.
+- CodeRabbit・独立レビュー・その他の外部指摘に同じ作業範囲を適用する。指摘は検証する材料であり、PRの範囲を広げる許可ではない。重大度の表示だけで対象と判断しない。
+- 要求された動作、正しさ、セキュリティ、互換性、回帰防止に必要な妥当な指摘は根本原因まで修正する。提案されたという理由だけで、任意のリファクタリング、設計改善、最適化、推測上の対策、無関係な既存不具合は取り込まない。
+- 見送りや却下の理由と根拠は元のスレッドで説明する。重大な範囲外の問題は修正せず報告し、解消していないリスクや必須条件があればマージを保留する。指摘の取り消しや解決操作でマージ条件を回避しない。
+- 独立レビューでは漏れだけでなく、不要な変更や範囲拡張も確認する。その提案自体にも同じ必要性の基準を適用する。
 
 ### CodeRabbitの初回レビューと補完
 
-- Use the automatic CodeRabbit review that GitHub starts when a non-draft PR is opened. Do not request a review before opening the PR or duplicate a request that CodeRabbit has accepted, is processing, or has completed.
-- If the initial automatic review did not arrive, submit one manual request in the PR conversation (`@coderabbitai review`) when free review capacity is confirmed. If the free limit was reached, re-check after it resets and request the initial review only if it is still missing and the PR is still open. Do not re-review completed reviews, request review on closed PRs, or incur charges. Do not monitor unless the user has asked for it.
-- An absent CodeRabbit review is not itself a merge blocker. Address relevant findings that arrive and preserve all actual GitHub protection rules.
-- Assess any automatically submitted findings against the current diff and scope. Record necessary fixes and verification in the PR or original threads. An older review does not cover newer changes without checking the intervening diff.
-- Assess substantive review completion separately from GitHub merge eligibility. Check the current `reviewDecision`, unresolved threads, required checks, and actual protection rules; report any concrete unresolved gate. Do not dismiss reviews, weaken protection, or mark unreviewed work as approved to bypass a gate.
-- Preserve independent review where applicable and all actual repository gates. Required latest-commit approval, required checks, unresolved conversations, and effective change requests still apply to release-preparation PRs. Merge and deployment require their existing authorization.
+- DraftではないPRを開いたときに始まる初回自動レビューを利用する。PR作成前には依頼せず、受付済み・処理中・完了済みのレビューは重複して依頼しない。
+- 初回自動レビューが届かず、無料枠を確認できた場合だけ、PRに `@coderabbitai review` を1回送る。枠を使い切っていた場合は再開後に確認し、PRが開いていて初回レビューが未着の場合だけ依頼する。完了済みの再レビュー、閉じたPRへの依頼、課金は行わない。監視は本人の依頼がある場合だけ行う。
+- 初回の CodeRabbit レビューは必須。未着・処理中・スキップは完了とせず、マージ前に初回レビューの結果と関連指摘への対応を確認する。GitHub の実際の保護ルールも維持する。
+- 自動レビューの指摘を現行差分と作業範囲で評価する。必要な修正と検証はPRまたは元スレッドに記録する。途中の差分を確認せず古いレビューを新しい変更に流用しない。
+- 実質的なレビューの完了とGitHub上のマージ可否を分ける。現在の `reviewDecision`、未解決スレッド、必須チェック、実際の保護条件を確認し、残る条件を報告する。変更要求の取り消し・保護の弱体化・未レビュー箇所の承認で条件を回避しない。
+- 適用される独立レビューと実際の必須条件はすべて維持する。リリース準備PRでも、最新コミットへの承認、必須チェック、未解決スレッド、有効な変更要求の条件は変えない。マージと配備には従来どおり承認が必要。
