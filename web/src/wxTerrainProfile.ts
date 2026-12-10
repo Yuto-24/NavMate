@@ -34,6 +34,9 @@ export function wxTerrainSamples(nodes: Project["route_nodes"], profile?: Vertic
   });
 }
 
+// Route edits and recalculation can revisit the same DEM tiles within one session.
+const source = new GsiDemSource((url, init) => fetch(url, { ...init, priority: "low" }));
+
 export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal): Promise<(Ground | null)[]> {
   const tiles = new Map<string, { x: number; y: number; points: { index: number; pixel: number }[] }>();
   for (const [index, s] of samples.entries()) {
@@ -44,7 +47,6 @@ export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal): 
     tile.points.push({ index, pixel: (y % TILE_SIZE) * TILE_SIZE + x % TILE_SIZE });
     tiles.set(key, tile);
   }
-  const source = new GsiDemSource();
   const remaining = [...tiles.values()];
   const output: (Ground | null)[] = samples.map(() => null);
   await Promise.all(Array.from({ length: Math.min(6, remaining.length) }, async () => {

@@ -219,3 +219,49 @@ test("invalid server catalog preserves a healthy cached candidate", async () => 
   expect(accepted).toEqual([false]);
   expect(await (await cache.match(url))?.text()).toBe('{"valid":true}');
 });
+
+test("WX only samples matching Run windows and reuses validated offline data", async () => {
+  const { acquireMoisture } = await import("../src/wxMoisture");
+  const cache = new MemoryCache();
+  let payloadRequests = 0;
+  const input = {
+    model: "MSM" as const, run: asset.run, moisture: true as const,
+    stations: ["2026-09-15T22:00:00Z", "2026-09-16T10:00:00Z"].map(time => ({
+      time, latitude: 32, longitude: 131,
+    })),
+  };
+  install(cache, async url => {
+    if (String(url).endsWith(".npz")) {
+      payloadRequests++;
+      return new Response(Uint8Array.of(1, 2, 3, 4));
+    }
+    const first = String(url).endsWith("/0/catalog.json");
+    return Response.json({ schema_version: 1, model: "MSM",
+      asset: first ? asset : { ...asset, run: "20260915000000" },
+      start: "2026-09-15T21:00:00Z", end: "2026-09-16T09:00:00Z" });
+  });
+  const transport = new LocalWeatherTransport(base);
+  const available = { levels: [{ height_gpm: 100, temperature_k: 287, rh: 90, reason: null }] };
+  const acquire = () => acquireMoisture(input, transport, new AbortController().signal, async () => [available]);
+  const cold = await acquire();
+  expect(cold.stations).toEqual([available, { levels: [] }]);
+  expect(cold.sources).toEqual([digest]);
+  expect(cold.errors).toEqual(["WEATHER_CATALOG_INVALID"]);
+  expect(payloadRequests).toBe(1);
+  install(cache, async () => { throw new TypeError("offline"); });
+  const warm = await acquire();
+  expect(warm.stations).toEqual(cold.stations);
+  expect(warm.errors).toEqual(["WEATHER_COMMUNICATION_FAILED"]);
+});
+
+test("optional WX payload cannot evict wind or last-good WX when it cannot fit", async () => {
+  const cache = new MemoryCache();
+  const wind = new URL("wind.npz", base);
+  const oldWx = new URL("wx/old.npz", base);
+  for (const [url, size] of [[wind, 128 * 1024 ** 2 - 2], [oldWx, 1]] as const) {
+    await cache.put(url, new Response("x", { headers: { "Content-Length": String(size) } }));
+  }
+  install(cache, async () => new Response(Uint8Array.of(1, 2, 3, 4)));
+  await new LocalWeatherTransport(base).moistureWindow(asset.run, 0).prepared(asset, () => {});
+  expect((await cache.keys()).map(k => k.url)).toEqual([wind.href, oldWx.href]);
+});

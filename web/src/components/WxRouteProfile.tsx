@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AutoNavLogApplication } from "../application";
 import { wxForecastInput, type WxForecastInput, type WxForecastResult } from "../wxForecast";
-import { fetchWxDewPointPreview, wxDewPointBoundary, wxDewPointPreviewEnabled, wxPreviewCeiling, wxTemperatureBoundary } from "../wxDewPointPreview";
+import { fetchWxDewPointPreview, moistureField, wxDewPointBoundary, wxDewPointPreviewEnabled, wxPreviewCeiling, wxTemperatureBoundary } from "../wxDewPointPreview";
 import type { PlanningForm } from "../forms";
 import { ftdWeatherSettings } from "../forms";
 import type { WebState } from "../types";
@@ -30,7 +30,6 @@ const copy = {
   forecastUnavailable: "予報風を取得できません。",
   forecastLoading: "WX を取得しています",
   forecastWind: "予報風（kt）",
-  forecastCloudBadge: "雲は未対応",
   forecastMissing: "— は欠測。風向は吹いてくる真方位です。",
   forecastRetry: "再取得",
   timingUnavailable: "DATE・ETD を入力すると通過時刻を表示します。",
@@ -53,7 +52,7 @@ interface Props {
   form: PlanningForm;
   altitudeInputs: Readonly<Record<string, string>>;
   calculationIsCurrent: boolean;
-  application: Pick<AutoNavLogApplication, "getWxProfile">;
+  application: Pick<AutoNavLogApplication, "getWxProfile" | "getWxMoisture">;
 }
 
 export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurrent, application }: Props) {
@@ -95,7 +94,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const windDistances = useMemo(() => profile ? wxWindMidpoints(profile) : [], [profile]);
 
   // Terrain is a read-only ground reference, independent of the forecast and SEA.
-  const terrainKey = useMemo(() => project && wxDewPointPreviewEnabled ? JSON.stringify(
+  const terrainKey = useMemo(() => project && profile?.kind ? JSON.stringify(
     wxTerrainSamples(project.route_nodes, profile?.kind === "calculated" ? visual ?? undefined : undefined),
   ) : null, [project?.route_nodes, profile?.kind, visual]);
   const [terrain, setTerrain] = useState<{ key: string; result: Awaited<ReturnType<typeof wxTerrainProfile>> } | null>(null);
@@ -148,34 +147,58 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const result = key && response?.key === key ? response.result : null;
   const forecast = result && !("error" in result) ? result : null;
   const moistureStationsKey = useMemo(() => {
-    if (!wxDewPointPreviewEnabled || !project || form.weatherMode !== "FORECAST") return null;
+    if (!project || form.weatherMode !== "FORECAST") return null;
     const model = outcome?.selected_forecast_model, run = outcome?.selected_forecast_run_id;
     const canonical = profile?.kind === "calculated" && visual && model && run &&
       project.weather_mode === "FORECAST" ? { profile: visual, model, run } : undefined;
     const samples = wxForecastInput(project, form.flightDate, form.departureTimeJst, canonical, undefined, 5)?.stations;
     return samples ? JSON.stringify(samples) : null;
   }, [project, form.weatherMode, form.flightDate, form.departureTimeJst, profile?.kind, visual, outcome]);
-  const [dewPoint, setDewPoint] = useState<{ forecast: typeof forecast; field: Awaited<ReturnType<typeof fetchWxDewPointPreview>> } | null>(null);
+  const [moistureRetry, setMoistureRetry] = useState(0);
+  const [dewPoint, setDewPoint] = useState<{
+    forecast: typeof forecast; stations: string; retry: number;
+    field: Awaited<ReturnType<typeof fetchWxDewPointPreview>>; failed: boolean;
+  } | null>(null);
   useEffect(() => {
-    if (!wxDewPointPreviewEnabled || !forecast || forecast.model !== "MSM") return;
+    if (!forecast || !moistureStationsKey) return;
     const controller = new AbortController();
-    void fetchWxDewPointPreview(forecast, controller.signal, moistureStationsKey ? JSON.parse(moistureStationsKey) : undefined).then(field => {
-      if (!controller.signal.aborted) setDewPoint({ forecast, field });
-    }).catch(() => {
-      if (!controller.signal.aborted) setDewPoint({ forecast, field: null });
-    });
+    const stations = JSON.parse(moistureStationsKey) as import("../wxForecast").WxStation[];
+    const complete = (field: Awaited<ReturnType<typeof fetchWxDewPointPreview>>, failed: boolean) => {
+      if (!controller.signal.aborted) setDewPoint({ forecast, stations: moistureStationsKey, retry: moistureRetry, field, failed });
+    };
+    async function acquire() {
+      if (!forecast) return;
+      if (wxDewPointPreviewEnabled) {
+        const field = await fetchWxDewPointPreview(forecast, controller.signal, stations);
+        complete(field, !field);
+        return;
+      }
+      const data = await application.getWxMoisture?.({ moisture: true, stations,
+        model: forecast.model, run: forecast.run }, controller.signal);
+      if (!data || data.model !== forecast.model || data.run !== forecast.run || data.stations.length !== stations.length) {
+        complete(null, true);
+        return;
+      }
+      complete(moistureField(data), data.errors.length > 0);
+    }
+    void acquire().catch(() => complete(null, true));
     return () => controller.abort();
-  }, [forecast, moistureStationsKey]);
-  const field = dewPoint && dewPoint.forecast === forecast ? dewPoint.field : null;
+  }, [application, forecast, moistureStationsKey, moistureRetry]);
+  const moisture = dewPoint && dewPoint.forecast === forecast && dewPoint.stations === moistureStationsKey &&
+    dewPoint.retry === moistureRetry ? dewPoint : null;
+  const field = moisture?.field;
   const forecastPending = Boolean(key && !result);
-  const showDewCoverage = wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" &&
-    (Boolean(result && "error" in result) || Boolean(forecast &&
-      (forecast.model !== "MSM" || dewPoint?.forecast === forecast)));
+  const moisturePending = Boolean(forecast && moistureStationsKey && !moisture);
+  const showDewCoverage = Boolean(moisture);
   const windSamples = forecast?.wind.filter(cell => !wxDewPointPreviewEnabled || cell.altitude_ft_msl <= wxPreviewCeiling) ?? [];
   const heights = forecast ? [...new Set(windSamples.map(wind => wind.altitude_ft_msl))].sort((a, b) => a - b) : [];
   const settings = form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null;
-  const maxAltitude = profile ? Math.max(5000, ...heights, ...profile.lines.flat().map(p => p.altitudeFtMsl)) : 5000;
-  const minAltitude = profile ? Math.min(0, ...profile.lines.flat().map(p => p.altitudeFtMsl)) : 0;
+  const sectionAltitudes = [
+    ...(profile?.lines.flat().map(point => point.altitudeFtMsl) ?? []),
+    ...(ground?.flatMap(point => point ? [point.feet] : []) ?? []),
+  ];
+  const maxAltitude = Math.max(5000, ...heights, ...sectionAltitudes);
+  const minAltitude = Math.min(0, ...sectionAltitudes);
   const scale = maxAltitude > 15000 ? 5000 : maxAltitude > 8000 ? 2500 : maxAltitude > 5000 ? 2000 : 1250;
   const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / scale) * scale;
   const floor = Math.floor(minAltitude / scale) * scale;
@@ -275,7 +298,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
 
   return <section className={wxDewPointPreviewEnabled ? "wx-profile wx-profile--compact" : "wx-profile"} aria-label={copy.heading}>
     {profile && <figure aria-label={copy.chart} className="wx-profile-chart" data-profile-kind={profile.kind}
-      data-dew-stations={field?.stationCount} data-dew-point-preview={wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" ? "true" : undefined}>
+      data-moisture={form.weatherMode === "FORECAST" ? "true" : undefined} data-dew-stations={field?.stationCount} data-dew-point-preview={wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" ? "true" : undefined}>
       <figcaption id={captionId}>
         <strong className="wx-profile-heading">{copy.heading}</strong>
         {wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" && <span className="wx-profile-archive"
@@ -295,9 +318,9 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
               {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
             </span>}
 
-            {form.weatherMode === "FORECAST" && (
-              field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">T−Td <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
-                : <span className="wx-profile-missing">{wxDewPointPreviewEnabled ? "露点差データなし" : copy.forecastCloudBadge}</span>
+            {form.weatherMode === "FORECAST" && moisture && (
+              field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
+                : <span className="wx-profile-missing">湿域データなし</span>
             )}
             {Boolean(field?.estimatedEdges.length) && <span className="wx-profile-estimated-key"
               title="MSMの地上1.5 mと最も低い有効な気圧面の間を補間した目安です。雲の有無を示すものではありません。地形高：気象庁のMSM地形データ（MERIT-DEM加工・CC BY 4.0）。">低層は補間値</span>}
@@ -308,6 +331,8 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
           </div>
         </details>
+        {moisture?.failed && <button type="button" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</button>}
+        {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
         {result && "error" in result && <button type="button" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
           {copy.forecastRetry}
         </button>}

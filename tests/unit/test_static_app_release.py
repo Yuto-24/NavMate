@@ -911,7 +911,11 @@ def test_build_container_receives_only_public_configuration(monkeypatch, tmp_pat
         return ""
 
     monkeypatch.setattr(app, "command", command)
-    monkeypatch.setattr(app, "restore", lambda origin, feed, now: feed.mkdir())
+    def restore(origin, feed, now, *, include_wx):
+        assert include_wx
+        feed.mkdir()
+
+    monkeypatch.setattr(app, "restore", restore)
     monkeypatch.setattr(app, "validate_feed", lambda *args: {})
     monkeypatch.setattr(gate, "static_sources", lambda *args: None)
     monkeypatch.setattr(gate, "artifact", lambda *args: {"version": "1.0.0"})

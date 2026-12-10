@@ -1082,7 +1082,7 @@ class Operator:
         command(["git", "checkout", "--detach", sha], cwd=app)
         gate.static_sources(app)
         with self.measure("msm-restore"):
-            restore(gate.ORIGIN, feed, datetime.now(UTC))
+            restore(gate.ORIGIN, feed, datetime.now(UTC), include_wx=True)
         # App upgrades may reacquire the same Run. The producer actually decodes it;
         # validate_feed rejects retained-only timestamp renewal. MSM-only refresh is unchanged.
         with self.measure("msm-acquisition"):

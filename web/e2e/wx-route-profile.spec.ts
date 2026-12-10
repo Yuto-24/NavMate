@@ -70,6 +70,11 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
 });
 
 test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", async ({ page }) => {
+  await page.context().route("**/xyz/dem_png/**", route => route.fulfill({
+    contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+  }));
+  // Leave a gap on the RJFM–米ノ津 leg while the rest of the route has elevation.
+  await page.context().route("**/xyz/dem_png/14/14149/*.png", route => route.fulfill({ status: 404 }));
   const fixture = resolve("../tests/fixtures/msm-portable");
   const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
   let requests = 0;
@@ -95,7 +100,7 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
     window.Worker = class extends Original {
       postMessage(message: { path?: string[]; argumentList?: { value: { run: string | null } }[] },
         transfer?: Transferable[]) {
-        if (message.path?.[0] === "getWxProfile" && message.argumentList?.[0]) {
+        if (message.path?.[0] === "getWxProfile" && message.argumentList?.[0] && !("moisture" in message.argumentList[0].value)) {
           endpoint.wxQueries.push(message.argumentList[0].value);
         }
         super.postMessage(message, transfer ?? []);
@@ -122,7 +127,9 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   expect(payloads).toBeGreaterThan(0);
   expect(await chart.locator(".wx-profile-waypoint").count()).toBeGreaterThan(3);
   await chart.locator(".wx-profile-legend summary").click();
-  await expect(chart.getByText("雲は未対応", { exact: true })).toBeVisible();
+  await expect(chart.getByText("地形（地理院）", { exact: true })).toBeVisible();
+  await expect(chart.locator(".wx-profile-terrain")).toHaveCount(2);
+  await expect(chart.getByText("湿域データなし", { exact: true })).toBeVisible();
   const winds = chart.getByRole("table", { name: "予報風（kt）" });
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "11000", exact: true }) }).first()).toContainText("kt");

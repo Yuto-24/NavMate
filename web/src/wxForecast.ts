@@ -7,6 +7,21 @@ type Model = "MSM" | "GSM";
 export interface WxStation { latitude: number; longitude: number; time: string }
 export interface WxForecastQuery { stations: WxStation[]; wind_stations?: WxStation[]; model: Model | null; run: string | null }
 export type WxForecastInput = WxForecastQuery | { prefetch: true; model: Model | null };
+export interface WxMoistureInput {
+  moisture: true;
+  model: Model;
+  run: string;
+  stations: WxStation[];
+}
+export interface WxMoistureStation {
+  levels: { height_gpm: number | null; temperature_k: number | null; rh: number | null; reason: string | null }[];
+}
+export interface WxMoistureResult {
+  model: Model; run: string;
+  stations: WxMoistureStation[];
+  sources: string[];
+  errors: string[];
+}
 export interface WxWindCell {
   station: number;
   altitude_ft_msl: number;

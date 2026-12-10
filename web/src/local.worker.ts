@@ -1,5 +1,6 @@
 import { expose } from "comlink";
 import { loadPyodide } from "pyodide";
+import { acquireMoisture } from "./wxMoisture";
 import { LocalWeatherTransport, WeatherError } from "./localWeather";
 import type { PreparedAsset } from "./localWeather";
 import { readStartupAsset } from "./localStartupAsset";
@@ -147,7 +148,7 @@ let wxActive: { id: number; controller: AbortController } | undefined;
 function cancelWxProfile(id: number) {
   if (wxActive?.id === id) wxActive.controller.abort();
 }
-async function getWxProfile(body: import("./wxForecast").WxForecastInput, id: number): Promise<string> {
+async function getWxProfile(body: import("./wxForecast").WxForecastInput | import("./wxForecast").WxMoistureInput, id: number): Promise<string> {
   wxActive?.controller.abort();
   const controller = new AbortController();
   wxActive = { id, controller };
@@ -157,6 +158,25 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput, id: nu
     if (!current()) return unavailable("WX_STALE");
     const pyodide = await (ready ??= initialize());
     if (!current()) return unavailable("WX_STALE");
+    if ("moisture" in body) {
+      const result = await acquireMoisture(body, weather[body.model], controller.signal, async (bytes, asset, stations) => {
+        const query = pyodide.runPython("from autonavlog.weather.wx_moisture import prepare_window_json\nprepare_window_json");
+        try {
+          const sample = query(body.model, body.run, bytes, asset.sha256, JSON.stringify(stations));
+          try {
+            const values = [];
+            for (let start = 0; start < stations.length; start += 4) {
+              await new Promise(resolve => setTimeout(resolve, 0));
+              controller.signal.throwIfAborted();
+              values.push(...JSON.parse(sample(start, start + 4)));
+            }
+            return values;
+          } finally { sample.destroy(); }
+        }
+        finally { query.destroy(); }
+      });
+      return JSON.stringify(result);
+    }
     pyodide.runPython("import json\nfrom autonavlog.local import LocalWxProfileApplication\nwx_application = LocalWxProfileApplication()");
     try {
       if ("prefetch" in body) {

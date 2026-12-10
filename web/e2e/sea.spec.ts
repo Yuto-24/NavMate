@@ -6,20 +6,29 @@ import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { openProjectMenu } from "./helpers/header";
 
+test.beforeEach(async ({ page }) => {
+  // Only SEA downloads should satisfy the pending and reuse assertions. The WX
+  // profile has independent coverage in wx-route-profile.spec.ts.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (url, init) => init?.priority === "low" && String(url).includes("/xyz/dem_png/")
+      ? Promise.resolve(new Response(null, { status: 404 }))
+      : fetch(url, init);
+  });
+});
+
 for (const width of [1100, 1440]) {
   test(`#314 SEA automatic/unknown, reload, recalculation and workflow positions ${width}px`, { tag: "@sea-detail" }, async ({ page }) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
-    // Keep the first terrain request in flight to verify the pending state before it settles.
+    // Keep all SEA intervals pending until the loading state has been observed.
     let releaseTerrain!: () => void;
     const terrainGate = new Promise<void>(resolve => { releaseTerrain = resolve; });
     let heldFirstTile = false;
     await page.route("**/xyz/dem_png/**", async route => {
-      if (!heldFirstTile) {
-        heldFirstTile = true;
-        await terrainGate;
-      }
+      heldFirstTile = true;
+      await terrainGate;
       await route.fulfill({ status: 404, body: "fixture missing" });
     });
     await page.setViewportSize({ width, height: 1000 });

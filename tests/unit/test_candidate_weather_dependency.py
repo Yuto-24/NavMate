@@ -12,7 +12,7 @@ from scripts.static_ops.local_runtime import Settings, Updater
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD = "jma_gpv_weather-0.5.0-py3-none-any.whl"
-NEW = "jma_gpv_weather-0.6.0-py3-none-any.whl"
+NEW = "jma_gpv_weather-0.8.0-py3-none-any.whl"
 
 
 def candidate(root, wheels):

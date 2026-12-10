@@ -249,7 +249,7 @@ def test_pinned_build_allowlist_rejects_current_operator_argv(tmp_path, monkeypa
         return ""
     monkeypatch.setattr(app, "command", command)
     monkeypatch.setattr(app.gate, "static_sources", lambda _: None)
-    monkeypatch.setattr(app, "restore", lambda *args: None)
+    monkeypatch.setattr(app, "restore", lambda origin, target, now, *, include_wx: None)
     monkeypatch.setattr(app, "validate_feed", lambda *args: None)
     variables = {key: "value" for key in app.gate.REQUIRED_CONFIGURATION}
     snapshot = {"tooling_sha": bundle.TOOLING, "variables": variables}

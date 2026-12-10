@@ -82,6 +82,14 @@ export class LocalClient {
 
   private wxRequestId = 0;
   async getWxProfile(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult> {
+    return this.wxRequest(input, signal);
+  }
+
+  getWxMoisture(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<import("./wxForecast").WxMoistureResult> {
+    return this.wxRequest(input, signal);
+  }
+
+  private async wxRequest<T>(input: import("./wxForecast").WxForecastInput | import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<T> {
     if (this.terminalError) throw this.terminalError;
     // A failed ancillary query must not terminate NAV LOG's worker.
     signal?.throwIfAborted();
@@ -90,7 +98,7 @@ export class LocalClient {
     signal?.addEventListener("abort", cancel, { once: true });
     try {
       const response = await Promise.race([this.remote.getWxProfile(input, id), this.failed]);
-      return JSON.parse(response) as import("./wxForecast").WxForecastResult;
+      return JSON.parse(response) as T;
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
