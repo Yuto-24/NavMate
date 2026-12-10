@@ -1,3 +1,4 @@
+import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { type ReactNode, useMemo, useState } from "react";
@@ -42,6 +43,9 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
       if (!busy && points.length > 0 && points.length < 500) onPoint(event.latlng.lat, event.latlng.wrap().lng);
     },
   });
+  const routePaths = useMemo(() => planningRoutePaths(
+    points.map(point => [point.latitude_deg, point.longitude_deg]),
+  ), [points]);
   const currentZoom = zoom ?? map.getZoom();
   const omaru = rjfmReference.points.OMARU.position;
   const omaruSelected = points.some(point => point.latitude_deg === omaru.latitude_deg && point.longitude_deg === omaru.longitude_deg);
@@ -85,7 +89,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     </Marker>;
   };
   return <>
-    {points.length > 1 && <Polyline positions={points.map<[number, number]>(point => [point.latitude_deg, point.longitude_deg])}
+    {routePaths.length > 0 && <Polyline className="planning-route-line" positions={routePaths} smoothFactor={0.5}
       pathOptions={{ color: "#173b5e", weight: 4 }} interactive={false} />}
     {points.filter(point => !point.airport_id && !point.reference_snapshot).map(point => <CircleMarker key={point.id}
       center={[point.latitude_deg, point.longitude_deg]} radius={6} interactive={false}
