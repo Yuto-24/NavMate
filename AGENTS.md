@@ -18,16 +18,12 @@
 - For each unresolved decision, present the viable options, your recommendation, its rationale, and the impact on users or operations. Record the approved behavior and a reference to the decision in the relevant Issue or canonical specification. Do not infer approval from silence, an instruction to implement, preview approval, a request to open or merge a PR, or release authorization. Approval for a test covers only its agreed scope and does not transfer to production.
 - Until a decision is approved, do not choose a default, hard-code an assumption, or enable or ship the affected behavior. Continue work that does not depend on the decision. Implement an already agreed specification and make internal choices that preserve it without asking for separate approval for each implementation detail.
 
-## Scope and simplicity
+## Scope and review gates
 
-- Make the smallest coherent change that satisfies the task's Goal, Acceptance Criteria, and required correctness, security, and compatibility constraints. Prefer fixing a verified root cause over a superficial workaround; allow only the structural changes necessary to do so.
-- Treat task requirements and Non-goals as the scope boundary. Include supporting changes only when necessary for the requested behavior or its safety, compatibility, or regression prevention. Do not fix unrelated discovered problems without authorization, even when serious; report them and hold merge if the risk or required gates warrant it.
-- Prefer existing implementations, standard APIs, libraries, and established repository patterns. Do not add abstractions, dependencies, configuration, compatibility layers, or future extensibility without a concrete need in the current task.
-- Do not bundle incidental refactoring, cleanup, optimization, or unrelated tests and documentation. Report worthwhile out-of-scope findings separately; propose follow-up work only when justified.
-- Choose focused verification during implementation. Before opening or updating a PR, complete the applicable local CI checks and confirm no failures remain. When the Python suite is selected for local validation, run the complete pytest suite and shared checks in the supported Docker test environment, not only targeted tests. The default `scripts/run_ci_checks.sh` runs both; CI assigns shared checks to shard 1 and requires both shards. Follow [the pre-PR local validation procedure](docs/agent_workflow.md#pr提出前のローカル検証). Preserve mandatory CI, independent review, and safety checks; do not rerun passed checks without a specific reason.
-- Retrieve evidence incrementally, batch related fixes before expensive validation, and avoid repeatedly inspecting unchanged CI/review state. Follow [the investigation, validation, and waiting procedure](docs/agent_workflow.md#調査検証待機の進め方); efficiency does not waive required gates.
-- Do not wait for or continuously monitor CI or external reviews unless the user explicitly requests monitoring. After push/PR updates, report pending checks and end the turn; fixes and new commits do not authorize restarting monitoring. A request to check results permits one snapshot only. This stop rule takes precedence over the default completion workflow; see the linked procedure for details.
-- Before completion, audit the diff for scope expansion and unnecessary complexity. Remove or separate changes not justified by the task.
+- 変更は要求と受入条件に必要な範囲に限る。[差分の範囲と検証](docs/agent_workflow.md#差分の範囲と検証) と既存のテスト手順を着手前に確認する。
+- 明示依頼なしに CI やレビューを継続監視しない。[調査・検証・待機](docs/agent_workflow.md#調査検証待機の進め方)
+- 実装担当は、自分が対応しているレビュー指摘を自己判断で `Resolved` にしない。操作できるのはリポジトリ所有者からそのスレッドを指定した明示依頼がある場合だけ。 [指摘への返信手順](docs/agent_workflow.md#prレビューと補完依頼)
+- CodeRabbitの初回自動レビューとマージ条件は [レビュー手順](docs/agent_workflow.md#prレビューと補完依頼) に従う。未着や手動補完の扱いは既存の運用を変えない。
 
 ## Product constraints
 
@@ -55,24 +51,6 @@
 - If GitHub Actions cannot run or complete because of GitHub-hosted billing, spending, or usage limits, treat the current workflow definitions as the source of truth and reproduce the applicable CI checks locally as closely as practical. Post to the PR which hosted checks were blocked, the GitHub-side blocking reason, the local commands or checks run, and their results. Do not report hosted CI as passed; state that it was blocked and locally reproduced. If any hosted-only check cannot be reproduced locally, identify it explicitly and leave that gate unresolved.
 - Before an explicitly authorized merge, confirm CI, applicable reviews, any received CodeRabbit findings, unresolved threads, `reviewDecision`, `mergeable`, and `mergeStateStatus`. Report any unresolved or stale required gate rather than merging.
 
-## Review findings and scope
-
-- Apply the same scope boundary to CodeRabbit, independent reviews, and other external findings. Treat findings as evidence to assess, not authorization to expand the PR; a severity label alone does not establish that a change belongs in scope.
-- Fix technically valid findings required for the requested behavior, correctness, security, compatibility, or regression prevention, including necessary root-cause fixes. Do not implement optional refactoring, architectural improvements, optimizations, speculative safeguards, or unrelated pre-existing fixes solely because a reviewer suggests them.
-- Explain deferred or rejected findings with reasons and evidence in the original review thread. Report serious out-of-scope problems without modifying unrelated code, and pause merge if an unresolved risk or required review/check prevents it. Do not dismiss or resolve blocking findings merely to bypass a merge gate.
-- Independent review must also identify unnecessary changes and scope expansion, not just missing fixes. Apply the same necessity test to the independent reviewer's suggestions.
-
-## CodeRabbit reviews
-
-- Use the automatic CodeRabbit review that GitHub starts when a non-draft PR is opened. Do not request a review before opening the PR or duplicate a request that CodeRabbit has accepted, is processing, or has completed.
-- If the initial automatic review did not arrive, submit one manual request in the PR conversation (`@coderabbitai review`) when free review capacity is confirmed. If the free limit was reached, re-check after it resets and request the initial review only if it is still missing and the PR is still open. Do not re-review completed reviews, request review on closed PRs, or incur charges. Do not monitor unless the user has asked for it.
-- An absent CodeRabbit review is not itself a merge blocker. Address relevant findings that arrive and preserve all actual GitHub protection rules.
-- Assess any automatically submitted findings against the current diff and scope. Record necessary fixes and verification in the PR or original threads. An older review does not cover newer changes without checking the intervening diff.
-- Assess substantive review completion separately from GitHub merge eligibility. Check the current `reviewDecision`, unresolved threads, required checks, and actual protection rules; report any concrete unresolved gate. Do not dismiss reviews, weaken protection, or mark unreviewed work as approved to bypass a gate.
-- Preserve independent review where applicable and all actual repository gates. Required latest-commit approval, required checks, unresolved conversations, and effective change requests still apply to release-preparation PRs. Merge and deployment require their existing authorization.
-
-When a repository's documentation and its existing code disagree, follow the conventions used in the existing code, and in your final reply point out each inconsistency you found between the documentation and the code
-
 ## Reusable knowledge
 
 Before work, consult [the shared knowledge index](docs/knowledge/INDEX.md) and only the entries relevant to the task; follow [the knowledge workflow](docs/knowledge/README.md) to verify applicability and preserve non-obvious findings with evidence through incremental updates. Keep detailed lessons out of this file, reuse existing canonical documents, and do not create an entry when nothing reusable was learned.
@@ -80,3 +58,5 @@ Before work, consult [the shared knowledge index](docs/knowledge/INDEX.md) and o
 ## Reader-facing writing
 
 Before creating or updating PR bodies, Issue bodies, comments, ROADMAPs, work reports, or final replies for this project, read and follow [the writing standard](docs/writing-style.md). This applies to GitHub and chat messages as well as repository files. Run its submission checklist before sending or publishing. Keep the standard canonical rather than duplicating its detailed rules here. Writing rules do not authorize changes, publication, or additional notifications.
+
+When a repository's documentation and its existing code disagree, follow the conventions used in the existing code, and in your final reply point out each inconsistency you found between the documentation and the code
