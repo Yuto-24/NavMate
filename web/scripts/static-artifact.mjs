@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 // Release-time snapshot; recheck the linked official limits before every release.
 export const limits = { checked: "2026-09-19", files: 20_000, assetBytes: 25 * 1024 * 1024,
@@ -50,7 +51,8 @@ export function checkArtifact(root, { freshWeather = true, allowDirty = false, l
   if (release.dirty && !allowDirty) throw new Error("Dirty source artifact cannot pass a production check");
   const recorded = { ...files };
   delete recorded["release.json"];
-  if (JSON.stringify(recorded) !== JSON.stringify(release.files)) throw new Error("Artifact inventory mismatch");
+  // The host adds freshness.json after the build; JSON object order is not part of the inventory.
+  if (!isDeepStrictEqual(recorded, release.files)) throw new Error("Artifact inventory mismatch");
   for (const required of ["index.html", "_headers", "404.html", "local/manifest.json", "weather/msm/catalog.json"]) {
     if (!files[required]) throw new Error("Missing static asset: " + required);
   }

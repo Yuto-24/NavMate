@@ -46,6 +46,32 @@ test("portable artifact inventory includes all files, validates hashes and weath
   const { root } = fixture(t); const report = checkArtifact(root);
   assert.equal(report.version, "1.0.0"); assert.ok(report.totalBytes > 0); assert.equal(report.fileCount, 36);
 });
+test("post-seal CLI accepts appended freshness with WX but still rejects inventory changes", t => {
+  const { root, put, seal } = fixture(t);
+  const wx = "weather/msm/wx/20260915000000/0/catalog.json";
+  mkdirSync(join(root, "weather/msm/wx/20260915000000/0"), { recursive: true });
+  put(wx, {});
+  seal();
+  const release = JSON.parse(readFileSync(join(root, "release.json")));
+  const freshness = "weather/msm/freshness.json";
+  const hint = "{}\n";
+  put(freshness, hint);
+  // The host freshness writer appends the inventory entry after the WX files.
+  release.files[freshness] = { bytes: Buffer.byteLength(hint), sha256: sha256(hint) };
+  put("release.json", release);
+  const cli = join(import.meta.dirname, "check-static.mjs");
+  const check = () => spawnSync(process.execPath, [cli, root], { encoding: "utf8" });
+  const accepted = check();
+  assert.equal(accepted.status, 0, accepted.stderr);
+  for (const record of [undefined, { ...release.files[freshness], bytes: 0 },
+    { ...release.files[freshness], sha256: sha256("other") }]) {
+    release.files[freshness] = record;
+    put("release.json", release);
+    const rejected = check();
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /Artifact inventory mismatch/);
+  }
+});
 test("tampering or an unrecorded asset rejects deployment", t => {
   const { root, put } = fixture(t); put("index.html", "changed");
   assert.throws(() => checkArtifact(root), /inventory mismatch/);
