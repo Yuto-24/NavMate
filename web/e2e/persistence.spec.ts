@@ -185,6 +185,15 @@ test("#355 startup reload recovers after asset failure and preserves saved Proje
   expect(dialogs).toEqual([]);
 });
 
+function trackCalculationRequests() {
+  (window as any).calculateRequests = 0;
+  const original = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (message: any, ...args: any[]) {
+    if (["calculate", "updateAndRecalculate"].includes(message?.argumentList?.[0]?.value)) (window as any).calculateRequests++;
+    return original.call(this, message, ...args as [any]);
+  };
+}
+
 test("browser process restart loads named checkpoint and retains Last Calculation, opens only explicitly", async ({ baseURL }) => {
   test.setTimeout(180_000);
   const profile = mkdtempSync(join(tmpdir(), "autonavlog-124-profile-"));
@@ -233,21 +242,21 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
     await context.close();
     context = await chromium.launchPersistentContext(profile, { baseURL });
     await observe();
-    const weatherRequests: string[] = [];
+    const catalogUrl = new URL("/weather/msm/catalog.json", baseURL).href;
+    const unexpectedWeatherRequests: string[] = [];
     await context.route("**/weather/msm/**", route => {
-      weatherRequests.push(route.request().url());
+      // The WX profile may request the catalog. Keep all weather unavailable during restore.
+      const request = route.request();
+      if (request.method() !== "GET" || request.url() !== catalogUrl) {
+        unexpectedWeatherRequests.push(request.method() + " " + request.url());
+      }
       return route.abort();
     });
     page = context.pages()[0]!;
+    await page.addInitScript(trackCalculationRequests);
     await start(page);
     expect((await working(page)).project).toBeNull();
     await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
-    // Loading is forbidden to send calculate RPC, even if weather is no longer available.
-    await page.workers()[0]!.evaluate(() => {
-      self.addEventListener("message", event => {
-        if (event.data?.argumentList?.[0]?.value === "calculate") throw Error("Unexpected calculation on load");
-      });
-    });
     page.once("dialog", dialog => dialog.accept());
     await load(page, saved.id);
     await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -255,12 +264,14 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
     await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("90");
     // Same-tab reload restores the last confirmed value.
     await page.getByLabel("FUEL gal", { exact: true }).fill("");
+    expect(await page.evaluate(() => (window as any).calculateRequests)).toBe(0);
     await page.reload();
     await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("90");
     expect((await working(page)).project.id).toBe(saved.id);
     expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(90);
     expect(requests).toEqual([]);
-    expect(weatherRequests).toEqual([]);
+    expect(unexpectedWeatherRequests).toEqual([]);
+    expect(await page.evaluate(() => (window as any).calculateRequests)).toBe(0);
   } finally { await context.close(); }
 });
 
@@ -353,15 +364,11 @@ test("migration and corruption are isolated per Project, originals survive faile
 });
 
 
-test("Forecast snapshot loads with its pinned Run and provenance without calculation or Weather cache", async ({ page }) => {
+test("Forecast snapshot loads with its pinned Run and provenance without calculation or Weather cache", async ({ page, context }) => {
   const record = calculatedRecord("msm");
+  await context.route("**/weather/**", route => route.abort());
+  await page.addInitScript(trackCalculationRequests);
   await page.addInitScript(() => {
-    (window as any).calculateRequests = 0;
-    const original = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (message: any, ...args: any[]) {
-      if (["calculate", "updateAndRecalculate"].includes(message?.argumentList?.[0]?.value)) (window as any).calculateRequests++;
-      return original.call(this, message, ...args as [any]);
-    };
     Object.defineProperty(navigator.storage, "persist", { value: () => Promise.reject(new Error("denied")) });
   });
   await start(page);
@@ -370,6 +377,7 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   await page.goto("/");
   await enterImportWorkflow(page);
   await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  expect(await page.evaluate(() => caches.keys())).toEqual([]);
   await load(page, record.id);
   await expect(page.locator(".nav-log-table")).toBeVisible();
   const restored = await working(page);
@@ -377,7 +385,6 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   expect(restored.last_calculation.forecast_metadata).toEqual(record.lastCalculation.forecast_metadata);
   expect((await records(page))[0].lastCalculation).toEqual(record.lastCalculation);
   expect(await page.evaluate(() => (window as any).calculateRequests)).toBe(0);
-  expect(await page.evaluate(() => caches.keys())).toEqual([]);
 });
 
 test("a stale selector cannot delete a Project updated by another tab", async ({ page, context }) => {
