@@ -4,7 +4,7 @@ import type { LocalAccountContext, LocalProjectRecord } from "./localProjectRepo
 import type { AccountSyncControl, AccountSyncRepository, ConflictChoice, SyncStatus } from "./accountSync";
 
 export class AccountSyncController implements AccountSyncControl {
-  private state: SyncStatus = { conflicts: [], imports: [], undo: [], generation: 0 };
+  private state: SyncStatus = { initialProjectList: "loading", conflicts: [], imports: [], undo: [], generation: 0 };
   private listeners = new Set<() => void>();
   private remote?: AccountSyncRepository;
   private unsubscribe?: () => void;
@@ -36,6 +36,12 @@ export class AccountSyncController implements AccountSyncControl {
   }
   getState = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  private setInitialProjectList(phase: NonNullable<SyncStatus["initialProjectList"]>) {
+    if (!this.active || this.state.initialProjectList === "received" || this.state.initialProjectList === phase) return;
+    // Only a received listing needs to refresh the saved options in the App.
+    this.state = { ...this.state, initialProjectList: phase, generation: this.state.generation + Number(phase === "received") };
+    for (const listener of this.listeners) listener();
+  }
   private async publish(nextNotice?: string, force = false) {
     if (nextNotice !== undefined) this.transportNotice = nextNotice;
     this.refreshNeeded ||= force;
@@ -53,12 +59,13 @@ export class AccountSyncController implements AccountSyncControl {
         : this.transportNotice);
       if (!this.refreshNeeded && JSON.stringify({ ...status, imports, notice, unreadableCloud }) === JSON.stringify({ conflicts: this.state.conflicts, undo: this.state.undo, imports: this.state.imports, notice: this.state.notice, unreadableCloud: this.state.unreadableCloud })) return;
       this.refreshNeeded = false;
-      this.state = { ...status, imports, notice, unreadableCloud, generation: this.state.generation + 1 };
+      this.state = { ...this.state, ...status, imports, notice, unreadableCloud, generation: this.state.generation + 1 };
       for (const listener of this.listeners) listener();
     } catch { /* context closure cannot republish account data */ }
   }
   private failed = (error: unknown) => {
     if (!this.active) return;
+    this.setInitialProjectList("waiting");
     this.failures++;
     const code = (error as { code?: string })?.code ?? "";
     const terminal = /permission-denied|unauthenticated|resource-exhausted|SYNC_DATA_INVALID|invalid-argument/.test(code);
@@ -78,6 +85,7 @@ export class AccountSyncController implements AccountSyncControl {
   async run() {
     if (!this.active || this.running) return;
     this.running = true; this.again = false;
+    this.setInitialProjectList("loading");
     try {
       if (!this.initialized) {
         this.imported = await this.importAnonymous();
@@ -105,6 +113,7 @@ export class AccountSyncController implements AccountSyncControl {
           const { unreadable, repaired } = await this.local.receive(received, { allowInvalidActive: true,
             stillCurrent: () => this.active && generation === this.remoteGeneration });
           this.unreadable = unreadable;
+          this.setInitialProjectList("received");
           if (repaired.length) await this.publish(undefined, true);
         } catch (error) { this.remoteChanged = true; throw error; }
       }

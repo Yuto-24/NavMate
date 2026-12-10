@@ -23,6 +23,7 @@ export interface AccountSyncRepository {
 }
 export type ConflictChoice = "local" | "remote" | "both";
 export interface SyncStatus {
+  initialProjectList?: "loading" | "waiting" | "received";
   conflicts: { id: string; name: string }[];
   imports: { id: string; name: string }[];
   undo: { id: string; name: string; until: number }[];

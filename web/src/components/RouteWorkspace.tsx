@@ -3,7 +3,7 @@ import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
-import { MapDraftLayers, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
+import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
@@ -714,7 +714,7 @@ export function RouteWorkspace({
         onOpenExternalUrl(link.href);
       }}
     >
-      {mapBuilder && <div className="draft-mobile-heading"><h2>経路</h2><p>地図で経路を作成</p></div>}
+      {mapBuilder && <RouteDraftHeading />}
       <div
         ref={mapFrameRef}
         id="route-map-frame"

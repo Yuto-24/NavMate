@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LegacyAccountControl } from "./LegacyAccountControl";
 import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
@@ -9,7 +9,14 @@ import type { SavedProject } from "../types";
 
 const noSubscribe = () => () => {};
 
+const projectListMessages = {
+  loading: { label: "同期中…", message: "保存済みプロジェクトを同期中…" },
+  waiting: { label: "同期待ち", message: "保存済みプロジェクトを同期できませんでした。自動で再試行します。" },
+  unavailable: { label: "読込エラー", message: "保存済みプロジェクトの一覧を読み込めません。" },
+};
+
 interface HeaderProps {
+  savedProjectsStatus?: keyof typeof projectListMessages;
   operationMessages?: string[];
   syncMessages?: string[];
   auth?: AuthProvider;
@@ -33,24 +40,36 @@ interface HeaderProps {
   onNew: () => void;
 }
 
-export function Header({
-  auth, onBeforeAccountChange, networkAvailability, operationMessages = [], syncMessages = [],
-  appVersion,
-  projectName,
-  revision,
-  savedProjects,
-  selectedProjectId,
-  busy,
-  informationUnread,
-  knownIssuesUnread,
-  onInformation, onOpenExternalUrl,
-  onProjectNameChange,
-  onSelectedProjectIdChange,
-  onLoad,
-  onDelete,
-  onSave,
-  onNew,
-}: HeaderProps) {
+export function StartupLayout({ children, savedProjectsStatus }: { children: ReactNode; savedProjectsStatus?: keyof typeof projectListMessages }) {
+  return <div className="app-shell">
+    <Header loading savedProjectsStatus={savedProjectsStatus} />
+    {children}
+  </div>;
+}
+
+export function Header(props: HeaderProps | { loading: true; savedProjectsStatus?: keyof typeof projectListMessages }) {
+  const loading = "loading" in props;
+  const {
+    auth, onBeforeAccountChange, networkAvailability, operationMessages = [], syncMessages = [],
+    appVersion,
+    projectName = "",
+    revision = null,
+    savedProjects = [],
+    selectedProjectId,
+    busy = loading,
+    informationUnread,
+    knownIssuesUnread,
+    onInformation, onOpenExternalUrl,
+    onProjectNameChange,
+    onSelectedProjectIdChange,
+    onLoad,
+    onDelete,
+    onSave,
+    onNew,
+  }: Partial<HeaderProps> = loading ? {} : props;
+  const { savedProjectsStatus } = props;
+  const status = savedProjectsStatus && projectListMessages[savedProjectsStatus];
+  const menuLabel = revision === null && !savedProjects.length && status ? status.label : projectName || "プロジェクト";
   const normalizedProjectName = projectName.trim();
   const personal = useSyncExternalStore(auth?.subscribe ?? noSubscribe, () => !!auth?.getState().account);
 
@@ -94,14 +113,15 @@ export function Header({
         <img src={`${import.meta.env.BASE_URL}navmate-192.png`} width="32" height="32" alt="NavMate" />
         <span className="brand-name" aria-hidden="true">NavMate</span>
       </div>
-      <div className="header-project" ref={projectControl} onBlur={event => {
+      {loading && status && <span className="visually-hidden" role="status">{status.message}</span>}
+      <div className="header-project" inert={loading} aria-hidden={loading || undefined} ref={projectControl} onBlur={event => {
         // Safari may blur an input to no focus target before an internal button's click.
         if (!event.currentTarget.contains(event.relatedTarget) && !(event.relatedTarget === null && pointerInPanel.current)) setPanel(current => current === "project" ? null : current);
       }}>
         <button ref={projectButton} type="button" className="header-button project-menu-button"
-          aria-label="プロジェクトメニュー" aria-expanded={panel === "project"} aria-controls="header-project-panel"
-          title={projectName} onClick={() => setPanel(panel === "project" ? null : "project")}>
-          <span>{projectName || "プロジェクト"}</span><ChevronDown aria-hidden="true" size={16} />
+          aria-label="プロジェクトメニュー" aria-describedby={status ? "saved-projects-status" : undefined} aria-expanded={panel === "project"} aria-controls="header-project-panel"
+          title={menuLabel} onClick={() => setPanel(panel === "project" ? null : "project")}>
+          <span>{menuLabel}</span><ChevronDown aria-hidden="true" size={16} />
         </button>
         <div id="header-project-panel" className="header-panel project-panel" hidden={panel !== "project"}>
           <p className="header-project-full-name">{projectName || "プロジェクト"}</p>
@@ -109,12 +129,13 @@ export function Header({
           <input id="project-name" className="header-project-name" type="text" value={projectName}
             maxLength={60} disabled={revision === null || busy}
             aria-invalid={revision !== null && normalizedProjectName.length === 0}
-            onChange={(event) => onProjectNameChange(event.target.value)} />
+            onChange={(event) => onProjectNameChange?.(event.target.value)} />
           {revision !== null && <span className="header-revision">rev.{revision}</span>}
           <div className="saved-project-control">
             <label htmlFor="saved-project">保存済み</label>
-            <select id="saved-project" value={selectedProjectId} disabled={busy}
-              onChange={(event) => onSelectedProjectIdChange(event.target.value)}>
+            {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
+            <select id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
+              onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
               <option value="">選択</option>
               {savedProjects.map((project) => (
                 <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
@@ -132,15 +153,15 @@ export function Header({
 
         </div>
       </div>
-      <div className="header-actions">
+      <div className="header-actions" inert={loading} aria-hidden={loading || undefined}>
         <button className="header-button header-button-primary header-save-button" aria-label="保存" title="保存" type="button"
-          onClick={() => onSave(normalizedProjectName)} disabled={revision === null || busy || normalizedProjectName.length === 0}>
+          onClick={() => onSave?.(normalizedProjectName)} disabled={revision === null || busy || normalizedProjectName.length === 0}>
           <Save aria-hidden="true" size={18} /><span className="header-action-label">保存</span>
         </button>
         <button className="header-button header-new-button" aria-label="新規" title="新規" type="button" onClick={onNew} disabled={busy}>
           <Plus aria-hidden="true" size={18} /><span className="header-action-label">新規</span>
         </button>
-        {localMode ? <AccountControl syncMessages={syncMessages} auth={auth} busy={busy} onBeforeChange={onBeforeAccountChange} networkAvailability={networkAvailability} /> : <LegacyAccountControl busy={busy} />}
+        {localMode ? <AccountControl syncMessages={syncMessages} auth={auth} busy={busy} onBeforeChange={onBeforeAccountChange} networkAvailability={networkAvailability ?? (() => "unknown")} /> : <LegacyAccountControl busy={busy} />}
         <div className="header-more" ref={moreControl} onBlur={event => {
           // Safari may blur an input to no focus target before an internal button's click.
           if (!event.currentTarget.contains(event.relatedTarget) && !(event.relatedTarget === null && pointerInPanel.current)) setPanel(current => current === "more" ? null : current);
@@ -154,7 +175,7 @@ export function Header({
           </button>
           <div id="header-more-panel" className="header-panel more-panel" hidden={panel !== "more"}>
             <button className={`header-button information-button${knownIssuesUnread ? " information-warning" : ""}`}
-              type="button" aria-label={informationLabel} onClick={() => { closePanel(); onInformation(); }}>
+              type="button" aria-label={informationLabel} onClick={() => { closePanel(); onInformation?.(); }}>
               <Info aria-hidden="true" size={18} /><span>お知らせ</span>
             </button>
             <div id="operation-messages">{operationMessages.map(message => <p key={message}>{message}</p>)}</div>

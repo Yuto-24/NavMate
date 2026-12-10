@@ -130,7 +130,7 @@ h1, h2, h3, p { margin-top: 0; }
 .header-project-name[aria-invalid="true"] { border-color: var(--red-700); }
 .header-revision { display: block; margin-top: 4px; color: var(--slate-500); font-size: 12px; }
 .saved-project-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-.saved-project-control label { flex-basis: 100%; }
+.saved-project-control label, .saved-projects-status { flex-basis: 100%; }
 .saved-project-control select { flex: 1; min-width: 0; width: 0; min-height: 40px; color: inherit; background: #ffffff; border: 1px solid var(--slate-300); border-radius: var(--radius-sm); padding: 0 8px; }
 .brand-subtitle { margin: 16px 0 8px; font-size: 12px; }
 .storage-state { display: flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -1613,6 +1613,7 @@ button.checkpoint-add-button:not(:disabled) { background: #fff; border-color: #a
 }
 
 .loading-mark { width: 52px; height: 52px; display: block; object-fit: contain; }
+.app-shell > .loading-screen { min-height: calc(100dvh - var(--app-header-height)); }
 .loading-screen p { color: var(--red-700); }
 .startup-progress { width: min(320px, 80vw); height: 12px; accent-color: var(--brand-accent); }
 .startup-stage { font-size: 14px; }

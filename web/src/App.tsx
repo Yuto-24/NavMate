@@ -54,7 +54,7 @@ import type {
   NavLogEditDrafts, NavLogEditErrors, NavLogEditableField,
 } from "./navLogEditing";
 import { AccountNotice } from "./components/AccountControl";
-import { Header } from "./components/Header";
+import { Header, StartupLayout } from "./components/Header";
 import { InformationDialog } from "./components/InformationDialog";
 import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
@@ -198,6 +198,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const [syncError, setSyncError, syncErrorRevision] = useNotificationState();
   const [syncErrors, setSyncErrors] = useState<string[]>([]);
   const syncNotice = useSyncExternalStore(application.sync?.subscribe ?? (() => () => {}), () => application.sync?.getState().notice ?? null);
+  const initialProjectList = useSyncExternalStore(application.sync?.subscribe ?? (() => () => {}),
+    () => application.sync?.getState().initialProjectList);
+  const [receivedListStatus, setReceivedListStatus] = useState<"loading" | "unavailable" | undefined>("loading");
+  const savedProjectsStatus = initialProjectList === "received" ? receivedListStatus : initialProjectList;
   const [operationErrors, setOperationErrors] = useState<Record<string, string>>({});
   const operationErrorsRef = useRef(operationErrors);
   operationErrorsRef.current = operationErrors;
@@ -2118,20 +2122,17 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       setBootstrapAttempt(attempt => attempt + 1);
     }}>起動を再試行</button>;
     const failure = error && <p role="alert">{error}<br /><code>{bootstrapErrorCode}</code></p>;
-    if (localMode && !restoringRoute && mapBuilder) return (
-      <StartupRoute builder={mapBuilder} storage={platform.persistence.values} scope={viewportScope}
+    return <StartupLayout savedProjectsStatus={savedProjectsStatus}>
+      {localMode && !restoringRoute && mapBuilder ? <StartupRoute builder={mapBuilder} storage={platform.persistence.values} scope={viewportScope}
         confirmDisabled={Boolean(error)} retry={retry}>
         {failure}
         {busy && !error && <StartupScreen source={application.startup} />}
-      </StartupRoute>
-    );
-    return (
-      <StartupScreen source={application.startup} showProgress={localMode && !error}>
+      </StartupRoute> : <StartupScreen source={application.startup} showProgress={localMode && !error}>
         {localMode && restoringRoute && <a href={window.location.href} target="_blank" rel="noopener">作業を残して別タブで新規経路を作成</a>}
         {failure}
         {retry}
-      </StartupScreen>
-    );
+      </StartupScreen>}
+    </StartupLayout>;
   }
 
   const selectedDestinationAirport = state.airports.find(
@@ -2195,9 +2196,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         syncResolutionGeneration.current = workChanges.capture();
         return true;
       }} onChange={() => {
+        const received = application.sync?.getState().initialProjectList === "received";
         if (application.refreshProjects) void application.refreshProjects().then(next => {
           setState(current => current ? { ...current, savedProjects: next.savedProjects, unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning } : current);
-        }).catch(() => {});
+          if (received) setReceivedListStatus(next.storageWarning ? "unavailable" : undefined);
+        }).catch(() => { if (received) setReceivedListStatus("unavailable"); });
       }} onResolved={async id => {
         const epoch = lifecycle.current;
         const generation = syncResolutionGeneration.current;
@@ -2249,6 +2252,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         projectName={projectName}
         revision={state.project?.revision ?? null}
         savedProjects={state.savedProjects}
+        savedProjectsStatus={savedProjectsStatus}
         selectedProjectId={selectedProjectId}
         busy={busy}
         informationUnread={informationUnread}

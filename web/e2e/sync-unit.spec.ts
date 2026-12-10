@@ -728,12 +728,15 @@ test("#621 publishes successful recovery even if another project's upload fails"
       commit: async () => { throw Error("upload failed"); }, subscribe: () => () => {}, dispose() {},
     }), async () => []);
   try {
+    expect(controller.getState().initialProjectList).toBe("loading");
     await controller.run();
+    expect(controller.getState().initialProjectList).toBe("waiting");
     const before = controller.getState().generation;
     connected = true;
     await controller.run();
     expect((await reopened.list()).unavailable).toEqual([]);
     expect(controller.getState().generation).toBeGreaterThan(before);
+    expect(controller.getState().initialProjectList).toBe("received");
     expect(await reopened.pending()).toHaveLength(1);
   } finally { controller.dispose(); }
 });
