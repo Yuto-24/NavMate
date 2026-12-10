@@ -187,7 +187,8 @@ def test_release_replay_still_requires_a_release_id_after_retiring_readback():
     assert "default: replay-release" in workflow
     assert "          - readback\n" not in workflow
     assert "\n  readback:\n" not in workflow
-    publish = workflow.split("\n  publish:\n", maxsplit=1)[1].split("\n  migration-evidence:\n", maxsplit=1)[0]
+    publish = workflow.split("\n  publish:\n", maxsplit=1)[1]
+    publish = publish.split("\n  migration-evidence:\n", maxsplit=1)[0]
     publish_condition = " ".join(
         publish.split("\n    if: >-\n", 1)[1].split("\n    runs-on:", 1)[0].split()
     )
