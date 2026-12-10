@@ -49,7 +49,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     return { ...record, sync: { baseVersion: previous?.sync?.baseVersion ?? null, baseRevision: previous?.sync?.baseRevision ?? 0,
       value: { id: record.id, version: crypto.randomUUID(), revision: (previous?.sync?.baseRevision ?? 0) + 1, record,
         latestDeviceId: record.checkpoint ? null : this.deviceId, deletion: "ACTIVE", undoUntil: null },
-      dirty: true, group: crypto.randomUUID(), sent: previous?.sync?.sent, importPending: previous?.sync?.importPending } };
+      dirty: true, group: crypto.randomUUID(), sent: previous?.sync?.sent, importPending: !record.checkpoint && previous?.sync?.importPending } };
   }
   private async rows(): Promise<Row[]> {
     const raw = await this.safe(() => this.transaction("readonly", (_store, rows) => rows as Row[]));
@@ -79,7 +79,13 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     await this.change((store, rows) => {
       if (signature(originals) !== signature(rows)) throw conflict();
       const ids = new Set(rows.map(row => row.id));
-      for (const row of rows) if (!row.sync && valid.has(row.id)) store.put(this.row(valid.get(row.id)!));
+      for (const row of rows) {
+        if (!row.sync && valid.has(row.id)) store.put(this.row(valid.get(row.id)!));
+        // Older clients retained the anonymous Latest hold after an explicit save.
+        if (row.sync?.importPending && row.sync.dirty && row.checkpoint && row.sync.value?.latestDeviceId === null) {
+          store.put({ ...row, sync: { ...row.sync, importPending: false } });
+        }
+      }
       for (const record of imported) if (!ids.has(record.id)) {
         if (!stageLatest && !record.checkpoint && rows.some(row => !row.checkpoint && (!row.sync || (row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE")))) continue;
         const next = this.row(record);

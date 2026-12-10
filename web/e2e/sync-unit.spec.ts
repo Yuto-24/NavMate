@@ -326,6 +326,20 @@ test("anonymous Latest remains locally editable while initial cloud union is una
   } finally { controller.dispose(); }
 });
 
+test("#650 restart releases a named save left import-pending by an earlier client", async () => {
+  const factory = new IDBFactory(), local = repo("A", factory).repository;
+  const named = record(), latest = record(undefined, false);
+  await local.write(named, null, false);
+  const stored = await local.stored(named.id);
+  await local.seed({ ...stored, sync: { ...stored.sync, importPending: true } });
+
+  const reopened = repo("A", factory).repository;
+  await reopened.initialize([latest], true);
+  const groups = await reopened.pending();
+  expect(groups.map(group => group.map(mutation => mutation.value.id))).toEqual([[named.id]]);
+  expect(await reopened.markSending(groups[0]!)).toBe(true);
+});
+
 test("a delayed server snapshot cannot roll back an acknowledged autosave", async () => {
   const a = repo("A").repository, remote = new Remote(), first = record();
   await a.write(first, null, false); await remote.sync(a);

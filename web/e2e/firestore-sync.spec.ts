@@ -158,6 +158,12 @@ test("#650 isolates an unreadable active document and resumes after a confirmed 
     expect(await remote.get(previous.id)).toBeNull();
     expect(await remote.get(anonymous.id)).toBeNull();
 
+    const namedDraft = { ...anonymous.draft, name: "saved during quarantine" };
+    const named = { ...anonymous, token: crypto.randomUUID(), draft: namedDraft, checkpoint: namedDraft };
+    await local.write(named, anonymous.token, false);
+    await expect.poll(async () => (await remote.get(named.id))?.record).toEqual(named);
+    expect(controller.getState().unreadableCloud).toEqual([edit.id]);
+
     const repaired = { ...edit, draft: { ...edit.draft, name: "repaired cloud version" } };
     await setDoc(ref(edit.id), { ...broken, revision: 2, version: crypto.randomUUID(),
       baseVersion: broken.version, payload: JSON.stringify(repaired) });
