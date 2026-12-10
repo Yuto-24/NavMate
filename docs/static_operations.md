@@ -557,17 +557,16 @@ python scripts/static_ops/release_review.py \
 
 ## WSL からのアプリ更新: prepare / publish
 
-v2.3.2の固定Schema移行をGitHub Actionsでprepare・個別承認後にpublishする場合は、
-[#431専用手順](schema431_actions_prepare.md)を使う。
-既存WIFのまま実行し、非公開証拠と成果物を安全に受け渡す。
-以下の一般的な手動公開ゲートと、plan digestへの個別承認は維持する。
+v2.3.2の固定Schema移行は[2026-11-15に完了](schema431_actions_prepare.md#2026-11-15の公開結果と次回への知見)した。
+#431専用のActions操作は廃止済み。手動公開が必要な場合は以下のWSL手順を使い、
+候補ごとの証拠をそろえ、対象の操作窓と公開するplanのdigestについて個別承認を得る。
 
 次回の操作窓を始める前に、[取得・レビューの準備と2つの期限](schema431_actions_prepare.md#操作窓を始める前の確認)
 を確認する。一般の手動publishも、plan作成から30分だけでなくprepared catalog生成から30分の条件を
 fresh build前に検査する。専用手順の候補SHA・移行証拠は他のReleaseへ流用しない。
 
-Project schema 4 → 5 の限定移行は [forecast schema transition](forecast_schema_transition.md)
-の証拠を追加する。同一 Rules・indexes、独立レビュー、操作窓と公開の個別承認は引き続き必要。
+Project schema 4 → 5 の限定移行は [Forecastの互換条件](forecast_schema_transition.md#compatibility-checks-and-limits)
+に沿って対象候補のレビュー済み証拠を追加する。同一 Rules・indexesと独立レビューも引き続き必要。
 
 工程の重複・排他・部分失敗・診断情報の現状と改善案は
 [Issue #339 アプリ公開工程の棚卸し](app_publication_audit.md)を参照。

@@ -27,8 +27,9 @@ PRでの表示には公開権限がありません。VERSION更新後のRelease 
 v2.2.2からv2.3.1・v2.3.2への固定移行と、v2.6.0専用の手動操作は現行Actionsから削除しました。通常の再配備や現行の移行手順は変更していません。手動画面の既定の `replay-release` は、既存のRelease IDを指定しない限り公開しません。
 
 初回のIndexedDB 1→2とForecast schema 4→5は既知の契約ですが、この自動証跡経路では
-未対応です。それぞれの既存の手動移行手順を使います。任意のRules・indexes変更や、
-単なるフィールド追加を安全とは判定しません。
+未対応です。手動公開が必要な場合は、候補ごとの証拠をそろえ、個別承認を得て
+[WSLからのアプリ更新手順](static_operations.md#wsl-からのアプリ更新-prepare--publish)を使います。
+任意のRules・indexes変更や、単なるフィールド追加を安全とは判定しません。
 
 `STATIC_APP_RELEASE_ENABLED=true` のとき、VERSION更新のpublisher完了後に経路を
 再確認します。MANUALの証跡自動生成には、別途受入後の
