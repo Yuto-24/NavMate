@@ -9,6 +9,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { rjfmMapReferenceFixture, gsiAirspaceTile103Fixture, gsiAirspaceTile104Fixture, type GsiFixtureMode, gsiPayloadForMode } from "./helpers/gsiAirspace";
 
+import type { UpdateProjectInput } from "../src/application";
 import type {
   NavLogDisplayRow,
   RjfmDepartureGuidance,
@@ -3337,27 +3338,18 @@ test("EOC wind edit updates the DESCENT basis Leg common wind", async ({ page })
   // Both display modes represent 230 degrees exactly.
   await windDirection.fill("230");
   await windDirection.blur();
-  const recalculatedResponse = page.waitForResponse(
-    (response) => response.url().endsWith("/api/project/recalculate") && response.ok(),
-  );
+  const recalculatedResponse = page.waitForResponse(response => {
+    if (!response.url().endsWith("/api/project/recalculate") || !response.ok()) return false;
+    const payload = response.request().postDataJSON() as UpdateProjectInput;
+    return payload.sections?.some(section => section.section_id === windSourceSectionId
+      && section.manual_wind_direction_deg === 230 && section.manual_wind_speed_kt === 8) ?? false;
+  });
   await windSpeed.fill("8");
   await windSpeed.blur();
   const response = await recalculatedResponse;
-  const payload = response.request().postDataJSON() as {
-    sections: Array<{
-      section_id: string;
-      manual_wind_direction_deg: number | null;
-      manual_wind_speed_kt: number | null;
-      manual_wind_by_phase: Record<string, { direction_deg_from: number; speed_kt: number }>;
-    }>;
-  };
-  expect(payload.sections.find((section) => section.section_id === windSourceSectionId)).toMatchObject({
-    manual_wind_direction_deg: 230,
-    manual_wind_speed_kt: 8,
-  });
+  const payload = response.request().postDataJSON() as UpdateProjectInput;
   expect(
-    payload.sections.find((section) => section.section_id === sourceSectionId)
-      ?.manual_wind_by_phase.DESCENT,
+    payload.sections?.find(section => section.section_id === sourceSectionId)?.manual_wind_by_phase?.DESCENT,
   ).toBeUndefined();
 
   await expect(windDirection).toHaveValue("230");
