@@ -6,6 +6,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [ETD時計のフォーカス離脱](../web-design/tokens_and_implementation.md#etd時計のフォーカス離脱): フォーカスで開くnative popoverは、別入力欄への移動でも明示的に閉じる。iPhone WebKitで計算ボタンの遮蔽を再現し、時計内移動を保った修正を検証。
 - [Agent workflow](../agent_workflow.md)
 - [PR本文更新によるCIキャンセル](../testing.md#pr本文更新によるciキャンセル): PR #478。本文編集もCIを起動し、先行Runのcancelledが集約失敗へ波及する。テスト本体の失敗と分け、本文を先に更新して最後にpushする。
+- [再実行で回復したジョブの調べ方](../testing.md#再実行で回復したジョブの調べ方)：キャンセル前の失敗、確認ダイアログ、保存した計算結果の鮮度、アカウント切替の調査例。
 - [多数のassertionによるPlaywrightの記録負荷](../testing.md#多数のassertionによるplaywrightの記録負荷): PR #494。iPad WebKitの格子検証で約5万4千件のassertion記録が累積しtimeout。Playwright 1.62.1の親step検索を確認し、検証内容を保って反復単位の `test.step()` で区切る。
 - [スクロール中の位置測定と時計の停止](../testing.md#スクロール中の位置測定と時計の停止): PR #489・#517。位置の同時測定と固定時刻からの時計制御。停止先はテスト上限より先、処理中のWorker期限より手前に置く。
 - [同期済み Project の個別復旧](../account_sync.md#端末内の1件を再取得する)（#621）。架空データで同版スキップによる読込不能の継続を確認。復旧後の一覧更新を別件の送信完了まで待つと、送信失敗で警告が残る。実機で最初に端末レコードが読めなくなった原因は未特定。

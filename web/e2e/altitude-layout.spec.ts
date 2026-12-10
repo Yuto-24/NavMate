@@ -15,7 +15,9 @@ async function importRoute(page: Page, fixture: string) {
   await page.getByLabel("地上風速 kt").fill("15");
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
   await page.getByLabel("5,000 ft風速 kt").fill("30");
-  await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
+  const etd = page.getByLabel("ETD JST", { exact: true });
+  await etd.fill("09:00");
+  await etd.press("Escape");
   await expect(page.locator(".timeline-stop:last-child")).toBeVisible();
 }
 

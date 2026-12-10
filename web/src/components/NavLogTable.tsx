@@ -30,7 +30,7 @@ import type {
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
 } from "../types";
 import { SeaCell } from "./SeaCell";
-import { seaCruiseIntervals, seaIntervalsByRow, seaOnlyRowsByParent } from "../seaDisplay";
+import { seaCruiseCautions, seaCruiseIntervals, seaIntervalsByRow, seaOnlyRowsByParent } from "../seaDisplay";
 import { SeaPanel } from "./SeaPanel";
 import type { SeaPlan } from "../sea";
 import { RjfmGuidancePanel } from "./RjfmGuidancePanel";
@@ -404,6 +404,7 @@ function isVisibleCell(cell: NavLogDisplayCell): boolean {
 }
 
 function DisplayResultCells({
+  inputLabel,
   roundingMode,
   row,
   source,
@@ -415,6 +416,7 @@ function DisplayResultCells({
   onEdit,
 }: {
   roundingMode: boolean;
+  inputLabel: string;
   row: NavLogDisplayRow;
   source?: SectionResult;
   inputSection?: NavSection;
@@ -448,7 +450,6 @@ function DisplayResultCells({
     && row.phase === "CRUISE"
     && row.pa_display_kind === "NUMERIC"
     && isVisibleCell(row.pa);
-  const inputLabel = `${source?.from_name ?? row.from_name}→${source?.to_name ?? row.to_name}`;
   const change = (field: NavLogEditableField, value: string) => {
     if (inputSection !== undefined && row.phase !== null) {
       onEdit(inputSection.id, row.phase, field, value);
@@ -648,7 +649,7 @@ export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
   radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, jsonExport,
-  airports, vorColumns: optionalColumns, setVorColumns,
+  endpointName, airports, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
   altitudeGuidance,
@@ -659,6 +660,7 @@ export function NavLogTable({
   editStatus,
   onEdit,
 }: {
+  endpointName: (id: string | null, label: string) => string;
   sea?: SeaPlan | null;
   seaDisabled?: boolean;
   seaPending?: ReadonlySet<string>;
@@ -712,6 +714,8 @@ export function NavLogTable({
   const displayRows: NavLogDisplayRow[] = outcome.display_rows;
   const visibleSea = sea ? { ...sea, intervals: seaCruiseIntervals(sea.intervals,
     project.sections, project.route_nodes, outcome.sections) } : null;
+  const seaCautions = sea ? seaCruiseCautions(sea.intervals,
+    project.sections, project.route_nodes, outcome.sections) : [];
   const seaByRow = seaIntervalsByRow(displayRows, visibleSea?.intervals ?? []);
   const seaOnlyByParent = seaOnlyRowsByParent(displayRows, visibleSea?.intervals ?? []);
   useLayoutEffect(() => {
@@ -740,7 +744,7 @@ export function NavLogTable({
     // Re-measure after the bundled Japanese font replaces the initial fallback.
     void document.fonts.ready.then(measure);
     return () => { cancelled = true; };
-  }, [displayRows]);
+  }, [displayRows, endpointName, sea]);
   const automaticVorStation = useMemo(() => {
     const firstFromRow = displayRows.find(
       (row) => row.from_latitude_deg != null && row.from_longitude_deg != null,
@@ -1013,6 +1017,8 @@ export function NavLogTable({
               const hideVorReference = row.row_type === "CALCULATION_ZONE"
                 && row.to_node_id === null
                 && row.to_name.split(" / ").some(marker => marker === "RCA" || marker === "EOC");
+              const fromName = endpointName(row.from_node_id, row.from_name);
+              const toName = endpointName(row.to_node_id, row.to_name);
               const rowClass = row.row_type === "PHYSICAL_LEG_SUMMARY"
                 ? "nav-leg-heading-row"
                 : row.row_type === "DESTINATION_INFO"
@@ -1052,18 +1058,21 @@ export function NavLogTable({
                   })}
                   <td
                     className="route-name-cell route-from-cell"
-                    data-display-text={row.from_name}
+                    data-display-text={fromName}
                   >
-                    {row.from_name}
+                    {fromName}
                   </td>
                   <td
                     className="route-name-cell route-to-cell"
-                    data-display-text={row.to_name}
+                    data-display-text={toName}
                   >
-                    {row.to_name}
+                    {toName}
                   </td>
                   <SeaCell interval={seaInterval} loading={seaInterval && seaPending.has(seaInterval.key)} />
                   <DisplayResultCells
+                    inputLabel={source
+                      ? `${endpointName(source.from_node_id, source.from_name)}→${endpointName(source.to_node_id, source.to_name)}`
+                      : `${fromName}→${toName}`}
                     roundingMode={roundingMode}
                     row={row}
                     source={source}
@@ -1095,6 +1104,15 @@ export function NavLogTable({
           </table>
         </div>
       </div>
+      {onSeaAcquire && visibleSea?.intervals.some(interval => interval.reference && interval.automatic_ft !== null) &&
+        <p className="sea-reference-note">* 地形データに一部欠損がある参考値です。実際のSEAは表示値より高い可能性があります。</p>}
+      {seaCautions.length > 0 && (
+        <aside className="sea-caution-panel" role="status" aria-label="低高度Caution">
+          {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>
+            {interval.from_name} → {interval.to_name}：Caution — 巡航高度（{altitude} ft）が自動SEA（{interval.automatic_ft} ft）を下回っています。
+          </p>)}
+        </aside>
+      )}
       <div className="nav-log-footer">
         <FuelPlanTable outcome={outcome} />
         <div className="nav-log-footer-details">

@@ -758,6 +758,19 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
   outline-offset: 2px;
 }
 
+.sea-caution-panel {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #e4bf72;
+  border-radius: var(--radius-sm);
+  color: #82500a;
+  background: var(--amber-100);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sea-caution-panel > p { margin: 0; }
+.sea-caution-panel > p + p { margin-top: 4px; }
+
 .rjfm-inbound-guidance {
   max-width: 1530px;
   margin: 14px auto 0;

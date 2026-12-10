@@ -173,6 +173,12 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await page.goto("/"); await enterImportWorkflow(page);
   await page.locator('#route-file').setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
   await confirmImportedDraft(page);
+  // Finish the full-route acquisition before this test measures requests for changed cruise bounds.
+  await expect.poll(() => page.evaluate(key => {
+    const project = JSON.parse(sessionStorage.getItem(key)!).working.project;
+    const records = Object.values(project.metadata.sea?.records ?? {}) as { terrain: SeaTerrain }[];
+    return records.length === project.sections.length && records.every(record => record.terrain.evaluated);
+  }, artifactSessionKey), { timeout: 90_000 }).toBe(true);
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("地上風向 ° FROM").fill("360"); await page.getByLabel("地上風速 kt").fill("15");
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270"); await page.getByLabel("5,000 ft風速 kt").fill("30");
@@ -204,7 +210,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await page.reload();
   await enterImportWorkflow(page);
   await expect(first).toHaveAttribute("data-display-text", display);
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  const cautionPanel = page.locator(".sea-caution-panel");
+  await expect(cautionPanel).toHaveCount(0);
   const restored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
   expect(restored).toEqual(saved);
   const reacquire = page.getByRole("button", { name: "地形を再取得" });
@@ -285,7 +292,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(first).toHaveAttribute("data-display-text", display);
   await expect(fuel).toHaveValue("88");
   await expect.poll(persistedCalculation).toEqual(expectedCalculation);
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  await expect(cautionPanel).toHaveCount(0);
   await expect(page.locator(".sea-reference-note")).toHaveCount(partial ? 1 : 0);
   if (partial) {
     for (const width of [1100, 1440]) {
@@ -308,6 +315,48 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
       .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
     expect(values.length).toBeGreaterThan(0);
     expect(values.every(value => value === "1100*")).toBe(true);
+    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+    await expect(first).toHaveAttribute("data-display-text", display);
+  }
+  // Restore an old manual override alongside complete high terrain: only the
+  // automatic reference participates, while saved navigation values stay intact.
+  await page.evaluate(key => {
+    const session = JSON.parse(sessionStorage.getItem(key)!);
+    for (const record of Object.values(session.working.project.metadata.sea.records) as any[]) {
+      record.manual_ft = 1;
+      record.terrain.maximum_m = 3048;
+    }
+    session.working.outcome.rjfm_inbound_guidance = {
+      status: "WARNING", message: "試験用の経路延長案内",
+    };
+    sessionStorage.setItem(key, JSON.stringify(session));
+  }, artifactSessionKey);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await expect(first).toHaveAttribute("data-display-text", partial ? "11000*" : "11000");
+  await expect(cautionPanel).toHaveCount(1);
+  await expect(page.locator(".nav-log-focus-target + .rjfm-inbound-guidance")).toBeVisible();
+  const tableToFooter = partial
+    ? ".nav-log-scroll + .sea-reference-note + .sea-caution-panel + .nav-log-footer"
+    : ".nav-log-scroll + .sea-caution-panel + .nav-log-footer";
+  await expect(page.locator(`.nav-log-section > ${tableToFooter} .fuel-plan-section`)).toBeVisible();
+  const rows = page.locator(".sea-caution");
+  const highSeaCells = page.locator(`.nav-log-sea-cell[data-display-text="${partial ? "11000*" : "11000"}"]`);
+  const highSeaCount = await highSeaCells.count();
+  expect(highSeaCount).toBeGreaterThan(1);
+  await expect(rows).toHaveCount(highSeaCount);
+  await expect(cautionPanel.locator(".sea-caution")).toHaveCount(highSeaCount);
+  await expect(rows).toHaveText(Array.from({ length: highSeaCount }, () =>
+    /^.+ → .+：Caution — 巡航高度（2500 ft）が自動SEA（11000 ft）を下回っています。$/));
+  expect(new Set(await rows.allTextContents()).size).toBe(highSeaCount);
+  if (partial) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const fits = await cautionPanel.evaluate(panel => {
+      const { left, right } = panel.getBoundingClientRect();
+      return left >= 0 && right <= document.documentElement.clientWidth && panel.scrollWidth <= panel.clientWidth;
+    });
+    expect(fits).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => {
       const texts: string[] = [];
       (window as any).__seaPngTexts = texts;
@@ -321,46 +370,33 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     await page.getByRole("button", { name: "PNG", exact: true }).click();
     expect((await pngDownload).suggestedFilename()).toMatch(/\.png$/);
     const texts = await page.evaluate(() => (window as any).__seaPngTexts as string[]);
-    expect(texts).toContain("1100*");
+    expect(texts).toContain("11000*");
     expect(texts.join("")).toContain("実際のSEAは表示値より高い可能性があります。");
-    await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-    await expect(first).toHaveAttribute("data-display-text", display);
+    expect(texts.join("")).not.toContain("Caution");
   }
-  // Restore an old manual override alongside complete high terrain: only the
-  // automatic reference participates, while saved navigation values stay intact.
-  await page.evaluate(key => {
-    const session = JSON.parse(sessionStorage.getItem(key)!);
-    for (const record of Object.values(session.working.project.metadata.sea.records) as any[]) {
-      record.manual_ft = 1;
-      record.terrain.maximum_m = 3048;
-    }
-    sessionStorage.setItem(key, JSON.stringify(session));
-  }, artifactSessionKey);
-  await page.reload();
-  await enterImportWorkflow(page);
-  await expect(first).toHaveAttribute("data-display-text", partial ? "11000*" : "11000");
-  await expect(page.locator(".sea-caution").first()).toContainText("自動SEA（11000 ft）");
   const altitude = page.locator(".nav-log-table").getByRole("spinbutton", { name: /計画高度$/ }).first();
   await altitude.fill("3500");
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  // The NAV LOG editor commits on blur. The existing caution still applies to the committed altitude.
+  await expect(rows.first()).toContainText("自動SEA（11000 ft）");
   await altitude.blur();
+  await expect(cautionPanel).toHaveCount(0);
   // This short route has no valid RCA/EOC at 3,500 ft. A stale reference
   // must not produce a caution until valid cruise bounds are restored.
   await expect(page.getByText("RCA_BEYOND_FIRST_TURN", { exact: true })).toBeVisible();
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  await expect(cautionPanel).toHaveCount(0);
   await altitude.fill("2500");
   await altitude.blur();
   // The real DEM fixture, not the injected legacy record, drives recovered
   // cruise evaluation. Verify valid SEA and no stale caution before re-fetching.
   await expect(first).toHaveAttribute("data-display-text", display, { timeout: 90_000 });
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  await expect(cautionPanel).toHaveCount(0);
   const beforeExplicitRetry = tileRequests.length;
   await reacquire.click();
   await expect.poll(() => tileRequests.length).toBeGreaterThan(beforeExplicitRetry);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   await expect(first).toHaveAttribute("data-display-text", display);
-  await expect(page.locator(".sea-caution")).toHaveCount(0);
+  await expect(cautionPanel).toHaveCount(0);
 });
 
 }

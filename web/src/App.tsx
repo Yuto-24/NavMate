@@ -1,7 +1,7 @@
 import { focusCalculatedNotam } from "./components/NotamPanel";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
-import { seaCruiseCautions } from "./seaDisplay";
+import { routeEndpointName } from "./routePointDisplay";
 import { TransientMessage } from "./components/TransientMessage";
 import { StartupRoute } from "./components/StartupRoute";
 import type { MapAirport } from "./components/MapRouteBuilder";
@@ -280,6 +280,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     invalidFallbackProject?: Project,
     committedProject?: Project,
   ) => UpdateProjectInput>(() => { throw new Error("プロジェクトがありません。"); });
+
+  const endpointName = useMemo(() => routeEndpointName(state?.project?.route_nodes ?? []), [state?.project?.route_nodes]);
+  const displaySea = useMemo(() => state?.sea && ({
+    ...state.sea,
+    intervals: state.sea.intervals.map(interval => ({
+      ...interval,
+      from_name: endpointName(interval.from_id, interval.from_name),
+      to_name: endpointName(interval.to_id, interval.to_name),
+    })),
+  }), [state?.sea, endpointName]);
 
   const altitudeGuidanceBySection = useMemo(
     () => new Map(
@@ -2415,13 +2425,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </main>
 
-      {state.project && state.sea && seaCruiseCautions(state.sea.intervals,
-        state.project.sections, state.project.route_nodes,
-        state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent ? state.outcome?.sections ?? null : null,
-      ).map(({ interval, altitude }) => <p className="sea-caution" role="status" key={interval.key}>
-        {interval.from_name} → {interval.to_name}：Caution — 巡航高度（{altitude} ft）が自動SEA（{interval.automatic_ft} ft）を下回っています。
-      </p>)}
-
       {state.outcome && state.project && (
         <div
           ref={navLogRef}
@@ -2430,7 +2433,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           aria-label="計算済みNAV LOG"
         >
           <NavLogTable
-            sea={state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent ? state.sea : null}
+            endpointName={endpointName}
+            sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
             seaPending={seaPending}
             seaMessage={seaMessage}
