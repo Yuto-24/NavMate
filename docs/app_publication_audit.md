@@ -62,6 +62,12 @@ pause後のfresh buildとupload準備ではdeployment IDも固定する。
 `validate_feed`は生成30分以内・catalog寿命6時間・残存2時間以上・現在から24時間coverage・
 7日以内のRun・全NPZのbytes/hash/decode/Runを要求する。planの30分条件だけでは代替できない。
 
+#### E2E 成功後の成果物検査（v2.9.1）
+
+2026-12-11 JST の [v2.9.1 公開 attempt 2](https://github.com/Yuto-24/NavMate/actions/runs/48583055702/job/149338040542)（候補 `1d529c70`）は、E2E 成功後に `build-test` で停止した。公開ログだけでは失敗したコマンドを特定できない。
+
+合成成果物で、ビルド直後の検査は通るが、湿域データがあるとホストによる `freshness.json` 追加と公開用ディレクトリへのコピー後に旧 Node 検査が台帳を誤って拒否することを再現した。台帳は順序ではなく、ファイル名・サイズ・SHA-256 の一致を検査する。E2E 後の障害を調べるときは、ビルド直後の検査だけでなく、ホストが鮮度情報を加えた後の検査まで通す。当時の本番候補そのものを使った再現ではない。
+
 ### canonical検証の実際の範囲
 
 アプリの`Operator.verify`は次を順に実行し、SHA更新後にも同じ列を繰り返す。
