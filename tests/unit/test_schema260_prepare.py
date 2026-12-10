@@ -662,36 +662,6 @@ def test_cli_has_no_publish_mode_and_errors_do_not_expose_inputs(tmp_path):
     assert "secret-key" not in result.stderr and "Traceback" not in result.stderr
 
 
-def test_workflow_manual_prepare_is_disjoint_and_only_uploads_ciphertext():
-    workflow = (Path(__file__).resolve().parents[2]
-                / ".github/workflows/static-app-release.yml").read_text()
-    manual = (workflow.split("\n  manual-prepare-v260:\n", 1)[1]
-              .split("\n  manual-publish-v260:\n", 1)[0])
-    condition = " ".join(manual.split("    if: >-\n", 1)[1]
-                         .split("\n    runs-on:", 1)[0].split())
-    assert condition == (
-        "github.repository == 'Yuto-24/NavMate' && github.event_name == 'workflow_dispatch' && "
-        "github.ref == 'refs/heads/main' && inputs.operation == 'prepare-schema260' && "
-        "inputs.release_id == ''")
-    assert "environment: static-production" in manual
-    assert "ref: " + bundle.TOOLING in manual and "ref: ${{ github.sha }}" in manual
-    assert "secrets.STATIC_CLOUDFLARE_READ_TOKEN" in manual
-    assert "secrets.CLOUDFLARE_PAGES_TOKEN" not in manual and "release_automation.py" not in manual
-    assert "retention-days: 1" in manual and "if-no-files-found: error" in manual
-    assert ".aesgcm" in manual and "plan.json" not in manual
-    assert "steps.prepare.outputs.archive_ready == 'true'" in manual
-    assert "create_credentials_file: true" in manual
-    assert "steps.rules-manual.outputs.credentials_file_path" in manual
-    assert "google-auth[requests]==2.63.1" in manual
-    assert "https://www.googleapis.com/auth/firebase.readonly" in manual
-    assert (
-        "    concurrency:\n"
-        "      group: static-production\n"
-        "      cancel-in-progress: false\n"
-        "      queue: max\n"
-    ) in manual
-
-
 @pytest.fixture
 def runner_environment(transport, simulated, context, tmp_path, monkeypatch):
     _, _, secret, key, _ = transport

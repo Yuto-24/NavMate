@@ -24,6 +24,8 @@ PRでの表示には公開権限がありません。VERSION更新後のRelease 
 | `MANUAL` | 同一Rules・indexesの下で、既知のAIP出典拡張とIndexedDB 2→3に一致。Release作成を保留し、[GitHub上の移行証跡と承認](schema_transition.md#github上の移行証跡と承認)へ進みます。 |
 | `BLOCKED` | 不明な差分、API取得失敗、本番との不一致、または自動証跡の未対応パターン。公開せず個別判断へ回します。 |
 
+v2.6.0専用の手動操作（準備・公開・読み戻し）は現行Actionsから削除しました。通常の再配備と現行の移行手順は変更していません。
+
 初回のIndexedDB 1→2とForecast schema 4→5は既知の契約ですが、この自動証跡経路では
 未対応です。それぞれの既存の手動移行手順を使います。任意のRules・indexes変更や、
 単なるフィールド追加を安全とは判定しません。
