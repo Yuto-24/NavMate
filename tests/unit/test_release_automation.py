@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -277,19 +278,39 @@ def test_automation_workflow_contract():
     assert "workflows: [publish-github-release, test]" not in triggers
     assert "needs: [source-ci]" in workflow
     assert "needs.source-ci.result == 'success'" in workflow
-    assert workflow.count("group: static-production") == 9
     assert "vars.STATIC_APP_RELEASE_ENABLED == 'true'" in workflow
     assert "environment: static-production" in workflow and "static-publication" not in workflow
     assert "ref: main" in workflow and "persist-credentials: false" in workflow
     assert "github.repository == 'Yuto-24/NavMate' &&" in workflow
-    # Each readback and manual schema operation retains the shared lock and WIF scope.
-    assert workflow.count("create_credentials_file: false") == 6
-    assert workflow.count("create_credentials_file: true") == 10  # Four Rules + six evidence
-    assert workflow.count("https://www.googleapis.com/auth/firebase.readonly") == 8
+
+    parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", workflow.split("\njobs:\n", 1)[1], flags=re.M)
+    jobs = dict(zip(parts[1::2], parts[2::2], strict=True))
+    lock = "      group: static-production\n      cancel-in-progress: false\n      queue: max\n"
+    assert {name for name, job in jobs.items() if "group: static-production" in job} == {
+        "publish", "migration-prepare", "migration-publish",
+    }
+    for name in ("publish", "migration-prepare", "migration-publish"):
+        assert lock in jobs[name]
+
+    # Check each remaining authentication path, not counts from retired fixed operations.
+    credential_markers = (
+        "create_credentials_file: false", "create_credentials_file: true",
+        "https://www.googleapis.com/auth/firebase.readonly",
+    )
+    auth = {name: tuple(job.count(marker) for marker in credential_markers)
+            for name, job in jobs.items() if any(marker in job for marker in credential_markers)}
+    assert auth == {
+        "publish": (2, 0, 2),
+        "migration-evidence": (0, 1, 0),
+        "migration-prepare": (0, 2, 0),
+        "migration-publish": (0, 2, 0),
+        "migration-revoke": (0, 1, 0),
+        "migration-cleanup": (0, 1, 0),
+        "migration-acceptance": (0, 1, 0),
+    }
+
     source = (auto.ROOT / ".github/workflows/static-production.yml").read_text()
     assert "group: static-production\n  cancel-in-progress: false\n  queue: max" in source
-    assert workflow.count("cancel-in-progress: false") == 9
-    assert workflow.count("queue: max") == 9
 
 
 @pytest.mark.parametrize("version,branch", [
