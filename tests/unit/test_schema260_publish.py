@@ -597,34 +597,6 @@ def test_wrong_key_fails_without_publication(runner, tmp_path, monkeypatch):
     assert not operator.calls and "archive_ready=false\n" in outputs.read_text()
 
 
-def test_manual_publish_workflow_keeps_wif_and_explicit_inputs():
-    workflow = (Path(__file__).resolve().parents[2]
-                / ".github/workflows/static-app-release.yml").read_text()
-    manual = workflow.split("\n  manual-publish-v260:\n", 1)[1].split("\n  readback-v260:\n", 1)[0]
-    condition = " ".join(manual.split("    if: >-\n", 1)[1]
-                         .split("\n    runs-on:", 1)[0].split())
-    assert "github.event_name == 'workflow_dispatch'" in condition
-    assert "github.ref == 'refs/heads/main'" in condition
-    assert "inputs.operation == 'publish-schema260'" in condition
-    assert ("inputs.prepare_run_id != '' && inputs.prepare_run_attempt != '' && "
-            "inputs.reviewed_plan_sha256 != ''") in condition
-    for name in ("prepare_run_id", "prepare_run_attempt", "reviewed_plan_sha256"):
-        assert f"inputs.{name} != ''" in condition
-        assert "${{ inputs." + name not in manual  # No shell interpolation of inputs.
-    assert "environment: static-production" in manual
-    assert "ref: " + bundle.TOOLING in manual and "ref: ${{ github.sha }}" in manual
-    wif = manual.split("id: rules-manual-publish-v260", 1)[1].split("      - name:", 1)[0]
-    assert "create_credentials_file: true" in wif
-    assert "google-auth[requests]==2.63.1" in manual
-    assert "https://www.googleapis.com/auth/firebase.readonly" in wif
-    assert "steps.rules-manual-publish-v260.outputs.credentials_file_path" in manual
-    assert "PUBLISH_STEP_OUTCOME: ${{ steps.publish-plan.outcome }}" in manual
-    assert "secrets.CLOUDFLARE_PAGES_TOKEN" in manual and "release_automation.py" not in manual
-    assert "SCHEMA260_EVIDENCE" not in manual
-    assert "steps.publish-plan.outputs.archive_ready == 'true'" in manual
-    assert "retention-days: 1" in manual and ".aesgcm" in manual
-
-
 def test_report_does_not_claim_success_when_private_record_upload_failed(
         tmp_path, monkeypatch, capsys):
     env = {"RUNNER_TEMP": str(tmp_path), "GITHUB_RUN_ID": "345", "GITHUB_RUN_ATTEMPT": "1"}

@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 from scripts.static_ops import app_release as app
 from scripts.static_ops import schema423_readback as check
 
@@ -179,20 +181,20 @@ def test_cli_path_execution_without_credentials_returns_bounded_blocked_json():
     assert result.stderr == ""
 
 
-def test_wif_pinned_dispatch_never_runs_publisher_for_readback():
-    """WIF-bound readback and release-replay jobs are explicitly disjoint."""
-    workflow = (
+def test_release_replay_still_requires_a_release_id_after_retiring_readback():
+    source = (
         Path(__file__).resolve().parents[2]
         / ".github/workflows/static-app-release.yml"
     ).read_text(encoding="utf-8")
-    assert "default: readback" in workflow
-    assert "options:\n          - readback\n          - replay-release" in workflow
-    publish, readback = workflow.split("\n  readback:\n", maxsplit=1)
-    publish = publish.split("\n  publish:\n", maxsplit=1)[1]
-    readback = readback.split("\n  manual-prepare:\n", maxsplit=1)[0]
-    publish_condition = " ".join(
-        publish.split("\n    if: >-\n", 1)[1].split("\n    runs-on:", 1)[0].split()
-    )
+    # Keep the GitHub Actions key "on" as a string, not a YAML 1.1 boolean.
+    workflow = yaml.load(source, Loader=yaml.BaseLoader)
+    operation = workflow["on"]["workflow_dispatch"]["inputs"]["operation"]
+    assert operation["default"] == "replay-release"
+    assert "readback" not in operation["options"]
+    jobs = workflow["jobs"]
+    assert "readback" not in jobs
+    publish = jobs["publish"]
+    publish_condition = " ".join(publish["if"].split())
     assert publish_condition == (
         "always() && "
         "github.repository == 'Yuto-24/NavMate' && "
@@ -204,15 +206,6 @@ def test_wif_pinned_dispatch_never_runs_publisher_for_readback():
         "(github.event_name != 'workflow_run' || "
         "github.event.workflow_run.conclusion == 'success')"
     )
-    assert "python3 scripts/static_ops/release_automation.py prepare" in publish
-    assert "python3 scripts/static_ops/release_automation.py publish" in publish
-    assert "github.event_name == 'workflow_dispatch'" in readback
-    assert "inputs.operation == 'readback'" in readback
-    assert "github.ref == 'refs/heads/main'" in readback
-    assert "environment: static-production" in readback
-    assert "https://www.googleapis.com/auth/firebase.readonly" in readback
-    assert "secrets.STATIC_CLOUDFLARE_READ_TOKEN" in readback
-    assert "python scripts/static_ops/schema423_readback.py" in readback
-    assert "secrets.CLOUDFLARE_PAGES_TOKEN" not in readback
-    assert "secrets.STATIC_APP_RELEASE_GH_TOKEN" not in readback
-    assert "release_automation.py" not in readback
+    commands = "\n".join(step.get("run", "") for step in publish["steps"])
+    assert "python3 scripts/static_ops/release_automation.py prepare" in commands
+    assert "python3 scripts/static_ops/release_automation.py publish" in commands
