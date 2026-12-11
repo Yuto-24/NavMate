@@ -209,6 +209,8 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
 
 // Real Firebase SDK REST exchanges are intercepted; no real Google credentials or remote Projects.
 test("anonymous workflow, account switch, logout, reauthentication and cross-tab closure", async ({ page, context }) => {
+  // Reloads and identity changes each initialize a Local worker, across two tabs.
+  test.setTimeout(180_000);
   await backend(context); await start(page);
   await saveRoute(page, "Anonymous route");
   await signIn(page, "A");
