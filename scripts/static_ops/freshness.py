@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -124,7 +125,8 @@ def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = Non
     hint = document(catalog, commit)
     if NAME in release["files"]:
         check(fetcher(base + "/" + NAME, LIMIT), catalog, release)
-    for asset in catalog["assets"]:
+
+    def verify_asset(asset: dict) -> None:
         if (not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"])
                 or asset["file"] != asset["sha256"] + ".npz"
                 or type(asset["bytes"]) is not int or not 0 < asset["bytes"] <= 25 * 1024**2):
@@ -137,6 +139,9 @@ def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = Non
         if inventory(payload) != record:
             raise mismatch("weather/msm/" + asset["file"],
                            {**record, "run": asset["run"], "commit": commit}, inventory(payload))
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(verify_asset, catalog["assets"]))
     if weather is not None:
         return {"commit": commit, "run": hint["run"], **weather}
     return None

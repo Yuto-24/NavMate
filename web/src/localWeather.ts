@@ -4,6 +4,26 @@ export class WeatherError extends Error {
 }
 
 export interface PreparedAsset { file: string; sha256: string; bytes: number; run: string }
+export interface WeatherRequest { model: "MSM" | "GSM"; kind: "catalog" | "prepared"; asset?: PreparedAsset }
+
+// Python remembers each catalog and each successful or failed payload for this
+// profile. A repeated request means no progress, regardless of Run or tile count.
+export async function runWxWeather(
+  query: () => string, acquire: (request: WeatherRequest) => Promise<void>, signal: AbortSignal,
+): Promise<string> {
+  const seen = new Set<string>();
+  while (!signal.aborted) {
+    const response = query();
+    const request = (JSON.parse(response) as { weather_request?: WeatherRequest }).weather_request;
+    if (!request) return response;
+    const key = request.model + ":" + (request.kind === "catalog" ? "catalog" : request.asset?.sha256);
+    if (seen.has(key)) return JSON.stringify({ error: { code: "WX_UNAVAILABLE" } });
+    seen.add(key);
+    await acquire(request);
+  }
+  return JSON.stringify({ error: { code: "WX_STALE" } });
+}
+
 const tryLater = "現在、気象データを利用できません。しばらく待ってからもう一度お試しください。";
 const checkConnection = "気象データを取得できませんでした。通信環境を確認してもう一度お試しください。";
 const CACHE = "autonavlog.weather.msm.v1";

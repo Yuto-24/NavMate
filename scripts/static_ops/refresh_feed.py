@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ def refresh(producer: Path, output: Path, cache: Path, expected_run: str | None 
     result = subprocess.run(
         [sys.executable, str(producer), "--output", str(output), "--cache", str(cache),
          "--hours", str(PUBLICATION_GENERATION_HOURS), "--full-run",
+         *(["--legacy-msm"] if os.environ.get("NAVMATE_LEGACY_MSM") == "1" else []),
          *(["--expected-run", expected_run] if expected_run else [])],
         check=False,
         text=True,

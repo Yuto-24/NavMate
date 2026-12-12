@@ -48,31 +48,42 @@ def verify_payloads(path: str) -> int:
         print("Invalid local candidate or publication configuration", file=sys.stderr)
         return 2
 
-    target = "release.json"
+    metadata = "release.json"
+
+    def target(error):
+        return getattr(error, "verification_target", metadata)
 
     def fetch_payload(url, limit):
-        nonlocal target
-        target = url.removeprefix(origin + "/")
-        print(f"Verifying target={target} commit={source}", file=sys.stderr, flush=True)
-        return fetch(url, limit)
+        nonlocal metadata
+        target_path = url.removeprefix(origin + "/")
+        print(f"Verifying target={target_path} commit={source}", file=sys.stderr, flush=True)
+        # Metadata is serial. Each concurrent payload failure owns its path.
+        if not target_path.endswith(".npz"):
+            metadata = target_path
+        try:
+            return fetch(url, limit)
+        except Exception as error:
+            error.verification_target = target_path
+            raise
 
     try:
         result = canonical(origin, source, fetch_payload, candidate=candidate)
     except HTTPError as error:
-        print(f"target={target} HTTP status={error.code}", file=sys.stderr)
+        print(f"target={target(error)} HTTP status={error.code}", file=sys.stderr)
         return 1 if error.code in {404, 408, 429} or 500 <= error.code < 600 else 2
-    except (StaticRedirectError, ssl.SSLCertVerificationError):
-        print(f"target={target} redirect or TLS verification rejected", file=sys.stderr)
+    except (StaticRedirectError, ssl.SSLCertVerificationError) as error:
+        print(f"target={target(error)} redirect or TLS verification rejected", file=sys.stderr)
         return 2
     except URLError as error:
-        print(f"target={target} transport failure", file=sys.stderr)
+        print(f"target={target(error)} transport failure", file=sys.stderr)
         return 2 if isinstance(error.reason, ssl.SSLCertVerificationError) else 1
     except VerificationError as error:
-        print(f"target={target} commit={source} {error}", file=sys.stderr)
+        print(f"commit={source} {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
         print(
-            f"target={target} commit={source} invalid response/transport: {type(error).__name__}",
+            f"target={target(error)} commit={source} "
+            f"invalid response/transport: {type(error).__name__}",
             file=sys.stderr,
         )
         return 1

@@ -160,7 +160,12 @@ jobs:
         if: needs.preflight.outputs.proceed == 'true'
         run: |
           python3 tooling/scripts/static_ops/operations.py restore --origin "$STATIC_ORIGIN" --output "$RUNNER_TEMP/feed"
+          if [[ ! -f app/src/autonavlog/weather/msm_regions.py ]]; then
+            export NAVMATE_LEGACY_MSM=1
+          fi
           PYTHONPATH=tooling/src python3 tooling/scripts/static_ops/refresh_feed.py --producer tooling/scripts/prepare_msm_feed.py --output "$RUNNER_TEMP/feed" --cache "$RUNNER_TEMP/msm-cache" --expected-run "$DETECTED_RUN" > "$RUNNER_TEMP/feed-report.json"
+          # This hosted job owns the disposable GRIB and normalized cache.
+          rm -rf -- "${RUNNER_TEMP:?}/msm-cache"
           python3 tooling/scripts/static_ops/validate_feed.py "$RUNNER_TEMP/feed" "$RUNNER_TEMP/feed-report.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and test candidate in isolation without provider credentials
         if: needs.preflight.outputs.proceed == 'true'
@@ -172,7 +177,7 @@ jobs:
             --env VITE_FIREBASE_PROJECT_ID --env VITE_FIREBASE_APP_ID \
             --env VITE_TAF_PROXY_URL --env VITE_LEGACY_MIGRATION_URL \
             --env VITE_NOTAM_AIRPORTS --env VITE_NOTAM_FIR \
-            --env AUTONAVLOG_MSM_FEED=/feed \
+            --env AUTONAVLOG_MSM_FEED=/feed --env NAVMATE_ISOLATED_BUILD=1 \
             --env AUTONAVLOG_REFERENCE_PYTHON=python3 \
             --env ARTIFACT_UID="$(id -u)" --env ARTIFACT_GID="$(id -g)" \
             autonavlog-static-build sh -eu -c '
@@ -201,6 +206,8 @@ jobs:
               fi
               chown --no-dereference "$ARTIFACT_UID:$ARTIFACT_GID" "$@"
             '
+          # The container has exited and dist-static now owns the verified copy.
+          rm -rf -- "${RUNNER_TEMP:?}/feed"
       - name: Include deployment-local freshness hint without changing the approved app
         run: python3 tooling/scripts/static_ops/freshness.py --dist app/web/dist-static
       - name: Validate candidate using independent tooling after Production Browser E2E

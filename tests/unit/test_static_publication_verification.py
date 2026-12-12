@@ -536,3 +536,40 @@ def test_complete_timeout_retains_last_target(monkeypatch, clock):
     checker(monkeypatch, clock, iter([(5, error)]))
     with pytest.raises(TimeoutError, match="1 attempt.*target=weather/msm/freshness.json"):
         poll.wait_for_candidate(Path("release.json"), verify_payloads=True, timeout=5)
+
+
+def test_parallel_payload_failure_names_the_failed_file(complete_checker, capsys, monkeypatch):
+    from threading import Event
+    from urllib.error import HTTPError
+
+    state = complete_checker
+    payload = b"another region"
+    digest = hashlib.sha256(payload).hexdigest()
+    second = "weather/msm/" + digest + ".npz"
+    state.catalog["assets"].append({
+        **state.catalog["assets"][0], "file": digest + ".npz",
+        "sha256": digest, "bytes": len(payload),
+    })
+    catalog = "weather/msm/catalog.json"
+    state.responses[catalog] = json.dumps(state.catalog).encode()
+    state.responses[second] = payload
+    for name in (catalog, second):
+        raw = state.responses[name]
+        state.candidate["files"][name] = {
+            "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+    state.responses["release.json"] = json.dumps(state.candidate).encode()
+    second_started = Event()
+    fetch = ops.fetch
+
+    def overlap(url, limit):
+        if url.endswith(state.asset):
+            assert second_started.wait(5)
+            raise HTTPError("https://example.com", 404, "", {}, None)
+        if url.endswith(second):
+            second_started.set()
+        return fetch(url, limit)
+
+    monkeypatch.setattr(ops, "fetch", overlap)
+    assert state.execute() == 1
+    assert f"target={state.asset} HTTP status=404" in capsys.readouterr().err

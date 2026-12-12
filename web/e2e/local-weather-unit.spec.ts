@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { LocalClient } from "../src/localClient";
-import { LocalWeatherTransport, WeatherError, type PreparedAsset } from "../src/localWeather";
+import { LocalWeatherTransport, runWxWeather, WeatherError, type PreparedAsset } from "../src/localWeather";
 
 const digest = "a".repeat(64);
 const asset: PreparedAsset = {
@@ -264,4 +264,43 @@ test("optional WX payload cannot evict wind or last-good WX when it cannot fit",
   install(cache, async () => new Response(Uint8Array.of(1, 2, 3, 4)));
   await new LocalWeatherTransport(base).moistureWindow(asset.run, 0).prepared(asset, () => {});
   expect((await cache.keys()).map(k => k.url)).toEqual([wind.href, oldWx.href]);
+});
+
+test("WX can finish a third 43-region Run after two last-region failures", async () => {
+  const runs = ["20260915210000", "20260915180000", "20260915150000"];
+  const failures = new Set<string>();
+  let acquired = 0;
+  const result = await runWxWeather(() => {
+    if (!acquired) return JSON.stringify({ weather_request: { model: "MSM", kind: "catalog" } });
+    const run = runs.find(candidate => !failures.has(candidate));
+    if (acquired === 1 + 43 * runs.length) return JSON.stringify({ run });
+    const sha256 = acquired.toString(16).padStart(64, "0");
+    return JSON.stringify({ weather_request: {
+      model: "MSM", kind: "prepared", asset: { ...asset, run, sha256, file: sha256 + ".npz" },
+    } });
+  }, async request => {
+    // The worker records failed MSM payloads before replaying the Python query.
+    if (request.asset && acquired % 43 === 0 && request.asset.run !== runs[2]) {
+      failures.add(request.asset.run);
+    }
+    acquired++;
+  }, new AbortController().signal);
+  expect(JSON.parse(result)).toEqual({ run: runs[2] });
+  expect(acquired).toBe(130);
+});
+
+test("WX stops on a repeated request or cancellation", async () => {
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const result = await runWxWeather(
+      () => JSON.stringify({ weather_request: { model: "MSM", kind: "prepared", asset } }),
+      async () => {
+        if (++calls > 1) throw new Error("duplicate acquisition");
+        if (cancel) controller.abort();
+      }, controller.signal,
+    );
+    expect(JSON.parse(result).error.code).toBe(cancel ? "WX_STALE" : "WX_UNAVAILABLE");
+    expect(calls).toBe(1);
+  }
 });

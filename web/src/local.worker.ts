@@ -1,8 +1,8 @@
 import { expose } from "comlink";
 import { loadPyodide } from "pyodide";
 import { acquireMoisture } from "./wxMoisture";
-import { LocalWeatherTransport, WeatherError } from "./localWeather";
-import type { PreparedAsset } from "./localWeather";
+import { LocalWeatherTransport, runWxWeather, WeatherError } from "./localWeather";
+import type { WeatherRequest } from "./localWeather";
 import { readStartupAsset } from "./localStartupAsset";
 import type { StartupStage } from "./startupProgress";
 
@@ -95,8 +95,6 @@ const weather = {
 };
 export type LocalCalculationPhase = "weather" | "calculation";
 
-interface WeatherRequest { model: "MSM" | "GSM"; kind: "catalog" | "prepared"; asset?: PreparedAsset }
-
 function weatherResult<T>(json: string): T {
   const value = JSON.parse(json);
   if (value.error) throw new WeatherError(value.error.code, value.error.message);
@@ -184,20 +182,18 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
           "wx_application", controller.signal);
         return JSON.stringify({ prefetched: true });
       }
-      for (let attempts = 0; attempts < 20 && current(); attempts += 1) {
+      return await runWxWeather(() => {
         pyodide.globals.set("wx_input", JSON.stringify(body));
-        let response: string;
         try {
-          response = pyodide.runPython("wx_application.query(json.loads(wx_input))") as string;
+          return pyodide.runPython("wx_application.query(json.loads(wx_input))") as string;
         } finally {
           pyodide.globals.delete("wx_input");
         }
-        const request = (JSON.parse(response) as { weather_request?: WeatherRequest }).weather_request;
-        if (!request) return response;
+      }, async request => {
         try {
           await acquireWeather(pyodide, request, "wx_application", controller.signal);
         } catch (error) {
-          if (!current()) return unavailable("WX_STALE");
+          if (!current()) return;
           if (request.model !== "MSM" || request.kind !== "prepared" || !request.asset ||
               !(error instanceof WeatherError)) throw error;
           pyodide.globals.set("wx_failure", JSON.stringify({
@@ -206,8 +202,7 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
           try { pyodide.runPython("wx_application.weather_failed(**json.loads(wx_failure))"); }
           finally { pyodide.globals.delete("wx_failure"); }
         }
-      }
-      return unavailable(current() ? "WX_UNAVAILABLE" : "WX_STALE");
+      }, controller.signal);
     } catch (error) {
       return unavailable(error instanceof WeatherError ? error.code : "WX_UNAVAILABLE");
     } finally {

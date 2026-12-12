@@ -69,11 +69,17 @@ def generate(feed: Path, cache: Path, model: ForecastModel, runs: set[str], boun
         else (GsmPreparedData, GsmClient(cache, bounds))
     )
     failed = 0
+    processed_msm: set[str] = set()
     for asset in assets:
         item = asset.model_dump()
         run = item["run"]
         if runs and run not in runs:
             continue
+        # All MSM regions share the same source files and forecast times.
+        if model == "MSM":
+            if run in processed_msm:
+                continue
+            processed_msm.add(run)
         wind = codec.from_bytes((feed / item["file"]).read_bytes(), expected_sha256=item["sha256"])
         initial = wind.selection.run_utc
         if str(RunId(initial)) != run:

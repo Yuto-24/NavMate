@@ -33,9 +33,12 @@ from autonavlog.weather.local_msm import (
     WEATHER_TRY_LATER,
     LocalWeatherError,
     PreparedAsset,
+    RegionalAsset,
     WeatherCatalog,
 )
 from autonavlog.weather.msm_adapter import MsmWeatherProvider
+from autonavlog.weather.msm_grid import validate_grid
+from autonavlog.weather.msm_regions import region_for
 
 GSM_CATALOG: TypeAdapter[WeatherCatalog] = TypeAdapter(GsmCatalog | WeatherCatalog)
 
@@ -116,6 +119,13 @@ class _PortableClient:
     def _assemble(self, assets: list[PreparedAsset]) -> Any:
         return self.payloads[assets[0].sha256]
 
+    def _prepare_assets(
+        self, assets: list[PreparedAsset], run: Any, requirements: Any, options: dict[str, Any],
+    ) -> Any:
+        return super().prepare_run(  # type: ignore[misc]
+            run, requirements, prepared_data=self._assemble(assets), **options,
+        )
+
     def prepare_run(self, run: Any, requirements: Any, **kwargs: Any) -> Any:
         if self.catalog is None:
             raise LocalWeatherRequest(self.model)
@@ -138,9 +148,7 @@ class _PortableClient:
                 # never against a newer catalog's potentially different source files.
                 options = dict(kwargs)
                 options["available_runs"] = self._discover_catalog(requirements, catalog)
-                prepared = super().prepare_run(  # type: ignore[misc]
-                    run, requirements, prepared_data=self._assemble(assets), **options,
-                )
+                prepared = self._prepare_assets(assets, run, requirements, options)
                 self.prepared_assets[str(run)] = asset.sha256
                 if catalog is self.current_catalog and all(
                     url in catalog.listings
@@ -165,8 +173,64 @@ class _PortableClient:
         raise failure
 
 
+class _RegionalForecast:
+    """Route each query to one library forecast, keeping the original request order."""
+
+    def __init__(self, forecasts: dict[int, Any]) -> None:
+        self.forecasts = forecasts
+
+    def _at(self, query: Any) -> Any:
+        forecast = self.forecasts.get(region_for(query.latitude, query.longitude))
+        if forecast is None:
+            raise LocalWeatherError("WEATHER_PREPARED_UNAVAILABLE", WEATHER_TRY_LATER)
+        return forecast
+
+    def check_altitude_coverage(self, query: Any) -> Any:
+        return self._at(query).check_altitude_coverage(query)
+
+    def query_many(self, queries: list[Any]) -> tuple[Any, ...]:
+        return tuple(self._at(query).query(query) for query in queries)
+
+
 class _MsmClient(_PortableClient, MsmClient):  # type: ignore[misc]
     model: ForecastModel = "MSM"
+    regions: set[int]
+
+    def select_regions(self, requirement: ForecastRequirement) -> None:
+        points = (*requirement.route_points, *(
+            (request.latitude_deg, request.longitude_deg)
+            for request in requirement.coverage_requests
+        ))
+        self.regions = {region_for(lat, lon) for lat, lon in points}
+
+    def _assets_for(
+        self, catalog: WeatherCatalog, run: Any, requirements: Any,
+    ) -> list[PreparedAsset]:
+        assets = super()._assets_for(catalog, run, requirements)
+        if not assets or not isinstance(assets[0], RegionalAsset):
+            return assets
+        selected: list[PreparedAsset] = [
+            asset for asset in assets
+            if isinstance(asset, RegionalAsset) and asset.region in self.regions
+        ]
+        return selected if len(selected) == len(self.regions) else []
+
+    def _prepare_assets(
+        self, assets: list[PreparedAsset], run: Any, requirements: Any, options: dict[str, Any],
+    ) -> Any:
+        if not isinstance(assets[0], RegionalAsset):
+            return super()._prepare_assets(assets, run, requirements, options)
+        forecasts = {}
+        first = self.payloads[assets[0].sha256]
+        for asset in assets:
+            assert isinstance(asset, RegionalAsset)
+            data = self.payloads[asset.sha256]
+            if data.source_hashes != first.source_hashes or data.selection != first.selection:
+                raise CacheIntegrityError("Inconsistent source across MSM regions")
+            forecasts[asset.region] = MsmClient.prepare_run(
+                self, run, requirements, prepared_data=data, **options,
+            )
+        return _RegionalForecast(forecasts)
 
     def _discover_catalog(self, requirements: Any, catalog: WeatherCatalog, **kwargs: Any) -> Any:
         urls = self.listing_urls(requirements)
@@ -246,6 +310,17 @@ class _GsmClient(_PortableClient, GsmClient):  # type: ignore[misc]
 
 
 class _MsmProvider(MsmWeatherProvider):
+    def prepare_run(self, forecast_run_id: str, requirement: ForecastRequirement) -> Any:
+        self.client.select_regions(requirement)
+        return super().prepare_run(forecast_run_id, requirement)
+
+    def _prepare_candidate(
+        self, run: str, requirement: ForecastRequirement, selections: Any,
+    ) -> Any:
+        # check_run has already checked the full model domain, independent of delivery.
+        self.client.select_regions(requirement)
+        return super()._prepare_candidate(run, requirement, selections)
+
     def check_run(self, run: str, requirement: ForecastRequirement) -> None:
         # Preparation alone does not validate requested forecast values. Keep the
         # other catalog snapshots eligible until the complete check succeeds.
@@ -322,6 +397,8 @@ class LocalForecastWeather:
 
                 codec = GsmPreparedData
             data = codec.from_bytes(payload, expected_sha256=sha256)
+            if isinstance(asset, RegionalAsset):
+                validate_grid(data, asset.region)
             if data.selection.run_utc.strftime("%Y%m%d%H%M%S") != asset.run:
                 raise ValueError("prepared payload Run differs from catalog")
         except Exception as error:

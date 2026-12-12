@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from autonavlog.domain.project import Project
 from autonavlog.domain.weather import ForecastDataError, ForecastRequirement
 from autonavlog.weather.msm_adapter import MsmWeatherProvider
+from autonavlog.weather.msm_regions import REGION_COUNT
 
 WEATHER_CHECK_DATETIME = (
     "選択した日時の気象予報を利用できません。"
@@ -67,6 +68,11 @@ class PreparedAsset(BaseModel):
         return self
 
 
+class RegionalAsset(PreparedAsset):
+    region: int = Field(ge=0, lt=REGION_COUNT)
+    bytes: int = Field(gt=0, le=25 * 1024**2)
+
+
 class WeatherCatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -74,7 +80,7 @@ class WeatherCatalog(BaseModel):
     generated_at: datetime
     expires_at: datetime
     listings: dict[str, str]
-    assets: Sequence[PreparedAsset]
+    assets: Sequence[RegionalAsset | PreparedAsset]
 
     @field_validator("generated_at", "expires_at")
     @classmethod
@@ -87,8 +93,13 @@ class WeatherCatalog(BaseModel):
     def valid_catalog(self) -> WeatherCatalog:
         if self.expires_at <= self.generated_at:
             raise ValueError("catalog expiry must follow generation")
-        if len({asset.run for asset in self.assets}) != len(self.assets):
-            raise ValueError("duplicate Run assets")
+        regions: dict[str, set[int | None]] = {}
+        for asset in self.assets:
+            region = asset.region if isinstance(asset, RegionalAsset) else None
+            seen = regions.setdefault(asset.run, set())
+            if region in seen or (seen and (region is None or None in seen)):
+                raise ValueError("duplicate Run assets")
+            seen.add(region)
         return self
 
 
