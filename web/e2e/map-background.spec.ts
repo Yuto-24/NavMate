@@ -1,6 +1,6 @@
 import { expectMobileMapBeforePane } from "./helpers/planningLayout";
 import { expect, test, type Page } from "@playwright/test";
-import { aipCategories } from "../src/aipAirspace";
+import { aipCategories, aipPreferenceKey } from "../src/aipAirspace";
 import { openProjectMenu } from "./helpers/header";
 import { selectAirport, zoomMapTo } from "./helpers/mapCandidates";
 
@@ -8,6 +8,10 @@ const preference = "autonavlog.map-background.v1";
 const viewport = "autonavlog.map-viewport.v1.anonymous.last";
 const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 const tiles = (page: Page, source: string) => page.locator(`.leaflet-tile[src*="/${source}/"]`);
+const aipRequests = (urls: string[]) => urls.flatMap(url => {
+  const id = new URL(url).pathname.match(/^\/reference\/aip\/(.+)-[a-f0-9]{64}\.geojson$/)?.[1];
+  return id ? [id] : [];
+});
 async function start(page: Page) {
   await page.goto("/");
   await expect(page.getByLabel("背景地図")).toBeVisible({ timeout: 90_000 });
@@ -242,6 +246,7 @@ for (const width of [390, 1100, 1440]) {
       if (defaults.includes(id)) await expect(page.locator(`.aip-${id}`).first()).toBeAttached();
       else await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
     }
+    expect(aipRequests(requests).sort()).toEqual(defaults.sort());
     await expect(pca).toBeChecked();
     await expect(page.locator(".pca-airspace").first()).toBeAttached();
     await pca.focus();
@@ -317,7 +322,7 @@ for (const width of [390, 1100, 1440]) {
     await expect(page.locator(".aip-airspace, .pca-airspace")).toHaveCount(0);
     await expect(control.getByRole("checkbox", { checked: true })).toHaveCount(0);
     await expectAirspacePane(page, width);
-    expect(requests.some(url => url.includes('/reference/aip/Civil_training_and_testing_areas-'))).toBe(true);
+    expect(aipRequests(requests).sort()).toEqual(aipCategories.map(([id]) => id).sort());
     expect(requests.some(url => url.includes('kokuarea_minkankunren'))).toBe(false);
   });
 }
@@ -355,3 +360,80 @@ for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control
     await assertSavedPreference();
   });
 }
+
+test("#312 #542 AIP requests follow saved visibility and isolate a failed layer", async ({ page }) => {
+  await mockTiles(page);
+  const civil = "Civil_training_and_testing_areas";
+  const restricted = "Restricted_area_Airspace_restrictions";
+  const approach = "Approach_control_area_CIVIL";
+  const corridor = "Corridors";
+  const hidden = aipCategories.map(([id]) => id).filter(id => id !== civil && id !== restricted);
+  await page.addInitScript(({ key, hidden }) => {
+    localStorage.setItem(key, JSON.stringify(hidden));
+  }, { key: aipPreferenceKey, hidden });
+  const requests: string[] = [];
+  page.on("request", request => requests.push(request.url()));
+  await page.route(`**/reference/aip/${restricted}-*.geojson`, route => route.abort());
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/reference/aip/${approach}-*.geojson`, async route => {
+    await pending;
+    await route.fallback();
+  });
+  await page.route(`**/reference/aip/${corridor}-*.geojson`, route =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [] } }));
+
+  await start(page);
+  await page.getByText("空域表示", { exact: true }).click();
+  const status = page.locator(".aip-layer-options [role=status]");
+  const civilPaths = page.locator(`.aip-${civil}`);
+  await expect(status).toContainText("AIP空域を読み込めませんでした。");
+  await expect(civilPaths).toHaveCount(132);
+  await expect(page.locator(`.aip-${restricted}`)).toHaveCount(0);
+  expect(aipRequests(requests).sort()).toEqual([civil, restricted].sort());
+
+  await page.getByLabel("飛行制限空域", { exact: true }).uncheck();
+  const approachToggle = page.getByLabel("進入管制空域（民間）", { exact: true });
+  const approachPaths = page.locator(`.aip-${approach}`);
+  try {
+    await approachToggle.check();
+    await expect(status).toHaveText("AIP空域を読み込み中…");
+    await expect(approachPaths).toHaveCount(0);
+    await expect(civilPaths).toHaveCount(132);
+  } finally {
+    release();
+  }
+  await expect(approachPaths.first()).toBeAttached();
+  await approachToggle.uncheck();
+  await expect(approachPaths).toHaveCount(0);
+  await approachToggle.check();
+  await expect(approachPaths.first()).toBeAttached();
+
+  await page.getByLabel("回廊", { exact: true }).check();
+  await expect(status).toContainText("AIP空域を読み込めませんでした。");
+  await expect(page.locator(`.aip-${corridor}`)).toHaveCount(0);
+  await expect(approachPaths.first()).toBeAttached();
+  await expect(civilPaths).toHaveCount(132);
+  expect(aipRequests(requests).sort()).toEqual([civil, restricted, approach, corridor].sort());
+
+  const corridorToggle = page.getByLabel("回廊", { exact: true });
+  await corridorToggle.uncheck();
+  let releaseRetry!: () => void;
+  const retryPending = new Promise<void>(resolve => { releaseRetry = resolve; });
+  await page.route(`**/reference/aip/${corridor}-*.geojson`, async route => {
+    await retryPending;
+    await route.abort();
+  });
+  try {
+    await corridorToggle.check();
+    await expect(status).toHaveText("AIP空域を読み込み中…");
+    await expect(civilPaths).toHaveCount(132);
+  } finally {
+    releaseRetry();
+  }
+  await expect(status).toContainText("AIP空域を読み込めませんでした。");
+  await selectAirport(page, "RJFM");
+  await selectAirport(page, "RJFK");
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
+});

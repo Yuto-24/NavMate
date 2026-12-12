@@ -33,7 +33,8 @@ export const pcaPreferenceKey = "autonavlog.pca-visible.v1";
 export const aipPreferenceKey = "autonavlog.aip-layers.v1";
 interface Asset { file: string; sha256: string; bytes: number }
 interface Manifest { schema_version: number; app_version: string; effective_date: string; layers: (Asset & { id: string; feature_count: number })[] }
-export interface AipAirspace { effectiveDate: string; layers: { id: string; data: FeatureCollection }[] }
+type AipCategory = typeof aipCategories[number][0];
+export type AipLayers = Partial<Record<AipCategory, FeatureCollection | null>>;
 async function checkedJson(url: string, hash: string, bytes?: number): Promise<any> {
   const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("AIP reference unavailable");
@@ -42,22 +43,36 @@ async function checkedJson(url: string, hash: string, bytes?: number): Promise<a
   if (digest !== hash || (bytes !== undefined && buffer.byteLength !== bytes)) throw new Error("AIP reference integrity mismatch");
   return JSON.parse(new TextDecoder().decode(buffer));
 }
-let pending: Promise<AipAirspace> | undefined;
-export function loadAipAirspace(): Promise<AipAirspace> {
-  // Shared across Route creation, re-editing and Planning; never part of Project data.
-  return pending ??= (async () => {
+let manifestRequest: Promise<Manifest> | undefined;
+function loadAipManifest(): Promise<Manifest> {
+  return manifestRequest ??= (async () => {
     const local = await checkedJson("/local/manifest.json", __LOCAL_MANIFEST_SHA256__);
     const reference: Asset = local.mapReference;
     if (!/^reference\/aip\/manifest-[a-f0-9]{64}\.json$/.test(reference?.file)) throw new Error("Missing AIP reference");
     const manifest: Manifest = await checkedJson(`/${reference.file}`, reference.sha256, reference.bytes);
     if (manifest.schema_version !== 1 || manifest.app_version !== local.version) throw new Error("AIP version mismatch");
-    const layers = await Promise.all(aipCategories.map(async ([id]) => {
-      const asset = manifest.layers.find(layer => layer.id === id);
-      if (!asset || !new RegExp(`^${id}-[a-f0-9]{64}\\.geojson$`).test(asset.file)) throw new Error("Missing AIP category");
-      const data = await checkedJson(`/reference/aip/${asset.file}`, asset.sha256, asset.bytes);
-      if (data.type !== "FeatureCollection" || data.features.length !== asset.feature_count) throw new Error("AIP feature mismatch");
-      return { id, data: data as FeatureCollection };
-    }));
-    return { effectiveDate: manifest.effective_date, layers };
-  })().catch(error => { pending = undefined; throw error; });
+    return manifest;
+  })().catch(error => { manifestRequest = undefined; throw error; });
+}
+
+// Share in-flight and verified layers across map workspaces for this build's pinned manifest.
+const layerRequests = new Map<AipCategory, Promise<FeatureCollection>>();
+export function loadAipLayer(id: AipCategory): Promise<FeatureCollection> {
+  const existing = layerRequests.get(id);
+  if (existing) return existing;
+
+  const pending = loadAipManifest().then(async manifest => {
+    const asset = manifest.layers.find(layer => layer.id === id);
+    if (!asset || !new RegExp(`^${id}-[a-f0-9]{64}\\.geojson$`).test(asset.file)) throw new Error("Missing AIP category");
+    const data = await checkedJson(`/reference/aip/${asset.file}`, asset.sha256, asset.bytes);
+    if (data?.type !== "FeatureCollection" || !Array.isArray(data.features) || data.features.length !== asset.feature_count) {
+      throw new Error("AIP feature mismatch");
+    }
+    return data as FeatureCollection;
+  }).catch(error => {
+    layerRequests.delete(id);
+    throw error;
+  });
+  layerRequests.set(id, pending);
+  return pending;
 }

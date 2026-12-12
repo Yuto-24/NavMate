@@ -1,7 +1,7 @@
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
-import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipAirspace, type AipAirspace } from "../aipAirspace";
+import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, type AipLayers } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
@@ -269,8 +269,7 @@ export function RouteWorkspace({
   });
   const imageryAirspace = localMode && mapBackground === "imagery";
   const pcaColor = imageryAirspace ? pcaColors.imagery : pcaColors.standard;
-  const [aip, setAip] = useState<AipAirspace | null>(null);
-  const [aipFailed, setAipFailed] = useState(false);
+  const [aip, setAip] = useState<AipLayers>({});
   const [hiddenAip, setHiddenAip] = useState<string[]>(() => {
     try {
       const stored = viewportStorage.getItem(aipPreferenceKey);
@@ -290,10 +289,15 @@ export function RouteWorkspace({
   useEffect(() => {
     if (!localMode) return;
     let active = true;
-    void loadAipAirspace().then(data => { if (active) setAip(data); })
-      .catch(() => { if (active) setAipFailed(true); });
+    for (const [id] of aipCategories) {
+      if (hiddenAip.includes(id)) continue;
+      setAip(current => current[id] === null ? { ...current, [id]: undefined } : current);
+      void loadAipLayer(id).catch(() => null).then(data => {
+        if (active) setAip(current => current[id] === data ? current : { ...current, [id]: data });
+      });
+    }
     return () => { active = false; };
-  }, []);
+  }, [hiddenAip]);
   const toggleAip = (id: string) => {
     const next = hiddenAip.includes(id) ? hiddenAip.filter(value => value !== id) : [...hiddenAip, id];
     setHiddenAip(next);
@@ -773,7 +777,7 @@ export function RouteWorkspace({
               {selectedNotam && <NotamMapOverlay key={selectedNotam.detailId} item={selectedNotam} imagery={imageryAirspace} highlighted onInspect={inspectNotam} />}
             </Pane>
           </>}
-          {localMode && aip && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
+          {localMode && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && <PcaAirspace color={pcaColor} reference={rjfmMapReference} />}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon
@@ -1309,7 +1313,7 @@ export function RouteWorkspace({
             })}
       </ol>
       </>}
-      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} failed={aipFailed} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
+      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
       {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
         key={notamKey}
         route={coordinates}
