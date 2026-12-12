@@ -345,6 +345,8 @@ def restore_wx(origin: str, target: Path) -> None:
 
 def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = False) -> dict:
     """Restore retained immutable assets from canonical production, not an evictable CI cache."""
+    from autonavlog.weather.msm_regions import forecast_end
+
     base = origin.rstrip("/") + "/weather/msm/"
     raw = fetch(base + "catalog.json", 8 * 1024 * 1024)
     catalog = json.loads(raw)
@@ -352,14 +354,12 @@ def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = Fals
         raise ValueError("Invalid production catalog")
     # Expired catalog may seed retention, but never passes publication or monitoring.
     target.mkdir(parents=True, exist_ok=True)
-    retained = []
-    for asset in catalog["assets"]:
+
+    def restore_asset(asset: dict) -> dict | None:
         if not re.fullmatch(r"[0-9a-f]{64}\.npz", asset["file"]):
             raise ValueError("Invalid content-addressed asset path")
-        if datetime.strptime(asset["run"], "%Y%m%d%H%M%S").replace(tzinfo=UTC) < now - timedelta(
-            days=7
-        ):
-            continue
+        if forecast_end(asset["run"]) < now:
+            return None
         data = fetch(base + asset["file"])
         observed_hash = hashlib.sha256(data).hexdigest()
         if len(data) != asset["bytes"] or observed_hash != asset["sha256"]:
@@ -380,7 +380,10 @@ def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = Fals
                 f"Retained payload integrity failure: {json.dumps(evidence, sort_keys=True)}"
             )
         (target / asset["file"]).write_bytes(data)
-        retained.append(asset)
+        return asset
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        retained = [a for a in executor.map(restore_asset, catalog["assets"]) if a]
     catalog["assets"] = retained
     (target / "catalog.json").write_text(json.dumps(catalog))
     if include_wx and retained:

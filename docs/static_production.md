@@ -90,9 +90,13 @@ git diff --exit-code HEAD -- web/public
 
 [既存MSM producer / 運用契約](local_weather.md)をそのまま使う。
 3時間ごとの生成を目安とし、同じproducer output directory / cacheを継続利用して
-旧Run assetは、生成後30分以内の公開前検証でも7日以内となるものをcatalogに保持する。
+旧Runはカタログ生成時点で予報終了時刻（00・12 UTC 初期値は78時間後、その他は39時間後）を過ぎたものを除外する。公開前検証も同じ生成時刻を基準にする。
 未参照NPZの削除は従来どおりファイル時刻の7日基準とし、catalog lifetimeは6時間。
 producerにProjectを送らず、static catalog / NPZだけを公開する。
+
+定期更新とアプリリリースでは、公開対象のアプリに `src/autonavlog/weather/msm_regions.py` があれば全国版を生成する。対応前のアプリの更新や切り戻しでは `--legacy-msm` で九州周辺のみを生成し、全国版の区画をカタログに引き継がない。全国版への移行時は既存の九州周辺の予報も有効期間内なら読み込める。
+
+定期更新の隔離ビルドでは、生成した予報を Vite のコピー対象から一時的に外し、ビルド先へ移す。ビルド終了後に作業用フィードを削除してからアップロード用の検証済みコピーを作る。通常の開発環境では `public-local/weather` を残す。
 Pagesは全artifact単位の配置なので、**現在配信中の承認済みsource commitと設定**から
 新feedを同梱してbuild・checkし、全体を手動uploadする。app更新とfeed更新を
 混ぜないため、未承認branchからweatherだけを配布しない。

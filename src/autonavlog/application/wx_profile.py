@@ -55,9 +55,10 @@ class WxForecastResult(BaseModel):
 def query_wx_profile(weather: LocalForecastWeather, request: WxForecastInput) -> WxForecastResult:
     # Whole-path coverage for model/Run selection; individual HGT/field gaps
     # remain blank below. Never advance a fixed NAV LOG or draft Run.
+    stations = [*request.stations, *(request.wind_stations or [])]
     requirement = ForecastRequirement(
-        valid_times_utc=tuple(station.time for station in request.stations),
-        route_points=tuple((station.latitude, station.longitude) for station in request.stations),
+        valid_times_utc=tuple(station.time for station in stations),
+        route_points=tuple((station.latitude, station.longitude) for station in stations),
         require_aloft_wind=True,
         require_aloft_temperature=True,  # v0.6.0 AloftQuery requires both
     )

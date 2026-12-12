@@ -200,13 +200,13 @@ def seed_retained_runs(output, generated, runs):
 @pytest.mark.parametrize("seconds,keep_boundary", [
     (-1, True), (0, True), (1, False), (1291, False), (1800, False), (1801, False),
 ])
-def test_retention_margin_survives_full_candidate_age(
+def test_retention_at_generation_survives_full_candidate_age(
         full_source, tmp_path, seconds, keep_boundary):
     """A 3-hour Run grid remains valid at generation and the inclusive 30-minute age boundary."""
     import os
 
-    boundary_run = datetime(2026, 10, 24, 21, tzinfo=UTC)
-    generated = boundary_run + timedelta(days=7, minutes=-30, seconds=seconds)
+    boundary_run = datetime(2026, 10, 30, 6, tzinfo=UTC)
+    generated = boundary_run + timedelta(hours=39, seconds=seconds)
     old_runs = [boundary_run + timedelta(hours=offset) for offset in (-3, 0, 3)]
     old_assets = seed_retained_runs(tmp_path, generated, old_runs)
     # Candidate pruning must not shorten the separate seven-day orphan-file GC clock.
@@ -244,21 +244,56 @@ def test_retention_margin_survives_full_candidate_age(
 
 
 def test_validator_retention_boundary_remains_strict(full_source, tmp_path):
-    """Real payload validation rejects a Run 449 seconds beyond seven days without clock changes."""
-    boundary_run = datetime(2026, 10, 24, 21, tzinfo=UTC)
+    """A catalog may finish validation after a retained Run expires."""
+    boundary_run = datetime(2026, 10, 30, 6, tzinfo=UTC)
     generated = datetime(2026, 10, 31, 20, 51, 31, tzinfo=UTC)
     checked = datetime(2026, 10, 31, 21, 7, 29, tzinfo=UTC)
-    old_asset = seed_retained_runs(tmp_path, generated, [boundary_run])[0]
+    seed_retained_runs(tmp_path, generated, [boundary_run])
     report = prepare_msm_feed.produce(tmp_path, tmp_path / "cache",
                                       generated.replace(minute=0, second=0), 25,
                                       Bounds(), now=generated, full_run=True)
     assert validate_feed(tmp_path, report, checked)["status"] == "OK"
     catalog = consumer(tmp_path).catalog
-    catalog.assets.append(old_asset)
+    catalog.generated_at = boundary_run + timedelta(hours=39, seconds=1)
+    catalog.expires_at = catalog.generated_at + timedelta(hours=6)
     (tmp_path / "catalog.json").write_text(catalog.model_dump_json())
-    # At exactly seven days the existing validator still accepts the old payload.
-    assert validate_feed(tmp_path, report, boundary_run + timedelta(days=7))["status"] == "OK"
-    assert (checked - boundary_run - timedelta(days=7)).total_seconds() == 449
-    for invalid_time in (boundary_run + timedelta(days=7, seconds=1), checked):
-        with pytest.raises(ValueError, match="outside retention"):
-            validate_feed(tmp_path, report, invalid_time)
+    with pytest.raises(ValueError, match="outside retention"):
+        validate_feed(tmp_path, report, checked)
+
+
+def test_regional_catalog_and_point_demand():
+    from autonavlog.domain.weather import ForecastRequirement
+    from autonavlog.weather.local_forecast import LocalForecastWeather
+    from autonavlog.weather.msm_regions import region_for
+
+    assert region_for(22.4, 120) == 0
+    assert region_for(47.6, 150) == 48
+    assert region_for(34, 133) == 24
+    with pytest.raises(ValueError):
+        region_for(48, 140)
+    raw = json.loads((Path(__file__).parents[1] / "fixtures/msm-portable/catalog.json").read_text())
+    template = raw["assets"][0]
+    raw["assets"] = [
+        {**template, "region": i, "sha256": f"{i:064x}", "file": f"{i:064x}.npz"}
+        for i in range(49)
+    ]
+    catalog = WeatherCatalog.model_validate(raw)
+    client = LocalForecastWeather().clients["MSM"]
+    requirement = ForecastRequirement(
+        valid_times_utc=(START,), route_points=((31.88, 131.45), (33.9, 132.9), (34, 133)),
+    )
+    client.select_regions(requirement)
+    assert [a.region for a in client._assets_for(catalog, template["run"], None)] == [16, 24]
+    catalog.assets.pop(24)
+    assert not client._assets_for(catalog, template["run"], None)
+    for extra in (template, raw["assets"][0], {**template, "region": 49}):
+        with pytest.raises(ValueError):
+            WeatherCatalog.model_validate({**raw, "assets": [*raw["assets"], extra]})
+
+
+@pytest.mark.parametrize(("hour", "duration"), [(0, 78), (3, 39), (12, 78), (18, 39)])
+def test_msm_forecast_end(hour, duration):
+    from autonavlog.weather.msm_regions import forecast_end
+
+    initial = RUN.replace(hour=hour)
+    assert forecast_end(initial.strftime("%Y%m%d%H%M%S")) == initial + timedelta(hours=duration)

@@ -15,7 +15,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 from jma_gpv_weather import ForecastRequirements, MsmClient, MsmPreparedData, RunId  # noqa: E402
 from jma_gpv_weather import WeatherVariable as Variable  # noqa: E402
 
-from autonavlog.weather.local_msm import WeatherCatalog  # noqa: E402
+from autonavlog.weather.local_msm import RegionalAsset, WeatherCatalog  # noqa: E402
+from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
+from autonavlog.weather.msm_regions import forecast_end  # noqa: E402
 from scripts.prepare_msm_feed import full_run_requirements  # noqa: E402
 
 
@@ -34,9 +36,11 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
     new_runs = {item["run"] for item in report.get("runs", [])}
     if not new_runs or not new_runs <= {a.run for a in catalog.assets}:
         raise ValueError("Newly prepared real MSM Runs required")
+    regions: dict[str, set[int]] = {}
+    sources: dict[str, dict[str, str]] = {}
     for asset in catalog.assets:
         run = datetime.strptime(asset.run, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
-        if not now - timedelta(days=7) <= run <= now:
+        if run > catalog.generated_at or forecast_end(asset.run) < catalog.generated_at:
             raise ValueError("MSM Run outside retention or in future")
         path = output / asset.file
         if path.is_symlink():
@@ -47,6 +51,11 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
         data = MsmPreparedData.from_bytes(payload, expected_sha256=asset.sha256)
         if data.selection.run_utc != run:
             raise ValueError("MSM payload Run differs from catalog")
+        if isinstance(asset, RegionalAsset):
+            validate_grid(data, asset.region)
+            regions.setdefault(asset.run, set()).add(asset.region)
+            if sources.setdefault(asset.run, data.source_hashes) != data.source_hashes:
+                raise ValueError("Inconsistent MSM region sources")
         if asset.run in new_runs:
             # Validate the real library's surface/pressure variables and time coverage.
             client = MsmClient()
@@ -60,6 +69,8 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
                 available = client.discover_runs(expanded, listings=catalog.listings)
                 client.prepare_run(RunId(run), expanded,
                                    available_runs=available, prepared_data=data)
+    if any(len(group) != len(REGIONS) for group in regions.values()):
+        raise ValueError("Incomplete MSM regions")
     return {"status": "OK", "new_runs": sorted(new_runs), "assets": len(catalog.assets),
             "coverage_start": start.isoformat(), "coverage_hours": horizon_hours,
             "expires_at": catalog.expires_at.isoformat()}

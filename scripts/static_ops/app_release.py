@@ -1098,6 +1098,8 @@ class Operator:
                         "--hours",
                         str(PUBLICATION_GENERATION_HOURS),
                         "--full-run",
+                        *([] if (app / "src/autonavlog/weather/msm_regions.py").is_file()
+                          else ["--legacy-msm"]),
                     ],
                     timeout=1800,
                 )

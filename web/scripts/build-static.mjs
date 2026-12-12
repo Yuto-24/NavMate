@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadEnv } from "vite";
 import { inventory, checkArtifact, sourceDirty } from "./static-artifact.mjs";
@@ -42,7 +42,20 @@ const run = args => execFileSync("npm", args, { env, stdio: "inherit" });
 run(["run", "prepare:local"]);
 run(["run", "generate:release-notes"]);
 run(["exec", "--", "tsc", "-b"]);
-run(["exec", "--", "vite", "build", "--outDir", "dist-static"]);
+// Vite copies its public directory. Move the generated weather tree into the
+// finished build instead, so the national feed only occupies one app directory.
+const weather = "public-local/weather";
+const staging = env.NAVMATE_ISOLATED_BUILD === "1" && existsSync(weather) ? mkdtempSync(".weather-build-") : undefined;
+if (staging) renameSync(weather, staging + "/weather");
+try {
+  run(["exec", "--", "vite", "build", "--outDir", "dist-static"]);
+  if (staging) renameSync(staging + "/weather", "dist-static/weather");
+} finally {
+  if (staging) {
+    if (existsSync(staging + "/weather")) renameSync(staging + "/weather", weather);
+    rmdirSync(staging);
+  }
+}
 copyFileSync("static/_headers", "dist-static/_headers");
 copyFileSync("static/404.html", "dist-static/404.html");
 const manifest = JSON.parse(readFileSync("dist-static/local/manifest.json"));

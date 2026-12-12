@@ -184,7 +184,7 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
           "wx_application", controller.signal);
         return JSON.stringify({ prefetched: true });
       }
-      for (let attempts = 0; attempts < 20 && current(); attempts += 1) {
+      for (let attempts = 0; attempts < 128 && current(); attempts += 1) {
         pyodide.globals.set("wx_input", JSON.stringify(body));
         let response: string;
         try {

@@ -131,17 +131,27 @@ export function checkArtifact(root, { freshWeather = true, allowDirty = false, l
       throw new Error(`${model} catalog expired; regenerate the feed before deployment`);
     }
     if (!Array.isArray(catalog.assets) || !catalog.assets.length) throw new Error(`Empty ${model} feed`);
-    const runs = new Set();
+    const runs = new Map();
     for (const asset of catalog.assets) {
-      if (!object(asset) || typeof asset.run !== "string" || !/^\d{14}$/.test(asset.run) || runs.has(asset.run)
+      if (!object(asset) || typeof asset.run !== "string" || !/^\d{14}$/.test(asset.run)
         || typeof asset.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(asset.sha256) || asset.file !== `${asset.sha256}.npz`
         || !Number.isSafeInteger(asset.bytes) || asset.bytes <= 0 || asset.bytes > 32 * 1024 * 1024
-        || Object.keys(asset).some(key => !["run", "file", "sha256", "bytes"].includes(key))) {
+        || Object.keys(asset).some(key => !["run", "file", "sha256", "bytes"].includes(key)
+          && !(model === "MSM" && key === "region" && Number.isInteger(asset.region)
+            && asset.region >= 0 && asset.region < 49))) {
         throw new Error(`${model} asset format invalid`);
       }
-      runs.add(asset.run);
+      const regions = runs.get(asset.run) ?? new Set();
+      if (regions.has(asset.region) || (regions.size && (asset.region === undefined || regions.has(undefined)))) {
+        throw new Error(`${model} asset format invalid`);
+      }
+      regions.add(asset.region);
+      runs.set(asset.run, regions);
       const file = files[prefix + asset.file];
       if (file?.bytes !== asset.bytes || file?.sha256 !== asset.sha256) throw new Error(`${model} asset mismatch: ` + asset.file);
+    }
+    for (const regions of runs.values()) {
+      if (!regions.has(undefined) && regions.size !== 49) throw new Error("Incomplete MSM regions");
     }
     weatherExpiry[model] = catalog.expires_at;
   }
