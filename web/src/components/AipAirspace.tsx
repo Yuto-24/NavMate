@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
 import { GeoJSON, Pane } from "react-leaflet";
-import { aipCategories, type AipAirspace } from "../aipAirspace";
+import { aipCategories, type AipLayers } from "../aipAirspace";
 
 function bindRestrictedTooltip(feature: Feature, layer: Layer) {
   const attributes = feature.properties?.source_attributes ?? {};
@@ -26,21 +26,29 @@ function bindRestrictedTooltip(feature: Feature, layer: Layer) {
   layer.bindTooltip(content, { sticky: true });
 }
 
-export function AipAirspaceLayers({ data, hidden, imagery }: { data: AipAirspace; hidden: string[]; imagery: boolean }) {
+export function AipAirspaceLayers({ data, hidden, imagery }: { data: AipLayers; hidden: string[]; imagery: boolean }) {
   return <Pane name="aip-airspace" style={{ zIndex: 350, pointerEvents: "none" }}>
-    {data.layers.filter(layer => !hidden.includes(layer.id)).map(layer => <GeoJSON
-      key={layer.id} data={layer.data} interactive={layer.id === "Restricted_area_Airspace_restrictions"}
-      bubblingMouseEvents={true}
-      onEachFeature={layer.id === "Restricted_area_Airspace_restrictions" ? bindRestrictedTooltip : undefined}
-      style={{ className: `aip-airspace aip-${layer.id}`, color: aipCategories.find(([id]) => id === layer.id)?.[imagery ? 3 : 2], weight: imagery ? 2.5 : 1.5, opacity: 1, fillOpacity: 0.04 }}
-    />)}
+    {aipCategories.map(([id, , color, imageryColor]) => {
+      const layer = data[id];
+      if (!layer || hidden.includes(id)) return null;
+      const restricted = id === "Restricted_area_Airspace_restrictions";
+      return <GeoJSON
+        key={id} data={layer} interactive={restricted}
+        bubblingMouseEvents={true}
+        onEachFeature={restricted ? bindRestrictedTooltip : undefined}
+        style={{ className: `aip-airspace aip-${id}`, color: imagery ? imageryColor : color, weight: imagery ? 2.5 : 1.5, opacity: 1, fillOpacity: 0.04 }}
+      />;
+    })}
   </Pane>;
 }
 
-export function AipAirspaceControl({ data, failed, hidden, onChange, pcaVisible, onPcaChange, pcaColor, imagery }: {
-  data: AipAirspace | null; failed: boolean; hidden: string[]; onChange: (id: string) => void;
+export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaChange, pcaColor, imagery }: {
+  data: AipLayers; hidden: string[]; onChange: (id: string) => void;
   pcaVisible: boolean; onPcaChange: (visible: boolean) => void; pcaColor: string; imagery: boolean;
 }) {
+  const visibleLayers = aipCategories.filter(([id]) => !hidden.includes(id));
+  const failed = visibleLayers.some(([id]) => data[id] === null);
+  const loading = visibleLayers.some(([id]) => data[id] === undefined);
   return <details className="aip-layer-control">
     <summary>空域表示</summary>
     <div className={`aip-layer-options${imagery ? " is-imagery" : ""}`}>
@@ -50,7 +58,7 @@ export function AipAirspaceControl({ data, failed, hidden, onChange, pcaVisible,
       {aipCategories.map(([id, label, color, imageryColor]) => <label key={id} style={{ "--airspace-color": imagery ? imageryColor : color } as CSSProperties}>
         <input type="checkbox" checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}
       </label>)}
-      {(failed || !data) && <p role="status">{failed ? "AIP空域を読み込めませんでした。再読み込みしてください。" : "AIP空域を読み込み中…"}</p>}
+      {(failed || loading) && <p role="status">{failed ? "AIP空域を読み込めませんでした。再読み込みしてください。" : "AIP空域を読み込み中…"}</p>}
     </div>
   </details>;
 }
