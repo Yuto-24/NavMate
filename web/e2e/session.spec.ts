@@ -360,14 +360,21 @@ test("new discards recovery; new tabs including opener clones never inherit work
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("3");
   // Cancel preserves current inputs; accepting repeatedly resets UI and Python work,
   // but neither reloads the document nor creates another same-account runtime.
+  const brand = page.getByRole("button", { name: "NavMate", exact: true });
+  const projectMenu = page.getByRole("button", { name: "プロジェクトメニュー" });
+  await projectMenu.click();
+  await expect(projectMenu).toHaveAttribute("aria-expanded", "true");
   page.once("dialog", dialog => dialog.dismiss());
-  await page.getByRole("button", { name: "新規", exact: true }).click();
+  await brand.click();
+  await expect(projectMenu).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("3");
   const runtimeCount = await page.evaluate(() => (window as any).runtimeCount);
   if (isLocal()) await page.evaluate(() => { (window as any).sameWorkDocument = true; });
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt === 0) page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "新規", exact: true }).click();
+    if (attempt === 0) await brand.press("Enter");
+    else if (attempt === 1) await brand.click();
+    else await page.getByRole("button", { name: "新規", exact: true }).click();
     await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "KML/KMZから開始", exact: true })).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page))?.form.tglCount).toBe("0");

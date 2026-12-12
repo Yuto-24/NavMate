@@ -105,15 +105,23 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     };
   }, [panel]);
   const informationLabel = knownIssuesUnread ? "お知らせ（既知の不具合に更新があります）" : informationUnread ? "お知らせ（未読の更新があります）" : "お知らせ";
+  const startNewWork = () => {
+    setPanel(null);
+    onNew?.();
+  };
+  const brand = <>
+    <img src={`${import.meta.env.BASE_URL}navmate-192.png`} width="32" height="32" alt={loading ? "NavMate" : ""} />
+    <span className="brand-name" aria-hidden="true">NavMate</span>
+  </>;
 
   return (
     <header className="app-header" onKeyDown={event => {
       if (event.key === "Escape" && panel) { event.preventDefault(); closePanel(); }
     }}>
-      <div className="brand-block">
-        <img src={`${import.meta.env.BASE_URL}navmate-192.png`} width="32" height="32" alt="NavMate" />
-        <span className="brand-name" aria-hidden="true">NavMate</span>
-      </div>
+      {loading ? <div className="brand-block">{brand}</div> :
+        <button className="brand-block" type="button" aria-label="NavMate" onClick={startNewWork} disabled={busy}>
+          {brand}
+        </button>}
       {loading && status && <span className="visually-hidden" role="status">{status.message}</span>}
       <div className="header-project" inert={loading} aria-hidden={loading || undefined} ref={projectControl} onBlur={event => {
         // Safari may blur an input to no focus target before an internal button's click.
@@ -159,7 +167,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           onClick={() => onSave?.(normalizedProjectName)} disabled={revision === null || busy || normalizedProjectName.length === 0}>
           <Save aria-hidden="true" size={18} /><span className="header-action-label">保存</span>
         </button>
-        <button className="header-button header-new-button" aria-label="新規" title="新規" type="button" onClick={onNew} disabled={busy}>
+        <button className="header-button header-new-button" aria-label="新規" title="新規" type="button" onClick={startNewWork} disabled={busy}>
           <Plus aria-hidden="true" size={18} /><span className="header-action-label">新規</span>
         </button>
         {localMode ? <AccountControl syncMessages={syncMessages} auth={auth} busy={busy} onBeforeChange={onBeforeAccountChange} networkAvailability={networkAvailability ?? (() => "unknown")} /> : <LegacyAccountControl busy={busy} />}
