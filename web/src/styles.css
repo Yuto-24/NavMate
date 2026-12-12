@@ -79,7 +79,8 @@ h1, h2, h3, p { margin-top: 0; }
   border-bottom: 1px solid var(--slate-200);
 }
 
-.brand-block { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.brand-block { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 0 0 auto; min-width: 40px; height: 40px; }
+button.brand-block { padding: 0; border: 0; background: transparent; color: inherit; }
 .brand-block img { display: block; }
 .brand-name { font-size: 20px; font-weight: 750; letter-spacing: -0.025em; }
 .header-project { min-width: 0; flex: 1; }
@@ -106,7 +107,7 @@ h1, h2, h3, p { margin-top: 0; }
 .header-button.header-button-primary:hover:not(:disabled) { background: var(--brand-800); }
 /* The startup header is inert until its actions are ready. */
 .app-header [inert] button,
-.app-header :is(button, select, input):disabled {
+.app-header :is(button, select, input):disabled:not(:where(.brand-block)) {
   color: var(--slate-500);
   background: #e8edf1;
   border-color: #c9d1d8;
