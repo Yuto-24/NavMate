@@ -2,15 +2,14 @@
 
 ## Coordination and review
 
-- The selected model performs the task directly. Preserve the user's model and reasoning-effort selection; do not delegate unless the user explicitly requests it.
+- The selected model performs the task directly. Preserve the user's model and reasoning-effort selection. Follow the Gemini authoring and independent review rules below. Other delegation requires an explicit user request.
 - Except for the scopes below, use a different model that did not participate in implementation for independent review in a separate, read-only context. If no eligible reviewer is available, report the review as blocked. Self-review and a separate session with the same model do not qualify. See [the review handoff](docs/agent_workflow.md#独立レビュー).
 - Do not run additional local tests or request an independent review by another model for documentation-only edits or release preparation limited to `VERSION`, `CHANGELOG.md`, and associated documentation. The task owner still checks the final diff, prose against its sources, and release notes against the merged changes. Changes to product code, runtime inputs, dependencies, CI, or publication tooling do not qualify. Keep required GitHub checks, CodeRabbit's separate policy, release and deployment gates, and any validation the user explicitly requests.
 - Before substantive work, inspect the repository documentation, Issues/PRs, prior decisions, and analogous code relevant to the task. Keep the inspection proportional to the change. Reuse prior knowledge only after checking it against the current code, specification, and dependencies.
 - Before implementing a change that needs new or updated tests, read the relevant sections of [the testing guide](docs/testing.md), including the feature’s test responsibilities and known failures. Use those findings to select the smallest test that detects the regression.
 - Keep reusable, non-obvious findings in the appropriate external documentation. Do not turn AGENTS.md into a work log or duplicate detailed evidence.
-- For human-facing documentation, follow [the documentation workflow](docs/agent_workflow.md#人間向け文書の作成と確認). Preserve user intent and verify the final text against its sources.
-- For user-facing UI copy, follow [the UI copy workflow](docs/ui_copy_review.md). The implementer is responsible for the final text and its consistency with the actual behavior.
-
+- Have Gemini (`agy`) author user-facing UI design, copy, and all human-readable prose (including developer docs and PR bodies) from the start across file types, excluding code and machine data. Implementing agents write all code, never send secrets, PII, or production logs, and own review, feedback, revisions, and verification.
+- If Gemini is unavailable, pause affected parts and get user approval before any fallback. The documentation and release-preparation exemptions do not waive authoring. Record scope, checks, and exceptions in the PR. See [authoring workflow](docs/ui_copy_review.md) and [documentation checks](docs/agent_workflow.md#人間向け文書の作成と確認).
 
 ## Basic product specification approval
 
