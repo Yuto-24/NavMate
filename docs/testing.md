@@ -101,6 +101,32 @@ GitHub Actions の実行一覧は最新の attempt の結果を表示します�
 - 同じ run の宮崎帰路テストでは、復元時に旧規則 V3 の保存入力が V4 に正規化され、保存した計算結果が古いと正しく判定されました。現行結果を表示するテストの記録は、変更前の入力から現行の計算器で再計算して更新し、再読み込み後も案内が表示されることを確認します。[帰路テスト](https://github.com/Yuto-24/NavMate/actions/runs/48349085307/job/148464909904)
 - アカウントを切り替えると端末の計算環境も起動し直します。切替直後には元の画面がまだ見えるため、移行先の保存方式を起動時の待機時間内に確認します。[共有保存ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/48348587960/job/148462799512)
 
+## Python CI の依存バージョン（#654）
+
+runtime、pytest、アカウント同期の各ジョブは、Python 3.12 で
+[`ci/python-constraints.txt`](../ci/python-constraints.txt) の版を使います。
+インストールする範囲は環境ごとに異なります。runtime はアプリと同梱の気象 wheel、
+pytest はさらに `test` 依存、同期は Local ビルド用の setuptools と wheel も使います。
+ジョブが実際に使った版は、テスト前の `pip list --format=freeze` のログで確認できます。
+
+依存を更新するときは、Linux x86-64 のリポジトリ直下で次を実行し、
+直接・間接依存の差分を確認します。uv（生成時は 0.11.21）は更新時だけ必要です。
+アプリの版は `VERSION`、気象 wheel は `vendor/` で管理します。
+
+```bash
+set -eo pipefail
+pins=$(printf '%s\n' vendor/jma_gpv_weather-*.whl 'setuptools>=69' wheel pip |
+  uv pip compile --python-version 3.12 --extra test --no-header --no-annotate \
+    --no-emit-package jma-gpv-weather pyproject.toml - |
+  sed '/^$/,$d')
+printf '%s\n' "$pins" > ci/python-constraints.txt
+git diff -- ci/python-constraints.txt
+```
+
+更新後は各環境でキャッシュを使わずに2回インストールし、同じ環境の版一覧を比較します。
+runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期の `contracts` と
+移行証跡の検査で新しい組み合わせを確認します。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。

@@ -59,8 +59,12 @@ COPY .github/workflows/test.yml ./.github/workflows/test.yml
 COPY .github/workflows/static-production.yml ./.github/workflows/static-production.yml
 COPY .github/workflows/release-preflight.yml .github/workflows/publish-github-release.yml ./.github/workflows/
 
+COPY ci ./ci
+# python -m build installs its isolated requirements via a separate pip install.
+ENV PIP_BUILD_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt \
+    PIP_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt
 RUN chmod 755 scripts/run_ci_checks.sh \
-    && python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl ".[test]" \
+    && sh ci/install-python.sh test \
     && rm -rf build dist src/autonavlog.egg-info
 
 CMD ["/opt/autonavlog/scripts/run_ci_checks.sh"]
@@ -75,8 +79,9 @@ CMD ["--help"]
 
 FROM python-base AS runtime
 
-RUN chmod -R a=rX /opt/autonavlog \
-    && python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl . \
+RUN chmod -R a=rX /opt/autonavlog
+RUN --mount=type=bind,source=ci,target=/opt/autonavlog/ci \
+    sh ci/install-python.sh runtime \
     && rm -rf build dist src/autonavlog.egg-info
 
 USER autonavlog
