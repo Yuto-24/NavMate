@@ -64,9 +64,9 @@ KML はファイル選択、ドラッグ＆ドロップ、クリップボード�
 | テスト・CI 分割・実行コマンド | [テストの責任と CI](docs/testing.md)（Browser E2E の標準入口 `test:e2e` を含む） |
 | Agent 作業手順・再利用知見 | [エージェント共通制約 (AGENTS.md)](AGENTS.md)、[エージェント作業手順・モデル設定](docs/agent_workflow.md)、[再利用知見インデックス](docs/knowledge/INDEX.md) |
 
-Local 版は [compose.yaml](compose.yaml) から `docker compose up -d --build` で起動します。
-[設定例](.env.example) の既定は端末内保存です。Firebase 共有と NOTAM は PC ごとに選べます。
-初回と旧構成からの移行時は、先に [設定ファイルを準備](docs/local_static_docker.md#構成を選ぶ)してください。
+Local 版を利用するときは、初回導入時や旧構成からの移行時にまず[設定ファイルを準備](docs/local_static_docker.md#構成を選ぶ)してください。
+[.env.example](.env.example) の既定構成は端末内保存のみとなっており、Firebase 共有と NOTAM は PC ごとに要否を選べます。
+設定が整ったら、[compose.yaml](compose.yaml) から `docker compose up -d --build` で起動します。
 
 ## Legacy 版（Docker / FastAPI）
 
@@ -79,7 +79,7 @@ Legacy serverのサポート対象runtimeは Docker / Docker Compose です。ho
 - [Legacy アカウント連携と NavMate 移行](docs/legacy_migration.md)
 - [旧サーバ廃止準備・データ救済手順](docs/server_retirement.md)
 
-Legacy のサーバ保存・復元手順を Static Web のデータ保護策として利用しないでください。Legacy の Project データは `compose.legacy.yaml` の named volume `autonavlog-data` に保存されます。通常の更新・停止では `docker compose down -v` を実行しないでください。volume が削除され、保存済みデータが失われます。
+Legacy 版の Project データは `compose.legacy.yaml` の named volume `autonavlog-data` に保存されます。通常の更新や停止では `docker compose down -v` を実行しないでください。volume ごと削除され、保存済みデータが失われます。また、Legacy のサーバ保存・復元手順は Static Web のデータ保護策として利用しないでください。
 
 ## ライセンスと問い合わせ
 
