@@ -7,8 +7,8 @@
     {
       "kind": "AIRPORT",
       "path": "airports.csv",
-      "row_count": 82,
-      "sha256": "f03d177c987707b059fd754ac58869cdd612e781b35fcfb871dfbd3c0f3efffd"
+      "row_count": 81,
+      "sha256": "d93c978663ba90b4ee6d72880c098b807829d463e35b651ffc7ab86931af6c7a"
     },
     {
       "kind": "POINT",

@@ -271,8 +271,9 @@ def test_bundled_default_pack_has_verified_training_airports(
         if airport.pattern_altitude_validation_status == PatternAltitudeValidationStatus.VERIFIED
     } == expected_pattern_altitudes
     added = catalog.airports.keys() - expected_pattern_altitudes.keys()
-    assert len(added) == 68
-    assert {"RJCC", "RJSS", "RJTT", "RJGG", "RJBB", "ROAH", "RJCR", "RORH"} <= added
+    assert "RJCR" not in catalog.airports
+    assert len(added) == 67
+    assert {"RJCC", "RJSS", "RJTT", "RJGG", "RJBB", "ROAH", "RORH"} <= added
     assert {"RJAA", "RJFF", "RJFR", "RJDO", "RJDK"} <= added
     # The JMA climatology header for RJFF does not match the AIP aerodrome point.
     fukuoka = catalog.airports["RJFF"]
