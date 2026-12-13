@@ -19,6 +19,7 @@ interface ImportPlanPanelProps {
 }
 
 function destinationAirportLabel(airport: AirportOption): string {
+  if (airport.patternAltitudeFtMsl === null) return `${airport.icao} ${airport.name}`;
   const roundedPatternAltitude =
     Math.floor(airport.patternAltitudeFtMsl / 100 + 0.5) * 100;
   const verification =

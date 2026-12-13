@@ -61,9 +61,14 @@ export function variationForDeparture(airport: AirportOption | undefined): numbe
   return airport && airport.latitudeDeg < 32 ? 7 : 8;
 }
 
-export function departureOriginForAirport(form: PlanningForm, airportId: string): PlanningForm["departureOrigin"] {
-  if (form.departureOriginExplicit || !airportId) return form.departureOrigin;
-  return airportId === "RJFM" ? "AIRPORT" : "VOR";
+export function departureOriginForAirport(
+  form: PlanningForm,
+  airport: Pick<AirportOption, "id" | "vorIdentifier"> | null | undefined,
+): PlanningForm["departureOrigin"] {
+  if (!airport) return form.departureOrigin;
+  if (!airport.vorIdentifier) return "AIRPORT";
+  if (form.departureOriginExplicit) return form.departureOrigin;
+  return airport.id === "RJFM" ? "AIRPORT" : "VOR";
 }
 
 function tomorrowIso(): string {
@@ -172,7 +177,7 @@ export function initialPlanningForm(airports: AirportOption[] = []): PlanningFor
     flightDate: tomorrowIso(),
     departureTimeJst: "09:00",
     departureAirportId: departure?.id ?? "",
-    departureOrigin: departure?.id && departure.id !== "RJFM" ? "VOR" : "AIRPORT",
+    departureOrigin: departure?.vorIdentifier && departure.id !== "RJFM" ? "VOR" : "AIRPORT",
     departureOriginExplicit: false,
     destinationAirportId: "",
     destinationPatternAltitudeFtMsl: "",
@@ -216,7 +221,9 @@ export function formFromProject(
     destinationPatternAltitudeFtMsl: String(
       arrival?.selected_pattern_altitude_ft_msl ??
       destinationMaster?.patternAltitudeFtMsl ??
-      previous.destinationPatternAltitudeFtMsl,
+      (!destinationMaster && previous.destinationAirportId === project.destination_airport_id
+        ? previous.destinationPatternAltitudeFtMsl
+        : ""),
     ),
     totalUsableFuelGal: String(project.total_usable_fuel_gal),
     variationDegEast: project.default_variation_deg_east,

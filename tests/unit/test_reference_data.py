@@ -268,11 +268,26 @@ def test_bundled_default_pack_has_verified_training_airports(
     assert {
         airport_id: airport.pattern_altitude_ft_msl
         for airport_id, airport in catalog.airports.items()
+        if airport.pattern_altitude_validation_status == PatternAltitudeValidationStatus.VERIFIED
     } == expected_pattern_altitudes
-    assert all(
-        airport.pattern_altitude_validation_status == PatternAltitudeValidationStatus.VERIFIED
-        for airport in catalog.airports.values()
-    )
+    added = catalog.airports.keys() - expected_pattern_altitudes.keys()
+    assert len(added) == 68
+    assert {"RJCC", "RJSS", "RJTT", "RJGG", "RJBB", "ROAH", "RJCR", "RORH"} <= added
+    assert {"RJAA", "RJFF", "RJFR", "RJDO", "RJDK"} <= added
+    # The JMA climatology header for RJFF does not match the AIP aerodrome point.
+    fukuoka = catalog.airports["RJFF"]
+    assert fukuoka.latitude_deg == pytest.approx(33 + 35 / 60 + 4 / 3600)
+    assert fukuoka.longitude_deg == pytest.approx(130 + 27 / 60 + 6 / 3600)
+    assert fukuoka.elevation_ft_msl == 30
+    assert {"RJDA", "RJTF", "RJNA", "RJCO", "RJCJ"}.isdisjoint(added)
+    for airport_id in added:
+        airport = catalog.airports[airport_id]
+        assert airport.pattern_altitude_ft_msl is None
+        assert (
+            airport.pattern_altitude_validation_status == PatternAltitudeValidationStatus.UNVERIFIED
+        )
+        assert airport.source and airport.source_revision
+
     assert (
         hashlib.sha256((bundled_default / "airports.csv").read_bytes()).hexdigest()
         == catalog.manifest.tables[0].sha256
