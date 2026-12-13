@@ -62,6 +62,7 @@ jobs:
       run_account_sync: ${{ steps.changes.outputs.run_account_sync }}
       run_static_tooling_install: ${{ steps.changes.outputs.run_static_tooling_install }}
       run_msm_trigger: ${{ steps.changes.outputs.run_msm_trigger }}
+      run_notam_airport: ${{ steps.changes.outputs.run_notam_airport }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -574,8 +575,29 @@ jobs:
       - run: npm --prefix services/msm-trigger run check
       - run: npm --prefix services/msm-trigger test
 
+  notam-airport:
+    needs: release-sources
+    if: ${{ !cancelled() && (needs.release-sources.result != 'success' || needs.release-sources.outputs.run_notam_airport != 'false') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: services/msm-trigger/package-lock.json
+      - run: npm --prefix services/msm-trigger ci
+      - run: node services/notam-s2019/test_airport_worker.cjs
+
   ci-required:
-    needs: [release-sources, release-build, pytest, runtime, web, taf-proxy, local-browser, account-sync, static-tooling-install, msm-trigger]
+    needs: [release-sources, release-build, pytest, runtime, web, taf-proxy, local-browser, account-sync, static-tooling-install, msm-trigger, notam-airport]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:

@@ -87,6 +87,7 @@ JOBS = frozenset(
         "local-browser",
         "account-sync",
         "static-tooling-install",
+        "notam-airport",
         "msm-trigger",
     }
 )
