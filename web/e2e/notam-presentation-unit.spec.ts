@@ -68,6 +68,7 @@ test("airport and wide-area copies share a key only when their content and valid
   };
   expect(notamBulletinKey(alternate)).toBe(notamBulletinKey(notice));
   for (const different of [
+    { ...alternate, source: { ...notice.source, g: "FL150" } },
     { ...alternate, id: "B1234/26" },
     { ...alternate, text: "RWY 09/27 OPEN" },
     { ...alternate, source: { header: "A1234/26 NOTAMN", a: "RJFK" } },
@@ -532,6 +533,11 @@ test("numbered flight areas remain separate, and supported English headings omit
   expect(notamPlace(fixture(raw)).areas).toHaveLength(2);
   expect([...notamTextGeometries(raw)].filter(g => g !== "unsupported" && g.kind === "polygon")).toHaveLength(2);
   expect(notamPlace(fixture(raw.replace("(2)", "(3)"))).areas).toHaveLength(0);
+  const distant = assessNotamRoute([[35, 138], [35, 139]]);
+  for (const extra of ["HLDG AREA: SEE AIP SUP", "AREA: RADIUS 20NM CENTER 3510N13830E"]) {
+    const extended = raw + "\n" + extra;
+    expect(distant(fixture(extended), notamTextGeometries(extended)).kind).not.toBe("outside-corridor");
+  }
   const singular = fixture("MAX 40 HOT-AIR BALLOON: FLT AREA: NR1 (AROUND SOME CITY)\nALT: SEE AIP");
   expect(notamShortEnglishHeading(singular)).toBe("MAX 40 HOT-AIR BALLOON");
   expect(notamPlace(singular).areas).toHaveLength(0);
@@ -599,6 +605,9 @@ test("only a named airport's GCA outage is out of scope for unrelated endpoints"
   const n = { ...fixture("SAMPLE GCA FREQ 335.8MHZ U/S DUE TO TROUBLE"),
     source: { header: "X", a: "RJTC", q: "RJJJ/QCAAS/IV/B/AE/000/999/3543N13924E005" } };
   expect(isUnusedAirportGca(n, ["RJFM","RJFS"])).toBe(true);
+  for (const q of ["RJJJ/QCAAS/IV/B/AE", n.source.q.replace("RJJJ", "INVALID")]) {
+    expect(isUnusedAirportGca({ ...n, source: { ...n.source, q } }, ["RJFM", "RJFS"])).toBe(false);
+  }
   expect(isUnusedAirportGca(n, ["RJFM","RJTC"])).toBe(false);
   expect(isUnusedAirportGca(n, ["RJFM",undefined])).toBe(false);
   expect(isUnusedAirportGca({ ...n, text: n.text.replace("GCA", "APP") }, ["RJFM","RJFS"])).toBe(false);

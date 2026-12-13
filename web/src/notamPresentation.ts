@@ -126,6 +126,8 @@ const shapeDeclaration = /\b(?:BOUNDED BY|RADIUS|AROUND|EITHER SIDE OF|(?:NORTH|
 function numberedBoundaries(text: string): TextFootprint[] | null {
   const head = /^[ \t]*(?:\d+\.[ \t]*)?(?:EXP[ \t]+)?FLT[ \t]+AREA:[ \t]*BOUNDED BY (?:FLW|FOLLOWING) POINTS[ \t]*\r?\n/im.exec(text);
   if (!head || geometryQualifier.test(text)) return null;
+  const prefix = text.slice(0, head.index);
+  if (shapeDeclaration.test(prefix) || prefix.split(/\r?\n/).some(line => areaStart.test(line))) return null;
   const bodyStart = head.index + head[0].length;
   const pattern = /[ \t\r\n]*\((\d{1,2})\)[ \t]*([0-9NSEW. ,\t\r\n-]+?)\r?\n[ \t]*SFC[ \t]*\/[ \t]*\d+[ \t]*FT[ \t]+(?:AMSL|AGL)[ \t]*(?=\r?$)/iym;
   pattern.lastIndex = bodyStart;
@@ -144,7 +146,13 @@ function numberedBoundaries(text: string): TextFootprint[] | null {
   }
   // Accept only the explicit form. Another unparsed sub-area is not a
   // complete geometry and must remain for manual review.
-  if (!out.length || /^\s*\(\d+\)/m.test(text.slice(end))) return null;
+  if (!out.length) return null;
+  const tail = [...text.slice(end).matchAll(/[^\r\n]+/g)];
+  for (let i = 0; i < tail.length;) {
+    const length = geometryMetadataLength(tail, i);
+    if (!length) return null;
+    i += length;
+  }
   return out;
 }
 
@@ -233,7 +241,9 @@ function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | n
 }
 
 function* textPoints(text: string) {
-  for (const match of text.matchAll(tokens())) {
+  // Keep offsets intact when a release list is followed by a separate area.
+  const source = balloonReleaseHeader.test(text) ? text.replace(/^([ \t]*[A-Z])\.(?=\d)/gim, "$1 ") : text;
+  for (const match of source.matchAll(tokens())) {
     const at = coordinateToken.test(match[0]) && position(match);
     if (at) yield { at, original: match[0], offset: match.index };
   }
@@ -668,11 +678,12 @@ export function isUnrelatedAerodromeNotice(
     !tokens().test(notice.text);
 }
 
-export function notamBulletinKey({ id, source, text, validity }: NotamCandidate): string {
+export function notamBulletinKey({ id, source, text, validity, altitudeText, areaText }: NotamCandidate): string {
   const compact = (value?: string) => value?.trim().replace(/\s+/g, " ") ?? "";
   const { startUtc, end, schedule } = validity;
   return JSON.stringify([
     compact(id).toUpperCase(), compact(source?.a), compact(text), compact(schedule),
+    compact(source?.q), compact(source?.f), compact(source?.g), compact(altitudeText), compact(areaText),
     startUtc ? Date.parse(startUtc) : null, end.kind, "utc" in end ? Date.parse(end.utc) : null,
   ]);
 }

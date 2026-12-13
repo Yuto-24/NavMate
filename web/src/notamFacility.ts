@@ -10,13 +10,21 @@ function knownRouteEndpoints(endpoints: readonly (string | undefined)[]) {
   return endpoints.length === 2 && endpoints.every(code => /^(?:RJ|RO)[A-Z]{2}$/.test(code ?? ""));
 }
 
+function facilityFields(notice: NotamCandidate) {
+  const q = notice.source?.q?.split("/");
+  return q?.length === 8 && q[0] === "RJJJ" && q[4] === "AE"
+    && /^[A-Z]+$/.test(q[2]!) && /^[A-Z]+$/.test(q[3]!)
+    && /^\d{3}$/.test(q[5]!) && /^\d{3}$/.test(q[6]!)
+    && /^\d{4}[NS]\d{5}[EW]\d{3}$/.test(q[7]!) ? q : null;
+}
+
 // Match only a named GCA frequency outage, not general radar outages,
 // combined services, or additional applicability in the free text.
 export function isUnusedAirportGca(notice: NotamCandidate, endpoints: readonly (string | undefined)[]) {
   if (!knownRouteEndpoints(endpoints)) return false;
-  const q = notice.source?.q?.split("/");
+  const q = facilityFields(notice);
   const airport = notice.source?.a?.trim().toUpperCase();
-  if (q?.[4] !== "AE" || q[1] !== "QCAAS" || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport ?? "")
+  if (!q || q[1] !== "QCAAS" || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport ?? "")
     || airport === "RJJJ" || endpoints.includes(airport)) return false;
   const text = notice.text.trim();
   return !/\b(?:APP|APCH|ASR|RADAR|AND|OR|ALSO)\b/i.test(text) && /^[A-Z][A-Z0-9 -]*\s+GCA\s+FREQ\s+\d{3}\.\d{1,3}\s*MHZ\s+U\/S(?:\s+DUE TO (?:MAINT|TROUBLE))?\.?$/i.test(text);
@@ -27,8 +35,8 @@ export function isOutsidePublishedApproach(
   endpoints: readonly (string | undefined)[], aip: AipAirspace | null | undefined,
 ): boolean {
   if (!aip || !knownRouteEndpoints(endpoints)) return false;
-  const q = notice.source?.q?.split("/");
-  if (q?.[4] !== "AE" || q[1] !== "QCAAS") return false;
+  const q = facilityFields(notice);
+  if (!q || q[1] !== "QCAAS") return false;
   const airport = notice.source?.a?.trim().toUpperCase();
   if (!airport || endpoints.includes(airport)) return false;
   const named = /^([A-Z0-9 -]+?)\s+(?:APP|APCH)\s*\(\s*(\d{3}\.\d{1,3})\s*MHZ\s*\)\s+U\/S(?:\s+DUE TO (?:MAINT|TROUBLE))?\.?$/i.exec(notice.text.trim());
@@ -62,9 +70,9 @@ export function isDistantNotamFacility(
   vorUse: readonly string[] | undefined,
 ): boolean {
   if (!aip?.facilityLayers || !knownRouteEndpoints(endpoints)) return false;
-  const q = notice.source?.q?.split("/");
+  const q = facilityFields(notice);
   const airport = notice.source?.a?.trim().toUpperCase();
-  if (q?.[4] !== "AE" || !airport || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport)
+  if (!q || !airport || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport)
     || airport === "RJJJ" || endpoints.includes(airport)) return false;
   const affected = /^(\d{2})(\d{2})([NS])(\d{3})(\d{2})([EW])(\d{3})$/.exec(q[7] ?? "");
   if (!affected) return false;

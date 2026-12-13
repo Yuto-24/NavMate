@@ -341,7 +341,12 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
       "snapshot" in feed ? feed.snapshot.notices.filter(notice => !outsideTime(notice.validity, flight)) : []);
     const airportBulletins = new Set(visibleAirportNotices.map(notamBulletinKey));
     const mapCopyKey = (n: NotamCandidate) => JSON.stringify([notamBulletinKey(n), n.location]);
-    const airportMapCopies = new Set(visibleAirportNotices.map(mapCopyKey));
+    // During a flight, a visible airport copy may be stale or outside the
+    // departure/arrival time. It must not suppress an exportable FIR notice.
+    const mapCopies = flight
+      ? [...fromItems.exportable, ...toItems.exportable].map(item => item.notice)
+      : visibleAirportNotices;
+    const airportMapCopies = new Set(mapCopies.map(mapCopyKey));
     return [...result.relevant.filter(({ notice }) => !airportMapCopies.has(mapCopyKey(notice)))
         .map(({ notice }) => entry(notice, state)),
       ...result.review.filter(({ notice }) => !airportBulletins.has(notamBulletinKey(notice))
@@ -350,7 +355,7 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
         && !isUnusedAirportGca(notice, [fromIcao, toIcao])
         && !isDistantNotamFacility(notice, route, [fromIcao, toIcao], aip, vorUse))
         .map(({ notice }) => entry(notice, state, true))];
-  }, [state, route, flight, fromFeed.acquired, toFeed.acquired, fromIcao, toIcao, aip, vorUse]);
+  }, [state, route, flight, fromFeed.acquired, toFeed.acquired, fromItems, toItems, fromIcao, toIcao, aip, vorUse]);
   const reports = useMemo(() => [fromItems, ...(sameAirport ? [] : [toItems]), firItems],
     [fromItems, toItems, sameAirport, firItems]);
   const expected = [airportPath?.(airports?.from ?? null) ? fromItems : null,

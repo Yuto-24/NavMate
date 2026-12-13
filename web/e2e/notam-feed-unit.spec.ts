@@ -153,13 +153,14 @@ test("point-only notices use 30 NM for exclusion without widening the route list
     ["between", "BALLOON:\nRELEASING POINT:\nA.002900N1303000E\nB.004000N1304000E"],
     ["near", "BALLOON:\nRELEASING POINT:\nA.000100N1303000E\nB.004000N1304000E"],
     ["single", "BALLOON:\nRELEASING POINT:\nA.002000N1303000E"],
+    ["near-release", "BALLOON:\nRELEASING POINT:\nA.000100N1303000E\nB.004000N1304000E\nAREA: RADIUS 1NM CENTER 002000N1303000E"],
     ["area", "BALLOON:\nRELEASING POINT:\nA.002000N1303000E\nB.004000N1304000E\nAREA: RADIUS 1NM CENTER 002000N1303000E"],
     ["unparsed", "BALLOON:\nRELEASING POINT:\nA.004000N1303000E\nB.004000N1304000E\nAREA: NOT DEFINED"],
   ].map(([id, text]) => ({ ...field, id, text, location: { kind: "unresolved", reason: "unsupported" } }));
   const acquisition = decodeNotamSnapshot({ ...fixture, notices: records });
   if (!("snapshot" in acquisition)) throw new Error("fixture failed to decode");
   const results = screenNotamSnapshot(acquisition, path, undefined);
-  expect(results.relevant.map(row => row.notice.id)).toEqual(["near"]);
+  expect(results.relevant.map(row => row.notice.id)).toEqual(["near", "near-release"]);
   expect(results.review.map(row => row.notice.id)).toEqual(["between", "unparsed"]);
 });
 

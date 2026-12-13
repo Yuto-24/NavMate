@@ -301,7 +301,7 @@ export function RouteWorkspace({
   }, [hiddenAip]);
   const [notamAip, setNotamAip] = useState<AipAirspace | null>(null);
   useEffect(() => {
-    if (!liveFir) return;
+    if (routeNotamEndpoint !== notamFirPath) return;
     let active = true;
     void loadNotamAipReference().then(data => { if (active) setNotamAip(data); });
     return () => { active = false; };
