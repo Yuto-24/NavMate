@@ -1,4 +1,4 @@
-import { airportVorStations, resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
+import { type navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
 import type { ComponentPropsWithoutRef, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import type { VorColumn } from "../applicationSession";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -6,10 +6,7 @@ import { flushSync } from "react-dom";
 import { Download, Plus, Trash2 } from "lucide-react";
 
 import {
-  DEFAULT_VOR_STATION,
   formatVorRadialDistance,
-  nearestVorStation,
-  orderVorStationsForRoute,
   VOR_AUTO_SELECTION,
   VOR_DATASET_EFFECTIVE_CYCLE,
 } from "../vorRadial";
@@ -24,7 +21,7 @@ import type {
   NavLogEditableField,
 } from "../navLogEditing";
 import type {
-  AdoptedValue, AirportOption, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
+  AdoptedValue, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
   NavSection, Project, RjfmDepartureGuidance,
   FlightPhase,
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
@@ -649,7 +646,7 @@ export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
   radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, jsonExport,
-  endpointName, airports, vorColumns: optionalColumns, setVorColumns,
+  endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
   altitudeGuidance,
@@ -676,7 +673,7 @@ export function NavLogTable({
   jsonExport?: ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
-  airports: AirportOption[];
+  vorSelection: ReturnType<typeof navLogVorSelection>;
   vorColumns: VorColumn[];
   setVorColumns: Dispatch<SetStateAction<VorColumn[]>>;
   outcome: CalculationOutcome;
@@ -745,38 +742,7 @@ export function NavLogTable({
     void document.fonts.ready.then(measure);
     return () => { cancelled = true; };
   }, [displayRows, endpointName, sea]);
-  const automaticVorStation = useMemo(() => {
-    const firstFromRow = displayRows.find(
-      (row) => row.from_latitude_deg != null && row.from_longitude_deg != null,
-    );
-    return firstFromRow?.from_latitude_deg != null
-      && firstFromRow.from_longitude_deg != null
-      ? nearestVorStation(firstFromRow.from_latitude_deg, firstFromRow.from_longitude_deg)
-      : DEFAULT_VOR_STATION;
-  }, [displayRows]);
-  const fixedStations = useMemo(
-    () => airportVorStations(airports, project.departure_airport_id, project.destination_airport_id),
-    [airports, project.departure_airport_id, project.destination_airport_id],
-  );
-  const orderedVorStations = useMemo(() => {
-    const route = [...project.route_nodes].sort((left, right) => left.sequence - right.sequence);
-    return orderVorStationsForRoute(route).filter(station => !fixedStations.includes(station));
-  }, [project.route_nodes, fixedStations]);
-  const automaticCandidates = useMemo(
-    () => orderedVorStations.includes(automaticVorStation) ? [automaticVorStation, ...orderedVorStations] : orderedVorStations,
-    [automaticVorStation, orderedVorStations],
-  );
-  // Column operations retain assignments, but editing the route starts automatic selection afresh.
-  const vorSelectionKey = useMemo(() => JSON.stringify([
-    automaticVorStation.identifier,
-    [...project.route_nodes].sort((left, right) => left.sequence - right.sequence)
-      .map(node => [node.latitude_deg, node.longitude_deg]),
-  ]), [automaticVorStation, project.route_nodes]);
-  const optionalStations = useMemo(
-    () => resolveVorStations(optionalColumns, automaticCandidates, vorSelectionKey),
-    [automaticCandidates, optionalColumns, vorSelectionKey],
-  );
-  const selectedVorStations = [...optionalStations, ...fixedStations];
+  const { fixedStations, orderedVorStations, automaticCandidates, vorSelectionKey, selectedVorStations } = vorSelection;
   const vorColumns = [...optionalColumns, ...fixedStations.map(station => ({ id: station.identifier }))];
   const navLogColumnCount = 21 + vorColumns.length;
   const navLogWidth = BASE_NAV_LOG_WIDTH_PX

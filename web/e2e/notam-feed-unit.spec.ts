@@ -145,3 +145,72 @@ test("NOTAM flight requests floor and ceil the hour then pad both ends by an hou
     return Response.json(fixture);
   })).toMatchObject({ kind: "complete" });
 });
+
+test("point-only notices use 30 NM for exclusion without widening the route list", () => {
+  const path: NotamCoordinate[] = [[0, 130], [0, 131]];
+  const records = [
+    ["far", "BALLOON:\nRELEASING POINT:\nA.003100N1303000E\nB.004000N1304000E"],
+    ["between", "BALLOON:\nRELEASING POINT:\nA.002900N1303000E\nB.004000N1304000E"],
+    ["near", "BALLOON:\nRELEASING POINT:\nA.000100N1303000E\nB.004000N1304000E"],
+    ["single", "BALLOON:\nRELEASING POINT:\nA.002000N1303000E"],
+    ["near-release", "BALLOON:\nRELEASING POINT:\nA.000100N1303000E\nB.004000N1304000E\nAREA: RADIUS 1NM CENTER 002000N1303000E"],
+    ["area", "BALLOON:\nRELEASING POINT:\nA.002000N1303000E\nB.004000N1304000E\nAREA: RADIUS 1NM CENTER 002000N1303000E"],
+    ["unparsed", "BALLOON:\nRELEASING POINT:\nA.004000N1303000E\nB.004000N1304000E\nAREA: NOT DEFINED"],
+  ].map(([id, text]) => ({ ...field, id, text, location: { kind: "unresolved", reason: "unsupported" } }));
+  const acquisition = decodeNotamSnapshot({ ...fixture, notices: records });
+  if (!("snapshot" in acquisition)) throw new Error("fixture failed to decode");
+  const results = screenNotamSnapshot(acquisition, path, undefined);
+  expect(results.relevant.map(row => row.notice.id)).toEqual(["near", "near-release"]);
+  expect(results.review.map(row => row.notice.id)).toEqual(["between", "unparsed"]);
+});
+
+test("complete outer bounds can exclude, but a near or incompletely described part stays visible", () => {
+  const released = [
+    "BALLOON:", "1.RELEASING POINT:", "(1) 340000N1380000E", "(2) 340100N1380100E",
+    "2.RELEASING TIME: 1500/1830", "3.FLOATING TIME: 240MIN/EACH", "4.EXP FLT AREA:",
+    "BOUNDED BY FLW POINTS",
+    "340000N1380000E - 340100N1380000E - 340100N1380200E - 340000N1380000E",
+    "(EXC RJAJ,RJAK CTR)", "5.WX COND: VMC ONLY",
+  ].join("\n");
+  const multi = [
+    "MAX 2 HOT AIR BALLOONS:", "1.EXP FLT AREA : BOUNDED BY FLW POINTS",
+    "(1)340000N1380000E - 340100N1380000E - 340100N1380200E - 340000N1380000E",
+    "(2)341000N1380000E - 341100N1380000E - 341100N1380200E - 341000N1380000E",
+    "(EXCLUDING CHIBA PREFECTURE,IBARAKI PREFECTURE)",
+    "2.FLT ALT: (1)SFC/5000FT AMSL", "(2)SFC/4000FT AMSL", "3.FLT TIME: HJ",
+  ].join("\n");
+  const check = (text: string, testRoute = route, overrideLocation: unknown = { kind: "unresolved", reason: "unsupported" }) => {
+    const result = decodeNotamSnapshot({ ...fixture, notices: [{ ...field, text, location: overrideLocation }] });
+    if (!("snapshot" in result)) throw new Error("bad fixture");
+    const screened = screenNotamSnapshot(result, testRoute, undefined);
+    return screened.relevant.length + screened.review.length;
+  };
+  expect(check(released)).toBe(0);
+  expect(check(multi)).toBe(0);
+  expect(check(multi, [[34.17, 137.98], [34.17, 138.05]])).toBe(1);
+  expect(check(released.replace("340000N1380000E - 340100N", "340000N1380000W - 340100N"))).toBe(1);
+  expect(check(released.replace("(1) 340000N1380000E", "(1) 310000N1303000E"))).toBe(1);
+  expect(check(released.replace("(2) 340100", "(3) 340100"))).toBe(1);
+  expect(check(released + "\nALSO OUTSIDE THE AREA")).toBe(1);
+  expect(check(multi.replace("(2)341000", "(3)341000"))).toBe(1);
+  expect(check(multi, route, field.location)).toBe(1);
+});
+
+test("numbered crane coordinates only supply a conservative exclusion envelope", () => {
+  const text = [
+    "CRANE EXIST ABV APCH SFC FOR RWY 12", "1 PSN : BOUNDED BY FLW POINTS",
+    "(1)340000N1380000E", "(290M BFR RWY 12 THR AND 44M LEFT EXTENDED RCL)",
+    "(2)340100N1380100E", "(121M BEYOND RWY 12 THR AND 90M RIGHT RCL)",
+    "(3)340100N1380000E", "(100M BFR RWY 12 THR AND 40M LEFT RCL)",
+    "2 NUMBER : 5", "3 RMK : WX MNM,INSTRUMENT APCH PROC,SID,STAR NO CHANGE",
+  ].join("\n");
+  function check(body: string, testRoute = route) {
+    const result = decodeNotamSnapshot({ ...fixture, notices: [{ ...field, text: body,
+      location: { kind: "unresolved", reason: "aerodrome" } }] });
+    if (!("snapshot" in result)) throw new Error("bad fixture");
+    return screenNotamSnapshot(result, testRoute, undefined);
+  }
+  expect(check(text).review).toHaveLength(0);
+  expect(check(text.replace("(2)340100", "(4)340100")).review).toHaveLength(1);
+  expect(check(text, [[34, 137.97], [34, 138.04]]).relevant).toHaveLength(1);
+});

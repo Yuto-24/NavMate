@@ -1,6 +1,6 @@
 import type { VorColumn } from "./applicationSession";
-import type { AirportOption } from "./types";
-import { VOR_STATIONS, type VorStation } from "./vorRadial";
+import type { AirportOption, NavLogDisplayRow, Project } from "./types";
+import { DEFAULT_VOR_STATION, nearestVorStation, orderVorStationsForRoute, VOR_STATIONS, type VorStation } from "./vorRadial";
 
 export function airportVorStations(
   airports: Pick<AirportOption, "id" | "vorIdentifier">[], departure: string, destination: string,
@@ -54,4 +54,24 @@ export function selectVorStation(
         automaticStationIdentifier: column.stationIdentifier === null && identifier === null
           ? column.automaticStationIdentifier : undefined }
     : column), candidates, selectionKey);
+}
+
+// Resolve once for both the NAV LOG columns and NOTAM screening.
+export function navLogVorSelection(
+  project: Pick<Project, "departure_airport_id" | "destination_airport_id"> & {
+    route_nodes: Pick<Project["route_nodes"][number], "sequence" | "latitude_deg" | "longitude_deg">[];
+  },
+  airports: AirportOption[], rows: Pick<NavLogDisplayRow, "from_latitude_deg" | "from_longitude_deg">[], columns: VorColumn[],
+) {
+  const first = rows.find(row => row.from_latitude_deg != null && row.from_longitude_deg != null);
+  const automatic = first?.from_latitude_deg != null && first.from_longitude_deg != null
+    ? nearestVorStation(first.from_latitude_deg, first.from_longitude_deg) : DEFAULT_VOR_STATION;
+  const fixedStations = airportVorStations(airports, project.departure_airport_id, project.destination_airport_id);
+  const route = [...project.route_nodes].sort((left, right) => left.sequence - right.sequence);
+  const orderedVorStations = orderVorStationsForRoute(route).filter(station => !fixedStations.includes(station));
+  const automaticCandidates = orderedVorStations.includes(automatic) ? [automatic, ...orderedVorStations] : orderedVorStations;
+  const vorSelectionKey = JSON.stringify([automatic.identifier, route.map(node => [node.latitude_deg, node.longitude_deg])]);
+  const optional = resolveVorStations(columns, automaticCandidates, vorSelectionKey);
+  return { fixedStations, orderedVorStations, automaticCandidates, vorSelectionKey,
+    selectedVorStations: [...optional, ...fixedStations] };
 }

@@ -1,4 +1,4 @@
-import { notamTextGeometries } from "./notamPresentation";
+import { balloonReleasePoints, notamCircleExclusionEnvelope, notamPolygonExclusionEnvelopes, notamTextGeometries, notamObstacleExclusionEnvelope } from "./notamPresentation";
 import { assessNotamRoute, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow,
   type NotamGeometry, type NotamLocation, type NotamResult, type NotamSource, type NotamValidity } from "./notamRoute";
 
@@ -226,12 +226,29 @@ export function screenNotamSnapshot(
 ) {
   const { snapshot } = acquisition;
   const assessment = assessNotamRoute(route, window);
+  const assessPointExclusion = assessNotamRoute(route, window, 30 * 1852);
   const relevant: Listed[] = [];
   const review: Listed[] = [];
   for (const notice of snapshot.notices) {
-    const result = assessment(notice, notamTextGeometries(notice.text));
+    const textGeometries = [...notamTextGeometries(notice.text)];
+    const result = assessment(notice, textGeometries);
+    if (result.kind === "outside-corridor") {
+      const official = notice.location.kind === "geographic" ? notice.location : null;
+      const all = [...(official?.geometries ?? []), ...textGeometries];
+      // A reference point beside a declared or unparsed area is not an area boundary.
+      if ((official?.geometries.length || balloonReleasePoints(notice.text)) && !official?.positiveOnly
+          && all.every(g => g !== "unsupported" && g.kind === "point" && g.radiusM === 0)
+          && new Set(all.map(g => g !== "unsupported" && g.kind === "point" ? g.at.join(",") : "")).size > 1
+          && assessPointExclusion(notice, textGeometries).kind !== "outside-corridor") {
+        review.push({ notice, result: { kind: "manual-review", reason: "boundary" } });
+      }
+    }
     if (result.kind === "in-corridor") relevant.push({ notice, result });
-    if (result.kind === "manual-review") review.push({ notice, result });
+    if (result.kind === "manual-review") {
+      const envelope = notamCircleExclusionEnvelope(notice.text) ?? notamObstacleExclusionEnvelope(notice.text);
+      const bounds = envelope ? [envelope] : notamPolygonExclusionEnvelopes(notice.text);
+      if (!bounds || assessment(notice, bounds).kind !== "outside-corridor") review.push({ notice, result });
+    }
   }
   const outsideCoverage = !!window && (Date.parse(window.fromUtc) < Date.parse(snapshot.coverage.fromUtc)
     || Date.parse(window.toUtc) > Date.parse(snapshot.coverage.toUtc));

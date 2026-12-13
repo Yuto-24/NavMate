@@ -120,7 +120,7 @@ test("shared station resource keeps OLE CRS/provenance and excludes departure-on
     .toBe("094 / 50.0");
 });
 
-import { resolveVorStations, retainVorStations, selectVorStation } from "../src/vorSelection";
+import { navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation } from "../src/vorSelection";
 import type { VorColumn } from "../src/applicationSession";
 
 const candidates = ["MZE", "HKC", "KGE", "AKE"].map(id => VOR_STATIONS.find(s => s.identifier === id)!);
@@ -194,4 +194,17 @@ test("#477 reciprocal RAD wraps north, leaves distances and unavailable bearings
   }
   expect(formatVorRadialDistance(station, 0, 0, true, true)).toBe("— / 0.0");
   expect(formatVorRadialDistance(station, null, null, true, true)).toBe("— / —");
+});
+
+test("NOTAM and NAV LOG share the resolved automatic station after changing departure", () => {
+  const resolve = (station: typeof candidates[number], columns: VorColumn[]) => navLogVorSelection({
+    departure_airport_id: station.identifier, destination_airport_id: "end",
+    route_nodes: [{ ...station, sequence: 0 }, { ...candidates[2]!, sequence: 1 }],
+  }, [], [{ from_latitude_deg: station.latitude_deg, from_longitude_deg: station.longitude_deg }], columns);
+  const initial = [{ id: 0, stationIdentifier: null }];
+  const before = resolve(candidates[0]!, initial);
+  const saved = retainVorStations(initial, before.automaticCandidates, before.vorSelectionKey);
+  expect(saved[0]?.automaticStationIdentifier).toBe("MZE");
+  expect(resolve(candidates[0]!, saved).selectedVorStations[0]?.identifier).toBe("MZE");
+  expect(resolve(candidates[3]!, saved).selectedVorStations[0]?.identifier).toBe("AKE");
 });

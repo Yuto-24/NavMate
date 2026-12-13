@@ -1,7 +1,7 @@
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
-import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, type AipLayers } from "../aipAirspace";
+import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
@@ -97,6 +97,7 @@ function MapAttributionLayout() {
 
 interface RouteWorkspaceProps {
   planningPanel?: ReactNode;
+  notamVorUse?: readonly string[];
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
   readinessPanel?: ReactNode;
@@ -234,7 +235,7 @@ function CheckPointMapPicker({
 }
 
 export function RouteWorkspace({
-  notamAirports, onNotamExport,
+  notamAirports, onNotamExport, notamVorUse,
   planningPanel, readinessPanel, weatherProfile,
   mapBuilder, onEditRoute, viewportStorage, viewportScope, preserveRouteViewport,
   onOpenExternalUrl,
@@ -298,6 +299,28 @@ export function RouteWorkspace({
     }
     return () => { active = false; };
   }, [hiddenAip]);
+  const [notamAip, setNotamAip] = useState<AipAirspace | null>(null);
+  useEffect(() => {
+    if (routeNotamEndpoint !== notamFirPath) return;
+    let active = true;
+    let retry: number | undefined;
+    void loadNotamAipReference().then(({ data, failed }) => {
+      if (!active) return;
+      setNotamAip(data);
+      if (failed.length) retry = window.setTimeout(async () => {
+        const recovered = await loadNotamAipReference(failed);
+        if (active) setNotamAip({
+          layers: [...data.layers, ...recovered.data.layers],
+          facilityLayers: [...data.facilityLayers, ...recovered.data.facilityLayers],
+        });
+      }, 3000);
+    });
+    return () => { active = false; window.clearTimeout(retry); };
+  }, []);
+  const approach = aip.Approach_control_area_MIL;
+  const screeningAip = useMemo(() => approach && !notamAip?.layers.length
+    ? { ...notamAip, layers: [{ id: "Approach_control_area_MIL", data: approach }] }
+    : notamAip, [approach, notamAip]);
   const toggleAip = (id: string) => {
     const next = hiddenAip.includes(id) ? hiddenAip.filter(value => value !== id) : [...hiddenAip, id];
     setHiddenAip(next);
@@ -523,6 +546,7 @@ export function RouteWorkspace({
   const mapShapes = useMemo(() => {
     const shapes = new Map<string, LocatedNotam>();
     for (const item of mapNotams ?? []) {
+      if (item.referenceOnly) continue; // Reference points only appear after selecting their map button.
       // Airport and FIR feeds can carry the same notice. Keep one visible
       // shape, but let a pin from either row point back to the selected row.
       const key = JSON.stringify([item.name, item.place]);
@@ -1318,8 +1342,10 @@ export function RouteWorkspace({
         key={notamKey}
         route={coordinates}
         endpoint={routeNotamEndpoint}
-        airports={deliveryPreview || airportReview || liveAirports ? notamAirports : undefined}
-        airportPath={airportNotamPath}
+        aip={screeningAip}
+        vorUse={notamVorUse}
+        airports={notamAirports}
+        airportPath={deliveryPreview || airportReview || liveAirports ? airportNotamPath : undefined}
         source={routeNotamSource}
         flight={notamFlight}
         departure={notamDepartureUtc(project.planned_departure_time_jst)}

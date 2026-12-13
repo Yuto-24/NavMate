@@ -231,11 +231,11 @@ function validTopology(
 }
 
 function geometryOverlap(
-  route: readonly Segment[], routeStart: NotamCoordinate, geometry: NotamGeometry,
+  route: readonly Segment[], routeStart: NotamCoordinate, geometry: NotamGeometry, pointCorridorM: number,
 ): Overlap | "unsupported" {
   if (geometry.kind === "point") {
     if (!validCoordinate(geometry.at) || !Number.isFinite(geometry.radiusM) || geometry.radiusM < 0) return "unsupported";
-    return comparePaths(route, [point(geometry.at)], corridorM + geometry.radiusM);
+    return comparePaths(route, [point(geometry.at)], (geometry.radiusM === 0 ? pointCorridorM : corridorM) + geometry.radiusM);
   }
   if (geometry.kind === "line") {
     if (geometry.coordinates.length < 2 || !geometry.coordinates.every(validCoordinate)) return "unsupported";
@@ -287,7 +287,7 @@ export function outsideTime(validity: NotamValidity, flight: NotamFlightWindow |
 
 /** Build once from the confirmed physical route, not its map rendering or NAV LOG legs. */
 export function assessNotamRoute(
-  route: readonly NotamCoordinate[], flight?: NotamFlightWindow,
+  route: readonly NotamCoordinate[], flight?: NotamFlightWindow, pointCorridorM = corridorM,
 ) {
   const routeSegments = route.length >= 2 && route.every(validCoordinate) ? segments(route) : [];
   const validRoute = routeSegments.length > 0 && routeSegments.every(s => Number.isFinite(s.length));
@@ -303,7 +303,7 @@ export function assessNotamRoute(
     for (const shapes of [official, textGeometries]) {
       for (const geometry of shapes) {
         assessed = true;
-        const match = geometry === "unsupported" ? geometry : geometryOverlap(routeSegments, route[0]!, geometry);
+        const match = geometry === "unsupported" ? geometry : geometryOverlap(routeSegments, route[0]!, geometry, pointCorridorM);
         if (match === "yes") return { kind: "in-corridor" };
         if (match === "unsupported") reason ??= "unsupported";
         if (match === "uncertain") reason = "boundary";
