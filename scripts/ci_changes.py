@@ -62,7 +62,7 @@ def is_documentation(change: Change) -> bool:
     if change.path == "README.md":
         # Packaging needs the root README to exist as a regular file.
         return change.new_mode == "100644"
-    if change.path == "AGENTS.md":
+    if change.path in {"AGENTS.md", ".github/pull_request_template.md"}:
         return True
     # Documentation and review evidence are passive inputs. Keep executable files,
     # unfamiliar types and documents consumed by code/tests in the full suite.

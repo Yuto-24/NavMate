@@ -61,6 +61,8 @@ def pr(base, head):
     [
         ({"README.md": "Updated readme\n"}, False),
         ({"AGENTS.md": "Updated instructions\n"}, False),
+        ({".github/pull_request_template.md": "Template\n"}, False),
+        ({".github/other.md": "Other input\n"}, True),
         ({"docs/nested/guide.md": "New docs\n", "docs/guide.md": None}, False),
         ({"docs/guide.md": "Docs\n", "src/app.py": "print('changed')\n"}, True),
         ({"KNOWN_ISSUES.md": "Issue text for the UI\n"}, True),
@@ -316,7 +318,11 @@ def test_deleted_and_moved_inputs_retain_both_scopes(repo):
 
 @pytest.mark.parametrize("mode", ["100755", "120000", "160000"])
 @pytest.mark.parametrize(
-    "path", ["web/src/App.tsx", "VERSION", "CHANGELOG.md", "docs/evidence/review.json"]
+    "path",
+    [
+        "web/src/App.tsx", "VERSION", "CHANGELOG.md", "docs/evidence/review.json",
+        ".github/pull_request_template.md",
+    ],
 )
 def test_non_regular_source_falls_back_to_full(mode, path):
     assert (
