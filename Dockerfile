@@ -60,7 +60,9 @@ COPY .github/workflows/static-production.yml ./.github/workflows/static-producti
 COPY .github/workflows/release-preflight.yml .github/workflows/publish-github-release.yml ./.github/workflows/
 
 COPY ci ./ci
-ENV PIP_BUILD_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt
+# python -m build installs its isolated requirements via a separate pip install.
+ENV PIP_BUILD_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt \
+    PIP_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt
 RUN chmod 755 scripts/run_ci_checks.sh \
     && sh ci/install-python.sh test \
     && rm -rf build dist src/autonavlog.egg-info
