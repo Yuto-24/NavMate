@@ -82,7 +82,7 @@ For the default `.env` deployment, recreate the existing image after editing:
 
 ```sh
 cd /srv/compose/autoNavLog
-AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose config --format json | python3 -c '
+AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose -f compose.legacy.yaml config --format json | python3 -c '
 import json, sys
 s = json.load(sys.stdin)["services"]["autonavlog"]
 e = s["environment"]
@@ -94,13 +94,13 @@ assert any(str(p.get("published")) == "8123" for p in s["ports"])
 print("Resolved origin, Access configuration and loopback binding checked")
 '
 # Stop here if validation failed; also compare image/volume with the running service.
-AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose up -d --no-build --force-recreate autonavlog
-docker compose ps
+AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose -f compose.legacy.yaml up -d --no-build --force-recreate autonavlog
+docker compose -f compose.legacy.yaml ps
 curl --fail --silent --show-error http://127.0.0.1:8123/healthz
-docker compose exec -T autonavlog printenv AUTONAVLOG_NAVMATE_URL
+docker compose -f compose.legacy.yaml exec -T autonavlog printenv AUTONAVLOG_NAVMATE_URL
 ```
 
-If production uses `.env.prod`, use `docker compose --env-file .env.prod` consistently
+If production uses `.env.prod`, use `docker compose -f compose.legacy.yaml --env-file .env.prod` consistently
 for all Compose commands instead, retaining the explicit loopback override. Inspect the service's existing volume mount
 before and after; retain the same `autonavlog-data` volume and link registry. Never
 run `down -v`. Wait for healthy, then verify the actual HTTPS endpoint, not just env text:

@@ -55,8 +55,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 `<id>` は Worktree の path から生成します。port はその hash を起点に 20000-59999 を探索し、セットアップ時点で使用されていない番号を保存します。生成後は同じ Worktree で同じ `.env` を使い続けます。
 
-通常 Linux では既存 `compose.yaml` の `AUTONAVLOG_HOST_PORT` を使います。
-WSL では既存 `compose.wsl.yaml` の後に生成 override を読み込み、host network 上の application port と healthcheck を Worktree 固有 port に置き換えます。
+既存の開発用 worktree は更新後、Compose 操作の前に setup を再実行してください。生成済みの `.env` にある旧ファイル名を Legacy 用に移行します。
+通常 Linux では既存 `compose.legacy.yaml` の `AUTONAVLOG_HOST_PORT` を使います。
+WSL では既存 `compose.legacy-wsl.yaml` の後に生成 override を読み込み、host network 上の application port と healthcheck を Worktree 固有 port に置き換えます。
 
 Compose project 名が異なるため、`autonavlog-data` named volume も Worktree ごとに別 resource になります。生成 override は Docker image tag も Worktree ごとに分けるため、別 Worktree の rebuild で image を差し替えません。
 

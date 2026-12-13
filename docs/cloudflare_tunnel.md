@@ -1,6 +1,6 @@
 # Cloudflare TunnelでLegacy NavMate Webを公開する
 
-> **対象範囲**: この手順は **Legacy FastAPI / Docker Compose 版（`compose.yaml`、port 8123）** を Cloudflare Tunnel + Access 経由で公開するためのものです。本番の Static Web 版（Cloudflare Pages）には FastAPI / Tunnel は不要です（[static_production.md](static_production.md)）。
+> **対象範囲**: この手順は **Legacy FastAPI / Docker Compose 版（`compose.legacy.yaml`、port 8123）** を Cloudflare Tunnel + Access 経由で公開するためのものです。本番の Static Web 版（Cloudflare Pages）には FastAPI / Tunnel は不要です（[static_production.md](static_production.md)）。
 
 > **旧本番の運用状態**: 旧サーバーは停止済みで、再開しません。以下は設定の参照用であり、旧公開経路を起動する手順としては使いません。[廃止・データ救済手順](server_retirement.md)を参照してください。
 
@@ -17,8 +17,8 @@ originをInternetへ直接listenさせません。
 export AUTONAVLOG_CLOUDFLARE_TEAM_DOMAIN='https://<team>.cloudflareaccess.com'
 export AUTONAVLOG_CLOUDFLARE_ACCESS_AUDIENCE='<Access application AUD tag>'
 unset AUTONAVLOG_TRUSTED_LOCAL_IDENTITY
-AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose up -d --build
-docker compose ps
+AUTONAVLOG_BIND_ADDRESS=127.0.0.1 docker compose -f compose.legacy.yaml up -d --build
+docker compose -f compose.legacy.yaml ps
 ```
 
 Tunnelを使わずloopbackでUI操作まで試す場合だけ、固定identityを明示します。
@@ -26,7 +26,7 @@ Tunnelを使わずloopbackでUI操作まで試す場合だけ、固定identity�
 ```bash
 AUTONAVLOG_BIND_ADDRESS=127.0.0.1 \
 AUTONAVLOG_TRUSTED_LOCAL_IDENTITY=local-user \
-docker compose up -d --build
+docker compose -f compose.legacy.yaml up -d --build
 ```
 
 このoverrideはCloudflare Access headerを使わないローカル試験専用です。設定したまま
@@ -103,7 +103,7 @@ Accessを使用します。`~/.cloudflared/config.yaml` が存在する環境で
 ## 5. 公開前チェック
 
 - Composeのpublished portがhostの `127.0.0.1` にだけbindしている。
-- `docker compose ps` でserviceがhealthyである。
+- `docker compose -f compose.legacy.yaml ps` でserviceがhealthyである。
 - Cloudflare Access未認証のbrowserがアプリへ到達できない。
 - Team domainとAccess application AUDがcontainer環境へ設定されている。
 - `AUTONAVLOG_TRUSTED_LOCAL_IDENTITY` が公開serviceで空になっている。

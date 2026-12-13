@@ -64,18 +64,22 @@ KML はファイル選択、ドラッグ＆ドロップ、クリップボード�
 | テスト・CI 分割・実行コマンド | [テストの責任と CI](docs/testing.md)（Browser E2E の標準入口 `test:e2e` を含む） |
 | Agent 作業手順・再利用知見 | [エージェント共通制約 (AGENTS.md)](AGENTS.md)、[エージェント作業手順・モデル設定](docs/agent_workflow.md)、[再利用知見インデックス](docs/knowledge/INDEX.md) |
 
+Local 版は [compose.yaml](compose.yaml) から `docker compose up -d --build` で起動します。
+[設定例](.env.example) の既定は端末内保存です。Firebase 共有と NOTAM は PC ごとに選べます。
+初回と旧構成からの移行時は、先に [設定ファイルを準備](docs/local_static_docker.md#構成を選ぶ)してください。
+
 ## Legacy 版（Docker / FastAPI）
 
 旧本番サーバーは2026年11月29日の停電で停止し、再開しません。従来の FastAPI / Docker Compose 版の構成は、検証・データ救済用として参照できます。FastAPI / Dockerは本番配信に不要です。Legacy 版の Project 保存、Cloudflare Access identity、Server storage、Docker volume と接続・更新方法は Static Web とは別の仕様です。
 
 Legacy serverのサポート対象runtimeは Docker / Docker Compose です。host上での直接実行はサポート対象ではありません。
 
-- [Legacy の Docker Compose 定義](compose.yaml)
+- [Legacy の Docker Compose 定義](compose.legacy.yaml)
 - [Legacy Cloudflare Tunnel / Access 設定](docs/cloudflare_tunnel.md)
 - [Legacy アカウント連携と NavMate 移行](docs/legacy_migration.md)
 - [旧サーバ廃止準備・データ救済手順](docs/server_retirement.md)
 
-Legacy のサーバ保存・復元手順を Static Web のデータ保護策として利用しないでください。Legacy の Project データは `compose.yaml` の named volume `autonavlog-data` に保存されます。通常の更新・停止では `docker compose down -v` を実行しないでください。volume が削除され、保存済みデータが失われます。
+Legacy のサーバ保存・復元手順を Static Web のデータ保護策として利用しないでください。Legacy の Project データは `compose.legacy.yaml` の named volume `autonavlog-data` に保存されます。通常の更新・停止では `docker compose down -v` を実行しないでください。volume が削除され、保存済みデータが失われます。
 
 ## ライセンスと問い合わせ
 

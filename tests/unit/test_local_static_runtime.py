@@ -408,6 +408,10 @@ def test_shared_build_requires_the_development_firebase_project(runtime, monkeyp
                 "VITE_DEV_FIREBASE_APP_ID"):
         monkeypatch.setenv(key, "dev-web-config")
     monkeypatch.setenv("VITE_DEV_FIREBASE_PROJECT_ID", "navmate-6b281")
+    monkeypatch.setenv("VITE_DEV_FIREBASE_API_KEY", "")
+    with pytest.raises(ValueError, match="VITE_DEV_FIREBASE_API_KEY"):
+        runtime.configuration()
+    monkeypatch.setenv("VITE_DEV_FIREBASE_API_KEY", "dev-web-config")
     monkeypatch.setenv("VITE_LEGACY_MIGRATION_URL", "https://production.example")
     config = runtime.configuration()
     assert config["VITE_DEV_SHARED_PROJECTS"] == "1"

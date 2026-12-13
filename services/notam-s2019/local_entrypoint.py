@@ -91,6 +91,20 @@ def main():
     token = os.getenv("NOTAM_ORIGIN_TOKEN", "")
     if not re.fullmatch(r"[!-~]+", token):
         raise SystemExit("Invalid NOTAM origin token")
+    if os.getenv("NOTAM_S2019_ENABLED") != "1":
+        raise SystemExit("Set NOTAM_S2019_ENABLED=1 in notam.env")
+    for key in ("NOTAM_S2019_ACCOUNT_ID", "NOTAM_S2019_PASSWORD"):
+        if not os.getenv(key, "").strip():
+            raise SystemExit(f"Missing {key} in notam.env")
+    if not re.fullmatch(r"[1-9]\d{0,5}", os.getenv("NOTAM_S2019_DAILY_LIMIT", "")):
+        raise SystemExit("Invalid NOTAM_S2019_DAILY_LIMIT in notam.env")
+    feeds = {"VITE_NOTAM_AIRPORTS": "NOTAM_AIRPORT_FEED_ENABLED",
+             "VITE_NOTAM_FIR": "NOTAM_FIR_FEED_ENABLED"}
+    if not any(os.getenv(key) == "1" for key in feeds):
+        raise SystemExit("Enable at least one NOTAM feed in .env.local-static")
+    for public, backend in feeds.items():
+        if os.getenv(public) == "1" and os.getenv(backend) != "1":
+            raise SystemExit(f"{public} requires {backend}=1 in notam.env")
     # Before startup and when Uvicorn re-raises a shutdown signal, unwind the cleanup.
     previous = {sig: signal.signal(sig, terminate) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
