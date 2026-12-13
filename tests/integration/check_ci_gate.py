@@ -100,6 +100,11 @@ def test_workflow_wires_all_suites_to_fail_closed_gate():
                 f"needs.release-sources.outputs.{output} != 'false'"
             )
             assert condition in blocks[target]
+    airport = blocks["notam-airport"]
+    assert "      - run: npm --prefix services/msm-trigger ci\n" in airport
+    assert "      - run: node services/notam-s2019/test_airport_worker.cjs\n" in airport
+    assert "continue-on-error" not in airport
+    assert airport.count("if:") == 1  # Only the suite selection may skip this test.
     gate = blocks["ci-required"]
     needs = re.search(r"needs: \[([^\]]+)\]", gate).group(1)
     assert set(needs.split(", ")) == JOBS | {"release-sources"}

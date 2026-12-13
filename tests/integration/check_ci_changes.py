@@ -260,6 +260,8 @@ def test_github_outputs_and_summary(repo, monkeypatch, changes, selected, reason
         (["src/autonavlog/domain/calculation.py"], ci_changes.PYTHON_JOBS),
         (["src/autonavlog/web/cloudflare_access.py"], ci_changes.PYTHON_JOBS),
         (["services/taf-proxy/worker.mjs"], {"taf-proxy", "web", "local-browser"}),
+        (["services/notam-s2019/airport-worker.mjs"], ci_changes.JOBS),
+        (["services/notam-s2019/test_airport_worker.cjs"], ci_changes.JOBS),
         (["services/msm-trigger/worker.ts"], {"msm-trigger"}),
         (["services/msm-trigger/new-case.test.mjs"], {"msm-trigger"}),
         (["services/taf-proxy/new-case.test.mjs"], {"taf-proxy"}),
