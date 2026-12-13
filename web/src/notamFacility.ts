@@ -1,3 +1,4 @@
+import geographiclib from "geographiclib-geodesic";
 import type { AipAirspace } from "./aipAirspace";
 import { assessNotamRoute, type NotamCandidate,
   type NotamCoordinate, type NotamGeometry } from "./notamRoute";
@@ -12,19 +13,27 @@ function knownRouteEndpoints(endpoints: readonly (string | undefined)[]) {
 
 function facilityFields(notice: NotamCandidate) {
   const q = notice.source?.q?.split("/");
-  return q?.length === 8 && q[0] === "RJJJ" && q[4] === "AE"
-    && /^[A-Z]+$/.test(q[2]!) && /^[A-Z]+$/.test(q[3]!)
-    && /^\d{3}$/.test(q[5]!) && /^\d{3}$/.test(q[6]!)
-    && /^\d{4}[NS]\d{5}[EW]\d{3}$/.test(q[7]!) ? q : null;
+  if (q?.length !== 8 || q[0] !== "RJJJ" || q[4] !== "AE"
+    || !/^[A-Z]+$/.test(q[2]!) || !/^[A-Z]+$/.test(q[3]!)
+    || !/^\d{3}$/.test(q[5]!) || !/^\d{3}$/.test(q[6]!)) return null;
+  const affected = /^(\d{2})(\d{2})([NS])(\d{3})(\d{2})([EW])(\d{3})$/.exec(q[7] ?? "");
+  if (!affected) return null;
+  const [, latD, latM, ns, lonD, lonM, ew, radius] = affected;
+  const qRadius = Number(radius);
+  if (Number(latM) >= 60 || Number(lonM) >= 60) return null;
+  const atQ: NotamCoordinate = [(Number(latD) + Number(latM) / 60) * (ns === "S" ? -1 : 1),
+    (Number(lonD) + Number(lonM) / 60) * (ew === "W" ? -1 : 1)];
+  if (Math.abs(atQ[0]) > 90 || Math.abs(atQ[1]) > 180) return null;
+  return { code: q[1], atQ, qRadius };
 }
 
 // Match only a named GCA frequency outage, not general radar outages,
 // combined services, or additional applicability in the free text.
 export function isUnusedAirportGca(notice: NotamCandidate, endpoints: readonly (string | undefined)[]) {
   if (!knownRouteEndpoints(endpoints)) return false;
-  const q = facilityFields(notice);
+  const fields = facilityFields(notice);
   const airport = notice.source?.a?.trim().toUpperCase();
-  if (!q || q[1] !== "QCAAS" || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport ?? "")
+  if (fields?.code !== "QCAAS" || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport ?? "")
     || airport === "RJJJ" || endpoints.includes(airport)) return false;
   const text = notice.text.trim();
   return !/\b(?:APP|APCH|ASR|RADAR|AND|OR|ALSO)\b/i.test(text) && /^[A-Z][A-Z0-9 -]*\s+GCA\s+FREQ\s+\d{3}\.\d{1,3}\s*MHZ\s+U\/S(?:\s+DUE TO (?:MAINT|TROUBLE))?\.?$/i.test(text);
@@ -35,8 +44,8 @@ export function isOutsidePublishedApproach(
   endpoints: readonly (string | undefined)[], aip: AipAirspace | null | undefined,
 ): boolean {
   if (!aip || !knownRouteEndpoints(endpoints)) return false;
-  const q = facilityFields(notice);
-  if (!q || q[1] !== "QCAAS") return false;
+  const fields = facilityFields(notice);
+  if (fields?.code !== "QCAAS") return false;
   const airport = notice.source?.a?.trim().toUpperCase();
   if (!airport || endpoints.includes(airport)) return false;
   const named = /^([A-Z0-9 -]+?)\s+(?:APP|APCH)\s*\(\s*(\d{3}\.\d{1,3})\s*MHZ\s*\)\s+U\/S(?:\s+DUE TO (?:MAINT|TROUBLE))?\.?$/i.exec(notice.text.trim());
@@ -70,27 +79,22 @@ export function isDistantNotamFacility(
   vorUse: readonly string[] | undefined,
 ): boolean {
   if (!aip?.facilityLayers || !knownRouteEndpoints(endpoints)) return false;
-  const q = facilityFields(notice);
+  const fields = facilityFields(notice);
   const airport = notice.source?.a?.trim().toUpperCase();
-  if (!q || !airport || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport)
+  if (!fields || !airport || !/^(?:RJ|RO)[A-Z]{2}$/.test(airport)
     || airport === "RJJJ" || endpoints.includes(airport)) return false;
-  const affected = /^(\d{2})(\d{2})([NS])(\d{3})(\d{2})([EW])(\d{3})$/.exec(q[7] ?? "");
-  if (!affected) return false;
-  const [, latD, latM, ns, lonD, lonM, ew, radius] = affected;
-  const qRadius = Number(radius);
-  if (Number(latM) >= 60 || Number(lonM) >= 60 || qRadius === 0 || qRadius === 999) return false;
-  const atQ: NotamCoordinate = [(Number(latD) + Number(latM) / 60) * (ns === "S" ? -1 : 1),
-    (Number(lonD) + Number(lonM) / 60) * (ew === "W" ? -1 : 1)];
+  const { atQ, qRadius } = fields;
+  if (qRadius === 0 || qRadius === 999) return false;
   const body = notice.text.trim();
   let features: AipAirspace["layers"][number]["data"]["features"] | undefined = undefined;
   let threshold: number;
-  if (q[1] === "QCTAS" && /^RADAR SER NOT PROVIDED\s+DUE TO AP[- ]SURVEILLANCE RADAR TROUBLE\.?$/i.test(body)) {
+  if (fields.code === "QCTAS" && /^RADAR SER NOT PROVIDED\s+DUE TO AP[- ]SURVEILLANCE RADAR TROUBLE\.?$/i.test(body)) {
     // For an airport-surveillance outage use the published airport reference,
     // and also retain anything overlapping the notice's own geographic bound.
     features = aip.facilityLayers.find(layer => layer.id === "AERODROME_REFERENCE_POINT")?.data.features
       .filter(f => f.properties?.source_attributes?.ICAO_ID === airport);
     threshold = 50;
-  } else if (/^QNM(?:AS|CT)$/.test(q[1] ?? "") && vorUse) {
+  } else if (/^QNM(?:AS|CT)$/.test(fields.code ?? "") && vorUse) {
     const vor = /^([A-Z0-9 -]+?)\s+VOR\/DME\/([A-Z]{2,4})\s+(?:U\/S(?:\s+DUE TO (?:MAINT|TROUBLE))?|ON TEST,\s*DO NOT USE DUE TO MAINT(?:,FLTCK)?)(?:\s+RMK:\s*\(1\)FALSE INDICATIONS POSSIBLE\s+\(2\)SEE AIP SUP \d+\/\d{2})?\.?$/i.exec(body);
     if (!vor) return false;
     const id = vor[2]!.toUpperCase();
@@ -110,8 +114,8 @@ export function isDistantNotamFacility(
   // Guard against a mismatched published point. Q is not substituted for
   // the published point or treated as an exact service boundary.
   const qBound: NotamGeometry = { kind: "point", at: atQ, radiusM: qRadius * 1852 };
-  const evidence = { ...notice, location: { kind: "unresolved" as const, reason: "missing" as const } };
-  if (assessNotamRoute([at, at], undefined, 1)(evidence, [qBound]).kind !== "in-corridor") return false;
+  const distance = geographiclib.Geodesic.WGS84.Inverse(at[0], at[1], atQ[0], atQ[1]).s12;
+  if (distance == null || !Number.isFinite(distance) || distance > qBound.radiusM) return false;
   return assessNotamRoute(route, undefined, threshold * 1852)(notice, [
     { kind: "point", at, radiusM: 0 }, qBound,
   ]).kind === "outside-corridor";

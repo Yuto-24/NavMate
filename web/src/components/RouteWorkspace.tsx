@@ -303,9 +303,24 @@ export function RouteWorkspace({
   useEffect(() => {
     if (routeNotamEndpoint !== notamFirPath) return;
     let active = true;
-    void loadNotamAipReference().then(data => { if (active) setNotamAip(data); });
-    return () => { active = false; };
+    let retry: number | undefined;
+    void loadNotamAipReference().then(({ data, failed }) => {
+      if (!active) return;
+      setNotamAip(data);
+      if (failed.length) retry = window.setTimeout(async () => {
+        const recovered = await loadNotamAipReference(failed);
+        if (active) setNotamAip({
+          layers: [...data.layers, ...recovered.data.layers],
+          facilityLayers: [...data.facilityLayers, ...recovered.data.facilityLayers],
+        });
+      }, 3000);
+    });
+    return () => { active = false; window.clearTimeout(retry); };
   }, []);
+  const approach = aip.Approach_control_area_MIL;
+  const screeningAip = useMemo(() => approach && !notamAip?.layers.length
+    ? { ...notamAip, layers: [{ id: "Approach_control_area_MIL", data: approach }] }
+    : notamAip, [approach, notamAip]);
   const toggleAip = (id: string) => {
     const next = hiddenAip.includes(id) ? hiddenAip.filter(value => value !== id) : [...hiddenAip, id];
     setHiddenAip(next);
@@ -1327,10 +1342,10 @@ export function RouteWorkspace({
         key={notamKey}
         route={coordinates}
         endpoint={routeNotamEndpoint}
-        aip={notamAip}
+        aip={screeningAip}
         vorUse={notamVorUse}
-        airports={deliveryPreview || airportReview || liveAirports ? notamAirports : undefined}
-        airportPath={airportNotamPath}
+        airports={notamAirports}
+        airportPath={deliveryPreview || airportReview || liveAirports ? airportNotamPath : undefined}
         source={routeNotamSource}
         flight={notamFlight}
         departure={notamDepartureUtc(project.planned_departure_time_jst)}

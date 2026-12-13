@@ -605,7 +605,9 @@ test("only a named airport's GCA outage is out of scope for unrelated endpoints"
   const n = { ...fixture("SAMPLE GCA FREQ 335.8MHZ U/S DUE TO TROUBLE"),
     source: { header: "X", a: "RJTC", q: "RJJJ/QCAAS/IV/B/AE/000/999/3543N13924E005" } };
   expect(isUnusedAirportGca(n, ["RJFM","RJFS"])).toBe(true);
-  for (const q of ["RJJJ/QCAAS/IV/B/AE", n.source.q.replace("RJJJ", "INVALID")]) {
+  for (const q of ["RJJJ/QCAAS/IV/B/AE", n.source.q.replace("RJJJ", "INVALID"),
+    ...["3560N13924E005", "9001N13924E005", "3543N18001E005", "3543N13960E005"]
+      .map(value => n.source.q.replace("3543N13924E005", value))]) {
     expect(isUnusedAirportGca({ ...n, source: { ...n.source, q } }, ["RJFM", "RJFS"])).toBe(false);
   }
   expect(isUnusedAirportGca(n, ["RJFM","RJTC"])).toBe(false);
@@ -629,6 +631,9 @@ test("distance rules use closest leg, preserve selected navigation facilities an
     { id:"AERODROME_REFERENCE_POINT",data:{type:"FeatureCollection",features:[point({ICAO_ID:"RJTE"},139.831944,34.9875)]} },
   ]};
   expect(isDistantNotamFacility(radar,testRoute,endpoints,facilities,[])).toBe(true);
+  // The published point is about 6 NM from this 5 NM Q circle's centre.
+  expect(isDistantNotamFacility({ ...radar, source: { ...radar.source, q: radar.source.q.replace("3459N", "3453N") } },
+    testRoute, endpoints, facilities, [])).toBe(false);
   expect(isDistantNotamFacility(vor,testRoute,endpoints,facilities,[])).toBe(true);
   expect(isDistantNotamFacility(vor,testRoute,endpoints,facilities,["SDE R-270"])).toBe(false);
   expect(isDistantNotamFacility(vor,testRoute,endpoints,facilities,undefined)).toBe(false);
@@ -643,4 +648,26 @@ test("distance rules use closest leg, preserve selected navigation facilities an
   expect(isDistantNotamFacility({...radar,text:"RADAR SER NOT PROVIDED FOR ALL ROUTES"},
     testRoute,endpoints,facilities,[])).toBe(false);
   expect(isDistantNotamFacility(radar,testRoute,endpoints,null,[])).toBe(false);
+});
+
+test("incomplete PSN boundaries and extra area clauses cannot establish exclusion", () => {
+  const far = assessNotamRoute([[31, 130], [31, 131]]);
+  const psn = "PSN: BOUNDED BY FLW POINTS 340000N1380000E - 340100N1380000E";
+  const circle = "AREA: WI A RADIUS OF 1NM OF 340000N1380000E";
+  const release = "BALLOON:\nRELEASING POINT:\nA.340000N1380000E\nC.340100N1380000E\n";
+  for (const body of [psn, psn + " - 340100N1380100E",
+    circle + "\nHGT: 25FT; ALSO AREA WITHIN 20NM OF RJFM ARP", release + circle]) {
+    expect.soft(far(fixture(body), notamTextGeometries(body)).kind, body).toBe("manual-review");
+  }
+  expect(notamPlace(fixture(psn)).lines[0]?.coordinates).toHaveLength(2);
+  const complete = release.replace("C.", "B.") + circle;
+  expect(far(fixture(complete), notamTextGeometries(complete)).kind).toBe("outside-corridor");
+  expect(isUnrelatedAerodromeNotice({ ...fixture("AREA: SEE AIP SUP"),
+    source: { header: "X", a: "RJAA", q: "RJJJ/QMXLC/IV/M/A/000/999/3546N14023E005" } },
+    ["RJFM", "RJFS"])).toBe(false);
+});
+
+test("equipment outage conditions survive heading shortening", () => {
+  expect(notamShortEnglishHeading(fixture("FLW LGT U/S DUE TO MAINT UNTIL SUNSET"))).toBeNull();
+  expect(notamShortEnglishHeading(fixture("PALS FOR RWY 16L U/S UNTIL 0300"))).toBeNull();
 });

@@ -349,12 +349,13 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
     const airportMapCopies = new Set(mapCopies.map(mapCopyKey));
     return [...result.relevant.filter(({ notice }) => !airportMapCopies.has(mapCopyKey(notice)))
         .map(({ notice }) => entry(notice, state)),
-      ...result.review.filter(({ notice }) => !airportBulletins.has(notamBulletinKey(notice))
-        && !isUnrelatedAerodromeNotice(notice, [fromIcao, toIcao])
+      ...result.review.filter(({ notice }) => !isUnrelatedAerodromeNotice(notice, [fromIcao, toIcao])
         && !isOutsidePublishedApproach(notice, route, [fromIcao, toIcao], aip)
         && !isUnusedAirportGca(notice, [fromIcao, toIcao])
         && !isDistantNotamFacility(notice, route, [fromIcao, toIcao], aip, vorUse))
-        .map(({ notice }) => entry(notice, state, true))];
+        .map(({ notice }) => entry(notice, state, true))
+        // Airport rows do not offer the FIR reference-area overlay.
+        .filter(item => !airportBulletins.has(notamBulletinKey(item.notice)) || item.referencePlace?.areas.length)];
   }, [state, route, flight, fromFeed.acquired, toFeed.acquired, fromItems, toItems, fromIcao, toIcao, aip, vorUse]);
   const reports = useMemo(() => [fromItems, ...(sameAirport ? [] : [toItems]), firItems],
     [fromItems, toItems, sameAirport, firItems]);

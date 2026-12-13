@@ -15,7 +15,12 @@ const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.|\d+[ \t]+)\s*)?(?:(?:(?:EXP\s+)?FLT\s
 const geometryQualifier = /\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)\b/i;
 const danglingQualifier = /^\s*\(?\s*(?:EXC|EXCEPT|EXCLUDING|EXCLUDED|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)[\s.:;)]*$/i;
 const isGeometryMetadata = (line: string) =>
-  /^\s*(?:\d+[. ]\s*)?(?:WT|NUMBER|NR|HGT|FLT TIME|CHARACTERISTICS|CONTACT INFORMATION|WX COND)\s*:/i.test(line)
+  /^\s*(?:\d+[. ]\s*)?HGT\s*:\s*\d+(?:\.\d+)?\s*FT(?: (?:AGL|AMSL))?\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?(?:NUMBER|NR)\s*:\s*\d+(?:\/EACH)?\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?WT\s*:\s*\d+(?:\.\d+)?\s*KG\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?FLT TIME\s*:\s*(?:HJ|\d{4}\/(?:\d{4}|SS))\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?CHARACTERISTICS\s*:\s*DIAMETER\/\d+(?:\.\d+)?M(?: \(TEAR DROP TYPE\))?\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?WX COND\s*:\s*VMC ONLY\s*$/i.test(line)
   || /^\s*USING ACFT\s*:\s*[A-Z][A-Z0-9-]*(?:[ \t]*,[ \t]*[A-Z][A-Z0-9-]*)*\s*$/i.test(line)
   || /^\s*SFC\s*\/\s*\d+\s*FT\s+(?:AMSL|AGL)\s*$/i.test(line)
   || /^\s*TOTAL-WT\s*\/\s*APRX\s+\d+(?:\s*-\s*\d+)?KG(?:\s+COLOR\/[A-Z ,./-]+)?\s*$/i.test(line)
@@ -98,6 +103,7 @@ function position(match: RegExpMatchArray): NotamCoordinate | null {
 
 type TextPosition = { at: NotamCoordinate; offset: number };
 type TextFootprint =
+  | { kind: "reference-line"; positions: TextPosition[] }
   | { kind: "boundary"; positions: TextPosition[]; excluded: boolean }
   | { kind: "band" | "circle"; positions: TextPosition[]; radiusM: number };
 
@@ -218,6 +224,8 @@ function textFootprints(text: string): (TextFootprint | "unsupported")[] {
     if (!positions) return ["unsupported"];
     if (numberedParts.has(start) && (!boundary || positions.length < 4 || !samePoint(positions[0]!.at, positions.at(-1)!.at)))
       return ["unsupported"];
+    if (boundary && /\bPSN\s*:/i.test(first[0]) && !validNotamRings([positions.map(p => p.at)]))
+      return positions.length >= 2 ? [{ kind: "reference-line", positions }] : ["unsupported"];
     if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions,
       excluded: start > 0 && geometryQualifier.test(lines[start - 1]![0]) && /\b(?:FLW|FOLLOWING|BELOW)\b/i.test(lines[start - 1]![0]) }] : ["unsupported"];
     if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return ["unsupported"];
@@ -308,7 +316,7 @@ export function notamObstacleExclusionEnvelope(text: string): NotamGeometry | nu
   if (start < 1 || !/^CRANE EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC\b/i.test(rows[0]!)
     || !rows.slice(1, start).every(row => /^\d{2}[LRC]?\/\d{2}[LRC]?$/.test(row))) return null;
   const positions = numberedPositions(rows.slice(start + 1), true);
-  if (!positions) return null;
+  if (!positions || positions.length < 3 || !closedBoundary(positions)) return null;
   const at = positions[0]!;
   // Every edge of the closed chain is within half its perimeter of any
   // vertex. Use the resulting outer bound, never a guessed polygon.
@@ -447,9 +455,12 @@ export function* notamTextGeometries(text: string): Generator<NotamGeometry | "u
     return;
   }
   const footprints = textFootprints(text);
-  if (!footprints.length && balloonReleaseHeader.test(text)) yield "unsupported";
+  if (balloonReleaseHeader.test(text)) {
+    const area = [...text.matchAll(/[^\r\n]+/g)].find(line => areaStart.test(line[0]))?.index;
+    if (area === undefined || !balloonReleasePoints(text.slice(0, area))) yield "unsupported";
+  }
   for (const footprint of footprints) {
-    if (footprint === "unsupported") { yield "unsupported"; continue; }
+    if (footprint === "unsupported" || footprint.kind === "reference-line") { yield "unsupported"; continue; }
     const path = footprint.positions.map(({ at }) => at);
     if (footprint.kind === "circle") {
       for (const at of path) yield { kind: "point", at, radiusM: footprint.radiusM };
@@ -625,7 +636,8 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
     } else {
       if (path.length + 1 > textVertexBudget) continue;
       textVertexBudget -= path.length + 1;
-      const geometry = boundaryGeometry(path);
+      const geometry: NotamGeometry | null = footprint.kind === "reference-line"
+        ? { kind: "line", coordinates: path } : boundaryGeometry(path);
       if (!geometry) continue;
       if (geometry.kind === "polygon") areas.push({ rings: geometry.rings, source: "text" });
       else lines.push({ coordinates: path, source: "text" });
@@ -675,7 +687,7 @@ export function isUnrelatedAerodromeNotice(
   // Keep contradictory airspace warnings or explicit locations for manual review.
   return !/^Q[RW]/.test(q[1]!) &&
     !/\b(?:AIRSPACE|FLT\s+AREA|FLIGHT\s+AREA|EN[\s-]?ROUTE)\b/i.test(notice.text) &&
-    !tokens().test(notice.text);
+    !/\bAREA\s*:/i.test(notice.text) && !tokens().test(notice.text);
 }
 
 export function notamBulletinKey({ id, source, text, validity, altitudeText, areaText }: NotamCandidate): string {
@@ -695,13 +707,13 @@ export function notamShortEnglishHeading(notice: NotamCandidate): string | null 
   if (/\b(?:EXC|EXCEPT\w*|EXCLUD\w*|UNLESS|ONLY)\b/i.test(heading)) return null;
   const balloon = /^(MAX[ \t]+[1-9]\d*[ \t]+HOT-AIR BALLOONS?)[ \t]*:[ \t]*(?:$|(?:\d+\.[ \t]*)?(?:EXP[ \t]+)?FLT[ \t]+AREA[ \t]*:)/i.exec(heading);
   if (balloon) return balloon[1]!;
-  const equipment = /^(TWY-(?:CL|EDGE)-LGT|STOP-BAR-LGT|VISUAL-DOCKING-GUIDANCE-SYSTEM|SEQUENCED-FLG-LGT|PALS) FOR (.+?) ((?:PARTLY )?U\/S)(?=\s|$)/i.exec(heading);
+  const equipment = /^(TWY-(?:CL|EDGE)-LGT|STOP-BAR-LGT|VISUAL-DOCKING-GUIDANCE-SYSTEM|SEQUENCED-FLG-LGT|PALS) FOR (.+?) ((?:PARTLY )?U\/S)(?: DUE TO (?:CONST|MAINT|TROUBLE))?\.?$/i.exec(heading);
   if (equipment) {
     const [, name, target = "", state] = equipment;
     const shortTarget = /^(?:RWY [0-9]{2}[LRC]?|TWY [A-Z0-9, ]{1,19}|(?:WEST|EAST|NORTH|SOUTH) APN)$/i.test(target);
     return shortTarget ? name + " FOR " + target + " " + state : name + " " + state;
   }
-  const equipmentList = /^(FLW LGT (?:PARTLY )?U\/S|RWY INCURSION WARNING OPERATION SUSPENDED)(?: DUE TO [A-Z ]+)?\.?$/i.exec(heading);
+  const equipmentList = /^(FLW LGT (?:PARTLY )?U\/S|RWY INCURSION WARNING OPERATION SUSPENDED)(?: DUE TO (?:CONST|MAINT|TROUBLE))?\.?$/i.exec(heading);
   if (equipmentList) return equipmentList[1]!;
   if (/^SPOT [A-Z]?[0-9]{1,3}[A-Z]? CLSD$/i.test(heading)
     && /^\s*RMK\s*:\s*\(1\)REF AIP SUP [0-9]+\/[0-9]+ ITEM APRON:[A-Z]+\s*$/i.test(rest[0] ?? "")

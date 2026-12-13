@@ -61,6 +61,7 @@ import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
 import { acquireSea, seaNeedsEvaluation } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
+import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
@@ -140,17 +141,21 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
+  const vorSelection = useMemo(() => state?.project && state.outcome
+    ? navLogVorSelection(state.project, state.airports, state.outcome.display_rows, vorColumns) : null,
+  [state?.project, state?.airports, state?.outcome?.display_rows, vorColumns]);
   const notamVorUse = useMemo(() => {
     const project = state?.project;
     if (!project) return undefined;
     return [
+      ...(vorSelection?.selectedVorStations ?? []).map(station => station?.identifier),
       ...vorColumns.flatMap(column => [column.stationIdentifier, column.automaticStationIdentifier]),
       project.metadata.ui_state?.departure_vor?.identifier,
       ...(state?.airports ?? []).filter(airport => airport.id === project.departure_airport_id
         || airport.id === project.destination_airport_id).map(airport => airport.vorIdentifier),
       ...project.route_nodes.map(node => node.name),
     ].filter((id): id is string => !!id);
-  }, [state?.project, state?.airports, vorColumns]);
+  }, [state?.project, state?.airports, vorColumns, vorSelection]);
 
   const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
@@ -2446,7 +2451,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </main>
 
-      {state.outcome && state.project && (
+      {state.outcome && state.project && vorSelection && (
         <div
           ref={navLogRef}
           className="nav-log-focus-target"
@@ -2498,7 +2503,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
             onRoundingChange={(enabled) => void handleCalculate(enabled)}
-            airports={state.airports}
+            vorSelection={vorSelection}
             vorColumns={vorColumns}
             setVorColumns={setVorColumns}
             outcome={state.outcome}
