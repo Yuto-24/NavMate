@@ -704,6 +704,18 @@ export function notamShortEnglishHeading(notice: NotamCandidate): string | null 
   if (/(?:^|\s)NOTAMC(?:\s|$)/i.test(notice.source?.header ?? "")) return null;
   const [first = "", ...rest] = notice.text.trim().split(/\r?\n/);
   const heading = first.trim();
+  // Keep the original scope and wording through the last time condition.
+  // Returning null here would leave only the first line in the collapsed row.
+  if (rest.length && /\b(?:U\/S|OPERATION SUSPENDED)\b/i.test(heading)) {
+    const timeCondition = /\b(?:UNTIL|TIL|DAILY|H24|HJ|HN|SR|SS|SUNRISE|SUNSET)\b/i;
+    const timeStart = /^(?:(?:FM|FROM|TO|BTN)\s+)?(?:(?:[01]\d|2[0-3])[0-5]\d|2400)(?:Z|UTC)?(?:$|[ .-]|\/\d{4}\b)/i;
+    for (let i = rest.length - 1; i >= 0; i--) {
+      const line = rest[i]!.trim();
+      if (timeCondition.test(line) || timeStart.test(line)) {
+        return [heading, ...rest.slice(0, i + 1)].join(" ").replace(/\s+/g, " ").trim();
+      }
+    }
+  }
   if (/\b(?:EXC|EXCEPT\w*|EXCLUD\w*|UNLESS|ONLY)\b/i.test(heading)) return null;
   const balloon = /^(MAX[ \t]+[1-9]\d*[ \t]+HOT-AIR BALLOONS?)[ \t]*:[ \t]*(?:$|(?:\d+\.[ \t]*)?(?:EXP[ \t]+)?FLT[ \t]+AREA[ \t]*:)/i.exec(heading);
   if (balloon) return balloon[1]!;

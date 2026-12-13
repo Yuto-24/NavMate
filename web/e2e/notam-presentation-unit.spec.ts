@@ -671,3 +671,19 @@ test("equipment outage conditions survive heading shortening", () => {
   expect(notamShortEnglishHeading(fixture("FLW LGT U/S DUE TO MAINT UNTIL SUNSET"))).toBeNull();
   expect(notamShortEnglishHeading(fixture("PALS FOR RWY 16L U/S UNTIL 0300"))).toBeNull();
 });
+
+test("folded outage headings include time conditions on continuation lines", () => {
+  for (const [text, expected] of [
+    ["PALS FOR RWY 16L U/S\nUNTIL 0300", "PALS FOR RWY 16L U/S UNTIL 0300"],
+    ["FLW LGT U/S\nDUE TO MAINT\nRMK: REF AIP SUP 1234/26", "FLW LGT U/S"],
+    ["FLW LGT U/S\nRMK: TEL 03-1234-5678", "FLW LGT U/S"],
+    ["FLW LGT U/S\nRMK: REF AIP SUP 1234/2026", "FLW LGT U/S"],
+    ["FLW LGT U/S\n0100-0300", "FLW LGT U/S 0100-0300"],
+    ["FLW LGT U/S\r\nFM 0100 TO 0300", "FLW LGT U/S FM 0100 TO 0300"],
+    ["PALS FOR RWY 16L U/S DUE TO WX\nUNTIL SUNSET", "PALS FOR RWY 16L U/S DUE TO WX UNTIL SUNSET"],
+    ["PALS FOR RWY 16L U/S\nDUE TO MAINT\nUNTIL 0300\nRMK: REF AIP SUP 1/26",
+      "PALS FOR RWY 16L U/S DUE TO MAINT UNTIL 0300"],
+  ] as const) {
+    expect.soft(notamShortEnglishHeading(fixture(text))).toBe(expected);
+  }
+});
