@@ -140,6 +140,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
+  const notamVorUse = useMemo(() => {
+    const project = state?.project;
+    if (!project) return undefined;
+    return [
+      ...vorColumns.flatMap(column => [column.stationIdentifier, column.automaticStationIdentifier]),
+      project.metadata.ui_state?.departure_vor?.identifier,
+      ...(state?.airports ?? []).filter(airport => airport.id === project.departure_airport_id
+        || airport.id === project.destination_airport_id).map(airport => airport.vorIdentifier),
+      ...project.route_nodes.map(node => node.name),
+    ].filter((id): id is string => !!id);
+  }, [state?.project, state?.airports, vorColumns]);
+
   const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
   const [editingRouteProjectId, updateEditingRouteProjectId] = useState<string | null>(null);
@@ -2309,6 +2321,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             from: state.airports.find(airport => airport.id === state.project?.departure_airport_id) ?? null,
             to: state.airports.find(airport => airport.id === state.project?.destination_airport_id) ?? null,
           }}
+          notamVorUse={notamVorUse}
           onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
           {editingRouteProjectId && <button className="secondary-button" disabled={busy} onClick={() => {

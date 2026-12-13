@@ -6,23 +6,66 @@ import type { Project } from "./types";
 export const notamDisplayCopy = {
   coordinate: "本文記載座標（点）",
   textArea: "本文から作図（参考）",
+  inferredArea: "共有頂点から方位記号を補った参考区域",
   textLine: "本文の座標線（参考）",
 } as const;
 
 const coordinatePattern = "(\\d{4}(?:\\d{2}(?:\\.\\d{1,6})?)?)([NS])[ \\t]*(\\d{5}(?:\\d{2}(?:\\.\\d{1,6})?)?)([EW])";
-const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.)\s*)?(?:(?:(?:EXP\s+)?FLT\s+)?AREA|AIRSPACE)\b\s*:?\s*/i;
+const areaStart = /^\s*(?:(?:\(\d+\)|\d+\.|\d+[ \t]+)\s*)?(?:(?:(?:EXP\s+)?FLT\s+|HLDG\s+)?AREA|AIRSPACE|PLACE|PSN(?=\s*:\s*BOUNDED BY\b))\b\s*:?\s*/i;
 const geometryQualifier = /\b(?:EXC|EXCEPT|EXCLUD\w*|NOT|ALONG|ARC|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)\b/i;
 const danglingQualifier = /^\s*\(?\s*(?:EXC|EXCEPT|EXCLUDING|EXCLUDED|OUTSIDE|NORTH OF|EAST OF|SOUTH OF|WEST OF)[\s.:;)]*$/i;
 const isGeometryMetadata = (line: string) =>
-  /^\s*(?:\d+\.\s*)?(?:WT|NUMBER|FLT TIME|CONTACT INFORMATION|WX COND)\s*:/i.test(line)
-  || /^\s*\(APRX QTE\/\d{1,3}DEG\s+\d+(?:\.\d+)?NM\s+FM\s+[A-Z]{4}\s+ARP\)\s*$/i.test(line)
-  || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN)[A-Z0-9 ,.-]*|FACILITY IN [A-Z -]+)\)\s*$/i.test(line));
+  /^\s*(?:\d+[. ]\s*)?(?:WT|NUMBER|NR|HGT|FLT TIME|CHARACTERISTICS|CONTACT INFORMATION|WX COND)\s*:/i.test(line)
+  || /^\s*USING ACFT\s*:\s*[A-Z][A-Z0-9-]*(?:[ \t]*,[ \t]*[A-Z][A-Z0-9-]*)*\s*$/i.test(line)
+  || /^\s*SFC\s*\/\s*\d+\s*FT\s+(?:AMSL|AGL)\s*$/i.test(line)
+  || /^\s*TOTAL-WT\s*\/\s*APRX\s+\d+(?:\s*-\s*\d+)?KG(?:\s+COLOR\/[A-Z ,./-]+)?\s*$/i.test(line)
+  || /^\s*\(APRX QTE\/\d{1,3}DEG\s+\d+(?:\.\d+)?(?:NM|KM|M)\s+FM\s+[A-Z]{4}\s+ARP\)\s*$/i.test(line)
+  || /^\s*(?:\d+[. ]\s*)?RMK\s*:\s*(?:\(1\)\s*)?WX MNM,\s*INSTRUMENT APCH PROC,\s*SID,\s*STAR NO CHANGE\s*$/i.test(line)
+  || /^\s*\(\d+\)\s*OBST (?:LGT(?: AND OBST DAY MARKING)?|DAY MARKING) INSTL\s*$/i.test(line)
+  || /^\s*RMK\s*:\s*THIS AREA IS INCLUDED IN [A-Z]{1,4}\d+(?:-\d+)?(?:\s*,\s*[A-Z]{1,4}\d+(?:-\d+)?)*\s*$/i.test(line)
+  || /^\s*(?:RMK\s*:\s*|\(\d+\)\s*)?THIS NOTAM WILL BE INCORPORATED IN SUP\s*$/i.test(line)
+  || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN|-KU)[A-Z0-9 ,.-]*|FACILITY IN [A-Z -]+)\)\s*$/i.test(line))
+  || /^\s*\([0-9 A-Z.-]*(?:BFR|BEYOND|AFT) RWY [0-9]{2}[LRC]? THR AND [0-9 A-Z.-]*(?:LEFT|RIGHT)[0-9 A-Z.-]* RCL\)\s*$/i.test(line);
+
+// Wrapped rows are metadata only when the complete parenthetical is recognized.
+function geometryMetadataLength(lines: readonly RegExpMatchArray[], start: number): number {
+  const safeMetadata = (text: string) => /^\s*CONTACT INFORMATION\s*:\s*NOT AVBL\s*$/i.test(text)
+    || (!geometryQualifier.test(text) && !tokens().test(text) && isGeometryMetadata(text));
+  if (safeMetadata(lines[start]![0])) return 1;
+  const first = lines[start]![0].trim();
+  const second = lines[start + 1]?.[0].trim() ?? "";
+  const third = lines[start + 2]?.[0].trim() ?? "";
+  const aircraftWithCount = "[A-Z][A-Z0-9-]*[ \\t]+X[ \\t]+[1-9]\\d*";
+  const manifest = new RegExp("^USING ACFT\\s*:\\s*" + aircraftWithCount
+    + "(?:\\s*,\\s*" + aircraftWithCount + ")*$", "i");
+  if (manifest.test(first)) return 1;
+  if (first.endsWith(",") && manifest.test(first + " " + second)) return 2;
+  if (/^(?:\d+\.\s*)?COOR\s*:\s*[A-Z0-9 -]+$/i.test(first) && !geometryQualifier.test(first)
+    && /^\(TEL\s*:?\s*[\d -]+(?:\s+EXTEN(?:SION|SHION)\s+\d+)?\)$/i.test(second)) return 2;
+  if (/^FLT ALT\s*:\s*SFC\/BLW \d+FT AMSL WITHIN [A-Z]+\d+, OTHER AREA SFC\/\d+FT AMSL$/i.test(first)) return 1;
+  if (/^RMK\s*:\s*\(1\)WX MNM,\s*INSTRUMENT APCH PROC,\s*SID CHANGE,\s*SEE NOTAM [A-Z]{8}$/i.test(first)
+    && /^[A-Z]\d+\/\d{2}(?:\s*-\s*[A-Z]\d+\/\d{2})?$/i.test(second)
+    && /^\(2\)STAR NO CHANGE$/i.test(third)) return 3;
+  if (/^OBST ID\s*:\s*[A-Z0-9]+$/i.test(first)) return 1;
+  // This line divides vertical limits inside the stated outer boundary.
+  const divider = /^BDRY LINE\s*:\s*A LINE CONNECTING\s+(.+)$/i.exec(second);
+  if (/^FLT ALT\s*:\s*\(1\)AT OR BLW \d+FT (?:AMSL|AGL) \((?:WEST|EAST|NORTH|SOUTH) SIDE OF BLW BDRY LINE\)$/i.test(first)
+    && divider && coordinateList(divider[1]!, 0)?.length === 2
+    && /^\(2\)AT OR BLW \d+FT (?:AMSL|AGL)\s*\(OTHER AREA\)$/i.test(third)) return 3;
+  if (!first.startsWith("(") || first.includes(")")) return 0;
+  let joined = first;
+  for (let i = start + 1; i < Math.min(start + 8, lines.length); i++) {
+    joined += " " + lines[i]![0].trim();
+    if (joined.includes(")")) return safeMetadata(joined) ? i - start + 1 : 0;
+  }
+  return 0;
+}
 const coordinateToken = new RegExp(`^${coordinatePattern}$`, "i");
 const tokens = () => new RegExp(`(?<![\\w.+])${coordinatePattern}(?![\\w.])`, "gi");
 const wgs84 = geographiclib.Geodesic.WGS84;
 
 export type NotamPlace = {
-  areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text"; union?: true }[];
+  areas: { rings: readonly (readonly NotamCoordinate[])[]; source: "aixm" | "text"; union?: true; inferred?: true }[];
   points: { at: NotamCoordinate; original?: string }[];
   lines: { coordinates: readonly NotamCoordinate[]; source: "aixm" | "text" }[];
 };
@@ -72,14 +115,63 @@ function coordinateList(text: string, offset: number): TextPosition[] | null {
   return positions.length && /^\s*\.?\s*$/.test(text.slice(end)) ? positions : null;
 }
 
-const boundaryHead = /^BOUNDED BY (?:FLW|FOLLOWING) POINTS\s*:?\s*/i;
-const circleHead = /^RADIUS\s+(\d+(?:\.\d+)?)\s*(NM|M)\s+CENTER\s+(?:(THE (?:FLW|FOLLOWING) POINTS)\s*:?\s*)?/i;
+const boundaryHead = /^BOUNDED BY (?:FLW|FOLLOWING) POINTS?\b\s*:?\s*/i;
+const circleHead = /^RADIUS\s+(\d+(?:\.\d+)?)\s*(NM|KM|M)\s+CENTER\s+(?:(THE (?:FLW|FOLLOWING) POINTS)\s*:?\s*)?/i;
+const withinCircleHead = /^WI\s+A\s+RADIUS\s+OF\s+(\d+(?:\.\d+)?)\s*(NM|KM|M)\s+OF\s+/i;
 const bandHead = /^(\d+(?:\.\d+)?)\s*(NM|M)\s+EITHER SIDE OF (?:A )?LINE\s*:?\s*/i;
 
 const shapeDeclaration = /\b(?:BOUNDED BY|RADIUS|AROUND|EITHER SIDE OF|(?:NORTH|EAST|SOUTH|WEST) OF|WITHIN \d+(?:\.\d+)?\s*(?:NM|KM|M)|ARC (?:OF|FROM))\b/i;
+// Each numbered block under an explicit AREA declaration has its own
+// boundary and altitude. Never connect one block's vertices to the next.
+function numberedBoundaries(text: string): TextFootprint[] | null {
+  const head = /^[ \t]*(?:\d+\.[ \t]*)?(?:EXP[ \t]+)?FLT[ \t]+AREA:[ \t]*BOUNDED BY (?:FLW|FOLLOWING) POINTS[ \t]*\r?\n/im.exec(text);
+  if (!head || geometryQualifier.test(text)) return null;
+  const bodyStart = head.index + head[0].length;
+  const pattern = /[ \t\r\n]*\((\d{1,2})\)[ \t]*([0-9NSEW. ,\t\r\n-]+?)\r?\n[ \t]*SFC[ \t]*\/[ \t]*\d+[ \t]*FT[ \t]+(?:AMSL|AGL)[ \t]*(?=\r?$)/iym;
+  pattern.lastIndex = bodyStart;
+  const out: TextFootprint[] = [];
+  let end = bodyStart;
+  for (let i = 1; i <= 16; i++) {
+    const block = pattern.exec(text);
+    if (!block) break;
+    if (Number(block[1]) !== i) return null;
+    const offset = block.index + block[0].indexOf(block[2]!);
+    const positions = coordinateList(block[2]!, offset);
+    if (!positions || positions.length < 4 || !samePoint(positions[0]!.at, positions.at(-1)!.at)
+      || !validNotamRings([positions.map(p => p.at)])) return null;
+    out.push({ kind: "boundary", positions, excluded: false });
+    end = pattern.lastIndex;
+  }
+  // Accept only the explicit form. Another unparsed sub-area is not a
+  // complete geometry and must remain for manual review.
+  if (!out.length || /^\s*\(\d+\)/m.test(text.slice(end))) return null;
+  return out;
+}
+
 function textFootprints(text: string): (TextFootprint | "unsupported")[] {
+  const numbered = numberedBoundaries(text);
+  if (numbered) return numbered;
   const lines = [...text.matchAll(/[^\r\n]+/g)];
   const starts = lines.flatMap((line, i) => areaStart.test(line[0]) ? [i] : []);
+  const numberedHead = /^\s*(?:(?:\d+\.?\s*)?PSN\s*:\s*)?\((\d{1,2})\)\s*(?=BOUNDED BY\b)/i;
+  const numberedMarkers = lines.flatMap((line, i) => {
+    const match = numberedHead.exec(line[0]);
+    return match ? [{ i, ordinal: Number(match[1]), length: match[0].length }] : [];
+  });
+  const numberedStart = numberedMarkers[0]?.i;
+  const numberedParts = new Map<number, number>();
+  const sectionHead = /^\s*(?:\d+\.?\s*)?(?:PSN|(?:EXP\s+)?FLT\s+AREA)\s*:\s*$/i;
+  const standaloneHead = numberedStart !== undefined && sectionHead.test(lines[numberedStart - 1]?.[0] ?? "");
+  if (numberedStart !== undefined && (standaloneHead || /\bPSN\s*:/i.test(lines[numberedStart]![0]))) {
+    if (numberedMarkers.some((part, i) => part.ordinal !== i + 1)) return ["unsupported"];
+    const emptyStart = standaloneHead ? starts.indexOf(numberedStart - 1) : -1;
+    if (emptyStart >= 0) starts.splice(emptyStart, 1);
+    for (const part of numberedMarkers) {
+      numberedParts.set(part.i, part.length);
+      if (!starts.includes(part.i)) starts.push(part.i);
+    }
+    starts.sort((a, b) => a - b);
+  }
   // Inside an explicit area a bare RADIUS line may qualify or exclude part
   // of that area. Treat it as standalone only when there is no area heading.
   if (!starts.length) {
@@ -94,24 +186,35 @@ function textFootprints(text: string): (TextFootprint | "unsupported")[] {
     const clause = lines.slice(start, starts[i + 1]);
     const first = clause[0]!;
     const firstOffset = first.index!;
-    const metadataAt = clause.findIndex((line, j) => j > 0 && isGeometryMetadata(line[0]));
-    if (metadataAt >= 0 && !clause.slice(metadataAt).every(line => !line[0].trim() || isGeometryMetadata(line[0]))) return ["unsupported"];
+    const metadataAt = clause.findIndex((_, j) => j > 0 && geometryMetadataLength(clause, j) > 0);
+    if (metadataAt >= 0) {
+      for (let j = metadataAt; j < clause.length;) {
+        const n = !clause[j]![0].trim() ? 1 : geometryMetadataLength(clause, j);
+        if (!n) return ["unsupported"];
+        j += n;
+      }
+    }
     const last = clause[metadataAt < 0 ? clause.length - 1 : metadataAt - 1]!;
-    const bodyOffset = firstOffset + (areaStart.exec(first[0])?.[0].length ?? first[0].match(/^\s*/)?.[0].length ?? 0);
+    const bodyOffset = firstOffset + (numberedParts.get(start) ?? areaStart.exec(first[0])?.[0].length ?? first[0].match(/^\s*/)?.[0].length ?? 0);
     const raw = text.slice(bodyOffset, last.index! + last[0].length);
     const body = raw.trimStart();
     const contentOffset = bodyOffset + raw.length - body.length;
     const boundary = boundaryHead.exec(body);
-    const circle = circleHead.exec(body);
+    const circle = circleHead.exec(body) ?? withinCircleHead.exec(body);
     const band = bandHead.exec(body);
     const head = boundary ?? circle ?? band;
     if (!head) return coordinateList(body.replace(/^PSN\s*:\s*/i, ""), contentOffset) ? [] : ["unsupported"];
-    const positions = coordinateList(body.slice(head[0].length), contentOffset + head[0].length);
+    const shapeText = body.slice(head[0].length);
+    const positions = coordinateList(circle ? shapeText.replace(/[ \t]*\([A-Z]{4} ARP\)[ \t]*$/i, "") : shapeText,
+      contentOffset + head[0].length);
     if (!positions) return ["unsupported"];
+    if (numberedParts.has(start) && (!boundary || positions.length < 4 || !samePoint(positions[0]!.at, positions.at(-1)!.at)))
+      return ["unsupported"];
     if (boundary) return positions.length >= 2 ? [{ kind: "boundary", positions,
       excluded: start > 0 && geometryQualifier.test(lines[start - 1]![0]) && /\b(?:FLW|FOLLOWING|BELOW)\b/i.test(lines[start - 1]![0]) }] : ["unsupported"];
     if ((band || circle?.[3]) ? positions.length < 2 : positions.length !== 1) return ["unsupported"];
-    const radiusM = Number(head[1]) * (head[2]?.toUpperCase() === "NM" ? 1852 : 1);
+    const unit = head[2]?.toUpperCase();
+    const radiusM = Number(head[1]) * (unit === "NM" ? 1852 : unit === "KM" ? 1000 : 1);
     return radiusM > 0 && radiusM <= 500_000 ? [{ kind: band ? "band" : "circle", positions, radiusM }] : ["unsupported"];
   });
   if (starts.length > 64) footprints.push("unsupported");
@@ -120,7 +223,8 @@ function textFootprints(text: string): (TextFootprint | "unsupported")[] {
 
 function closedBoundary(path: readonly NotamCoordinate[]): NotamCoordinate[] | null {
   if (path.length < 3) return null;
-  const ring = [...path];
+  const ring = path.filter((point, i) => i === 0 || !samePoint(point, path[i - 1]!));
+  if (ring.length < 3) return null;
   const first = ring[0]!;
   const last = ring.at(-1)!;
   if (samePoint(first, last)) ring[ring.length - 1] = first;
@@ -141,9 +245,200 @@ function boundaryGeometry(path: NotamCoordinate[]): NotamGeometry | null {
   return ring ? { kind: "polygon", rings: [ring] } : { kind: "line", coordinates: path };
 }
 
+// A stated circle minus a directional cut is bounded by the full circle.
+// Use it only to establish that the route is certainly outside.
+export function notamCircleExclusionEnvelope(text: string): NotamGeometry | null {
+  const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!/^AEROBATICS\s*:$/i.test(lines[0] ?? "")) return null;
+  const area = /^AREA\s*:\s*WI A RADIUS OF (\d+(?:\.\d+)?)\s*NM OF (\S+?)(?:\s*\([A-Z]{4} ARP\))?$/i.exec(lines[1] ?? "");
+  const exclusion = /^EXC (?:EAST|WEST|NORTH|SOUTH) SIDE FM (\S+)$/i.exec(lines[2] ?? "");
+  if (!area || !exclusion) return null;
+  const center = coordinateToken.exec(area[2]!);
+  const edge = coordinateToken.exec(exclusion[1]!);
+  const radiusM = Number(area[1]) * 1852;
+  const at = center && position(center);
+  if (!at || !edge || !position(edge) || radiusM <= 0 || radiusM > 500_000) return null;
+  const knownTail = (line: string) => !tokens().test(line) && !geometryQualifier.test(line)
+    && !shapeDeclaration.test(line) && (isGeometryMetadata(line)
+    || /^(?:USING ACFT|COOR)\s*:[ A-Z0-9.,/-]+$/i.test(line)
+    || /^\(TEL\s+[0-9-]+(?:\s+EXTENSION\s+\d+)?\)$/i.test(line));
+  return lines.slice(3).every(knownTail) ? { kind: "point", at, radiusM } : null;
+}
+
+// Only complete, consecutively numbered position lists count as point-only.
+function numberedPositions(rows: readonly string[], annotate: boolean): NotamCoordinate[] | null {
+  const pattern = new RegExp("^\\((\\d{1,2})\\)\\s*(" + coordinatePattern + ")$", "i");
+  const points: NotamCoordinate[] = [];
+  let i = 0;
+  for (; i < rows.length;) {
+    const row = pattern.exec(rows[i]!);
+    if (!row) break;
+    const match = coordinateToken.exec(row[2]!);
+    const at = match && position(match);
+    if (!at || Number(row[1]) !== points.length + 1 || points.length >= 64) return null;
+    points.push(at);
+    i++;
+    if (annotate) {
+      if (!rows[i] || !isGeometryMetadata(rows[i]!) || !/\bRWY\b.*\bRCL\)$/i.test(rows[i]!)) return null;
+      i++;
+    }
+  }
+  const tail = [...rows.slice(i).join("\n").matchAll(/[^\n]+/g)];
+  for (let j = 0; j < tail.length;) {
+    const length = geometryMetadataLength(tail, j);
+    if (!length) return null;
+    j += length;
+  }
+  return points.length > 1 ? points : null;
+}
+
+export function notamObstacleExclusionEnvelope(text: string): NotamGeometry | null {
+  const rows = text.trim().split(/\r?\n/).map(row => row.trim()).filter(Boolean);
+  const start = rows.findIndex(row => /^(?:1[. ]+)?PSN\s*:\s*BOUNDED BY (?:FLW|FOLLOWING) POINTS?\s*:?$/i.test(row));
+  if (start < 1 || !/^CRANE EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC\b/i.test(rows[0]!)
+    || !rows.slice(1, start).every(row => /^\d{2}[LRC]?\/\d{2}[LRC]?$/.test(row))) return null;
+  const positions = numberedPositions(rows.slice(start + 1), true);
+  if (!positions) return null;
+  const at = positions[0]!;
+  // Every edge of the closed chain is within half its perimeter of any
+  // vertex. Use the resulting outer bound, never a guessed polygon.
+  const perimeter = positions.reduce((sum, [lat, lon], i) => {
+    const [nextLat, nextLon] = positions[(i + 1) % positions.length]!;
+    return sum + wgs84.Inverse(lat, lon, nextLat, nextLon).s12!;
+  }, 0);
+  const radiusM = perimeter / 2;
+  return radiusM > 0 && radiusM <= 500_000 ? { kind: "point", at, radiusM } : null;
+}
+
+// A clipped or vertically subdivided horizontal envelope is evidence only
+// for exclusion. Do not present it as the actual area on the map.
+export function notamPolygonExclusionEnvelopes(text: string): NotamGeometry[] | null {
+  const rows = text.trim().split(/\r?\n/).map(row => row.trim()).filter(Boolean);
+  if (!/^(?:BALLOON|MAX \d+ HOT[- ]AIR BALLOONS|HANG-GLD AND PARA-GLD FLT)\s*:$/i.test(rows[0] ?? "")) return null;
+  const area = rows.findIndex(row => /^(?:\d+\.\s*)?(?:EXP\s+)?FLT AREA\s*:/i.test(row));
+  if (area < 1) return null;
+  const points: NotamGeometry[] = [];
+  const point = (token: string) => {
+    const m = coordinateToken.exec(token);
+    const at = m && position(m);
+    if (!at) return false;
+    points.push({ kind: "point", at, radiusM: 0 });
+    return true;
+  };
+  const cutoff = rows.slice(1, area);
+  if (cutoff.length) {
+    const takeoff = /^1\.\s*TKOF POINT\s*:\s*(\S+)\s+OR\s+(\S+)$/i.exec(cutoff[0]!);
+    if (takeoff && /^HANG-GLD/i.test(rows[0]!)) {
+      if (!point(takeoff[1]!) || !point(takeoff[2]!) || cutoff.length !== 2
+        || !/^\(APRX QTE\/\d{1,3}DEG \d+(?:\.\d+)?NM FM [A-Z]{4} ARP\)$/i.test(cutoff[1]!)) return null;
+    } else if (/^BALLOON\s*:/i.test(rows[0]!) && /^1\.\s*RELEASING POINT\s*:$/i.test(cutoff[0]!)) {
+      if (!/^2\.\s*RELEASING TIME\s*:\s*\d{4}\/\d{4}$/i.test(cutoff.at(-2) ?? "")
+        || !/^3\.\s*FLOATING TIME\s*:\s*\d+MIN\/EACH$/i.test(cutoff.at(-1) ?? "")) return null;
+      const releases = numberedPositions(cutoff.slice(1, -2), false);
+      if (!releases) return null;
+      for (const at of releases) points.push({ kind: "point", at, radiusM: 0 });
+    } else return null;
+  }
+  const head = rows[area]!.replace(/^(?:\d+\.\s*)?(?:EXP\s+)?FLT AREA\s*:\s*/i, "");
+  const declaration = /^BOUNDED BY (?:FLW|FOLLOWING) POINTS?\s*(?:\((EXC [A-Z]{4}(?:\s*,\s*[A-Z]{4})* CTR)\))?$/i;
+  if (!declaration.test(head || rows[area + 1] || "")) return null;
+  const rings: NotamCoordinate[][] = [];
+  let pending: string[] = [];
+  let numbered = false;
+  let i = area + (head ? 1 : 2);
+  const close = () => {
+    if (!pending.length) return true;
+    const list = coordinateList(pending.join(" "), 0);
+    if (!list || list.length < 4 || !samePoint(list[0]!.at, list.at(-1)!.at)) return false;
+    const ring = closedBoundary(list.map(p => p.at));
+    if (!ring) return false;
+    rings.push(ring);
+    pending = [];
+    return true;
+  };
+  for (; i < rows.length;) {
+    const row = rows[i]!;
+    const part = /^\((\d{1,2})\)\s*(?=\d)/.exec(row);
+    if (part && /^\d{4}(?:\d{2}(?:\.\d{1,6})?)?[NS]/i.test(row.slice(part[0].length))) {
+      if (!close() || rings.length >= 16 || Number(part[1]) !== rings.length + 1) return null;
+      numbered = true;
+      pending.push(row.slice(part[0].length));
+      i++;
+    } else if (/^\d{4}(?:\d{2}(?:\.\d{1,6})?)?[NS]/i.test(row)) {
+      if (!pending.length && rings.length) return null;
+      pending.push(row);
+      i++;
+    } else if (row.startsWith("(") && !/^\(\d+\)/.test(row)) {
+      if (!close() || !rings.length) return null;
+      let note = row;
+      let count = 1;
+      while (!note.endsWith(")") && count < 8 && i + count < rows.length) {
+        note += " " + rows[i + count]!;
+        count++;
+      }
+      if (!/^\((?:EXC [A-Z]{4}(?:\s*,\s*[A-Z]{4})* CTR|EXCLUDING [A-Z]+ PREFECTURE(?:\s*,\s*[A-Z]+ PREFECTURE)*|APRX (?:QTE\/\d{1,3}DEG \d+(?:\.\d+)?NM FM|\d+(?:\.\d+)?NM [NSEW] OF) [A-Z]{4} ARP|[A-Z ,.-]+ IN [A-Z]+(?:,\s*THE-HIGH-SEAS)?)\)$/i.test(note)) return null;
+      i += count;
+    } else break;
+  }
+  if (!close() || !rings.length || (!numbered && rings.length !== 1)) return null;
+  for (; i < rows.length; i++) {
+    const row = rows[i]!.replace(/^\d+\.\s*/, "");
+    const next = (delta: number) => rows[i + delta] ?? "";
+    if (/^FLT ALT\s*:\s*\(1\)WI A RADIUS OF \d+NM OF [A-Z]{4} ARP$/i.test(row)
+      && /^SR\/\d{4} AT OR BLW \d+FT AMSL$/.test(next(1))
+      && /^\(2\)WI A RADIUS OF BTN \d+NM AND \d+NM OF [A-Z]{4} ARP$/.test(next(2))
+      && /^SR\/\d{4} AT OR BLW \d+FT AMSL$/.test(next(3))
+      && /^\d{4}\/SS AT OR BLW \d+FT AMSL$/.test(next(4))
+      && /^\(3\)OTHER AREA$/.test(next(5)) && /^AT OR BLW \d+FT AMSL$/.test(next(6))) { i += 6; continue; }
+    if (/^FLT ALT\s*:\s*\(1\)SFC\/\d+FT AMSL$/i.test(row)) {
+      for (let n = 2; n <= rings.length; n++)
+        if (!new RegExp("^\\(" + n + "\\)SFC/\\d+FT AMSL$").test(next(n - 1))) return null;
+      i += rings.length - 1;
+      continue;
+    }
+    if (/^(?:NUMBER\s*:\s*(?:\d+|HANG GLD X MAX \d+, PARA GLD X MAX \d+)|FLT TIME\s*:\s*(?:HJ|\d{4}\/SS)|WX COND\s*:\s*VMC ONLY|EXP TIME OF \d+FT\/ALT IN (?:ASC|DES)\s*:\s*AFT RELEASING \d+MIN|CHARACTERISTICS?\s*:\s*(?:DIAMETER\/[0-9A-Z /.,()-]+)?|DIAMETER\/[0-9A-Z /.,()-]+|(?:TOTAL[- ]WT|WT)\/(?:MAX )?\d+KG COLOR\/[A-Z ,.-]+)$/i.test(row)
+      && !tokens().test(row) && !geometryQualifier.test(row)) continue;
+    return null;
+  }
+  return [...rings.map((ring): NotamGeometry => ({ kind: "polygon", rings: [ring] })), ...points];
+}
+
+
+const balloonReleaseHeader = /^\s*BALLOONS?\s*:\s*\r?\n[ \t]*RELEASING POINTS?\s*:[ \t]*(?:\r?\n|$)/i;
+
+export function balloonReleasePoints(text: string) {
+  const header = balloonReleaseHeader.exec(text);
+  if (!header) return null;
+  const rows = text.slice(header[0].length).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const pointRow = new RegExp("^([A-Z])\\.[ \\t]*(" + coordinatePattern + ")(?:[ \\t]+\\(([A-Z ,.-]+)\\))?$", "i");
+  const points: NotamPlace["points"] = [];
+  let i = 0;
+  for (; i < rows.length; i++) {
+    const m = pointRow.exec(rows[i]!);
+    if (!m) break;
+    const parts = coordinateToken.exec(m[2]!);
+    const at = parts && position(parts);
+    if (!at || m[1]!.toUpperCase() !== String.fromCharCode(65 + i)
+      || (m[7] && geometryQualifier.test(m[7]))) return null;
+    points.push({ at, original: m[2]! });
+  }
+  // Use only complete point lists without a separate flight area or boundary.
+  if (!points.length || !rows.slice(i).every(line =>
+    /^RELEASING TIME\s*:\s*FM \d{4} TO \d{4}\/EACH DAY$/i.test(line)
+    || /^FLOATING TIME\s*:\s*\d{1,2}HR(?:\d{1,2}MIN)?\/EACH$/i.test(line))) return null;
+  return points;
+}
+
 /** Keep exact radii for screening. A band's component rings are a union, not holes. */
 export function* notamTextGeometries(text: string): Generator<NotamGeometry | "unsupported"> {
-  for (const footprint of textFootprints(text)) {
+  const releases = balloonReleasePoints(text);
+  if (releases) {
+    for (const { at } of releases) yield { kind: "point", at, radiusM: 0 };
+    return;
+  }
+  const footprints = textFootprints(text);
+  if (!footprints.length && balloonReleaseHeader.test(text)) yield "unsupported";
+  for (const footprint of footprints) {
     if (footprint === "unsupported") { yield "unsupported"; continue; }
     const path = footprint.positions.map(({ at }) => at);
     if (footprint.kind === "circle") {
@@ -205,12 +500,84 @@ function rangeBand(path: NotamCoordinate[], radiusM: number, budget: number): No
   return rings;
 }
 
+// Repair a repeated shared vertex only for an explicitly numbered map
+// preview, never for exclusion, original text, or exported geometry.
+function referencedNumberedAreas(text: string): NotamPlace["areas"] | null {
+  if (!/^\s*MAX \d+ HOT[- ]AIR BALLOONS\s*:/i.test(text) || geometryQualifier.test(text)) return null;
+  const masks = [...text.matchAll(/^([ \t]*\(\d{1,2}\))[ \t]*(?=\d{4,6}[NS]\s*\d{5,7}[A-Z])/gim)];
+  if (masks.length < 2 || masks.length > 16) return null;
+  const cut = masks[1]!.index;
+  const prefix = text.slice(0, cut);
+  const coordinates = new Map<string, Set<string>>();
+  for (const match of prefix.matchAll(tokens())) {
+    const sign = match[4]!.toUpperCase();
+    const key = match[0].slice(0, -1).replace(/[ \t]/g, "").toUpperCase();
+    const available = coordinates.get(key) ?? new Set<string>();
+    available.add(sign);
+    coordinates.set(key, available);
+  }
+  const inferredParts = new Set<number>();
+  let ambiguous = false;
+  const suffix = text.slice(cut).replace(/(?<![\w.])(\d{4,6}[NS][ \t]*\d{5,7})[NS](?![\w.])/gi, (original, stem: string, offset: number) => {
+    const signs = coordinates.get(stem.replace(/[ \t]/g, "").toUpperCase());
+    if (signs?.size !== 1) { ambiguous = true; return original; }
+    inferredParts.add(masks.filter(part => part.index <= cut + offset).length - 1);
+    return stem + [...signs][0];
+  });
+  if (ambiguous) return null;
+  const shapes = notamPolygonExclusionEnvelopes(prefix + suffix);
+  if (!shapes || shapes.length !== masks.length || shapes.some(shape => shape.kind !== "polygon")) return null;
+  return shapes.flatMap((shape, i) => shape.kind === "polygon"
+    ? [{ rings: shape.rings, source: "text", ...(inferredParts.has(i) ? { inferred: true } : {}) }] : []);
+}
+
+// A final token with only its east/west suffix missing can be rendered as
+// the closing vertex only if its numerical position matches the first token.
+function referencedObstacleRing(text: string): NotamPlace["areas"] | null {
+  if (!/^TREES EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC\b/i.test(text.trim()) || geometryQualifier.test(text)) return null;
+  const starts = [...text.matchAll(/^[ \t]*PSN\s*:\s*BOUNDED BY (?:FLW|FOLLOWING) POINTS?\s*:?\s*/gim)];
+  if (starts.length !== 1 || [...text.matchAll(/\bBOUNDED BY\b/gi)].length !== 1) return null;
+  const start = starts[0]!.index + starts[0]![0].length;
+  const body = /^[0-9NSEW. ,\t\r\n-]+/i.exec(text.slice(start))?.[0].trim();
+  if (!body) return null;
+  const opening = new RegExp("^" + coordinatePattern, "i").exec(body);
+  const last = /\s*-\s*(\d{4,6}[NS][ \t]*\d{5,7})$/i.exec(body);
+  if (!opening || !last
+    || opening[0].slice(0, -1).replace(/[ \t]/g, "").toUpperCase() !== last[1]!.replace(/[ \t]/g, "").toUpperCase()) return null;
+  const complete = body + opening[4];
+  const list = coordinateList(complete, start);
+  if (!list || list.length < 4 || !samePoint(list[0]!.at, list.at(-1)!.at)) return null;
+  const ring = closedBoundary(list.map(p => p.at));
+  return ring ? [{ rings: [ring], source: "text", inferred: true }] : null;
+}
+
+// This is a map reference only: the recorded points do not establish an area.
+export function notamReferencePlace(text: string): NotamPlace {
+  const areas = referencedNumberedAreas(text) ?? referencedObstacleRing(text);
+  if (areas) return { areas, lines: [], points: [] };
+  const points = new Map<string, NotamPlace["points"][number]>();
+  const add = (at: NotamCoordinate, original: string) => {
+    const key = JSON.stringify(at);
+    if (!points.has(key)) points.set(key, { at, original });
+  };
+  for (const { at, original } of textPoints(text)) add(at, original);
+  // Lettered point lists can use a dot without a space before the coordinate.
+  const labeled = new RegExp("^[ \\t]*[A-Z]\\.[ \\t]*(" + coordinatePattern + ")(?![\\w.])", "gim");
+  for (const match of text.matchAll(labeled)) {
+    const parts = coordinateToken.exec(match[1]!);
+    const at = parts && position(parts);
+    if (at) add(at, match[1]!);
+  }
+  return { areas: [], lines: [], points: [...points.values()] };
+}
+
 export function hasNotamLocation(place: NotamPlace): boolean {
   return place.areas.length > 0 || place.points.length > 0 || place.lines.length > 0;
 }
 
 export function notamPlace(notice: NotamCandidate): NotamPlace {
-  const points = [...textPoints(notice.text)];
+  const releases = balloonReleasePoints(notice.text);
+  const points = releases ? [] : [...textPoints(notice.text)];
   const areas: NotamPlace["areas"] = [];
   const feedPoints: NotamPlace["points"] = [];
   const lines: NotamPlace["lines"] = [];
@@ -255,7 +622,7 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
     }
     for (const { offset } of footprint.positions) drawn.add(offset);
   }
-  return { areas, lines, points: [...feedPoints, ...points.filter(({ offset }) => !drawn.has(offset)).map(({ at, original }) => ({ at, original }))] };
+  return { areas, lines, points: [...feedPoints, ...(releases ?? []), ...points.filter(({ offset }) => !drawn.has(offset)).map(({ at, original }) => ({ at, original }))] };
 }
 
 const runway = "(?:0[1-9]|[12]\\d|3[0-6])[LRC]?";
@@ -284,6 +651,54 @@ const explanationCopy = {
 
 // A line can be a known notification heading without making the remaining
 // free text, applicability or time schedule eligible for automatic interpretation.
+// ICAO APAC OPADD §2.3.9: A is aerodrome scope; AE/AW also affect en-route operations.
+export function isUnrelatedAerodromeNotice(
+  notice: NotamCandidate, routeAirports: readonly (string | undefined)[],
+): boolean {
+  const airport = notice.source?.a?.trim().toUpperCase() ?? "";
+  const q = notice.source?.q?.trim().toUpperCase().split("/");
+  if (!/^R[JO][A-Z]{2}$/.test(airport) || airport === "RJJJ" ||
+      routeAirports.length !== 2 || routeAirports.some(code => !code || !/^[A-Z]{4}$/.test(code)) ||
+      routeAirports.includes(airport) || notice.location.kind === "geographic" ||
+      !q || q.length !== 8 || !/^[A-Z]{4}$/.test(q[0]!) ||
+      !/^Q[A-Z]{4}$/.test(q[1]!) || q[4] !== "A") return false;
+  // Keep contradictory airspace warnings or explicit locations for manual review.
+  return !/^Q[RW]/.test(q[1]!) &&
+    !/\b(?:AIRSPACE|FLT\s+AREA|FLIGHT\s+AREA|EN[\s-]?ROUTE)\b/i.test(notice.text) &&
+    !tokens().test(notice.text);
+}
+
+export function notamBulletinKey({ id, source, text, validity }: NotamCandidate): string {
+  const compact = (value?: string) => value?.trim().replace(/\s+/g, " ") ?? "";
+  const { startUtc, end, schedule } = validity;
+  return JSON.stringify([
+    compact(id).toUpperCase(), compact(source?.a), compact(text), compact(schedule),
+    startUtc ? Date.parse(startUtc) : null, end.kind, "utc" in end ? Date.parse(end.utc) : null,
+  ]);
+}
+
+export function notamShortEnglishHeading(notice: NotamCandidate): string | null {
+  if (/(?:^|\s)NOTAMC(?:\s|$)/i.test(notice.source?.header ?? "")) return null;
+  const [first = "", ...rest] = notice.text.trim().split(/\r?\n/);
+  const heading = first.trim();
+  if (/\b(?:EXC|EXCEPT\w*|EXCLUD\w*|UNLESS|ONLY)\b/i.test(heading)) return null;
+  const balloon = /^(MAX[ \t]+[1-9]\d*[ \t]+HOT-AIR BALLOONS?)[ \t]*:[ \t]*(?:$|(?:\d+\.[ \t]*)?(?:EXP[ \t]+)?FLT[ \t]+AREA[ \t]*:)/i.exec(heading);
+  if (balloon) return balloon[1]!;
+  const equipment = /^(TWY-(?:CL|EDGE)-LGT|STOP-BAR-LGT|VISUAL-DOCKING-GUIDANCE-SYSTEM|SEQUENCED-FLG-LGT|PALS) FOR (.+?) ((?:PARTLY )?U\/S)(?=\s|$)/i.exec(heading);
+  if (equipment) {
+    const [, name, target = "", state] = equipment;
+    const shortTarget = /^(?:RWY [0-9]{2}[LRC]?|TWY [A-Z0-9, ]{1,19}|(?:WEST|EAST|NORTH|SOUTH) APN)$/i.test(target);
+    return shortTarget ? name + " FOR " + target + " " + state : name + " " + state;
+  }
+  const equipmentList = /^(FLW LGT (?:PARTLY )?U\/S|RWY INCURSION WARNING OPERATION SUSPENDED)(?: DUE TO [A-Z ]+)?\.?$/i.exec(heading);
+  if (equipmentList) return equipmentList[1]!;
+  if (/^SPOT [A-Z]?[0-9]{1,3}[A-Z]? CLSD$/i.test(heading)
+    && /^\s*RMK\s*:\s*\(1\)REF AIP SUP [0-9]+\/[0-9]+ ITEM APRON:[A-Z]+\s*$/i.test(rest[0] ?? "")
+    && rest.slice(1).every(line => !line.trim() ||
+      /^\s*\(2\)THE EXACT TIME OF NEXT PERIOD WILL BE NOTIFIED BY FURTHER NOTAM\s*$/i.test(line))) return heading;
+  return null;
+}
+
 export function explainNotam(notice: NotamCandidate): string | null {
   if (/(?:^|\s)NOTAMC(?:\s|$)/i.test(notice.source?.header ?? "")) return null;
   const lines = notice.text.trim().toUpperCase().split(/\r?\n/)
@@ -305,7 +720,7 @@ export function explainNotam(notice: NotamCandidate): string | null {
     const weatherIndex = body.findIndex(line => weather.test(line));
     if (weatherIndex >= 0) {
       const vmcOnly = /^(?:\d+\.\s*)?WX COND\s*:\s*VMC ONLY\.?$/;
-      const contact = /^(?:\d+\.\s*)?RMK\s*:\s*CTC (?:TWR|ATC)\.?$/;
+      const contact = /^(?:\d+[. ]\s*)?RMK\s*:\s*CTC (?:TWR|ATC)\.?$/;
       if (!vmcOnly.test(body[weatherIndex]!) || !body.slice(weatherIndex + 1).every(line => contact.test(line))) return null;
       conditions.push(explanationCopy.vmc);
     }

@@ -56,8 +56,12 @@ function loadAipManifest(): Promise<Manifest> {
 }
 
 // Share in-flight and verified layers across map workspaces for this build's pinned manifest.
-const layerRequests = new Map<AipCategory, Promise<FeatureCollection>>();
-export function loadAipLayer(id: AipCategory): Promise<FeatureCollection> {
+const facilityLayerIds = ["AERODROME_REFERENCE_POINT", "RADIO_NAVIGATION_AIDS"] as const;
+type AipLayerId = AipCategory | typeof facilityLayerIds[number];
+type AipLayer = { id: string; data: FeatureCollection };
+export interface AipAirspace { layers: AipLayer[]; facilityLayers?: AipLayer[] }
+const layerRequests = new Map<AipLayerId, Promise<FeatureCollection>>();
+export function loadAipLayer(id: AipLayerId): Promise<FeatureCollection> {
   const existing = layerRequests.get(id);
   if (existing) return existing;
 
@@ -75,4 +79,16 @@ export function loadAipLayer(id: AipCategory): Promise<FeatureCollection> {
   });
   layerRequests.set(id, pending);
   return pending;
+}
+
+// NOTAM needs this subset independent of map visibility. It shares the
+// pinned manifest and layer cache, without fetching the hidden map layers.
+export async function loadNotamAipReference(): Promise<AipAirspace> {
+  const ids = ["Approach_control_area_MIL", ...facilityLayerIds] as const;
+  const results = await Promise.allSettled(ids.map(async id => ({ id, data: await loadAipLayer(id) })));
+  const [approach, ...facilities] = results;
+  return {
+    layers: approach?.status === "fulfilled" ? [approach.value] : [],
+    facilityLayers: facilities.flatMap(result => result.status === "fulfilled" ? [result.value] : []),
+  };
 }
