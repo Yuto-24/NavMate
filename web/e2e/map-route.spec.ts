@@ -195,7 +195,10 @@ for (const width of [1100, 1440]) {
     await pick(page, 32.115635, 130.337678);
     await expect(strip(page)).toContainText("WP1");
     await pick(page, 32.893463, 130.536873);
-    await pick(page, 33.029605, 130.444088);
+    await expect(strip(page)).toContainText("WP2");
+    // At zoom 7, use map background east of the airport/VREP clusters.
+    await pick(page, 33.05, 131.1);
+    await expect(strip(page)).toContainText("WP3");
     await expect(strip(page).locator("li")).toHaveCount(4);
     await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeDisabled();
     await page.locator(".route-workspace").screenshot({ path: info.outputPath("map-draft.png") });
@@ -220,9 +223,10 @@ for (const width of [1100, 1440]) {
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
     await expect(page.getByLabel("気象モード")).toHaveValue("FORECAST");
     await page.getByLabel("気象モード").selectOption("FTD");
-    for (const [name, altitude] of [["RJFM", "6500"], ["WP1", "7500"], ["WP2", "6500"]]) {
+    for (const [name, altitude] of [["RJFM", "7500"], ["WP1", "7500"], ["WP2", "6500"]]) {
       await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude!);
     }
+    await page.getByLabel("WP3のVREP通過高度", { exact: true }).fill("6500");
     await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
     await clickMapCoordinate(page, 32.0, 130.9);
     const cp = page.locator(".checkpoint-form");
@@ -231,6 +235,7 @@ for (const width of [1100, 1440]) {
     await expect(page.getByRole("button", { name: "MAP CPを編集", exact: true })).toBeVisible();
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.locator(".nav-log-table")).toBeVisible();
+    await expect(page.locator("#readiness-details .issue-blocker")).toHaveCount(0);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     await page.reload();
@@ -255,11 +260,11 @@ for (const width of [1100, 1440]) {
     await openProjectMenu(page);
     await expectConfirmation(page, discard, async () => {
       await load.click();
-      await expect(load).toBeEnabled();
       await expect(strip(page).locator("li")).toHaveText([/RJFM/]);
       await expect(page.locator(".nav-log-table")).toHaveCount(0);
     }, "dismiss");
     await openProjectMenu(page);
+    await expect(load).toBeEnabled();
     await expectConfirmation(page, discard, async () => {
       await load.click();
       await expect(page.locator(".nav-log-table")).toBeVisible();
