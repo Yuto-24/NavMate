@@ -195,7 +195,10 @@ for (const width of [1100, 1440]) {
     await pick(page, 32.115635, 130.337678);
     await expect(strip(page)).toContainText("WP1");
     await pick(page, 32.893463, 130.536873);
-    await pick(page, 33.029605, 130.444088);
+    await expect(strip(page)).toContainText("WP2");
+    // At zoom 7, use map background east of the airport/VREP clusters.
+    await pick(page, 33.05, 131.1);
+    await expect(strip(page)).toContainText("WP3");
     await expect(strip(page).locator("li")).toHaveCount(4);
     await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeDisabled();
     await page.locator(".route-workspace").screenshot({ path: info.outputPath("map-draft.png") });
@@ -255,11 +258,11 @@ for (const width of [1100, 1440]) {
     await openProjectMenu(page);
     await expectConfirmation(page, discard, async () => {
       await load.click();
-      await expect(load).toBeEnabled();
       await expect(strip(page).locator("li")).toHaveText([/RJFM/]);
       await expect(page.locator(".nav-log-table")).toHaveCount(0);
     }, "dismiss");
     await openProjectMenu(page);
+    await expect(load).toBeEnabled();
     await expectConfirmation(page, discard, async () => {
       await load.click();
       await expect(page.locator(".nav-log-table")).toBeVisible();
