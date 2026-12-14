@@ -321,19 +321,53 @@ test("#540 JSON export stops if a required draft write fails", async ({ page }) 
   expect((await snapshot(page)).working.project.tgl_count).not.toBe(2);
 });
 
+async function reloadAndObserveCalculations(page: Page) {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    (window as any).replayedCalculations = [];
+    Worker.prototype.postMessage = function(message, ...options: any[]) {
+      const operation = message.argumentList?.[0]?.value;
+      if (message.type === "APPLY" && operation === "bootstrap" && !(window as any).resumeBootstrap) {
+        (window as any).resumeBootstrap = () => post.call(this, message, ...options);
+        return;
+      }
+      if (message.type === "APPLY" && ["calculate", "updateAndRecalculate"].includes(operation))
+        (window as any).replayedCalculations.push(operation);
+      return post.call(this, message, ...options);
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).resumeBootstrap);
+  // readSession needs native navigation timing before Playwright replaces performance.
+  await page.clock.install();
+  await page.evaluate(() => (window as any).resumeBootstrap());
+}
+
+async function expectNoRecalculation(page: Page) {
+  await page.clock.runFor(1200);
+  // Export shares the Local queue and finishes after any work enqueued by the timers.
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード" }).click();
+  await downloaded;
+  expect(await page.evaluate(() => (window as any).replayedCalculations)).toEqual([]);
+}
+
 test("reload retains last-good and committed NAV LOG inputs without auto calculation", async ({ page }) => {
   await calculated(page);
   const before = await snapshot(page);
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
   await tas.fill("999");
-  await page.reload();
+  await reloadAndObserveCalculations(page);
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(page.locator(".nav-log-table").getByLabel(/手動TAS$/).first()).toHaveValue(committedTas);
   expect((await snapshot(page)).working.outcome).toEqual(before.working.outcome);
-  await page.waitForTimeout(1000); // exceeds both existing auto-recalculation debounces
+  await expectNoRecalculation(page);
   expect((await snapshot(page)).working.outcome).toEqual(before.working.outcome);
-  await page.locator(".nav-log-table").getByLabel(/手動TAS$/).first().fill("120");
+  await tas.fill("120");
+  await tas.blur();
+  await page.clock.runFor(700);
+  await expect.poll(() => page.evaluate(() => (window as any).replayedCalculations)).toEqual(["updateAndRecalculate"]);
   await expect.poll(async () => (await snapshot(page)).working.outcome).not.toEqual(before.working.outcome);
 });
 
@@ -410,47 +444,30 @@ for (const corruption of ["json", "version", "working"]) {
 test("calculation interrupted by reload is not resent and late result cannot replace restored work", async ({ page }) => {
   await calculated(page);
   const previous = await snapshot(page);
-  let calculations = 0;
-  if (isLocal()) {
-    await page.evaluate(() => {
-      const Original = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
-        if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
-          (window as any).heldCalculation = true;
-          return;
-        }
-        return (Original as any).call(this, message, ...rest);
-      };
-    });
-  } else {
-    await page.route("**/api/calculation-jobs", async route => {
-      calculations++;
-      await route.fulfill({ json: { job_id: "held", status: "calculating", progress_percent: 1, progress_message: "held" } });
-    });
-    await page.route("**/api/calculation-jobs/held", async route => {
-      await route.fulfill({ json: { job_id: "held", status: "calculating", progress_percent: 1, progress_message: "held" } });
-    });
-  }
+  await page.evaluate(() => {
+    const Original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
+      if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
+        (window as any).heldCalculation = true;
+        return;
+      }
+      return (Original as any).call(this, message, ...rest);
+    };
+  });
   await page.getByLabel("TGL", { exact: true }).fill("2");
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.locator(".calculation-progress-backdrop")).toBeVisible();
   const overlay = page.getByRole("status", { name: "NAV LOGを計算中" });
-  if (!isLocal()) {
-    await expect.poll(() => calculations).toBe(1);
-    await expect(overlay.getByRole("progressbar", { name: "NAV LOGを計算中 1%" })).toHaveAttribute("value", "1");
-  } else {
-    await page.waitForFunction(() => (window as any).heldCalculation);
-    await expect(overlay.getByRole("progressbar")).toHaveAttribute("value", "20");
-  }
+  await page.waitForFunction(() => (window as any).heldCalculation);
+  await expect(overlay.getByRole("progressbar")).toHaveAttribute("value", "20");
   const interrupted = await snapshot(page);
   expect(interrupted.working.outcome.summary).toEqual(previous.working.outcome.summary);
-  await page.reload();
+  await reloadAndObserveCalculations(page);
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("2");
-  await page.waitForTimeout(1200);
+  await expectNoRecalculation(page);
   expect((await snapshot(page)).working.outcome).toEqual(interrupted.working.outcome);
   await expect(page.locator(".calculation-progress-backdrop")).toHaveCount(0);
-  if (!isLocal()) expect(calculations).toBe(1);
 });
 
 test("KMZ document choice resumes after reload with modal closed", async ({ page }) => {

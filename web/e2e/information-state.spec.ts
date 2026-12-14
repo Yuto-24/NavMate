@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createInformationState } from "../src/releaseNotes";
+import { canMigrateLegacyRelease, createInformationState } from "../src/releaseNotes";
 import type { InformationData } from "../src/releaseNotes";
 
 const baselineUpdateId =
@@ -67,4 +67,17 @@ test("Known Issue additions/edits warn, removals/order/releases notify normally,
     expect(hasUnreadKnownIssues(next)).toBe(false);
     expect(hasUnreadInformation(next)).toBe(false);
   }
+});
+
+test("legacy migration accepts only an exact controlled Information snapshot", () => {
+  const controlledData: InformationData = {
+    information: { id: "information:sha256:controlled", releases: [] },
+    compatibility: { legacyReleaseInformationIds: { "1.10.0": "information:sha256:controlled" } },
+  };
+  expect(canMigrateLegacyRelease("1.10.0", controlledData)).toBe(true);
+  expect(canMigrateLegacyRelease("1.10.0", {
+    ...controlledData,
+    information: { ...controlledData.information, id: "information:sha256:changed" },
+  })).toBe(false);
+  expect(canMigrateLegacyRelease("1.9.5", controlledData)).toBe(false);
 });

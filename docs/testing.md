@@ -153,7 +153,7 @@ runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期�
 | #243 背景地図の切替、#418 NAV LOG のツールバーと固定列 | 背景切替で計算が走る、横スクロールで列や操作部に届かなくなる | 計算済みの固定データを使用。地図は切替前後の表示値と Worker の計算回数を比較し、配置は 390・1100・1440 px で確認する |
 | #350 有田、#418 VOR 列、#312 地図レイヤー、保存済み MSM Advisory | 固定高度を編集できてしまう、列を追加すると基準局選択が戻る、表示切替が保存内容を変える、警告が画面から消える | 経路確定または固定した Saved。降下は `test_issue_235_return_policy.py`、実データの帰路案内は `test_rjfm_inbound_web.py` |
 | #503 特別管制区（既存の `#312 #502 airspace pane` と `PCA overlay uses GSI altitude limits`） | 経路選択前にPCAが描画されない、OFFにしても図形が残る、再編集・再読み込みで設定が戻る、宮崎のツールチップで配信高度と運用判定値を取り違える | 那覇の区域名・面・下限SFC・上限10000FTは `test:application` の `gsi-airspace-unit.spec.ts` で同梱データを直接検査する。那覇固有のホバー操作は受入時に確認し、独立した必須E2Eには含めない |
-| #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。計算と旧応答の競合ケースは地形応答を保留して明示的に解放 |
+| #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。プロジェクト切替前後の地形要求を個別に保留・解放。2026-12-15 の利用者決定により、Local で発生しない旧 HTTP の SEA 応答順序の再現は廃止 |
 | #621 個別再取得（Chromium 同期コンポーネント） | 対象を押して失敗すると警告が消える、または成功時に別の行まで消える | 2件のうち安全な行だけで再取得し、失敗後の再操作と残る行を実 DOM で確認。既存の永続化テストでは、別件の警告を表示したまま正常な Project を開き、デスクトップで「NAV LOGを作る」ボタン全体が初期表示範囲に収まることを確認。版の照合・保護条件・競合は同期ユニットテストで確認 |
 | #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
 | #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
@@ -163,9 +163,21 @@ runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期�
 | #376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG | 高度未入力で予報風を読めない、または計算後に NAV LOG が選んだ Run や通過時刻が断面に反映されない。計算後、読み上げ用の表が参照できない、または 1440／390 px 幅で表がページ末尾のスクロール範囲を広げる（#626） | 固定 MSM 配信を Chromium で読み、Worker への要求と画面の風・時刻を照合する。経路途中の標高タイルを欠落させ、通常の断面で地形が途切れることも確認する。高度別の抽出は `test_wx_profile.py` |
 | #376 WX cancels obsolete fetches and does not block FORECAST NAV LOG | ETD を変更しても次の WX 取得が始まらない、または取得待ちで NAV LOG 計算が止まる | Chromium で旧カタログ要求を保留し、新しい取得と NAV LOG の表示を確認する。予報の選択・応答は `test_wx_profile.py` |
 
-棚卸しでは `.github/workflows/test.yml` のコマンドと同じ grep・project を指定して Playwright の `--list` を取り、共通 helper と fixture の中の計算もたどります。2026-11-30 の main の収集は16スイート291件（端末展開を含む）でした。対象は local、auth、notification、unreleased、sync-component、storage-upgrade、firestore、migration、terrain、taf、static、forecast-backup、dev-shared、sync、clipboard、browser-acceptance です。
+2026-12-15 に `test.yml` の `main` で必須のブラウザ・同期関連スイートを同一の `--grep` / `--project` 条件で `--list` 集計し、棚卸しを実施しました（端末別の展開を含む収集数）。`sync` の 2 プロジェクトを 1 スイートとして数える対象の 15 スイートは 265 件から 263 件となり、`Local` が 95→94 件、`notification` が 20→19 件に変わりました。残りの内訳は `auth` 12、`unreleased` 12、`sync-component` 9、`storage-upgrade` 42、`firestore` 7、`migration` 12、`terrain` 12、`taf` 1、`static` 2、`dev-shared` 6、`sync` 12、`clipboard` 20、`browser-acceptance` 3 です。ブラウザを起動しない `test:application` は別枠で、305 件から 309 件になりました。
 
-表示・保存テスト用の `web/e2e/fixtures/calculated-*.json` は採取済みの WorkingCalculation です。FTD は `issue_43_golden.kml`、MSM は `msm-portable` の固定 Run と最新 Run、inbound は帰路案内のある `issue_125_inbound.kml`、visual-cp は `sea-route.kml` の最終進入区間に2点を置いた状態です。テスト時は現在の保存形式・入力 fingerprint に合わせ、復元経路を通して開きます。数値の正しさの判定には元入力と下位テストの期待値を使います。VOR の方位・距離は `vor-unit.spec.ts` で通常表示と丸めを検証します。HTTP 計算や予報バックアップの結果を検証する Python テストでは、ジョブの完了を待って結果を読みます。性能要件を持つテストでは、その要件の制限時間を個別に検証します。
+[旧サーバーへの予備計算切替の撤去（#627）](https://github.com/Yuto-24/NavMate/pull/627)で外れた `forecast-backup` は今回の集計に含めていません。あわせて任意の `focused-ux`、`navlog-scroll`、SEA・地図詳細、NOTAM、`no-legacy`、旧版の各スイートも別途調査しました。
+
+[main CI の失敗](https://github.com/Yuto-24/NavMate/actions/runs/49352788750)を受けて、次のように検証を分けました。
+
+| 境界 | 主な責務・検証対象 |
+| --- | --- |
+| アプリケーション層（`test:application`） | SEA 書き込みと計算の直列化、直近の計算結果の保持、進捗の受け渡し、#418 の VOR 空港列選択、お知らせの既読移行判定 |
+| 実 Worker・キャッシュ | MSM のカタログ、気象データ、計算応答を順に保留・解放。入力の自動保存が済むと `updateProject` を省略できるため、保存中の表示は #160 で編集の保存を保留して確認 |
+| IndexedDB・復元 | 地形評価済みのデータで別タブの更新後に削除を拒否し、再読み込み後に削除できることを確認。復元時はブラウザの再読み込み判定後に仮想時計を導入し、Worker への再送を監視 |
+| 画面操作・ブラウザ API | SEA 再取得時の通知、TAF のタイムアウトと復旧、クリップボード操作、地形画像のデコード |
+| 認証・同期・配布版 | SDK・Rules、スキーマ更新、端末間の同期、配布物の起動と保存・復元 |
+
+表示・保存テスト用の `web/e2e/fixtures/calculated-*.json` は採取済みの WorkingCalculation です。FTD は `issue_43_golden.kml`、MSM は `msm-portable` の固定 Run と最新 Run、inbound は帰路案内のある `issue_125_inbound.kml`、visual-cp は `sea-route.kml` の最終進入区間に2点を置いた状態です。テスト時は現在の保存形式・入力 fingerprint に合わせ、復元経路を通して開きます。数値の正しさの判定には元入力と下位テストの期待値を使います。VOR の方位・距離は `vor-unit.spec.ts` で通常表示と丸めを検証します。性能要件を持つテストでは、その要件の制限時間を個別に検証します。
 
 ## Issue #458: 現行保証の担当とLegacy専用テストの廃止
 

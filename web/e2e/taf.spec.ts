@@ -39,6 +39,9 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   const firstResponse = new Promise<void>(resolve => { release = resolve; });
   let releaseStale!: () => void;
   const staleResponse = new Promise<void>(resolve => { releaseStale = resolve; });
+  const timeoutRequest = Promise.withResolvers<void>();
+  const releaseTimeout = Promise.withResolvers<void>();
+  const staleRequested = Promise.withResolvers<void>();
   let count = 0;
   const apiRequests: string[] = [];
   context.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url()); });
@@ -46,11 +49,18 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   await context.route("**/taf?icao=*", async route => {
     count++;
     if (count === 1) await firstResponse;
-    if (mode === "stale") await staleResponse;
+    if (mode === "stale") {
+      staleRequested.resolve();
+      await staleResponse;
+    }
     const icao = new URL(route.request().url()).searchParams.get("icao");
     expect(icao).toBe("RJFS");
     if (mode === "outage") return route.abort();
-    if (mode === "timeout") { await new Promise(resolve => setTimeout(resolve, 7500)); return route.abort().catch(() => undefined); }
+    if (mode === "timeout") {
+      timeoutRequest.resolve();
+      await releaseTimeout.promise;
+      return route.abort().catch(() => undefined);
+    }
     if (mode === "quota") return route.fulfill({ status: 503, contentType: "text/html", body: "Cloudflare 1027" });
     const from = Date.parse("2026-09-12T00:00:00Z") / 1000;
     await route.fulfill({ contentType: "application/json",
@@ -88,8 +98,13 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   for (const failure of ["quota", "timeout", "outage"]) {
     mode = failure;
     await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
-    await expect.poll(async () => (await working(page)).destination_wind?.reason_code).toBe(
-      failure === "timeout" ? "TAF_FETCH_TIMEOUT" : "TAF_FETCH_FAILED");
+    if (failure === "timeout") await timeoutRequest.promise;
+    try {
+      await expect.poll(async () => (await working(page)).destination_wind?.reason_code).toBe(
+        failure === "timeout" ? "TAF_FETCH_TIMEOUT" : "TAF_FETCH_FAILED");
+    } finally {
+      if (failure === "timeout") releaseTimeout.resolve();
+    }
     await expect(page.getByRole("region", { name: "目的地空港の風予報" })).toContainText(
       failure === "timeout" ? "取得失敗（タイムアウト）" : "取得失敗（通信・応答エラー）");
     const current = await working(page);
@@ -120,7 +135,8 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
   expect((await working(page)).outcome).not.toBeNull();
   mode = "stale";
   await page.getByRole("button", { name: "NAV LOGを再計算", exact: true }).click();
-  await expect.poll(() => count).toBe(7);
+  await staleRequested.promise;
+  expect(count).toBe(7);
   const etd = page.getByLabel("ETD JST", { exact: true });
   await etd.fill("12:10");
   await etd.blur();
