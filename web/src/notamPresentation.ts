@@ -689,7 +689,8 @@ export function textFitsQCircle(text: string, center: NotamCoordinate, radiusM: 
     }
   }
   const shapes = [...notamTextGeometries(text)];
-  if (shapes.includes("unsupported") && /\b(?:EITHER SIDE|WITHIN\s+\d+|ARC)\b/i.test(text)) return false;
+  if (shapes.includes("unsupported")
+    && /\b(?:EITHER SIDE|WITHIN\s+\d+|ARC|\d+(?:\.\d+)?\s*(?:NM|KM|M)\s+AROUND)\b/i.test(text)) return false;
   for (const shape of shapes) {
     if (shape === "unsupported") continue;
     if (shape.kind === "point" && !inside(shape.at, shape.radiusM)) return false;
@@ -821,7 +822,7 @@ function referenceBoundaries(text: string): NotamPlace["areas"] | null {
   const header = /^[ \t]*(?:\d+\.\s*)?(?:(?:EXP\s+)?FLT\s+)?(?:AREA|AIRSPACE)\s*:\s*(?=\(1\)\s*BOUNDED|BOUNDED BY|WI THE COORD)/im;
   const start = header.exec(text);
   if (!start || geometryQualifier.test(text.slice(0, start.index)) || tokens().test(text.slice(0, start.index))) return null;
-  const outer = /\b(?:EXC|EXCLUDING|EXCEPT)\b/i.test(text);
+  const outer = /\b(?:EXC|EXCEPT|EXCLUD\w*)\b/i.test(text);
   const out: NotamPlace["areas"] = [];
   const lines = text.slice(start.index + start[0].length).trim().split(/\r?\n/).map(s => s.trim());
   let i = 0;
@@ -1037,6 +1038,14 @@ function obstacleRing(text: string) {
 export function notamReferencePlace(text: string): NotamPlace {
   const releases = balloonReleaseRings(text);
   if (releases) return { areas: releases.map(ring => ({ rings: [ring], source: "text" })), lines: [], points: [] };
+  const release = /^[ \t]*(?:\d+\.[ \t]*)?RELEASING POINTS?\s*:/im.exec(text);
+  if (release) {
+    // Only the launch positions belong on the map, even when FLT AREA is closed.
+    if (/\bTOKYO\s+DATUM\b/i.test(text)) return { areas: [], lines: [], points: [] };
+    const rows = text.slice(release.index + release[0].length).trim().split(/\r?\n/);
+    const end = rows.findIndex(row => !/^\s*(?:[A-Z]\.\s*)?\d+[.0-9]*[NS]/i.test(row));
+    return referencePoints(rows.slice(0, end < 0 ? rows.length : end).join("\n"));
+  }
   const compound = compoundReference(text);
   if (compound) {
     const { first, centers, radius } = compound;
@@ -1058,6 +1067,10 @@ export function notamReferencePlace(text: string): NotamPlace {
   const sections = altitudeSections(text);
   const areas = sections ? altitudeReferenceAreas(sections) : referencedNumberedAreas(text) ?? referenceBoundaries(text);
   if (areas) return { areas, lines: [], points: [] };
+  return referencePoints(text);
+}
+
+function referencePoints(text: string): NotamPlace {
   const points = new Map<string, NotamPlace["points"][number]>();
   const add = (at: NotamCoordinate, original: string) => {
     const key = JSON.stringify(at);

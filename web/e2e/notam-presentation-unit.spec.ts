@@ -838,6 +838,33 @@ test("separate area and altitude labels preserve all numbered polygons", () => {
   }
 });
 
+const flightBoundary = "FLT AREA: BOUNDED BY FLW POINTS\n341000N1381000E - 341100N1381000E - 341100N1381100E - 341000N1381000E";
+
+test("release references omit the drift boundary", () => {
+  const release = "RELEASING POINT:\nA.340000N1380000E\nB.340100N1380100E\n";
+  for (const prefix of ["BALLOON:\n", ""]) {
+    const place = notamReferencePlace(prefix + release + flightBoundary + "\nRMK: SEE SUP");
+    expect(place.areas).toHaveLength(0);
+    expect(place.points.map(point => point.original)).toEqual(["340000N1380000E", "340100N1380100E"]);
+  }
+});
+
+test("reference boundaries with unresolved exclusions are outlines", () => {
+  expect(notamReferencePlace(flightBoundary).areas).toMatchObject([{ source: "text" }]);
+  expect(notamReferencePlace(flightBoundary).areas[0]?.outline).toBeFalsy();
+  for (const word of ["EXCLUDED", "EXCLUDING", "EXC", "EXCEPT"]) {
+    expect(notamReferencePlace(flightBoundary + "\n" + word + ": SAMPLE CTR").areas).toMatchObject([{ outline: true }]);
+  }
+});
+
+test("unverified distances around a point prevent distant classification", () => {
+  const route = [[31.9,131],[31.89,131]] as const;
+  const source = { header: "TEST", a: "RJJJ", q: "RJJJ/QWLLW/IV/BO/W/000/045/3300N13100E010" };
+  const distant = (text: string) => isDistantQNotice({ ...fixture(text), source }, route, ["RJFM","RJFK"]);
+  expect(distant("AREA: SEE SUP")).toBe(true);
+  expect(distant("AREA: 80NM AROUND 3300N13100E")).toBe(false);
+});
+
 test("distant review uses the Q circle edge and the full route, retaining conflicting or incomplete notices", () => {
   const endpoints = ["RJFM", "RJFK"];
   const route = [[31,130],[31,132]] as const;
