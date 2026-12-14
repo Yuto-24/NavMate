@@ -2,6 +2,32 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.10.0
+
+### 利用者向け
+
+#### 追加
+- 地図と経路入力で、全国の81空港を出発・到着に選べるようになりました。
+- 全国の経路で MSM の風・気温を使って NAV LOG を計算できるようになりました。経路に必要な範囲だけを取得します（予報期間の終了後は、端末にデータが残っていないと同じ予報で再計算できません）。
+
+#### 改善
+- ヘッダー左上の NavMate アイコンやロゴから、そのまま新規作業を始められるようにしました。
+- NOTAM が有効な環境で、経路に関係しない通知を絞り込み、本文の円や区域を地図に表示するようにしました。一覧の見出しも見やすく整理しています。
+- 地図の空域境界は表示を ON にしたものから読み込み、一部を読み込めないときもほかの空域はそのまま表示します。
+
+#### 修正
+- クラウドに読み込めないプロジェクトがあっても、ほかの正常なプロジェクトは端末間で同期を続けられるようにしました。
+
+### 開発者向け
+
+- [#678](https://github.com/Yuto-24/NavMate/pull/678)：地図と経路入力に全国の供用中81空港（国交省 A・B 区分、休止中の礼文空港を除く）を追加
+- [#674](https://github.com/Yuto-24/NavMate/pull/674)：日本域を49区画に分割した MSM 配信と、経路に必要な区画の取得・キャッシュ再利用に対応
+- [#677](https://github.com/Yuto-24/NavMate/pull/677)：経路 NOTAM の除外判定、本文区域の地図描画、見出し整理、AIP 再試行、KML 出力条件を改善
+- [#671](https://github.com/Yuto-24/NavMate/pull/671)・[#672](https://github.com/Yuto-24/NavMate/pull/672)・[#662](https://github.com/Yuto-24/NavMate/pull/662)：ヘッダーブランドからの新規作業開始、ON 空域のオンデマンド取得と失敗分離、クラウド上で本文を読めないプロジェクトの個別隔離と同期継続
+- [#679](https://github.com/Yuto-24/NavMate/pull/679)：Local Static 版の Docker Compose 定義を `compose.yaml` に統合し、Firebase 共有と NOTAM の有効化を環境設定で選択可能に変更
+- [#667](https://github.com/Yuto-24/NavMate/pull/667)・[#675](https://github.com/Yuto-24/NavMate/pull/675)・[#676](https://github.com/Yuto-24/NavMate/pull/676)・[#681](https://github.com/Yuto-24/NavMate/pull/681)：旧固定移行用の手動 CI 経路を削除し、空港 NOTAM Worker の Miniflare 回帰テスト追加、Python CI 依存の固定、PR テンプレートの文書判定を追加
+- [#673](https://github.com/Yuto-24/NavMate/pull/673)・[#680](https://github.com/Yuto-24/NavMate/pull/680)：PR 前試用の対象範囲と、UI 設計・表示文言・人間向け文章の作成フローを整理
+
 ## 2.9.2
 
 ### 利用者向け
