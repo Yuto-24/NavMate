@@ -83,7 +83,7 @@ export function loadAipLayer(id: AipLayerId): Promise<FeatureCollection> {
 
 // NOTAM needs this subset independent of map visibility. It shares the
 // pinned manifest and layer cache, without fetching the hidden map layers.
-const notamLayerIds = ["Approach_control_area_MIL", ...facilityLayerIds] as const;
+const notamLayerIds = ["Approach_control_area_MIL", "FIR", ...facilityLayerIds] as const;
 type NotamLayerId = typeof notamLayerIds[number];
 export async function loadNotamAipReference(ids: readonly NotamLayerId[] = notamLayerIds) {
   const results = await Promise.allSettled(ids.map(loadAipLayer));
@@ -93,7 +93,7 @@ export async function loadNotamAipReference(ids: readonly NotamLayerId[] = notam
   results.forEach((result, index) => {
     const id = ids[index]!;
     if (result.status === "rejected") failed.push(id);
-    else (id === "Approach_control_area_MIL" ? layers : facilityLayers).push({ id, data: result.value });
+    else (id === "Approach_control_area_MIL" || id === "FIR" ? layers : facilityLayers).push({ id, data: result.value });
   });
   return { data: { layers, facilityLayers }, failed };
 }

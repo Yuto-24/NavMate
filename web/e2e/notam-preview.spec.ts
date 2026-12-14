@@ -16,6 +16,15 @@ const feed = () => {
         areaText: "DEMO AREA", altitudeText: "SFC–1000 FT", source: { header: "TEST-A NOTAMN", f: "SFC", g: "1000 FT" },
         location: { kind: "geographic", geometries: [{ kind: "point", at: [31.87722, 131.44861], radiusM: 0 }] } },
       { id: "TEST-B", text: "MANUAL CHECK", validity, location: { kind: "unresolved", reason: "wide-area" } },
+      { id: "TEST-DISTANT", text: "AREA: SEE SUP\n3800N14000E", validity,
+        source: { header: "TEST-DISTANT NOTAMN", a: "RJJJ", q: "RJJJ/QWLLW/IV/M/W/000/045/3800N14000E005" },
+        location: { kind: "unresolved", reason: "unsupported" } },
+      ...["TEST-CDR", "TEST-PACOTS", "TEST-TRAINING"].map((id, i) => ({
+        id, validity, text: ["CDR ARE ESTABLISHED AS FLW,", "EASTBOUND PACOTS TRACKS BETWEEN A AND B", "TEMPO TRAINING AREA ACT AS FLW,"][i],
+        location: { kind: "unresolved", reason: "wide-area" },
+      })),
+      { id: "TEST-HIGH", text: "HIGH ALT", validity, source: { header: "TEST-HIGH NOTAMN", f: "FL130", g: "FL300" },
+        location: { kind: "unresolved", reason: "wide-area" } },
       { id: "TEST-TIME", text: "CHECK VALIDITY", validity: { startUtc: null, end: { kind: "unknown" } },
         location: { kind: "geographic", geometries: [{ kind: "point", at: [31.87722, 131.44861], radiusM: 0 }] } },
       { id: "TEST-C", text: "FAR AWAY", validity,
@@ -55,8 +64,37 @@ test("the calculated corridor lists confirmed matches and groups uncertainty sep
   await expect(panel.locator(".notam-spinner")).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "広域等（1件）" })).toBeVisible();
   await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-HIGH", { exact: true })).toHaveCount(0);
+  for (const [key, count] of [["routes", 2], ["training", 1]] as const) {
+    const section = panel.locator("details.notam-" + key);
+    await expect(section).toHaveJSProperty("open", false);
+    if (key === "routes") await expect(section.locator(":scope > summary")).toHaveText("経路・交通流制御（2件）");
+    await expect(section.locator("li")).toHaveCount(count);
+    await section.locator(":scope > summary").click();
+    await expect(section.locator("li").first()).toBeVisible();
+  }
+  const distant = panel.locator("details.notam-distant");
+  await expect(distant).toHaveJSProperty("open", false);
+  await expect(distant.locator(":scope > summary")).toHaveText("Q項円の外縁または全放球区域が経路から50 NM超（1件）");
+  await expect(distant.locator(":scope > p")).toHaveCount(0);
+  const reference = page.locator(".notam-map-reference-point");
+  await expect(reference).toHaveAttribute("stroke", "#64748b");
+  await expect(reference).toHaveCount(1);
+  await expect(reference).not.toHaveClass(/is-selected/);
+  await expect(panel.getByText("TEST-DISTANT", { exact: true })).toBeHidden();
+  await distant.locator(":scope > summary").click();
+  await expect(panel.getByText("TEST-DISTANT", { exact: true })).toBeVisible();
+  await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
   await expect(panel.locator(".notam-broad summary").getByText("E) MANUAL CHECK", { exact: true })).toBeVisible();
-  await expect(page.locator(".notam-map-point")).toHaveCount(2);
+  const row = distant.locator(".notam-notice summary");
+  await row.click();
+  await expect(reference).toHaveClass(/is-selected/);
+  await expect(reference).toHaveAttribute("stroke", "#334155");
+  await row.click();
+  await expect(reference).not.toHaveClass(/is-selected/);
+  await distant.locator(":scope > summary").click();
+  await expect(reference).toHaveCount(1);
+  await expect(page.locator(".notam-map-point")).toHaveCount(3);
   expect(requests).toBe(2);
   await calculateForNotam(page, 1, true);
   const confirmed = panel.getByRole("list", { name: "NOTAM", exact: true }).locator(".notam-row").filter({ hasText: "TEST-A" });

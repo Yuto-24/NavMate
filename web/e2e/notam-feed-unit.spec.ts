@@ -214,3 +214,52 @@ test("numbered crane coordinates only supply a conservative exclusion envelope",
   expect(check(text.replace("(2)340100", "(4)340100")).review).toHaveLength(1);
   expect(check(text, [[34, 137.97], [34, 138.04]]).relevant).toHaveLength(1);
 });
+
+test("only a verified repeated obstacle vertex may omit the final longitude suffix for exclusion", () => {
+  const text = [
+    "TREES EXIST ABV APCH SFC FOR RWY 09 AND TRANSITIONAL SFC FOR RWY",
+    "09/27", "PSN: BOUNDED BY FLW POINTS",
+    "340000N1380000E - 340100N1380000E - 340100N1380100E - 340000N1380000",
+    "(377M TO 1168M BFR RWY 09 THR AND", "279M RIGHT TO 296M LEFT EXTENDED RCL)",
+    "NUMBER: NUMEROUSNESS",
+  ].join("\n");
+  const screen = (body: string, path = route) => {
+    const result = decodeNotamSnapshot({ ...fixture, notices: [{ ...field, text: body,
+      location: { kind: "unresolved", reason: "aerodrome" } }] }, true);
+    if (!("snapshot" in result)) throw new Error("fixture");
+    return screenNotamSnapshot(result, path, undefined);
+  };
+  expect(screen(text)).toMatchObject({ relevant: [], review: [] });
+  expect(screen(text, [[34,138],[34,139]]).relevant).toHaveLength(1);
+  for (const body of [text.replace("1380000\n", "1380001\n"), text.replace("340100N", "346000N"),
+    text.replace("340100N1380000E", "340000N1380000E"), text.replace("09/27", "AREA: SEE SUP"),
+    text + "\nAREA: SEE SUP", text + "\nPSN: 3500N13800E", text + "\nUNKNOWN"]) {
+    expect(screen(body).review).toHaveLength(1);
+  }
+});
+
+test("an explicit outer ring bounds clipped areas only with a complete declaration and known notes", () => {
+  const ring = "340000N1380000E - 340100N1380000E - 340100N1380100E - 340000N1380000E";
+  const check = (text: string, path = route) => {
+    const result = decodeNotamSnapshot({ ...fixture, notices: [{ ...field, text,
+      location: { kind: "unresolved", reason: "unsupported" } }] }, true);
+    if (!("snapshot" in result)) throw new Error("fixture");
+    return screenNotamSnapshot(result, path, undefined);
+  };
+  for (const body of [
+    ["UNMANNED ACFT:", "AREA: BOUNDED BY FLW POINTS", ring,
+      "(SAMPLE-SHI IN TEST)", "(EXC SAMPLE CTR)", "WT: 2KG", "NUMBER: 1"],
+    ["SAR TRNG :", "1.AREA: BOUNDED BY FLW POINTS", ring.replace(" - ", "\n- "),
+      "(EXCLUDE AREA WI 2NM FM COAST LINE)", "(THE-HIGH-SEAS AROUND SAMPLE)",
+      "2.ACFT: H12 X 1", "3.DROPPING: SEA MARKER X 2", "MARKER FLOAT X 3",
+      "4.RMK: SOURCE/JSDF-A(RJAA)", "SAMPLE RESCUE TEL 000-000-0000(EXTENSION:12)"],
+  ]) {
+    const text = body.join("\n");
+    expect(check(text)).toMatchObject({ relevant: [], review: [] });
+    expect(check(text, [[34,138],[34,139]]).relevant).toHaveLength(1);
+    for (const broken of [text.replace("1380000E\n(", "1380001E\n("), text + "\nREMARK: SEE SUP",
+      text + "\nAREA: SEE SUP", text + "\n(INCLUDING ANOTHER AREA IN TEST)"]) {
+      expect(check(broken).review).toHaveLength(1);
+    }
+  }
+});

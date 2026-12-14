@@ -230,6 +230,19 @@ function validTopology(
   return true;
 }
 
+// For grouping only. Confirm the entire path is on the requested side of
+// a closed boundary and stays beyond its margin, even between waypoints.
+export function routeClearOfRing(route: readonly NotamCoordinate[], ring: readonly NotamCoordinate[],
+  marginM: number, requireInside: boolean): boolean {
+  if (route.length < 2 || !route.every(validCoordinate) || ring.length < 4 || !ring.every(validCoordinate)
+    || !samePoint(ring[0]!, ring.at(-1)!) || !(marginM > 0)) return false;
+  const edges = segments(ring);
+  const perimeter = edges.reduce((sum, edge) => sum + edge.length, 0);
+  if (!Number.isFinite(perimeter) || !validTopology([ring], [edges], [perimeter])) return false;
+  return comparePaths(segments(route), edges, marginM) === "no"
+    && insideRing(route[0]!, edges, perimeter) === requireInside;
+}
+
 function geometryOverlap(
   route: readonly Segment[], routeStart: NotamCoordinate, geometry: NotamGeometry, pointCorridorM: number,
 ): Overlap | "unsupported" {

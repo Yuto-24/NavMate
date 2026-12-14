@@ -27,17 +27,17 @@
   border-block-start: 1px solid var(--border, #d5dfe3);
 }
 .notam-group-header { margin-bottom: 0.12rem; }
-.notam-disclosure > summary, .notam-broad > h4 {
+.notam-disclosure > summary {
+  cursor: pointer;
   padding: 0.25rem 0.4rem;
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
-.notam-disclosure > summary { cursor: pointer; }
-.notam-group-content, .notam-broad > .notam-list {
+.notam-group-content, :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > .notam-list {
   margin-inline-start: 0.5rem;
   padding-inline-start: 0.5rem;
   border-inline-start: 2px solid var(--border, #d5dfe3);
 }
-.notam-broad { margin-block-start: 0.35rem; }
+.notam-broad, .notam-training, .notam-routes, .notam-distant { margin-block-start: 0.35rem; }
 .notam-completion { font-size: 0.85em; }
 .notam-completion:empty { position: absolute; }
 .notam-spinner { animation: notam-spin 1s linear infinite; }

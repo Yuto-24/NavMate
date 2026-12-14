@@ -318,8 +318,8 @@ export function RouteWorkspace({
     return () => { active = false; window.clearTimeout(retry); };
   }, []);
   const approach = aip.Approach_control_area_MIL;
-  const screeningAip = useMemo(() => approach && !notamAip?.layers.length
-    ? { ...notamAip, layers: [{ id: "Approach_control_area_MIL", data: approach }] }
+  const screeningAip = useMemo(() => approach && !notamAip?.layers.some(layer => layer.id === "Approach_control_area_MIL")
+    ? { ...notamAip, layers: [...(notamAip?.layers ?? []), { id: "Approach_control_area_MIL", data: approach }] }
     : notamAip, [approach, notamAip]);
   const toggleAip = (id: string) => {
     const next = hiddenAip.includes(id) ? hiddenAip.filter(value => value !== id) : [...hiddenAip, id];
@@ -546,7 +546,6 @@ export function RouteWorkspace({
   const mapShapes = useMemo(() => {
     const shapes = new Map<string, LocatedNotam>();
     for (const item of mapNotams ?? []) {
-      if (item.referenceOnly) continue; // Reference points only appear after selecting their map button.
       // Airport and FIR feeds can carry the same notice. Keep one visible
       // shape, but let a pin from either row point back to the selected row.
       const key = JSON.stringify([item.name, item.place]);
@@ -1351,7 +1350,11 @@ export function RouteWorkspace({
         departure={notamDepartureUtc(project.planned_departure_time_jst)}
         onOpenExternalUrl={onOpenExternalUrl}
         onShow={showNotam}
-        onSelect={item => {
+        onSelect={(item, open) => {
+          if (!open) {
+            setNotamSelection(current => current?.item.detailId === item.detailId ? null : current);
+            return;
+          }
           if (window.matchMedia("(max-width: 700px)").matches && mapNotams?.some(n => n.detailId === item.detailId)) showNotam(item);
           else selectNotam(item);
         }}
