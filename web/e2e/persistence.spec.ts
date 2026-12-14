@@ -1,6 +1,6 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectCalculatedSea } from "./helpers/fixtureSea";
-import { openProjectMenu } from "./helpers/header";
+import { exportSaved, openProjectMenu } from "./helpers/header";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { test, artifactSessionKey, artifactDatabase, blockDevCloud } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -846,7 +846,7 @@ test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without rec
   await expect(page.locator(".nav-leg-heading-row .nav-log-cut-cell").nth(1)).toHaveText("0");
 });
 
-test("#319 Project JSON transfers calculated Project inputs into independent saved Projects", async ({ page, browser }) => {
+test("#319 #541 Project JSON transfers saved Project inputs into independent saved Projects", async ({ page, browser }) => {
   await start(page);
   await confirm(page, "FTD");
   for (const width of [1100, 1440]) {
@@ -855,9 +855,9 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
   }
   await expect.poll(async () => (await working(page)).project?.weather_mode).toBe("FTD");
   await expect(page.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true })).toHaveCount(0);
-  await openCalculatedProject(page);
+  await save(page, "route");
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
+  await exportSaved(page);
   const download = await downloadPromise;
   const content = readFileSync((await download.path())!);
   const exported = JSON.parse(content.toString());
@@ -867,7 +867,7 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
   expect(exported.inputs.id).toBeUndefined();
   expect(exported.inputs.selected_forecast_run_id).toBeUndefined();
   const source = await working(page);
-  expect(source.outcome).not.toBeNull();
+  expect(source.outcome).toBeNull();
   const receiver = await browser.newContext({ baseURL: new URL(page.url()).origin });
   await blockApi(receiver);
   const target = await receiver.newPage();
@@ -877,52 +877,51 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     await target.locator("#route-file").setInputFiles(resolve("../tests/fixtures/issue_43_golden.kml"));
     await expect(target.getByRole("button", { name: "経路を確定", exact: true })).toBeEnabled();
     const before = await target.evaluate(key => JSON.parse(sessionStorage.getItem(key)!), sessionKey);
-    for (const width of [390, 1100, 1440]) {
-      await target.setViewportSize({ width, height: 1000 });
-      const control = target.getByRole("button", { name: "JSONファイルから追加", exact: true });
-      const style = await control.evaluate(button => {
-        const peer = document.querySelector<HTMLButtonElement>(".draft-import-controls>button")!;
-        const properties = ["height", "fontSize", "fontWeight", "borderRadius", "backgroundColor", "borderColor"] as const;
-        const values = (element: Element) => properties.map(key => getComputedStyle(element)[key]);
-        const row = document.querySelector(".draft-import-controls")!.getBoundingClientRect();
-        const input = document.querySelector<HTMLInputElement>(".project-file-control input")!;
-        return { actual: values(button), peer: values(peer), y: button.getBoundingClientRect().y,
-          rowBottom: row.bottom, inputWidth: input.getBoundingClientRect().width,
-          inputDisplay: getComputedStyle(input).display, overflow: document.documentElement.scrollWidth };
-      });
-      expect(style.actual).toEqual(style.peer);
-      expect(style.y).toBeGreaterThanOrEqual(style.rowBottom);
-      expect(style.inputWidth).toBe(0);
-      expect(style.inputDisplay).toBe("none");
-      expect(style.overflow).toBeLessThanOrEqual(width);
-      await control.scrollIntoViewIfNeeded();
-      await target.screenshot({ path: test.info().outputPath(`project-import-${width}.png`) });
-    }
-    await target.getByRole("button", { name: "JSONファイルから追加", exact: true }).focus();
+    await target.setViewportSize({ width: 390, height: 844 });
+    const menu = target.getByRole("button", { name: /^その他/ });
+    const control = target.getByRole("button", { name: "Projectをインポート" });
+    await menu.click();
+    await expect(control).toBeVisible();
+    await expect(target.getByRole("button", { name: "Projectをエクスポート" })).toBeVisible();
+    await control.focus();
     const keyboardPicker = target.waitForEvent("filechooser");
     await target.keyboard.press("Enter");
     await (await keyboardPicker).setFiles([]);
-
+    expect(await records(target)).toHaveLength(0);
+    await menu.click();
     const picker = target.waitForEvent("filechooser");
-    await target.getByText("JSONファイルから追加", { exact: true }).click();
+    await control.click();
     await (await picker).setFiles({ name: "project.json", mimeType: "application/json", buffer: content });
-    await expect(target.getByRole("status").filter({ hasText: "Projectを追加しました" })).toBeVisible();
+    await expect(target.getByRole("status").filter({ hasText: "1件のProjectをインポートしました" })).toBeVisible();
     const first = await records(target);
     expect(first).toHaveLength(1);
     expect(first[0].id).not.toBe(source.project.id);
     expect(first[0].lastCalculation).toBeNull();
     expect((await working(target)).project).toBeNull();
     expect(await target.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).mapRouteDraft, sessionKey)).toEqual(before.mapRouteDraft);
-    await target.getByLabel("JSONファイルから追加").setInputFiles([]);
+    const file = target.locator('input[type=file][accept*="json"]');
+    const upload = (data: unknown) => file.setInputFiles({ name: "test.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(data)) });
+    await upload({ ...exported, version: 999 });
+    await expect(target.getByRole("alert")).toContainText("ファイルを読み込めませんでした");
     expect(await records(target)).toEqual(first);
-    await target.getByLabel("JSONファイルから追加").setInputFiles({ name: "future.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...exported, version: 999 })) });
-    await expect(target.locator("#app-notification-region").getByText(/unsupported Project JSON version/)).toBeVisible();
-    expect(await records(target)).toEqual(first);
-    await target.getByLabel("JSONファイルから追加").setInputFiles({ name: "same.json", mimeType: "application/json", buffer: content });
-    await expect.poll(async () => (await records(target)).length).toBe(2);
-    await target.getByLabel("JSONファイルから追加").setInputFiles({ name: "old-navlog.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "autonavlog.navlog", version: 1, outcome: source.outcome })) });
-    await expect(target.getByRole("alert")).toContainText("計算結果用のNAV LOG JSONは追加できません");
+    await upload({ ...exported, inputs: { ...exported.inputs, name: "another" } });
+    await expect(target.getByRole("status").filter({ hasText: "重複1件" })).toBeVisible();
+    const different = { ...exported, inputs: { ...exported.inputs, pilot_name: "different" } };
+    await upload({ format: "navmate.projects", version: 1, projects: [exported, {}, different, different] });
+    await expect(target.getByRole("status").filter({ hasText: "重複2件・不正1件" })).toBeVisible();
+    expect((await records(target)).map(row => row.checkpoint.name).sort()).toEqual(["route", "route (2)"]);
+    const batch = target.waitForEvent("download");
+    await exportSaved(target, 2);
+    const collection = JSON.parse(readFileSync((await (await batch).path())!, "utf8"));
+    expect(collection.format).toBe("navmate.projects");
+    expect(collection.projects).toHaveLength(2);
+    await upload(collection);
+    await expect(target.getByRole("status").filter({ hasText: "重複2件・不正0件" })).toBeVisible();
+    await upload({ format: "autonavlog.navlog", version: 1 });
+    await expect(target.getByRole("alert")).toContainText("旧NAV LOG形式");
     expect(await records(target)).toHaveLength(2);
+    await target.setViewportSize({ width: 1440, height: 1000 });
     // getAll returns key order: calculate the later record while the first remains uncalculated.
     const targetId = (await records(target)).at(-1)!.id;
     target.once("dialog", dialog => dialog.accept());
@@ -942,9 +941,9 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     await manualTemperature.fill("-12");
     await manualTemperature.press("Enter");
     const editedDownload = target.waitForEvent("download");
-    await target.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
+    await exportSaved(target);
     const edited = JSON.parse(readFileSync((await (await editedDownload).path())!, "utf8"));
-    expect(edited.inputs.sections[0].manual_temperature_c).toBe(-12);
+    expect(edited.inputs.sections[0].manual_temperature_c).toBe(exported.inputs.sections[0].manual_temperature_c);
     expect((await records(target)).find(record => record.id === targetId)!.lastCalculation).toEqual(calculated);
     const projectMenu = target.getByRole("button", { name: "プロジェクトメニュー", exact: true });
     if (await projectMenu.getAttribute("aria-expanded") === "true") await projectMenu.click();
@@ -954,9 +953,9 @@ test("#319 Project JSON transfers calculated Project inputs into independent sav
     target.once("dialog", dialog => dialog.accept());
     await target.getByRole("button", { name: "経路をクリア", exact: true }).click();
     const staleDownload = target.waitForEvent("download");
-    await target.getByRole("button", { name: "プロジェクトJSONをダウンロード", exact: true }).click();
+    await exportSaved(target);
     const changed = JSON.parse(readFileSync((await (await staleDownload).path())!, "utf8"));
-    expect(changed.inputs.flight_date).toBe("2026-09-12");
+    expect(changed.inputs.flight_date).toBe(exported.inputs.flight_date);
     expect(changed.inputs.route_nodes).toEqual(exported.inputs.route_nodes);
     expect(changed.planning.calculated_against_fingerprint).toBeUndefined();
     expect(Object.keys(changed).sort()).toEqual(["format", "inputs", "manual_sea", "planning", "version"]);

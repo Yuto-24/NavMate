@@ -14,7 +14,8 @@ export interface LocalProjectRecord {
 }
 export interface LocalProjectRepository {
   claimAnonymous?(accountId: string): Promise<LocalProjectRecord[]>;
-  list(): Promise<{ projects: SavedProject[]; unavailable: string[]; issues?: UnavailableProject[]; tokens: Record<string, string> }>;
+  addImported(records: LocalProjectRecord[], savedVersions: string): Promise<void>;
+  list(): Promise<{ savedVersions: string; projects: SavedProject[]; unavailable: string[]; issues?: UnavailableProject[]; tokens: Record<string, string> }>;
   captureWorking?(id: string, token: string): Promise<unknown>;
   restoreWorking?(recovery: WorkingRecovery): Promise<void>;
   readWorking?(id: string, token: string): Promise<LocalProjectRecord>;
@@ -190,7 +191,20 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     this.context?.assertActive();
     this.summaries = summaries;
     projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return { projects, unavailable, tokens, issues };
+    return { projects, unavailable, tokens, issues, savedVersions: this.savedVersions(rows) };
+  }
+  protected savedVersions(rows: LocalProjectRecord[]) {
+    return rowVersions(rows.filter(row => row.checkpoint));
+  }
+  async addImported(records: LocalProjectRecord[], savedVersions: string) {
+    const valid = await Promise.all(records.map(record => this.validate(record)));
+    await this.safe(() => this.transaction("readwrite", (store, rows) => {
+      // A concurrent import or save invalidates the duplicate and name checks.
+      const visible = (rows as (LocalProjectRecord & { claimedAccount?: string })[]).filter(row => !row.claimedAccount);
+      if (this.savedVersions(visible) !== savedVersions) throw conflict();
+      for (const record of valid) store.add(record);
+    }), true);
+    for (const record of valid) this.rememberRecord(record);
   }
   async list() {
     const rows = await this.safe(() => this.transaction("readonly", (_store, rows) =>

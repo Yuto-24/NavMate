@@ -4,7 +4,7 @@ import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, CheckCircle2, ChevronDown, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Map as MapIcon, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -31,6 +31,8 @@ interface HeaderProps {
   busy: boolean;
   informationUnread: boolean;
   knownIssuesUnread: boolean;
+  onProjectImport?: (file: File) => void;
+  onProjectExport?: () => void;
   onInformation: () => void;
   onOpenExternalUrl?: (url: string) => void;
   onProjectNameChange: (value: string) => void;
@@ -60,7 +62,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onOpenExternalUrl,
+    onInformation, onOpenExternalUrl, onProjectImport, onProjectExport,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -105,6 +107,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     };
   }, [panel]);
   const informationLabel = knownIssuesUnread ? "お知らせ（既知の不具合に更新があります）" : informationUnread ? "お知らせ（未読の更新があります）" : "お知らせ";
+  const projectFile = useRef<HTMLInputElement>(null);
   const startNewWork = () => {
     setPanel(null);
     onNew?.();
@@ -171,6 +174,12 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           <Plus aria-hidden="true" size={18} /><span className="header-action-label">新規</span>
         </button>
         {localMode ? <AccountControl syncMessages={syncMessages} auth={auth} busy={busy} onBeforeChange={onBeforeAccountChange} networkAvailability={networkAvailability ?? (() => "unknown")} /> : <LegacyAccountControl busy={busy} />}
+        {onProjectImport && <input ref={projectFile} type="file" hidden accept=".json,application/json"
+          aria-label="Projectをインポート" disabled={busy} onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onProjectImport(file);
+          }} />}
         <div className="header-more" ref={moreControl} onBlur={event => {
           // Safari may blur an input to no focus target before an internal button's click.
           if (!event.currentTarget.contains(event.relatedTarget) && !(event.relatedTarget === null && pointerInPanel.current)) setPanel(current => current === "more" ? null : current);
@@ -183,7 +192,16 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
             <span className="information-icon-wrap">{operationMessages.length ? <AlertCircle aria-hidden="true" size={20} /> : <MoreHorizontal aria-hidden="true" size={20} />}{informationUnread && <span className="information-unread-dot" />}</span>
           </button>
           <div id="header-more-panel" className="header-panel more-panel" hidden={panel !== "more"}>
-            <button className={`header-button information-button${knownIssuesUnread ? " information-warning" : ""}`}
+            {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
+              onClick={() => { closePanel(); onProjectExport(); }}>
+              <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>
+            </button>}
+            {onProjectImport && <button className="more-item exchange-item" type="button" disabled={busy}
+              onClick={() => { closePanel(); projectFile.current?.click(); }}>
+              <FileUp aria-hidden="true" size={18} /><span>Projectをインポート</span>
+            </button>}
+            {(onProjectImport || onProjectExport) && <hr />}
+            <button className={`more-item${knownIssuesUnread ? " information-warning" : ""}`}
               type="button" aria-label={informationLabel} onClick={() => { closePanel(); onInformation?.(); }}>
               <Info aria-hidden="true" size={18} /><span>お知らせ</span>
             </button>
@@ -192,7 +210,9 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
               if (link && onOpenExternalUrl && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onOpenExternalUrl(link.href); }
             }}>
-              <summary>地図の出典</summary>
+              <summary className="more-item">
+                <MapIcon aria-hidden="true" size={18} />地図の出典<ChevronDown aria-hidden="true" size={16} />
+              </summary>
               <p>標準地図・写真背景の下地：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>
               <p>衛星・空中写真：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>。表示倍率に応じて全国最新写真と衛星画像を重ねています。</p>
               <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
@@ -200,10 +220,11 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
               <p>必要な出典表示は地図上にも常時表示します。</p>
             </details>
-            <p className="brand-subtitle">NAV2 地上準備 / v{appVersion}</p>
-            <div className="storage-state" aria-label={devSharedMode ? (personal ? "Googleアカウントでログイン中の個人プロジェクト保存領域" : "端末内に保存し、開発用の共通スペースへ同期する方式") : localMode ? "保存先はこの端末のブラウザです" : "保存先はサーバーです"}>
-              <CheckCircle2 aria-hidden="true" size={17} />
-              <span>{devSharedMode ? (personal ? "端末・個人保存" : "端末・共有保存") : localMode ? "端末内に保存" : "サーバー保存"}</span>
+            <div className="more-footer">
+              <p className="brand-subtitle">NAV2 地上準備 / v{appVersion}</p>
+              <div className="storage-state" aria-label={devSharedMode ? (personal ? "Googleアカウントでログイン中の個人プロジェクト保存領域" : "端末内に保存し、開発用の共通スペースへ同期する方式") : localMode ? "保存先はこの端末のブラウザです" : "保存先はサーバーです"}>
+                <span>{devSharedMode ? (personal ? "端末・個人保存" : "端末・共有保存") : localMode ? "端末内に保存" : "サーバー保存"}</span>
+              </div>
             </div>
           </div>
         </div>

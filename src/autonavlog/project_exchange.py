@@ -1,6 +1,7 @@
 """Versioned input-only Project exchange; never a repository serialization."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from typing import Any
@@ -12,6 +13,8 @@ from autonavlog.domain.project import Project
 from autonavlog.web.models import UpdateProjectRequest
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_BATCH_BYTES = 10 * 1024 * 1024
+MAX_PROJECTS = 50
 PROJECT_FIELDS = (
     "name", "pilot_name", "ship_identifier", "flight_date",
     "planned_departure_time_jst", "departure_airport_id", "destination_airport_id",
@@ -68,18 +71,75 @@ def _require_fields(raw: Any, canonical: Any) -> None:
             _require_fields(supplied, expected)
 
 
-def export_project(project: Project) -> str:
+def _inputs(project: Project) -> dict[str, Any]:
     raw = project.model_dump(mode="json")
     ui = ProjectService.ui_state(project).model_dump(mode="json")
     manual = {item["key"]: item["manual_ft"] for item in sea_plan(project)["intervals"]
               if item["manual_ft"] is not None}
-    payload = {"format": "navmate.project", "version": 1,
+    return {"format": "navmate.project", "version": 1,
                "inputs": {key: raw[key] for key in PROJECT_FIELDS},
                "planning": {key: ui[key] for key in UI_FIELDS}, "manual_sea": manual}
+
+
+def input_fingerprint(project: Project) -> str:
+    payload = _inputs(project)
+    inputs = payload["inputs"]
+    del inputs["name"]
+    # Recreated routes have fresh UUIDs. Compare links by position and SEA by interval.
+    ids = {item["id"]: f"{key}:{index}" for key in ("route_nodes", "sections", "visual_references")
+           for index, item in enumerate(inputs[key])}
+    if payload["manual_sea"]:
+        payload["manual_sea"] = [item["manual_ft"] for item in sea_plan(project)["intervals"]]
+
+    def normalize(value: Any, field: str = "") -> Any:
+        if isinstance(value, dict):
+            return {ids.get(k, k): normalize(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [normalize(v, field) for v in value]
+        if isinstance(value, str) and (field == "id" or field.endswith(("_id", "_ids"))):
+            return ids.get(value, value)
+        return value
+
+    canonical = json.dumps(normalize(payload), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def export_project(project: Project) -> str:
+    payload = _inputs(project)
     text = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     # Export and import have the same contract and budgets.
     import_project(text)
     return text
+
+
+def import_projects(text: str) -> tuple[list[Project], int]:
+    if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BATCH_BYTES:
+        raise ValueError("Project JSON exceeds 10 MiB")
+
+    # Keep duplicate keys local to the offending item, even in nested objects.
+    invalid = object()
+
+    def decode(pairs: list[tuple[str, Any]]) -> Any:
+        try:
+            return _object(pairs)
+        except ValueError:
+            return invalid
+
+    document = json.loads(text, object_pairs_hook=decode)
+    if not isinstance(document, dict) or document.get("format") != "navmate.projects":
+        return [import_project(text)], 0
+    items = document.get("projects")
+    if (set(document) != {"format", "version", "projects"}
+            or type(document["version"]) is not int or document["version"] != 1
+            or not isinstance(items, list) or not 1 <= len(items) <= MAX_PROJECTS):
+        raise ValueError("invalid Project collection")
+    projects = []
+    for item in items:
+        try:
+            projects.append(import_project(json.dumps(item, ensure_ascii=False, allow_nan=False)))
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            continue
+    return projects, len(items) - len(projects)
 
 
 def import_project(text: str) -> Project:

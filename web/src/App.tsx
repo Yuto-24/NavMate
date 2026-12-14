@@ -16,7 +16,7 @@ import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
 import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AlertCircle, CheckCircle2, Download, ExternalLink, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ExternalLink, X } from "lucide-react";
 import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
@@ -26,7 +26,7 @@ import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from ".
 import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
 import type { FileInputProps } from "./BrowserFileInput";
-import { ProjectFileInput } from "./components/ProjectFileInput";
+import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
 import {
@@ -206,6 +206,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
   const [calculationProgress, setCalculationProgress] = useState<CalculationProgress>({
@@ -1883,48 +1884,50 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     calculationInFlight.current = false;
   };
 
-  const handleProjectExport = async () => {
-    if (busy || !application.exportProject || !state?.project) return;
+  const handleProjectExport = async (ids: string[]) => {
+    if (busy || !application.exportProject) return;
+    setExportOpen(false);
     await runTask(async () => {
-      if (!await flushDraftAutosave(true)) throw new Error(DRAFT_AUTOSAVE_FAILURE);
-      const project = canonicalProjectRef.current ?? state.project!;
-      const drafts = navLogDraftsRef.current;
-      const errors = validateNavLogDrafts(project.sections, drafts);
-      const editedSections = project.sections.map(section =>
-        errors[section.id] ? section : applyDraftToSection(section, drafts[section.id]),
-      );
-      if (project.sections.some(section => drafts[section.id] && !errors[section.id] &&
-          JSON.stringify(drafts[section.id]) !== JSON.stringify(draftFromSection(section)))) {
-        const next = await application.updateProject(
-          updatePayloadRef.current(editedSections, undefined, project),
-        );
-        applyState(next, { syncCalculationInputs: false });
-      }
-      const text = await application.exportProject!();
-      await platform.files.save({ name: projectExportFilename(project.name, "json"), mediaType: "application/json",
+      const text = await application.exportProject!(ids);
+      const name = ids.length === 1 ? JSON.parse(text).inputs.name : "Projects";
+      await platform.files.save({ name: projectExportFilename(name, "json"), mediaType: "application/json",
         content: new TextEncoder().encode(text) });
-    }, { errorKey: "project-export" });
+    }, { errorKey: "project-export", success: `${ids.length}件のProjectをエクスポートしました。` });
   };
   const handleProjectImport = async (file: FileContentSource) => {
     if (busy || !application.importProject) return;
     const epoch = lifecycle.current;
     await runTask(async () => {
-      if (file.size > 2 * 1024 * 1024) throw new Error("Project JSONは2 MiB以下にしてください。");
+      const limit = 10 * 1024 * 1024;
+      const tooLarge = "ファイルサイズが上限（10 MiB）を超えています。件数を減らしてやり直してください。";
+      if (file.size > limit) throw new Error(tooLarge);
       const input = await platform.files.read(file);
-      if (input.content.byteLength > 2 * 1024 * 1024) throw new Error("Project JSONは2 MiB以下にしてください。");
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(input.content);
+      if (input.content.byteLength > limit) throw new Error(tooLarge);
+      const invalidFile = "ファイルを読み込めませんでした。NavMateでエクスポートしたファイルか確認してください。";
+      let text: string, document;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(input.content);
+        document = JSON.parse(text);
+      } catch { throw new Error(invalidFile); }
       if (epoch !== lifecycle.current) return;
-      let format: unknown;
-      try { format = JSON.parse(text)?.format; } catch { /* The importer reports invalid JSON. */ }
-      if (format === "autonavlog.navlog") {
-        throw new Error("計算結果用のNAV LOG JSONは追加できません。プロジェクトJSONを選択してください。");
+      if (document?.format === "autonavlog.navlog") {
+        throw new Error("旧NAV LOG形式は読み込めません。NavMateのProjectファイルを選んでください。");
       }
-      const next = await application.importProject!(text);
+      if (document?.format === "navmate.projects" && document.projects?.length > 50) {
+        throw new Error("Project数が上限（50件）を超えています。50件以下に分けてやり直してください。");
+      }
+      const next = await application.importProject!(text).catch(error => {
+        if (error instanceof ApplicationError && error.code === "PROJECT_JSON_INVALID") throw new Error(invalidFile);
+        throw error;
+      });
       if (epoch !== lifecycle.current) return;
-      // Refresh only the list; raw planning values and MAP drafts stay on screen.
       setState(current => current ? { ...current, savedProjects: next.savedProjects,
         unavailableProjects: next.unavailableProjects, storageWarning: next.storageWarning } : current);
-    }, { errorKey: "project-import", success: "Projectを追加しました。保存済み一覧から開けます。" });
+      const { added, duplicate, invalid } = next;
+      const excluded = `（重複${duplicate}件・不正${invalid}件を除外）。`;
+      setNotice(!added ? `追加できるProjectがありませんでした${excluded}`
+        : duplicate || invalid ? `${added}件をインポートしました${excluded}` : `${added}件のProjectをインポートしました。`);
+    }, { errorKey: "project-import" });
   };
 
   const handleSave = async (name: string) => {
@@ -2258,7 +2261,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
+      {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
+        onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
+        onProjectExport={application.exportProject && (() => setExportOpen(true))}
+        onProjectImport={application.importProject && handleProjectImport}
         onOpenExternalUrl={(url) => {
           try {
             platform.openExternalUrl(url);
@@ -2349,7 +2356,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           <div className="draft-import-controls"><FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />
           <button className="secondary-button" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></button></div>
           </>}
-          {application.importProject && <ProjectFileInput busy={busy} onFile={handleProjectImport} />}
         </aside> : <ImportPlanPanel
           panelRef={planningPanelRef}
           importState={state.import}
@@ -2521,8 +2527,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               ? { kind: "pending", message: "前回の結果を表示しています。" }
               : navLogEditStatus}
             onEdit={handleNavLogEdit}
-            jsonExport={application.exportProject &&
-              <button className="secondary-button" aria-label="プロジェクトJSONをダウンロード" disabled={busy} onClick={() => void handleProjectExport()}>JSON <Download aria-hidden="true" size={17} /></button>}
           />
         </div>
       )}

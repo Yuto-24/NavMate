@@ -94,11 +94,22 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       }
     });
   }
+  private visibleRows(rows: Row[]) {
+    return rows.filter(row => !(row.sync?.importPending && this.importCollision(row, rows)) &&
+      (!row.sync || deletionState(row.sync.value) === "ACTIVE"));
+  }
   async list() {
-    const rows = await this.rows();
-    return this.listRows(rows.filter(row =>
-      !(row.sync?.importPending && this.importCollision(row, rows)) &&
-      (!row.sync || deletionState(row.sync.value) === "ACTIVE")), row => this.decode(row), confirmedActive);
+    return this.listRows(this.visibleRows(await this.rows()), row => this.decode(row), confirmedActive);
+  }
+  async addImported(records: LocalProjectRecord[], savedVersions: string) {
+    const valid = await Promise.all(records.map(record => this.validate(record)));
+    const additions = valid.map(record => this.row(record));
+    await this.change((store, rows) => {
+      if (rows.some(row => row.sync?.conflict) || this.savedVersions(this.visibleRows(rows)) !== savedVersions) throw conflict();
+      for (const row of additions) store.add(row);
+    });
+    for (const record of valid) this.rememberRecord(record);
+    this.changed();
   }
   async read(id: string, remember = true) {
     const row = await this.readRow<Row>(id);

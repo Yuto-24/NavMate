@@ -228,3 +228,13 @@ for (const existingVersion of [1, 2]) for (const account of [null, "compat-accou
     });
   });
 }
+
+test("#541 concurrent imports cannot both add against the same saved list", async () => {
+  const first = repo(), second = repo();
+  const { savedVersions } = await first.list();
+  await second.addImported([record("other", true)], savedVersions);
+  await expect(first.addImported([record("copy", true)], savedVersions)).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
+  const current = await first.list();
+  await expect(first.addImported([record("new", true), record("other", true)], current.savedVersions)).rejects.toThrow();
+  expect((await first.list()).projects.map(row => row.id)).toEqual(["other"]);
+});

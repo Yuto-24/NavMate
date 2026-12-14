@@ -70,8 +70,8 @@ export interface AutoNavLogApplication {
   getWxProfile?(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult>;
   seaPlan?(): Promise<import("./sea").SeaPlan>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;
-  exportProject?(): Promise<string>;
-  importProject?(text: string): Promise<ApplicationSnapshot>;
+  exportProject?(ids: string[]): Promise<string>;
+  importProject?(text: string): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
   refreshProjects?(): Promise<ApplicationSnapshot>;
   bootstrap(recovery?: WorkingRecovery): Promise<ApplicationSnapshot>;
   importRoute(input: ImportRouteInput): Promise<ApplicationSnapshot>;

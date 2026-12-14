@@ -905,7 +905,7 @@ node web/scripts/benchmark-sea.mjs /tmp/sea-benchmark
 更新されます。取得履歴を蓄積するログではありません。
 
 SEAの計算状態は`WebState.sea`から確認します。`outcome`内の項目ではありません。
-NAV LOG末尾のJSON出力はProject入力用で、自動SEAや地形取得の診断情報を含みません。
+三点メニューのJSON出力は保存済みProjectの計画入力用で、自動SEAや地形取得の診断情報を含みません。
 
 調査では、対象区間の`key`を対応させ、`terrain`の被覆・画素数と`automatic_ft` / `manual_ft` /
 `value_ft` / `warning`を確認します。再取得前後を比較したい場合は更新前の出力も残し、
