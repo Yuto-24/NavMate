@@ -645,10 +645,10 @@ test("#658 nationwide airport icons support route creation and editing", async (
   await expect(page.locator(".timeline-stop").last()).toContainText("RJEC");
 });
 
-test("#658 KML arrival label omits an unverified pattern altitude", async ({ page }) => {
+test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", async ({ page }) => {
   await start(page);
   const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
-    <LineString><coordinates>141.692222,42.775278,0 143.22,42.733333,0</coordinates></LineString>
+    <LineString><coordinates>141.692222,42.775278,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>
   </Placemark></Document></kml>`;
   await page.locator("#route-file").setInputFiles({
     name: "chitose-obihiro.kml",
@@ -657,4 +657,18 @@ test("#658 KML arrival label omits an unverified pattern altitude", async ({ pag
   });
   await confirmImportedDraft(page);
   await expect(page.getByLabel("TO", { exact: true })).toHaveValue("RJCB 帯広");
+  await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode" })).toBeDisabled();
+  const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
+  await expect(pattern).toHaveValue("");
+  await openProjectMenu(page);
+  const save = page.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  await expect(page.getByText("プロジェクトを保存しました。", { exact: true })).toBeVisible();
+  await pattern.fill("1700");
+  await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!)
+    .working.project.metadata.ui_state.arrival_plan?.selected_pattern_altitude_ft_msl, artifactSessionKey)).toBe(1700);
+  await pattern.fill("");
+  await openProjectMenu(page);
+  await save.click();
+  await expect(page.locator("#app-notification-region").getByText("場周経路高度は飛行場標高より高い100 ft単位で入力してください。", { exact: true })).toBeVisible();
 });

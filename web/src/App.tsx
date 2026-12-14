@@ -1270,10 +1270,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const localPatternAltitude = patternAltitudeFtMsl(inputs.destinationPatternAltitudeFtMsl);
     const localPatternIsValid = localPatternAltitude !== null
       && (destinationElevation === null || localPatternAltitude > destinationElevation);
+    const localArrival = project.metadata.ui_state?.arrival_plan ?? null;
     const resolvedPatternAltitude = selectedPatternAltitudeFtMsl
       ?? (localPatternIsValid ? localPatternAltitude : undefined)
       ?? fallbackProject?.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl
       ?? (destinationAirport?.patternAltitudeFtMsl === null
+        && localArrival?.selected_pattern_altitude_ft_msl == null
         && !inputs.destinationPatternAltitudeFtMsl.trim() ? null : undefined);
     if (resolvedPatternAltitude === undefined) {
       throw new Error("場周経路高度は飛行場標高より高い100 ft単位で入力してください。");
@@ -1317,7 +1319,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         return [section.id, altitude] as const;
       }),
     );
-    const localArrival = project.metadata.ui_state?.arrival_plan ?? null;
     const invalidVrepAltitude = payloadSections.some(
       (section) => section.phase === "VISUAL_ARRIVAL"
         && invalidAltitudeSectionIds.has(section.id),
