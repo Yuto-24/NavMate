@@ -15,7 +15,7 @@ PR headと一致することを確認し、第1親（実際に検証したbase�
 
 | PR の変更入力 | 必須 suite（release-sources は常時） |
 | --- | --- |
-| `AGENTS.md`、通常ファイルとして残る `README.md`、`docs/` の文書・証跡のみ | source 検証のみ |
+| `AGENTS.md`、通常ファイルとして残る `README.md`、通常ファイルの `.github/pull_request_template.md`、`docs/` の文書・証跡のみ | source 検証のみ |
 | 通常ファイルとして残る `VERSION` / `CHANGELOG.md` | release-build |
 | 燃料計画表の表示値生成（`web/src/fuelPlanDisplay.ts`）と専用テスト（`web/e2e/fuel-plan-display.spec.ts`）の片方または両方 | web、local-browser |
 | 地図背景・NAV LOG の SEA 表示とその専用テスト | web、local-browser。短いE2Eのみで認証ジョブは不要 |
