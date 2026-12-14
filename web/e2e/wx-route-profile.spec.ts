@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { test } from "./helpers/localArtifact";
 
-test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", async ({ page }) => {
+test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", { tag: "@local-main" }, async ({ page }) => {
   await page.context().route("**/api/**", route => route.abort());
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/");
@@ -69,7 +69,7 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(chart.locator(".wx-profile-marker")).toHaveCount(0);
 });
 
-test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", async ({ page }) => {
+test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", { tag: "@local-main" }, async ({ page }) => {
   await page.context().route("**/xyz/dem_png/**", route => route.fulfill({
     contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
   }));
@@ -178,7 +178,7 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
 });
 
-test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", async ({ page }) => {
+test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { tag: "@local-main" }, async ({ page }) => {
   const fixture = resolve("../tests/fixtures/msm-portable");
   const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
   let finish!: () => void;

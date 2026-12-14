@@ -115,7 +115,7 @@ test.beforeEach(async ({ page, context }) => {
   });
 });
 
-test("#160 cancel a calculation, retain edits and discard the late Worker reply", async ({ page }) => {
+test("#160 cancel a calculation, retain edits and discard the late Worker reply", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const previous = (await record(page)).lastCalculation;
   await page.evaluate(() => { (window as any).holdCalculationReply = true; });
@@ -145,7 +145,7 @@ test("#160 cancel a calculation, retain edits and discard the late Worker reply"
   await expect.poll(async () => (await record(page)).lastCalculation.project.tgl_count).toBe(3);
 });
 
-test("portable real MSM: cold, warm after reload, Python reference and saved NAV LOG after eviction", async ({ page, context }) => {
+test("portable real MSM: cold, warm after reload, Python reference and saved NAV LOG after eviction", { tag: "@local-main" }, async ({ page, context }) => {
   // This test measures NAV LOG transport. The WX suite exercises its own Worker requests.
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   const downloads: string[] = [];
@@ -230,7 +230,7 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   expect((await record(page)).lastCalculation.outcome.selected_forecast_model).toBe("MSM");
 });
 
-test("#516 edited NAV LOG retains the saved forecast result and its source after an outage", async ({ page, context }) => {
+test("#516 edited NAV LOG retains the saved forecast result and its source after an outage", { tag: "@local-main" }, async ({ page, context }) => {
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503 }));
   const saved = calculatedRecord("msm");
@@ -272,7 +272,7 @@ test("#516 edited NAV LOG retains the saved forecast result and its source after
 });
 
 for (const switchRounding of [false, true]) {
-test(`saved Run refreshes once when unchanged and stays fixed after input changes${switchRounding ? " after rounding change" : ""}`, async ({ page }) => {
+test(`saved Run refreshes once when unchanged and stays fixed after input changes${switchRounding ? " after rounding change" : ""}`, { tag: ["@local-main", "@saved-run-refresh"] }, async ({ page }) => {
   await openCalculatedProject(page, calculatedRecord("msm"));
   if (switchRounding) {
     const mode = page.getByRole("radio", { name: "通常", exact: true });
@@ -309,7 +309,7 @@ test(`saved Run refreshes once when unchanged and stays fixed after input change
 });
 }
 
-test("Project quota retry releases the actual Weather cache and keeps Last Calculation", async ({ page }) => {
+test("Project quota retry releases the actual Weather cache and keeps Last Calculation", { tag: "@local-manual" }, async ({ page }) => {
   await setup(page); await calculate(page);
   const before = await record(page);
   expect(await page.evaluate(() => caches.keys())).toContain("autonavlog.weather.msm.v1");
@@ -330,7 +330,7 @@ test("Project quota retry releases the actual Weather cache and keeps Last Calcu
 });
 
 for (const failure of ["listing", "communication", "missing", "integrity", "decode"] as const) {
-  test(`failure ${failure} is explicit and never selects Legacy`, async ({ page, context }) => {
+  test(`failure ${failure} is explicit and never selects Legacy`, { tag: failure === "listing" ? "@local-main" : "@local-manual" }, async ({ page, context }) => {
     if (failure === "listing") await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "" }));
     if (failure === "communication") await context.route("**/weather/msm/catalog.json", route => route.abort());
     if (failure === "missing") await context.route("**/weather/msm/*.npz", route => route.fulfill({ status: 404, body: "" }));
@@ -379,7 +379,7 @@ async function policyFeed(context: import("@playwright/test").BrowserContext, mo
 }
 const policyFixture = (name: string) => resolve("../tests/fixtures/forecast-policy", name);
 
-test("expired MSM continues locally with cached data and a missing new Run", async ({ page, context }) => {
+test("expired MSM continues locally with cached data and a missing new Run", { tag: "@local-main" }, async ({ page, context }) => {
   const listings = Object.fromEntries(Object.entries(frozen.listings)
     .filter(([url]) => !url.endsWith("/09/16")));
   await context.route("**/weather/msm/catalog.json", route => route.fulfill({
@@ -413,7 +413,7 @@ test("expired MSM continues locally with cached data and a missing new Run", asy
   expect((await record(page)).lastCalculation.forecast_metadata.forecast_run_id).toBe("20260915180000");
 });
 
-test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 1440px", async ({ page }) => {
+test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 1440px", { tag: "@local-main" }, async ({ page }) => {
   const saved = calculatedRecord("msm");
   // Rendering fixture only; Python tests establish the comparison and persistence contract.
   const issue = {
@@ -452,7 +452,7 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
   expect((await record(page)).lastCalculation.outcome.issues).toContainEqual(expect.objectContaining(issue));
 });
 
-test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists model and refreshes to MSM once", async ({ page, context }) => {
+test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists model and refreshes to MSM once", { tag: "@local-main" }, async ({ page, context }) => {
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -494,7 +494,7 @@ test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists mod
   expect(errors).toEqual([]);
 });
 
-test("portable selection uses older MSM after affirmative newest HGT exclusion without fetching GSM", async ({ page, context }) => {
+test("portable selection uses older MSM after affirmative newest HGT exclusion without fetching GSM", { tag: "@local-main" }, async ({ page, context }) => {
   await policyFeed(context, "msm", policyFixture("msm-newest-outside-hgt"));
   await context.route("**/weather/gsm/**", route => { throw new Error(`Unnecessary GSM: ${route.request().url()}`); });
   await setup(page); await calculate(page);
@@ -503,7 +503,7 @@ test("portable selection uses older MSM after affirmative newest HGT exclusion w
   await expect(page.getByRole("note", { name: "Forecast切替理由" })).toHaveCount(0);
 });
 
-test("portable source-value failure checks both MSM Runs and preserves saved NAV LOG without GSM", async ({ page, context }) => {
+test("portable source-value failure checks both MSM Runs and preserves saved NAV LOG without GSM", { tag: "@local-main" }, async ({ page, context }) => {
   // Count only NAV LOG acquisition. The WX profile requests its own assets.
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   await openCalculatedProject(page, calculatedRecord("msm-latest"));

@@ -5,7 +5,7 @@ import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { expect } from "@playwright/test";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 
-test("production artifact shows storage limits and uses no Service Worker", async ({ page, context }) => {
+test("production artifact shows storage limits and uses no Service Worker", { tag: ["@static-artifact", "@local-static"] }, async ({ page, context }) => {
   const api: string[] = [];
   const blockedCloud: string[] = [];
   context.on("requestfailed", request => {
@@ -32,7 +32,7 @@ test("production artifact shows storage limits and uses no Service Worker", asyn
   }
 });
 
-test("production artifact rejects a different build manifest and recovers on reload", async ({ page, context }) => {
+test("production artifact rejects a different build manifest and recovers on reload", { tag: ["@static-artifact", "@local-static"] }, async ({ page, context }) => {
   await guardStaticApi(context);
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -54,7 +54,7 @@ test("production artifact rejects a different build manifest and recovers on rel
   await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("76");
 });
 
-test("production artifact calculates with its served real MSM feed and retains NAV LOG on acquisition failure", async ({ page, context, request }) => {
+test("production artifact calculates with its served real MSM feed and retains NAV LOG on acquisition failure", { tag: "@static-artifact" }, async ({ page, context, request }) => {
   const release = await (await request.get("/release.json")).json();
   const catalog = await (await request.get("/weather/msm/catalog.json")).json();
   expect(Date.parse(catalog.expires_at)).toBeGreaterThan(Date.now());
@@ -95,7 +95,7 @@ test("production artifact calculates with its served real MSM feed and retains N
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
 });
 
-test("production artifact API guard allows only declared same-origin NOTAM GETs", async ({ page, context }) => {
+test("production artifact API guard allows only declared same-origin NOTAM GETs", { tag: "@static-artifact" }, async ({ page, context }) => {
   const configuration = (await (await context.request.get("/release.json")).json()).configuration;
   const rejected: string[] = [];
   await guardStaticApi(context, { notamStatus: 503, unexpected: url => { rejected.push(url); } });

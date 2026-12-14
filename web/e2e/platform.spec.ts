@@ -36,7 +36,7 @@ async function drop(page: Page, name: string, content: string) {
   await transfer.dispose();
 }
 
-test("picker opens compressed KMZ; drop replaces content; cancelled picker keeps the import", async ({ page }) => {
+test("picker opens compressed KMZ; drop replaces content; cancelled picker keeps the import", { tag: ["@local-main", "@static-artifact"] }, async ({ page }) => {
   const bytes = execFileSync("python3", ["-c", "import io,zipfile,sys; b=io.BytesIO(); z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED); z.writestr('doc.kml',sys.stdin.buffer.read()); z.close(); sys.stdout.buffer.write(b.getvalue())"], { input: kml });
   await open(page);
   const chooser = page.waitForEvent("filechooser");
@@ -65,7 +65,7 @@ test("picker opens compressed KMZ; drop replaces content; cancelled picker keeps
 });
 
 for (const mode of ["supported", "denied", "unsupported"] as const) {
-  test(`${mode} Clipboard preserves click activation and manual paste recovery`, async ({ page }) => {
+  test(`${mode} Clipboard preserves click activation and manual paste recovery`, { tag: "@local-clipboard" }, async ({ page }) => {
     await page.addInitScript(({ mode, kml }) => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: mode === "unsupported" ? undefined : {
         readText: async () => {
@@ -90,7 +90,7 @@ for (const mode of ["supported", "denied", "unsupported"] as const) {
 }
 
 for (const failure of ["denied", "cancelled", "failed", "unsupported"] as const) {
-  test(`Clipboard read failure clears previous paste (${failure})`, async ({ page }) => {
+  test(`Clipboard read failure clears previous paste (${failure})`, { tag: "@local-clipboard" }, async ({ page }) => {
     await page.addInitScript((text) => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => text } });
     }, kml);
@@ -148,7 +148,7 @@ for (const failure of ["denied", "cancelled", "failed", "unsupported"] as const)
 }
 
 for (const entry of ["map", "import"] as const) {
-test(`pending platform Paste confirmation can be cancelled and recovered with file import (${entry})`, async ({ page }) => {
+test(`pending platform Paste confirmation can be cancelled and recovered with file import (${entry})`, { tag: "@local-clipboard" }, async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
       readText: () => new Promise<string>((_resolve, reject) => {
@@ -179,7 +179,7 @@ test(`pending platform Paste confirmation can be cancelled and recovered with fi
 });
 }
 
-test("confirmed route does not expose pasted KML replacement or a file picker", async ({ page }) => {
+test("confirmed route does not expose pasted KML replacement or a file picker", { tag: "@local-clipboard" }, async ({ page }) => {
   await page.addInitScript((text) => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => text } });
   }, kml);
@@ -192,7 +192,7 @@ test("confirmed route does not expose pasted KML replacement or a file picker", 
   await expect(page.getByRole("button", { name: "経路を編集", exact: true })).toBeEnabled();
 });
 
-test("download Project inputs and retain workflow order", async ({ page, context }) => {
+test("download Project inputs and retain workflow order", { tag: "@local-main" }, async ({ page, context }) => {
   await open(page);
   // Loaded Local assets can calculate/import/export without a connectivity gate.
   if (isLocal()) await context.setOffline(true);
@@ -372,7 +372,7 @@ test("download Project inputs and retain workflow order", async ({ page, context
   expect(await inspectKml(await downloadKml())).toEqual(originalKml);
 });
 
-test("source links open without an opener and cannot unlock a pending save", async ({ page, context }) => {
+test("source links open without an opener and cannot unlock a pending save", { tag: "@local-main" }, async ({ page, context }) => {
   await open(page);
   await drop(page, "route.kml", kml);
   await confirmImportedDraft(page);
@@ -433,7 +433,7 @@ test("source links open without an opener and cannot unlock a pending save", asy
 });
 
 for (const width of [1100, 1440]) {
-  test(`direct import controls retain workflow region order at ${width}px`, async ({ page }) => {
+  test(`direct import controls retain workflow region order at ${width}px`, { tag: "@local-manual" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await open(page);
     await expect(page.getByText("ファイルを選択", { exact: true })).toBeVisible();
@@ -447,7 +447,7 @@ for (const width of [1100, 1440]) {
   });
 }
 
-test("previous empty compatibility session restores the renamed paste and file controls", async ({ page }) => {
+test("previous empty compatibility session restores the renamed paste and file controls", { tag: "@local-manual" }, async ({ page }) => {
   await open(page);
   await expect.poll(() => snapshot(page)).not.toBeNull();
   await page.evaluate(key => {
@@ -464,7 +464,7 @@ test("previous empty compatibility session restores the renamed paste and file c
 });
 
 for (const method of ["file", "paste"] as const) {
-  test(`direct ${method} import preserves MAP draft when replacement is cancelled`, async ({ page }) => {
+  test(`direct ${method} import preserves MAP draft when replacement is cancelled`, { tag: "@local-manual" }, async ({ page }) => {
     await page.addInitScript(text => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => text } });
     }, kml);
@@ -487,7 +487,7 @@ for (const method of ["file", "paste"] as const) {
   });
 }
 
-test("delayed replacement import retains planning edits before route confirmation", async ({ page }) => {
+test("delayed replacement import retains planning edits before route confirmation", { tag: "@local-manual" }, async ({ page }) => {
   await open(page);
   await enterImportWorkflow(page);
   await page.getByLabel("DATE", { exact: true }).fill("2026-09-16");
@@ -515,7 +515,7 @@ test("delayed replacement import retains planning edits before route confirmatio
   await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeEnabled();
 });
 
-test("#312 #502 layer preferences preserve Project and Last Calculation", async ({ page }) => {
+test("#312 #502 layer preferences preserve Project and Last Calculation", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const before = (await snapshot(page)).working;
   await page.getByText("空域表示", { exact: true }).click();
@@ -533,7 +533,7 @@ test("#312 #502 layer preferences preserve Project and Last Calculation", async 
   expect((await snapshot(page)).working.outcome).toEqual(before.outcome);
 });
 
-test("#520 Google Earth download keeps saved CP rulers after editing and reload", async ({ page }) => {
+test("#520 Google Earth download keeps saved CP rulers after editing and reload", { tag: "@local-manual" }, async ({ page }) => {
   await openCalculatedProject(page, calculatedRecord("visual-cp"));
   const saved = (await snapshot(page)).working.last_calculation;
   const cpCount = saved.outcome.check_point_projections.length;
