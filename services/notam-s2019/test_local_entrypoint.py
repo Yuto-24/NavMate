@@ -10,6 +10,30 @@ import local_entrypoint
 
 
 class LocalEntrypointTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, clear=True, NOTAM_S2019_ENABLED="1",
+                                     NOTAM_S2019_ACCOUNT_ID="fixture", NOTAM_S2019_PASSWORD="fixture",
+                                     NOTAM_S2019_DAILY_LIMIT="1", NOTAM_AIRPORT_FEED_ENABLED="1",
+                                     VITE_NOTAM_AIRPORTS="1"))
+
+    def test_missing_password_stops_before_serving(self):
+        self.check_invalid_setting("NOTAM_S2019_PASSWORD", NOTAM_S2019_PASSWORD="")
+
+    def test_missing_advertised_feed_stops_before_serving(self):
+        self.check_invalid_setting("NOTAM_FIR_FEED_ENABLED", VITE_NOTAM_FIR="1")
+
+    def check_invalid_setting(self, message, **settings):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(local_entrypoint, "IPC_DIR", Path(directory)),
+            patch.object(local_entrypoint, "HEALTH_NONCE", Path(directory) / "health"),
+            patch.dict(os.environ, NOTAM_ORIGIN_TOKEN="fixture", **settings),
+            patch.object(local_entrypoint.socket, "socket") as listener,
+        ):
+            with self.assertRaisesRegex(SystemExit, message):
+                local_entrypoint.main()
+            listener.assert_not_called()
+
     def test_signal_after_token_handoff_cleans_up_before_uvicorn_starts(self):
         write_token = local_entrypoint.write_token
 

@@ -1,28 +1,61 @@
 # Local版のDocker起動と自動更新
 
-ローカル開発・検証向けに、`build:static -- --local-runtime` の配布物を Docker Compose（`compose.local.yaml`）で配信し、main 同期と MSM 更新を自動実行する手順です。本番 Pages（[static_production.md](static_production.md)）や Legacy Compose（`compose.yaml`）とは独立しています。
+ルートの [compose.yaml](../compose.yaml) は、Static Web 版をローカルで配信するための構成です。計算とデータ保存はブラウザで行い、main と MSM はコンテナが自動更新します。本番環境の [Cloudflare Pages](static_production.md) や、データ救済用の [Legacy FastAPI 版](../compose.legacy.yaml) とは別環境です。
 
-`compose.local.yaml` は、`build:static -- --local-runtime` の配布物をローカルで配信する構成です。
-計算・Project保存はブラウザ内で行い、mainとMSMは別コンテナで自動更新します。
-ルートの `compose.yaml` は引き続きLegacy版です。
+## 構成を選ぶ
+
+どの機能を使うかは、PC ごとに `.env` の 2 項目で決めます。初めて作成する場合は [.env.example](../.env.example) を `.env` にコピーしてください。既存の `.env` がある場合は上書きせず、必要な項目だけ編集します。
+
+| 構成 | `LOCAL_SHARED_ENV` | `COMPOSE_PROFILES` | 追加で用意するファイル |
+| --- | --- | --- | --- |
+| 端末内保存のみ（既定） | 空欄 | 空欄 | なし |
+| Project 共有 | `.env.dev-shared` | 空欄 | `.env.dev-shared` |
+| NOTAM のみ | 空欄 | `notam` | `~/.config/navmate/notam.env` |
+| 両方 | `.env.dev-shared` | `notam` | 上記の両方 |
+
+- すべての構成で、後述の `.env.local-static` が必要です。未指定の機能は無効になります。
+- NOTAM を使う場合は[公開する対象](#notam取得を有効にする任意)も設定してください。
+- `COMPOSE_PROFILES` は空欄または `notam` にします。コマンドの `--profile` 指定だけでは Web と updater に設定が伝わりません。
+
+### 旧構成からの移行と切替
+
+旧来の追加ファイルを使っていた PC では、**最初の起動前に** `.env` を次の対応で更新し、旧ファイルを指定していた `COMPOSE_FILE` は解除してください。
+
+| 旧追加ファイル | `.env` の設定 |
+| --- | --- |
+| `compose.local-shared.yaml` | `LOCAL_SHARED_ENV=.env.dev-shared` |
+| `compose.local-notam.yaml` | `COMPOSE_PROFILES=notam` |
+
+移行後も、既存のプロジェクト名（既定は `autonavlog-local`）、ポート、URL、各設定ファイルは変更せずそのまま維持してください。共有を外すと表示される Project 一覧が切り替わるため、詳細は[保存と端末の切替](#保存と端末の切替)を確認してください。
+
+NOTAM を無効にする場合は、次の順序で操作します。
+
+1. **`.env` を変更する前に** `docker compose down` で全体を停止します。
+2. `.env` の該当行を `COMPOSE_PROFILES=` に書き換えます。
+3. 次の起動手順を実行します。
+
+先に設定だけを消して `up` すると、以前の取得サービスが稼働したまま残ります。その場合は `docker compose --profile notam stop notam` で停止してください。
+
+通常の停止も `docker compose down` で行います。保存用の volume が消えるため、`-v` は付けないでください。
 
 ## 初回準備
 
-Docker EngineとCompose v2を用意します。NodeやPythonをホストへインストールする必要はありません。
-Git管理外の `.env.local-static` に、気象取得用の公開Web設定を記載します。
+ホスト側には Docker Engine と Compose v2.24.0 以降を用意すればよく、Node や Python のインストールは不要です。続いて、Git 管理外の `.env.local-static` を作成し、気象取得に使う公開 Web 設定を記載します。
 
 ```dotenv
 VITE_TAF_PROXY_URL=https://autonavlog-taf.utomatsu.workers.dev/taf
 ```
 
-通常のLocal DockerはFirebase認証・Firestore同期・Legacyアカウント移行に接続しません。
-既存の環境変数や `.env` にアカウント設定が残っていても、通常のローカル配布物から除外します。開発用の共有設定は後述のoverrideで有効化します。
-管理token、service account、Git認証情報は記載しません。TAFの利用originは許可が必要です。
-本番Pagesは従来のFirebase設定を使用し、ローカル配布物は本番用の検査では拒否します。
+`.env.local-static` には管理 token、service account、Git 認証情報を記載しないでください。また、TAF を取得するには、アクセス元のオリジンを許可する必要があります。
+
+共有を無効にした場合は Firebase 認証・Firestore 同期・Legacy アカウント移行に接続せず、既存の環境変数や `.env` にアカウント設定が残っていてもローカル配布物から除外されます。開発用の共有機能を使うときだけ上記の設定で有効化してください。本番 Pages は従来の Firebase 設定を使用する前提のため、ローカル配布物は本番用の検査で拒否されます。
 
 ```bash
-docker compose -f compose.local.yaml up -d --build --wait
+docker compose config --quiet
+docker compose up -d --build --wait
 ```
+
+設定ファイルの不足は `config --quiet` で確認でき、必須項目の空欄などは各サービスの起動時に検出されます。起動に失敗した場合は、`docker compose ps -a` と `docker compose logs --tail 50` で状態とログを確認してください。なお、`config` をオプションなしで実行すると認証情報が表示されるため、出力は共有しないでください。
 
 初回は実MSM取得とブラウザ検証を行うため時間がかかります。完了前のWebは503を返します。
 初回準備にwaitの上限がある環境では `--wait-timeout 3600` を追加します。
@@ -69,8 +102,7 @@ Rulesは匿名認証の発行先が `navmate-6b281` の場合だけ共有領域�
 
 ### Local Dockerの設定
 
-Git管理外の `.env.dev-shared` に、NavMate-dev Webの公開設定を記載します。
-専用の変数名を使い、本番用の設定を引き継ぎません。
+`.env` に `LOCAL_SHARED_ENV=.env.dev-shared` を指定したうえで、Git 管理外の `.env.dev-shared` に NavMate-dev Web の公開設定を記載します。専用の変数名を使うため、本番用の設定を引き継ぐことはありません。
 
 ```dotenv
 VITE_DEV_FIREBASE_API_KEY=development-web-api-key
@@ -80,13 +112,13 @@ VITE_DEV_FIREBASE_APP_ID=1:97279151816:web:b151fe8f89650850f75ffd
 ```
 
 ```bash
-docker compose -f compose.local.yaml -f compose.local-shared.yaml up -d --build --wait
+docker compose up -d --build --wait
 ```
 
 updaterが開発用設定でアプリを作成します。ビルドと起動処理は本番Project IDの指定を拒否し、
 Legacyアカウント移行にも接続しません。設定の切替時は同じmainのSHAでも再ビルドします。
 新しい配布物への更新完了後、開いていたタブを再読み込みしてください。
-通常の `compose.local.yaml` だけなら端末内保存となり、本番DBへ自動では接続しません。
+`LOCAL_SHARED_ENV=` にすると端末内保存となり、本番 DB へ自動で接続することはありません。共有を無効にして再作成しても、開発用 Firestore と共有用のブラウザ保存領域は削除されず、共有側の変更が通常の未ログイン領域へ逆同期されることもありません。
 
 ### 保存と端末の切替
 
@@ -104,14 +136,12 @@ Legacyアカウント移行にも接続しません。設定の切替時は同�
 - 自動保存のLatestは端末ごとです。別端末で再開するProjectには名前を付けて保存してください。
   開いている編集内容を他端末の変更で自動置換しません。別端末の保存後は一覧から開き直します。
 
-停止も同じComposeファイルを指定します。共有overrideを外して再作成しても、開発用Firestoreと
-共有用のブラウザ保存領域は削除しません。共有側の変更は通常の未ログイン領域へ逆同期されません。
-
 ```bash
-docker compose -f compose.local.yaml -f compose.local-shared.yaml stop
+docker compose stop
 ```
 
-Codex worktreeでは先に `scripts/codex/setup_worktree.sh` を実行し、専用プロジェクトとポートを使います。
+`scripts/codex/setup_worktree.sh` が生成する `COMPOSE_FILE` は Legacy 版用です。開発用 worktree で Static 版を試す場合は、専用の `COMPOSE_PROJECT_NAME` と空きポートの `AUTONAVLOG_HOST_PORT` を設定し、`docker compose -f compose.yaml` を明示して実行してください。
+
 自動テストは `firebase.dev.json` のAuth・Firestoreエミュレーターだけへ接続します。
 検証用runtimeは終了時に停止し、実DBと主環境の保存データは操作しません。
 自動更新時のStaticブラウザ検査も共有設定を引き継ぎますが、Firebase通信を遮断し、
@@ -119,14 +149,17 @@ Codex worktreeでは先に `scripts/codex/setup_worktree.sh` を実行し、専�
 
 ## NOTAM取得を有効にする（任意）
 
-既定の `compose.local.yaml`（および `compose.local-shared.yaml`）では NOTAM 取得は無効です。有効化する場合は、リポジトリ外の秘密設定 `${NOTAM_ENV_FILE:-${HOME}/.config/navmate/notam.env}`（権限 `0600`）に SWIM 認証情報と内部中継トークンを用意し、`.env.local-static` に対象の公開フラグ（`1` のみ有効）を追記します。
+`.env` に `COMPOSE_PROFILES=notam` を指定すると取得コンテナが起動します。有効化する場合は、あらかじめ次の 2 箇所を準備してください。
+
+1. リポジトリ外の秘密設定 `${NOTAM_ENV_FILE:-${HOME}/.config/navmate/notam.env}`（権限 `0600`）に、SWIM 認証情報と内部中継トークンを用意する
+2. `.env.local-static` に、対象ごとの公開フラグ（`1` のみ有効）を追記する
 
 ```dotenv
 # ~/.config/navmate/notam.env（notam サービスのみが読み込む）
 NOTAM_S2019_ENABLED=1
 NOTAM_AIRPORT_FEED_ENABLED=1
 NOTAM_FIR_FEED_ENABLED=1
-NOTAM_S2019_DAILY_LIMIT=          # 承認済みの日次上限（正の整数。未設定時は上流へ通信しない）
+NOTAM_S2019_DAILY_LIMIT=          # 承認済みの日次上限（1〜999999。未設定時は起動失敗）
 NOTAM_S2019_ACCOUNT_ID=your-swim-account-id
 NOTAM_S2019_PASSWORD=your-swim-password
 NOTAM_ORIGIN_TOKEN=random-shared-bearer-token
@@ -139,25 +172,21 @@ VITE_NOTAM_FIR=1
 ```
 
 ```bash
-docker compose -f compose.local.yaml -f compose.local-notam.yaml up -d --build --wait
-# 開発用Firestore共有も併用する場合
-docker compose -f compose.local.yaml -f compose.local-shared.yaml -f compose.local-notam.yaml up -d --build --wait
+docker compose up -d --build --wait
 ```
+
+空港と FIR のうち、対象を少なくとも 1 つ有効にします。公開側（`.env.local-static`）のフラグを `1` にする場合は、対応する取得側（`notam.env`）のフラグも必ず `1` に設定してください。
+
+| 対象 | 公開側（`.env.local-static`） | 取得側（`notam.env`） |
+| --- | --- | --- |
+| 空港 | `VITE_NOTAM_AIRPORTS` | `NOTAM_AIRPORT_FEED_ENABLED` |
+| FIR | `VITE_NOTAM_FIR` | `NOTAM_FIR_FEED_ENABLED` |
+
+公開設定を記載した `.env.local-static` は、updater と notam の両方が読み込みます。
 
 `notam.env` は `notam` コンテナだけに渡り、SWIM 認証情報は `web`・`updater`・配布物に入りません。`notam` はホストポートを公開せず、Compose プロジェクト専用のボリューム内 UNIX ドメインソケットと中継トークンで1インスタンス・1 workerとして起動し、`web` が同一オリジンの許可済み `GET /api/notam/*` だけを中継します。
 
-停止するときは併用している Compose ファイルをすべて指定します。NOTAM 取得だけを無効化して戻す場合は、先に `-f compose.local-notam.yaml` 付きで `notam` を停止（または復帰側の `up -d` に `--remove-orphans` を付与）し、取得コンテナが残らないようにします（`down -v` は使用しません）。`-f compose.local-notam.yaml` を外して `web` を再作成すると `/api/notam/*` の中継は直ちに停止し、画面側の NOTAM 表示は、気象更新ではなく `main` 候補のビルド・検証が NOTAM 無効設定で成功して配信が切り替わった時点で消えます。上流仕様と公開条件は [services/notam-s2019/README.md](../services/notam-s2019/README.md) を参照してください。
-
-```bash
-# 停止する場合（併用している override をすべて指定）
-docker compose -f compose.local.yaml -f compose.local-notam.yaml stop
-# NOTAM のみ無効化して戻す場合（通常構成）
-docker compose -f compose.local.yaml -f compose.local-notam.yaml stop notam
-docker compose -f compose.local.yaml up -d --remove-orphans
-# NOTAM のみ無効化して戻す場合（開発用Firestore共有を維持）
-docker compose -f compose.local.yaml -f compose.local-shared.yaml -f compose.local-notam.yaml stop notam
-docker compose -f compose.local.yaml -f compose.local-shared.yaml up -d --remove-orphans
-```
+NOTAM を無効にして Web を再作成すると、`/api/notam/*` の中継が止まります。画面上の表示は、次のアプリのビルドと検証が成功し、配信が切り替わったタイミングで消えます。[取得サービスの仕様と公開条件](../services/notam-s2019/README.md)もあわせて参照してください。
 
 ## 自動更新の動作
 
@@ -236,9 +265,9 @@ Legacyの20 GiB・7日の整理や、#257のWorktree prewarm抑止はLocal Stati
 ## 状態・ログ・停止
 
 ```bash
-docker compose -f compose.local.yaml ps
-docker compose -f compose.local.yaml logs -f updater
-docker compose -f compose.local.yaml stop
+docker compose ps
+docker compose logs -f updater
+docker compose stop
 ```
 
 `web` のhealthcheckは `/release.json` の配信を確認します。`updater` はheartbeatとMSMの期限を確認します。
@@ -253,8 +282,8 @@ MSMが失効してもWebを停止させず、FTDと保存済み計算を利用�
 例として `[job:6cd71697]` の場合、次のIDを実際の表示に置き換えます。
 
 ```bash
-docker compose -f compose.local.yaml exec -T updater sh -c 'cat /state/logs/job-6cd71697*.jsonl'
-docker compose -f compose.local.yaml exec -T updater sh -c 'cat /state/logs/job-6cd71697*.log'
+docker compose exec -T updater sh -c 'cat /state/logs/job-6cd71697*.jsonl'
+docker compose exec -T updater sh -c 'cat /state/logs/job-6cd71697*.log'
 ```
 
 JSONは1行1イベントで、`at` はUTC、`id` はファイル名の完全なIDです。
@@ -265,7 +294,7 @@ JSONは1行1イベントで、`at` はUTC、`id` はファイル名の完全なI
 main更新を一時停止する場合は `source` と `updater` を停止します。この間はMSMも更新されません。
 
 ```bash
-docker compose -f compose.local.yaml stop source updater
+docker compose stop source updater
 ```
 
 更新用のsource・state・publishedボリュームは、Legacyの `autonavlog-data` と別です。

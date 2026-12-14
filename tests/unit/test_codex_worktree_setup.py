@@ -56,7 +56,9 @@ class WorktreeSetupTests(unittest.TestCase):
                 capture_output=True,
                 env={**os.environ, "PATH": str(bin_dir), "TEST_LOG": str(log), "TEST_CPUS": cpus},
             )
-            self.assertEqual(env_file.read_text(), content)
+            expected = content.replace("compose.yaml:", "compose.legacy.yaml:")
+            expected = expected.replace("compose.wsl.yaml:", "compose.legacy-wsl.yaml:")
+            self.assertEqual(env_file.read_text(), content if result.returncode else expected)
             override = root / ".autonavlog-worktree/compose.override.yaml"
             return result, log.read_text(), override.read_text() if override.exists() else ""
 

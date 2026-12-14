@@ -58,7 +58,7 @@ fi
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     if ! docker compose down -v --remove-orphans; then
         echo "Warning: generated Compose configuration failed; retrying cleanup with the base Compose file." >&2
-        if ! COMPOSE_FILE=compose.yaml docker compose -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans; then
+        if ! COMPOSE_FILE=compose.legacy.yaml docker compose -p "$COMPOSE_PROJECT_NAME" down -v --remove-orphans; then
             echo "Cleanup failed; retaining generated configuration for retry." >&2
             exit 1
         fi

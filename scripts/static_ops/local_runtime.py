@@ -538,7 +538,10 @@ class Updater:
         if os.getenv("LOCAL_SHARED_PROJECTS") == "1":
             if os.getenv("VITE_DEV_FIREBASE_PROJECT_ID") != "navmate-6b281":
                 raise ValueError("Shared development requires the NavMate-dev Firebase project")
-            config.update({key: os.environ[key] for key in DEV_FIREBASE_KEYS})
+            for key in DEV_FIREBASE_KEYS:
+                if not os.getenv(key, "").strip():
+                    raise ValueError(f"Missing development Firebase setting: {key}")
+                config[key] = os.environ[key]
             config["VITE_DEV_SHARED_PROJECTS"] = "1"
         return config
 
@@ -853,6 +856,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("web", "updater", "health-web", "health-updater"))
     args = parser.parse_args()
+    if "LOCAL_COMPOSE_PROFILE" in os.environ:
+        profile = os.environ["LOCAL_COMPOSE_PROFILE"]
+        if profile not in ("", "notam"):
+            parser.error("COMPOSE_PROFILES must be empty or notam")
+        os.environ["LOCAL_NOTAM_ENABLED"] = "1" if profile else "0"
     settings = Settings.environment()
     if args.mode.startswith("health-"):
         raise SystemExit(0 if healthy(settings, args.mode) else 1)
@@ -860,7 +868,11 @@ def main() -> None:
         ThreadingHTTPServer(("0.0.0.0", settings.port), functools.partial(
             StaticHandler, settings=settings)).serve_forever()
     else:
-        Updater(settings).serve()
+        updater = Updater(settings)
+        config = updater.configuration()
+        if os.getenv("LOCAL_NOTAM_ENABLED") == "1" and not any(k in config for k in NOTAM_KEYS):
+            parser.error("Set VITE_NOTAM_AIRPORTS or VITE_NOTAM_FIR to 1 in .env.local-static")
+        updater.serve()
 
 
 if __name__ == "__main__":
