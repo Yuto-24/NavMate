@@ -123,6 +123,61 @@ def _new_project(
     return session, state
 
 
+def test_national_airports_are_route_endpoints_without_inventing_pattern_altitude(
+    tmp_path: Path,
+) -> None:
+    application = _application(tmp_path)
+    session = application.create_session(OWNER)
+    airports = {airport["icao"]: airport for airport in application.present(session)["airports"]}
+
+    def map_airport(icao: str, *, original_node_id: str | None = None) -> dict[str, object]:
+        airport = airports[icao]
+        return {
+            "name": airport["name"],
+            "airport_id": airport["id"],
+            "latitude_deg": airport["latitudeDeg"],
+            "longitude_deg": airport["longitudeDeg"],
+            "original_node_id": original_node_id,
+        }
+
+    options = {
+        "candidate_kind": "map",
+        "route_use_confirmed": True,
+        "flight_date": "2099-08-10",
+        "departure_time_jst": "09:00",
+        "use_penultimate_as_vrep": True,
+    }
+    via = {"name": "WP", "latitude_deg": 42.8, "longitude_deg": 141.0}
+    created = application.confirm_route(
+        session,
+        ConfirmRouteRequest.model_validate({
+            **options, "map_points": [map_airport("RJCC"), via, map_airport("RJCH")],
+        }),
+    )["project"]
+    assert (created["departure_airport_id"], created["destination_airport_id"]) == ("RJCC", "RJCH")
+    initial = created["metadata"]["ui_state"]
+    assert initial["arrival_plan"]["selected_pattern_altitude_ft_msl"] is None
+    destination = initial["reference_data_snapshot"]["destination_airport"]
+    assert destination["pattern_altitude_ft_msl"] is None
+    edited = application.confirm_route(
+        session,
+        ConfirmRouteRequest.model_validate({
+            **options,
+            "edit_project_id": created["id"],
+            "map_points": [
+                map_airport("RJCC", original_node_id=created["route_nodes"][0]["id"]),
+                {**via, "original_node_id": created["route_nodes"][1]["id"]},
+                map_airport("RJSS"),
+            ],
+        }),
+    )["project"]
+    assert edited["id"] == created["id"]
+    assert edited["route_nodes"][0]["id"] == created["route_nodes"][0]["id"]
+    assert edited["destination_airport_id"] == "RJSS"
+    arrival = edited["metadata"]["ui_state"]["arrival_plan"]
+    assert arrival["selected_pattern_altitude_ft_msl"] is None
+
+
 def _update_request(project: object, *, fuel_gal: float) -> UpdateProjectRequest:
     assert isinstance(project, dict)
     ui_state = project["metadata"]["ui_state"]

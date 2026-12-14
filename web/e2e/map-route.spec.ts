@@ -619,3 +619,56 @@ for (const width of [390, 1100, 1440]) {
     await expect(page.locator(".nav-log-table")).toContainText("RJFM");
   });
 }
+
+test("#658 nationwide airport icons support route creation and editing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addInitScript(() => {
+    localStorage.setItem("autonavlog.map-viewport.v1.anonymous.last", JSON.stringify({
+      latitude: 42.7, longitude: 142.15, zoom: 7,
+    }));
+  });
+  await start(page);
+  await expect(page.getByRole("region", { name: "経路地図とLeg設定" })).toBeVisible();
+  await selectAirport(page, "RJCC");
+  await selectAirport(page, "RJCB");
+  await expect(strip(page).locator("li")).toHaveCount(2);
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(page.getByRole("button", { name: "経路を編集", exact: true })).toBeVisible();
+  await expect(page.locator(".timeline-stop")).toHaveCount(2);
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  await expect(strip(page).locator("li")).toHaveCount(2);
+  await strip(page).locator("li").last().getByRole("button").click();
+  await selectAirport(page, "RJEC");
+  await expect(strip(page)).toContainText("RJEC");
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(page.getByRole("button", { name: "経路を編集", exact: true })).toBeVisible();
+  await expect(page.locator(".timeline-stop").last()).toContainText("RJEC");
+});
+
+test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", async ({ page }) => {
+  await start(page);
+  const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
+    <LineString><coordinates>141.692222,42.775278,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>
+  </Placemark></Document></kml>`;
+  await page.locator("#route-file").setInputFiles({
+    name: "chitose-obihiro.kml",
+    mimeType: "application/vnd.google-earth.kml+xml",
+    buffer: Buffer.from(kml),
+  });
+  await confirmImportedDraft(page);
+  await expect(page.getByLabel("TO", { exact: true })).toHaveValue("RJCB 帯広");
+  await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode" })).toBeDisabled();
+  const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
+  await expect(pattern).toHaveValue("");
+  await openProjectMenu(page);
+  const save = page.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  await expect(page.getByText("プロジェクトを保存しました。", { exact: true })).toBeVisible();
+  await pattern.fill("1700");
+  await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!)
+    .working.project.metadata.ui_state.arrival_plan?.selected_pattern_altitude_ft_msl, artifactSessionKey)).toBe(1700);
+  await pattern.fill("");
+  await openProjectMenu(page);
+  await save.click();
+  await expect(page.locator("#app-notification-region").getByText("場周経路高度は飛行場標高より高い100 ft単位で入力してください。", { exact: true })).toBeVisible();
+});

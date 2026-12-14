@@ -23,7 +23,7 @@ export interface AirportOption {
   latitudeDeg: number;
   longitudeDeg: number;
   elevationFtMsl: number;
-  patternAltitudeFtMsl: number;
+  patternAltitudeFtMsl: number | null;
   patternAltitudeValidationStatus: string;
   patternAltitudeSource: string;
   patternAltitudeSourceRevision: string;

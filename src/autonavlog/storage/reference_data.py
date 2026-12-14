@@ -303,6 +303,8 @@ def _validate_row(
     row: dict[str, str],
 ) -> ReferenceModelT:
     try:
+        if model is AirportSelection and row.get("pattern_altitude_ft_msl") == "":
+            row = {key: value for key, value in row.items() if key != "pattern_altitude_ft_msl"}
         return model.model_validate_strings(row, strict=True)
     except ValidationError as error:
         raise ReferenceDataError(f"invalid reference row: {error}") from error

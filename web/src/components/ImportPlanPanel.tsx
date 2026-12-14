@@ -19,6 +19,7 @@ interface ImportPlanPanelProps {
 }
 
 function destinationAirportLabel(airport: AirportOption): string {
+  if (airport.patternAltitudeFtMsl === null) return `${airport.icao} ${airport.name}`;
   const roundedPatternAltitude =
     Math.floor(airport.patternAltitudeFtMsl / 100 + 0.5) * 100;
   const verification =
@@ -223,6 +224,7 @@ export function ImportPlanPanel({
           <h3 className="plan-category span-two">航法</h3>
           <div className="span-two">              <label className="checkbox-row departure-vor-option">
                 <input type="checkbox" checked={form.departureOrigin === "VOR"}
+                  disabled={!selectedDeparture?.vorIdentifier}
                   onChange={(event) => update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")} />
                 <span>VOR Tracking Mode</span>
               </label></div>

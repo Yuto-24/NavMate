@@ -124,14 +124,16 @@ def test_schema7_loads_as_airport_and_rejects_new_field():
         )
 
 
-def test_vor_mapping_covers_the_registered_airports_and_matches_evidence():
+def test_vor_mapping_covers_only_the_airports_in_verified_evidence():
     from autonavlog.storage.reference_data import ReferenceDataCatalogRepository
 
     catalog = ReferenceDataCatalogRepository(ROOT / "data/reference").open_pack(
         ROOT / "data/reference/default"
     )
-    assert set(AIRPORT_VORS) == set(catalog.airports)
     evidence = json.loads((ROOT / "docs/evidence/airport-vor-departure.json").read_text())
+    assert set(AIRPORT_VORS) == {station["airport_id"] for station in evidence["stations"]}
+    assert set(AIRPORT_VORS) <= set(catalog.airports)
+    assert {"RJCC", "RJTT", "ROAH"}.isdisjoint(AIRPORT_VORS)
     for station in evidence["stations"]:
         adopted = AIRPORT_VORS[station["airport_id"]]
         assert adopted.identifier == station["vor_identifier"]

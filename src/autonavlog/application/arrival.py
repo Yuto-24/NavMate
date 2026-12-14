@@ -217,7 +217,11 @@ def calculate_arrival_altitude(
                 ),
             ),
         )
-    if destination.pattern_altitude_validation_status != PatternAltitudeValidationStatus.VERIFIED:
+    master_pattern = destination.pattern_altitude_ft_msl
+    if (
+        destination.pattern_altitude_validation_status != PatternAltitudeValidationStatus.VERIFIED
+        or master_pattern is None
+    ):
         return ArrivalAltitudeComputation(
             None,
             (
@@ -343,7 +347,7 @@ def calculate_arrival_altitude(
         airport_elevation_ft_msl=destination.elevation_ft_msl,
         airport_elevation_rounded_ft_msl=rounded_elevation,
         derived_pattern_altitude_ft_msl=derived_pattern,
-        pattern_altitude_ft_msl=destination.pattern_altitude_ft_msl,
+        pattern_altitude_ft_msl=master_pattern,
         selected_pattern_altitude_ft_msl=selected_pattern,
         selected_pattern_altitude_source=selected_pattern_source,
         base_vrep_altitude_ft_msl=base_altitude,

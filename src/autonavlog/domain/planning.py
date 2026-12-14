@@ -256,13 +256,22 @@ class AirportSelection(PlanningModel):
     latitude_deg: FiniteFloat = Field(ge=-90, le=90)
     longitude_deg: FiniteFloat = Field(ge=-180, le=180)
     elevation_ft_msl: FiniteFloat = Field(ge=0, le=20_000)
-    pattern_altitude_ft_msl: FiniteFloat = Field(ge=0, le=25_000)
+    pattern_altitude_ft_msl: FiniteFloat | None = Field(default=None, ge=0, le=25_000)
     pattern_altitude_source: str = Field(min_length=1)
     pattern_altitude_source_revision: str = Field(min_length=1)
     pattern_altitude_validation_status: PatternAltitudeValidationStatus
     source: str = Field(min_length=1)
     source_revision: str = Field(min_length=1)
     origin: MasterReference | None = None
+
+    @model_validator(mode="after")
+    def require_verified_pattern_altitude(self) -> AirportSelection:
+        if (
+            self.pattern_altitude_validation_status == PatternAltitudeValidationStatus.VERIFIED
+            and self.pattern_altitude_ft_msl is None
+        ):
+            raise ValueError("verified pattern altitude is required")
+        return self
 
     @property
     def arp_coordinate(self) -> tuple[float, float]:

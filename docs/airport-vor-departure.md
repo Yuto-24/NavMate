@@ -1,6 +1,6 @@
 # 出発位置の VOR Tracking Mode
 
-VOR Tracking Mode は、登録済み 14 空港の出発位置を対応する VOR の座標へ切り替え、第 1 Physical Leg の TC を補正して MC を出発 VOR の公示偏差に基づく CRS へ揃える仕様です。地図上で VOR を手動選択する必要はなく、到着位置や NAV LOG の VOR/DME 列の選局とは独立して動作します。
+VOR Tracking Mode は、出発VORを確認済みの14空港の出発位置を対応する VOR の座標へ切り替え、第 1 Physical Leg の TC を補正して MC を出発 VOR の公示偏差に基づく CRS へ揃える仕様です。地図上で VOR を手動選択する必要はなく、到着位置や NAV LOG の VOR/DME 列の選局とは独立して動作します。
 
 ## 変更するもの・保持するもの
 

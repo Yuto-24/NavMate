@@ -695,9 +695,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setForm((current) => {
       const destinationAirportId = destination?.id ?? "";
       const departureAirportId = departure?.id ?? "";
-      const destinationPatternAltitudeFtMsl = destination
-        ? String(destination.patternAltitudeFtMsl)
-        : "";
+      const destinationPatternAltitudeFtMsl = String(destination?.patternAltitudeFtMsl ?? "");
       if (
         current.destinationAirportId === destinationAirportId &&
         current.departureAirportId === departureAirportId &&
@@ -708,7 +706,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       return {
         ...current,
         departureAirportId,
-        departureOrigin: departureOriginForAirport(current, departureAirportId),
+        departureOrigin: departureOriginForAirport(current, departure),
         destinationAirportId,
         destinationPatternAltitudeFtMsl,
         variationDegEast: departure
@@ -1075,7 +1073,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const defaults = initialPlanningForm(airports);
     const from = airports.find(airport => airport.id === points[0]?.airport_id);
     const confirmed = await run(() => application.confirmRoute({
-      departure_origin: departureOriginForAirport(form, from?.id ?? ""),
+      departure_origin: departureOriginForAirport(form, from),
       edit_project_id: editingRouteProjectId ?? undefined,
       candidate_kind: "map", map_points: points.map(({ id: _id, ...point }) => point),
       route_use_confirmed: true, use_penultimate_as_vrep: true,
@@ -1134,7 +1132,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           ftd_weather: form.weatherMode === "FTD" ? ftdWeather : null,
           run_up_included: form.runUpIncluded,
           nose_fairing_enabled: form.noseFairingEnabled,
-          departure_origin: form.departureOrigin,
+          departure_origin: departureOriginForAirport(
+            form, state.airports.find(airport => airport.id === form.departureAirportId),
+          ),
           air_conditioning_enabled: form.airConditioningEnabled,
           descent_rate_fpm: form.descentRateFpm,
           tgl_count: tglCount,
@@ -1280,15 +1280,20 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       ? inputs.departureTimeJst
       : fallbackProject?.planned_departure_time_jst.slice(11, 16);
     if (!departureTimeJst) throw new Error("ETD JSTを入力してください。");
-    const destinationElevation = state.airports.find(
+    const destinationAirport = state.airports.find(
       (airport) => airport.id === project.destination_airport_id,
-    )?.elevationFtMsl ?? null;
+    );
+    const destinationElevation = destinationAirport?.elevationFtMsl ?? null;
     const localPatternAltitude = patternAltitudeFtMsl(inputs.destinationPatternAltitudeFtMsl);
     const localPatternIsValid = localPatternAltitude !== null
       && (destinationElevation === null || localPatternAltitude > destinationElevation);
+    const localArrival = project.metadata.ui_state?.arrival_plan ?? null;
     const resolvedPatternAltitude = selectedPatternAltitudeFtMsl
       ?? (localPatternIsValid ? localPatternAltitude : undefined)
-      ?? fallbackProject?.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl;
+      ?? fallbackProject?.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl
+      ?? (destinationAirport?.patternAltitudeFtMsl === null
+        && localArrival?.selected_pattern_altitude_ft_msl == null
+        && !inputs.destinationPatternAltitudeFtMsl.trim() ? null : undefined);
     if (resolvedPatternAltitude === undefined) {
       throw new Error("場周経路高度は飛行場標高より高い100 ft単位で入力してください。");
     }
@@ -1331,7 +1336,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         return [section.id, altitude] as const;
       }),
     );
-    const localArrival = project.metadata.ui_state?.arrival_plan ?? null;
     const invalidVrepAltitude = payloadSections.some(
       (section) => section.phase === "VISUAL_ARRIVAL"
         && invalidAltitudeSectionIds.has(section.id),

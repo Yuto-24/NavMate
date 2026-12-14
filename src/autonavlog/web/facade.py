@@ -63,6 +63,7 @@ from autonavlog.domain.enums import (
 from autonavlog.domain.planning import (
     ArrivalAltitudeMode,
     ArrivalPlan,
+    PatternAltitudeValidationStatus,
     PersistedUiState,
     ReferenceDataSnapshot,
     RjfmCoordinate,
@@ -2952,10 +2953,20 @@ class AutoNavLogWebApplication:
         vrep_id: UUID,
         destination: Any,
     ) -> ArrivalPlan:
-        master = float(destination.pattern_altitude_ft_msl)
+        value = destination.pattern_altitude_ft_msl
+        master = (
+            float(value)
+            if value is not None
+            and destination.pattern_altitude_validation_status
+            == PatternAltitudeValidationStatus.VERIFIED
+            else None
+        )
         selected_pattern = (
             int(master)
-            if master.is_integer() and 100 <= master <= 25_000 and int(master) % 100 == 0
+            if master is not None
+            and master.is_integer()
+            and 100 <= master <= 25_000
+            and int(master) % 100 == 0
             else None
         )
         return ArrivalPlan(
