@@ -22,6 +22,8 @@ export class AccountSyncController implements AccountSyncControl {
   private imported: LocalProjectRecord[] = [];
   private failures = 0;
   private timer?: ReturnType<typeof setTimeout>;
+  private statusDirty = false;
+  private channel?: BroadcastChannel;
   private statusTimer: ReturnType<typeof setInterval>;
   private again = false;
   constructor(private readonly local: AccountProjectRepository,
@@ -29,7 +31,18 @@ export class AccountSyncController implements AccountSyncControl {
     private readonly createRemote: () => Promise<AccountSyncRepository>,
     private readonly importAnonymous: () => Promise<LocalProjectRecord[]>) {
     local.changed = () => { void this.publish(); this.wake(); };
-    this.statusTimer = setInterval(() => { void this.publish(); }, 1000);
+    try {
+      this.channel = new BroadcastChannel(`autonavlog.sync.status.${context.storage_id ?? context.account_id}`);
+      this.channel.onmessage = () => { this.statusDirty = true; };
+    } catch { /* Regular sync also refreshes status. */ }
+    local.onCommit = () => {
+      if (!this.active) return;
+      this.statusDirty = true;
+      try { this.channel?.postMessage(null); } catch { /* The local write already committed. */ }
+    };
+    this.statusTimer = setInterval(() => {
+      if (this.statusDirty || this.state.undo.some(item => item.until <= Date.now())) void this.publish();
+    }, 1000);
     globalThis.addEventListener?.("online", this.wake);
     globalThis.addEventListener?.("focus", this.wake);
     this.wake();
@@ -47,25 +60,27 @@ export class AccountSyncController implements AccountSyncControl {
     this.refreshNeeded ||= force;
     const generation = ++this.publishGeneration;
     try {
-      const status = await this.local.status();
-      this.context.assertActive();
-      if (!this.active) return;
-      const imports = (await this.local.missingImports(this.imported)).map(row => ({ id: row.id, name: row.draft.name || "Latest" }));
+      this.statusDirty = false;
+      const status = await this.local.status(this.imported);
       this.context.assertActive();
       if (!this.active || generation !== this.publishGeneration) return;
       const unreadableCloud = [...this.unreadable];
       const notice = this.transportNotice || (unreadableCloud.length
         ? `読み込めなかったプロジェクトが${unreadableCloud.length}件あります。他のプロジェクトは利用できます。`
         : this.transportNotice);
-      if (!this.refreshNeeded && JSON.stringify({ ...status, imports, notice, unreadableCloud }) === JSON.stringify({ conflicts: this.state.conflicts, undo: this.state.undo, imports: this.state.imports, notice: this.state.notice, unreadableCloud: this.state.unreadableCloud })) return;
+      const previous = this.state;
+      if (!this.refreshNeeded &&
+        JSON.stringify([status.conflicts, status.undo, status.imports, notice, unreadableCloud]) ===
+        JSON.stringify([previous.conflicts, previous.undo, previous.imports, previous.notice, previous.unreadableCloud])) return;
       this.refreshNeeded = false;
-      this.state = { ...this.state, ...status, imports, notice, unreadableCloud, generation: this.state.generation + 1 };
+      this.state = { ...this.state, ...status, notice, unreadableCloud, generation: this.state.generation + 1 };
       for (const listener of this.listeners) listener();
-    } catch { /* context closure cannot republish account data */ }
+    } catch { if (this.active && generation === this.publishGeneration) this.statusDirty = true; }
   }
   private failed = (error: unknown) => {
     if (!this.active) return;
     this.setInitialProjectList("waiting");
+    this.statusDirty = true;
     this.failures++;
     const code = (error as { code?: string })?.code ?? "";
     const terminal = /permission-denied|unauthenticated|resource-exhausted|SYNC_DATA_INVALID|invalid-argument/.test(code);
@@ -176,6 +191,7 @@ export class AccountSyncController implements AccountSyncControl {
   }
   async undo(id: string) { await this.local.undo(id); await this.publish(); this.wake(); }
   dispose() {
+    this.channel?.close();
     this.active = false; clearTimeout(this.timer); clearInterval(this.statusTimer);
     globalThis.removeEventListener?.("online", this.wake);
     globalThis.removeEventListener?.("focus", this.wake);
