@@ -241,11 +241,11 @@ Local E2E を追加する際は `playwright.local.config.ts` の `testMatch` 対
 
 | タグ | 実行対象・用途 |
 | --- | --- |
-| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で4分割で実行 |
+| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で4分割して実行 |
 | `@local-smoke` | 上記のうち PR でも実行 |
 | `@sea-detail` | 週次・手動 `browser-regression` |
 | `@map-detail` | 週次・手動 `browser-regression` |
-| `@local-clipboard` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で、別枠の Chromium・WebKit で実行 |
+| `@local-clipboard` | `main`・`release/1.x`・`release/2.x` への push・手動 CI の別枠（Chromium・WebKit） |
 | `@local-manual` | Local CI 対象外。Local 全件の手動確認時に実行（`@static-artifact` 併記時は別途 Static 配信検証で実行） |
 
 Static 配信検証には `@static-artifact` を追加する。そのうち Local shard 1 でも実行するケースには `@local-static` も付ける。
