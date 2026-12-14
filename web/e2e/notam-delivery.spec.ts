@@ -52,7 +52,10 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const toAirport = to.locator("details.notam-disclosure");
   await expect(fromAirport).toHaveJSProperty("open", true);
   await expect(toAirport).toHaveJSProperty("open", true);
-  await expect(fir.locator("details.notam-disclosure")).toHaveJSProperty("open", true);
+  const routeGroup = fir.locator("details.notam-disclosure:not(.notam-broad)");
+  const broad = fir.locator("details.notam-broad");
+  await expect(routeGroup).toHaveJSProperty("open", true);
+  await expect(broad).toHaveJSProperty("open", true);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
@@ -100,7 +103,13 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
 
   await page.getByRole("button", { name: "経路全体を表示" }).click();
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
-  await fir.locator(".notam-disclosure > summary").click();
+  const broadSummary = broad.locator(":scope > summary");
+  await broadSummary.click();
+  await expect(broadSummary).toHaveText(/^広域等（\d+件）$/);
+  await expect(broad.locator(".notam-list")).toBeHidden();
+  await expect(area).toBeVisible();
+  await broadSummary.press("Enter");
+  await routeGroup.locator(":scope > summary").click();
   await expect(area).toBeHidden();
   await expect(fir.getByRole("list", { name: "広域等" })).toBeVisible();
   await expect(fir.getByText("DEMO-RJJJ-FAR", { exact: true })).toHaveCount(0);
