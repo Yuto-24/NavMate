@@ -223,9 +223,10 @@ for (const width of [1100, 1440]) {
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
     await expect(page.getByLabel("気象モード")).toHaveValue("FORECAST");
     await page.getByLabel("気象モード").selectOption("FTD");
-    for (const [name, altitude] of [["RJFM", "6500"], ["WP1", "7500"], ["WP2", "6500"]]) {
+    for (const [name, altitude] of [["RJFM", "7500"], ["WP1", "7500"], ["WP2", "6500"]]) {
       await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude!);
     }
+    await page.getByLabel("WP3のVREP通過高度", { exact: true }).fill("6500");
     await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
     await clickMapCoordinate(page, 32.0, 130.9);
     const cp = page.locator(".checkpoint-form");
@@ -234,6 +235,7 @@ for (const width of [1100, 1440]) {
     await expect(page.getByRole("button", { name: "MAP CPを編集", exact: true })).toBeVisible();
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.locator(".nav-log-table")).toBeVisible();
+    await expect(page.locator("#readiness-details .issue-blocker")).toHaveCount(0);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     await page.reload();
