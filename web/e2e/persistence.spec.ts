@@ -907,6 +907,12 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
     expect(await records(target)).toEqual(first);
     await upload({ ...exported, inputs: { ...exported.inputs, name: "another" } });
     await expect(target.getByRole("status").filter({ hasText: "重複1件" })).toBeVisible();
+    const reordered = structuredClone(exported);
+    reordered.inputs.route_nodes.reverse();
+    reordered.inputs.sections.reverse();
+    await upload({ format: "navmate.projects", version: 1, projects: [exported, reordered] });
+    await expect(target.getByRole("status").filter({ hasText: "重複2件・不正0件" })).toBeVisible();
+    expect(await records(target)).toEqual(first);
     const different = { ...exported, inputs: { ...exported.inputs, pilot_name: "different" } };
     await upload({ format: "navmate.projects", version: 1, projects: [exported, {}, different, different] });
     await expect(target.getByRole("status").filter({ hasText: "重複2件・不正1件" })).toBeVisible();
@@ -922,8 +928,9 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
     await expect(target.getByRole("alert")).toContainText("旧NAV LOG形式");
     expect(await records(target)).toHaveLength(2);
     await target.setViewportSize({ width: 1440, height: 1000 });
-    // getAll returns key order: calculate the later record while the first remains uncalculated.
-    const targetId = (await records(target)).at(-1)!.id;
+    const { id: targetId, checkpoint } = first[0];
+    const other = (await records(target)).find(row => row.id !== targetId);
+    await put(target, [{ ...other, updatedAt: "2099-01-01T00:00:00Z" }]);
     target.once("dialog", dialog => dialog.accept());
     await load(target, targetId);
     await expect(target.getByLabel("気象モード")).toHaveValue("FTD");
@@ -931,7 +938,7 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
     await expect(target.getByRole("button", { name: "プロジェクトメニュー", exact: true })).toBeVisible({ timeout: 120_000 });
     expect((await working(target)).project.id).toBe(targetId);
     await calculate(target, targetId);
-    expect((await records(target))[0].lastCalculation).toBeNull();
+    expect((await records(target)).find(row => row.id === other.id).lastCalculation).toBeNull();
     const calculated = (await records(target)).find(record => record.id === targetId)!.lastCalculation;
     const clockTime = new Date("2026-09-11T03:00:00Z");
     await target.clock.install({ time: clockTime });
@@ -941,9 +948,10 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
     await manualTemperature.fill("-12");
     await manualTemperature.press("Enter");
     const editedDownload = target.waitForEvent("download");
-    await exportSaved(target);
+    await exportSaved(target, checkpoint.name);
     const edited = JSON.parse(readFileSync((await (await editedDownload).path())!, "utf8"));
-    expect(edited.inputs.sections[0].manual_temperature_c).toBe(exported.inputs.sections[0].manual_temperature_c);
+    expect(edited.inputs.pilot_name).toBe(checkpoint.pilot_name);
+    expect(edited.inputs.sections[0].manual_temperature_c).toBe(checkpoint.sections[0].manual_temperature_c);
     expect((await records(target)).find(record => record.id === targetId)!.lastCalculation).toEqual(calculated);
     const projectMenu = target.getByRole("button", { name: "プロジェクトメニュー", exact: true });
     if (await projectMenu.getAttribute("aria-expanded") === "true") await projectMenu.click();
@@ -953,10 +961,11 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
     target.once("dialog", dialog => dialog.accept());
     await target.getByRole("button", { name: "経路をクリア", exact: true }).click();
     const staleDownload = target.waitForEvent("download");
-    await exportSaved(target);
+    await exportSaved(target, checkpoint.name);
     const changed = JSON.parse(readFileSync((await (await staleDownload).path())!, "utf8"));
-    expect(changed.inputs.flight_date).toBe(exported.inputs.flight_date);
-    expect(changed.inputs.route_nodes).toEqual(exported.inputs.route_nodes);
+    expect(changed.inputs.pilot_name).toBe(checkpoint.pilot_name);
+    expect(changed.inputs.flight_date).toBe(checkpoint.flight_date);
+    expect(changed.inputs.route_nodes).toEqual(checkpoint.route_nodes);
     expect(changed.planning.calculated_against_fingerprint).toBeUndefined();
     expect(Object.keys(changed).sort()).toEqual(["format", "inputs", "manual_sea", "planning", "version"]);
   } finally { await receiver.close(); }

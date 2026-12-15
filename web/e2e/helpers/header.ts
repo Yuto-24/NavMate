@@ -11,10 +11,14 @@ export async function openInformation(page: Page) {
   await page.getByRole("button", { name: /^お知らせ/ }).click();
 }
 
-export async function exportSaved(page: Page, count = 1) {
+export async function exportSaved(page: Page, selection: number | string = 1) {
   await page.getByRole("button", { name: /^その他/ }).click();
   await page.getByRole("button", { name: "Projectをエクスポート" }).click();
   const dialog = page.getByRole("dialog", { name: "Projectをエクスポート" });
-  for (let index = 0; index < count; index++) await dialog.getByRole("checkbox").nth(index).check();
+  if (typeof selection === "string") {
+    await dialog.locator("label").filter({ has: page.getByText(selection, { exact: true }) }).getByRole("checkbox").check();
+  } else {
+    for (let index = 0; index < selection; index++) await dialog.getByRole("checkbox").nth(index).check();
+  }
   await dialog.getByRole("button", { name: /^エクスポート/ }).click();
 }

@@ -82,8 +82,12 @@ def _inputs(project: Project) -> dict[str, Any]:
 
 
 def input_fingerprint(project: Project) -> str:
+    if project.metadata.get("ui_state") is None:
+        project = ProjectService._normalize_ui_state(project)
     payload = _inputs(project)
     inputs = payload["inputs"]
+    for field in ("route_nodes", "sections"):
+        inputs[field].sort(key=lambda item: item["sequence"])
     del inputs["name"]
     # Recreated routes have fresh UUIDs. Compare links by position and SEA by interval.
     ids = {item["id"]: f"{key}:{index}" for key in ("route_nodes", "sections", "visual_references")
@@ -116,7 +120,7 @@ def import_projects(text: str) -> tuple[list[Project], int]:
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BATCH_BYTES:
         raise ValueError("Project JSON exceeds 10 MiB")
 
-    # Keep duplicate keys local to the offending item, even in nested objects.
+    # Keep duplicate keys and oversized integers local to the offending item.
     invalid = object()
 
     def decode(pairs: list[tuple[str, Any]]) -> Any:
@@ -125,7 +129,13 @@ def import_projects(text: str) -> tuple[list[Project], int]:
         except ValueError:
             return invalid
 
-    document = json.loads(text, object_pairs_hook=decode)
+    def parse_integer(token: str) -> object:
+        try:
+            return int(token)
+        except ValueError:
+            return invalid
+
+    document = json.loads(text, object_pairs_hook=decode, parse_int=parse_integer)
     if not isinstance(document, dict) or document.get("format") != "navmate.projects":
         return [import_project(text)], 0
     items = document.get("projects")

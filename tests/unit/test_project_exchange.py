@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from autonavlog.domain.planning import PersistedUiState
 from autonavlog.local import LocalApplication
 from autonavlog.project_exchange import (
     MAX_BATCH_BYTES,
@@ -183,8 +184,9 @@ def test_batch_isolates_bad_items_and_duplicate_keys(app):
     text = export_project(app.session.project)
     duplicate = text.replace('"inputs":', '"inputs": {}, "inputs":')
     envelope = '{"format":"navmate.projects","version":1,"projects":['
-    result, invalid = import_projects(envelope + ",".join([duplicate, "null", text]) + "]}")
-    assert invalid == 2
+    huge = text.replace('"version": 1', '"version": ' + '9' * 5000)
+    result, invalid = import_projects(envelope + ",".join([duplicate, "null", huge, text]) + "]}")
+    assert invalid == 3
     assert [export_project(item) for item in result] == [text]
     assert result[0].id != app.session.project.id
     with pytest.raises(ValueError):
@@ -206,3 +208,24 @@ def test_input_fingerprint_ignores_name_and_identity_but_keeps_planning(app):
     assert input_fingerprint(copy) == input_fingerprint(original)
     copy.pilot_name = "changed"
     assert input_fingerprint(copy) != input_fingerprint(original)
+
+
+@pytest.mark.parametrize("field", ["route_nodes", "sections"])
+def test_fingerprint_uses_route_sequence(app, field):
+    text = export_project(app.session.project)
+    payload = json.loads(text)
+    payload["inputs"][field].reverse()
+    original = import_project(text)
+    reordered = import_project(json.dumps(payload))
+    assert getattr(original, field) != getattr(reordered, field)
+    assert input_fingerprint(original) == input_fingerprint(reordered)
+
+
+def test_fingerprint_of_checkpoint_without_ui_state(app):
+    checkpoint = app.session.project.model_dump(mode="json")
+    checkpoint["metadata"].pop("ui_state")
+    payload = {"checkpoint": checkpoint}
+    result = json.loads(app.dispatch_response("projectInputFingerprint", payload))
+    assert "ui_state" not in checkpoint["metadata"]
+    checkpoint["metadata"]["ui_state"] = PersistedUiState().model_dump(mode="json")
+    assert result == json.loads(app.dispatch("projectInputFingerprint", payload))
