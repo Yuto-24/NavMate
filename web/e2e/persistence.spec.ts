@@ -98,7 +98,7 @@ async function serveForecast(context: BrowserContext) {
 }
 test.beforeEach(async ({ context }) => { await blockApi(context); await serveForecast(context); });
 
-test("#534 PR smoke: create, calculate, save and restore a Local project", async ({ page, context }) => {
+test("#534 PR smoke: create, calculate, save and restore a Local project", { tag: "@local-smoke" }, async ({ page, context }) => {
   await context.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
   await start(page);
   await confirm(page, "FTD");
@@ -134,7 +134,7 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", async
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
 });
 
-test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", async ({ page, context }) => {
+test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", { tag: "@local-main" }, async ({ page, context }) => {
   test.setTimeout(240_000);
   await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
   await save(page, "Startup recovery");
@@ -191,7 +191,7 @@ function trackCalculationRequests() {
   };
 }
 
-test("browser process restart loads named checkpoint and retains Last Calculation, opens only explicitly", async ({ baseURL }) => {
+test("browser process restart loads named checkpoint and retains Last Calculation, opens only explicitly", { tag: ["@local-manual", "@static-artifact"] }, async ({ baseURL }) => {
   test.setTimeout(180_000);
   const profile = mkdtempSync(join(tmpdir(), "autonavlog-124-profile-"));
   let context = await chromium.launchPersistentContext(profile, { baseURL });
@@ -272,7 +272,7 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
   } finally { await context.close(); }
 });
 
-test("Latest replacement, promotion, opening another Project and explicit delete", async ({ page }) => {
+test("Latest replacement, promotion, opening another Project and explicit delete", { tag: "@local-main" }, async ({ page }) => {
   await start(page); await confirm(page, "FTD");
   const first = (await records(page))[0];
   await save(page, "Named");
@@ -300,7 +300,7 @@ test("Latest replacement, promotion, opening another Project and explicit delete
   await expect.poll(async () => (await working(page)).project).toBeNull();
 });
 
-test("quota evicts only Weather cache, preserves last good records, and notifies failure", async ({ page }) => {
+test("quota evicts only Weather cache, preserves last good records, and notifies failure", { tag: "@local-manual" }, async ({ page }) => {
   await openCalculatedProject(page); await save(page, "Safe");
   const before = (await records(page))[0];
   await page.evaluate(async () => {
@@ -323,7 +323,7 @@ test("quota evicts only Weather cache, preserves last good records, and notifies
   expect((await records(page))[0].lastCalculation).toEqual(before.lastCalculation);
 });
 
-test("migration and corruption are isolated per Project, originals survive failed migration writes", async ({ page }) => {
+test("migration and corruption are isolated per Project, originals survive failed migration writes", { tag: "@local-manual" }, async ({ page }) => {
   await start(page); await confirm(page); await save(page, "Good");
   const good = (await records(page))[0];
   const old = structuredClone(good), corrupt = structuredClone(good);
@@ -361,7 +361,7 @@ test("migration and corruption are isolated per Project, originals survive faile
 });
 
 
-test("Forecast snapshot loads with its pinned Run and provenance without calculation or Weather cache", async ({ page, context }) => {
+test("Forecast snapshot loads with its pinned Run and provenance without calculation or Weather cache", { tag: "@local-manual" }, async ({ page, context }) => {
   const record = calculatedRecord("msm");
   await context.route("**/weather/**", route => route.abort());
   await page.addInitScript(trackCalculationRequests);
@@ -384,7 +384,7 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   expect(await page.evaluate(() => (window as any).calculateRequests)).toBe(0);
 });
 
-test("a stale selector cannot delete a Project updated by another tab", async ({ page, context }) => {
+test("a stale selector cannot delete a Project updated by another tab", { tag: "@local-main" }, async ({ page, context }) => {
   await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
   await expectCalculatedSea(page);
   await save(page, "Shared");
@@ -414,7 +414,7 @@ test("a stale selector cannot delete a Project updated by another tab", async ({
 });
 
 for (const edit of ["navlog", "pattern"] as const) {
-test(`failed updateAndRecalculate (${edit}) commits session recovery and can autosave after reload`, async ({ page }) => {
+test(`failed updateAndRecalculate (${edit}) commits session recovery and can autosave after reload`, { tag: "@local-manual" }, async ({ page }) => {
   // Fail inside Python calculation, after the real update has committed its validated draft.
   await page.route("**/assets/local.worker-*.js", async route => {
     const response = await route.fetch();
@@ -513,7 +513,7 @@ async function observeProjectEdits(
   }, { operation, holdFirst });
 }
 
-test("#529 new and load compare live edits with the checkpoint after automatic terrain acquisition", async ({ page, context }) => {
+test("#529 new and load compare live edits with the checkpoint after automatic terrain acquisition", { tag: "@local-main" }, async ({ page, context }) => {
   let releaseTile!: () => void;
   const gate = new Promise<void>(resolve => { releaseTile = resolve; });
   const png = readFileSync(resolve("e2e/fixtures/terrain/dem-signed.png"));
@@ -574,7 +574,7 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
   expect((await records(page))[0].checkpoint).toEqual(saved.checkpoint);
 });
 
-test("#529 switching saved projects prompts only for the edits that the switch discards", async ({ page }) => {
+test("#529 switching saved projects prompts only for the edits that the switch discards", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   const first = calculatedRecord();
   const second = calculatedRecord();
@@ -609,7 +609,7 @@ test("#529 switching saved projects prompts only for the edits that the switch d
   await expect(fuel).toHaveValue(String(first.checkpoint.total_usable_fuel_gal));
 });
 
-test("#358 checkpoint load confirms only discarded edits and survives reload, pending input and explicit save", async ({ page }) => {
+test("#358 checkpoint load confirms only discarded edits and survives reload, pending input and explicit save", { tag: "@local-main" }, async ({ page }) => {
   await start(page); await confirm(page, "FTD");
   await save(page, "Checkpoint route");
   const saved = (await records(page))[0];
@@ -676,7 +676,7 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
 
 
 for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
-  test(`#358 load drains ${operation} and prevents delayed edits from returning`, async ({ page }) => {
+  test(`#358 load drains ${operation} and prevents delayed edits from returning`, { tag: "@local-main" }, async ({ page }) => {
     if (operation === "updateAndRecalculate") await openCalculatedProject(page);
     else { await start(page); await confirm(page, "FTD"); }
     await save(page, "Pending work");
@@ -714,7 +714,7 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
   });
 }
 
-test("#293 automatic name migration preserves checkpoint, calculation and session input", async ({ page }) => {
+test("#293 automatic name migration preserves checkpoint, calculation and session input", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   await openProjectMenu(page);
   const field = page.getByLabel("プロジェクト", { exact: true });
@@ -772,7 +772,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
 });
 
 
-test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without recalculation", async ({ page, browser }) => {
+test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without recalculation", { tag: "@local-main" }, async ({ page, browser }) => {
   await openCalculatedProject(page);
   await save(page, "CUT compatibility");
   const saved = (await records(page))[0];
@@ -853,7 +853,7 @@ test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without rec
   await expect(page.locator(".nav-leg-heading-row .nav-log-cut-cell").nth(1)).toHaveText("0");
 });
 
-test("#319 Project JSON transfers calculated Project inputs into independent saved Projects", async ({ page, browser }) => {
+test("#319 Project JSON transfers calculated Project inputs into independent saved Projects", { tag: "@local-main" }, async ({ page, browser }) => {
   await start(page);
   await confirm(page, "FTD");
   for (const width of [1100, 1440]) {

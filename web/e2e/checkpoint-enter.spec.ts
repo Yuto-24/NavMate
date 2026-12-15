@@ -39,7 +39,7 @@ test.beforeEach(async ({ page, context }) => {
 });
 
 for (const width of [1100, 1440]) {
-  test(`checkpoint name Enter validates input, respects IME and preserves click at ${width}px`, async ({ page }, info) => {
+  test(`checkpoint name Enter validates input, respects IME and preserves click at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     const add = form(page).getByRole("button", { name: "追加", exact: true });
     const assertBlocked = async () => {
@@ -131,7 +131,7 @@ for (const width of [1100, 1440]) {
 }
 
 for (const failSave of [false, true]) {
-  test(`checkpoint map clicks are ignored while an existing CP save is pending: failure=${failSave}`, async ({ page }) => {
+  test(`checkpoint map clicks are ignored while an existing CP save is pending: failure=${failSave}`, { tag: "@local-manual" }, async ({ page }) => {
     test.skip(local(), "Legacy response interception delays the shared editor's save");
     await name(page).fill("保存待ちCP");
     await name(page).press("Enter");
@@ -176,7 +176,7 @@ for (const failSave of [false, true]) {
   });
 }
 
-test("checkpoint name Enter locks pending saves and allows retry after failure", async ({ page }) => {
+test("checkpoint name Enter locks pending saves and allows retry after failure", { tag: "@local-main" }, async ({ page }) => {
   test.skip(local(), "Legacy response interception verifies the shared editor's pending-save lock");
   let requests = 0;
   let release!: () => void;
@@ -212,7 +212,7 @@ test("checkpoint name Enter locks pending saves and allows retry after failure",
 
 
 for (const width of [390, 1100, 1440]) {
-  test(`checkpoint MAP pick focuses once, reveals name and saves with Enter at ${width}px`, async ({ page }, info) => {
+  test(`checkpoint MAP pick focuses once, reveals name and saves with Enter at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await form(page).getByRole("button", { name: "編集を閉じる", exact: true }).click();
     await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();

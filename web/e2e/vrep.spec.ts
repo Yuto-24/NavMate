@@ -20,7 +20,7 @@ async function expectConcentricVrep(page: Page) {
 }
 
 for (const width of [1100, 1440]) {
-  test(`VREP mixed clusters, repeated selections, arbitrary point and saved snapshots at ${width}px`, async ({ page }, info) => {
+  test(`VREP mixed clusters, repeated selections, arbitrary point and saved snapshots at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     test.setTimeout(180_000);
     // Keep background SEA saves independent of external terrain response timing.
     await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));

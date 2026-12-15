@@ -16,7 +16,7 @@ const reference = JSON.parse(readFileSync(resolve("../tests/fixtures/issue_117_f
 import { compare } from "./helpers/compare";
 
 
-artifactTest("current Python Reference matches the checked-in FTD Golden", () => {
+artifactTest("current Python Reference matches the checked-in FTD Golden", { tag: "@local-manual" }, () => {
   const raw = execFileSync(
     process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
     [resolve("../scripts/local_reference.py"), "--no-rounding-mode"],
@@ -87,7 +87,7 @@ async function observeWorker(page: Page) {
 }
 
 for (const width of [390, 1100, 1440]) {
-  test(`static FTD Golden, no API fallback, ${width}px`, async ({ page }) => {
+  test(`static FTD Golden, no API fallback, ${width}px`, { tag: [width === 1100 ? "@local-main" : "@local-manual", "@static-artifact"] }, async ({ page }) => {
     const apiRequests: string[] = [];
     const errors: string[] = [];
     await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
@@ -273,7 +273,7 @@ for (const width of [390, 1100, 1440]) {
 }
 
 for (const corrupt of [false, true]) {
-  test(`local asset ${corrupt ? "hash mismatch" : "failure"} is visible without API fallback`, async ({ page }) => {
+  test(`local asset ${corrupt ? "hash mismatch" : "failure"} is visible without API fallback`, { tag: ["@local-manual", "@static-artifact"] }, async ({ page }) => {
     const apiRequests: string[] = [];
     let injected = false;
     await guardStaticApi(page.context(), { unexpected: url => { apiRequests.push(url); } });
@@ -310,7 +310,7 @@ async function calculateOnce(page: Page) {
   return replies[0];
 }
 
-test("strong FTD wind preserves Python Warning and Blocker results", async ({ page }) => {
+test("strong FTD wind preserves Python Warning and Blocker results", { tag: "@local-manual" }, async ({ page }) => {
   const raw = execFileSync(
     process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
     [resolve("../scripts/local_reference.py"), "--strong-wind"],
@@ -344,7 +344,7 @@ test("strong FTD wind preserves Python Warning and Blocker results", async ({ pa
 });
 
 
-test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback", async ({ page }) => {
+test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback", { tag: "@local-main" }, async ({ page }) => {
   // #125's historical numerical regression explicitly injects its offline client.
   // Production defaults and #144 tests use the real prepared-data adapter.
   await page.context().route("**/assets/local.worker-*.js", async route => {
@@ -383,7 +383,7 @@ test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback
   expect(requests).toEqual([]);
 });
 
-test("Pyodide core: saved Run, UMK, OMARU, inbound, overrides and Check Point", async ({ page }) => {
+test("Pyodide core: saved Run, UMK, OMARU, inbound, overrides and Check Point", { tag: "@local-manual" }, async ({ page }) => {
   // Test-only Python execution; normal UI/Worker wiring is exercised above. No debug endpoint.
   const cases = [
     { forecast: true, pinned: true }, { route: "umk" }, { route: "omaru" },
@@ -446,7 +446,7 @@ test("Pyodide core: saved Run, UMK, OMARU, inbound, overrides and Check Point", 
 });
 
 for (const width of [1100, 1440]) {
-  test(`#350 dedicated ARITA descent needs no altitude input, ${width}px`, async ({ page }) => {
+  test(`#350 dedicated ARITA descent needs no altitude input, ${width}px`, { tag: "@local-main" }, async ({ page }) => {
     // This case verifies the fixed descent, not live terrain acquisition latency.
     await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
     const explicit = width === 1440;
@@ -494,7 +494,7 @@ for (const width of [1100, 1440]) {
   });
 }
 
-test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", async ({ page }) => {
+test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", { tag: "@local-manual" }, async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);
   const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
@@ -549,7 +549,7 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
 });
 
 
-test("#243 changing the background map preserves the calculated NAV LOG", async ({ page }) => {
+test("#243 changing the background map preserves the calculated NAV LOG", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const displayed = await readNavLogWithoutSea(page);
   const calculations = await page.evaluate(() => (window as any).localCalculationCount);
@@ -558,7 +558,7 @@ test("#243 changing the background map preserves the calculated NAV LOG", async 
   expect(await page.evaluate(() => (window as any).localCalculationCount)).toBe(calculations);
 });
 
-test("#418 NAV LOG toolbar and sticky columns fit the available width", async ({ page }) => {
+test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
   for (const width of [390, 1100, 1440]) {
@@ -604,7 +604,7 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", async ({
   }
 });
 
-test("#418 VOR columns keep assignments, release candidates, and display corrected station names", async ({ page }) => {
+test("#418 VOR columns keep assignments, release candidates, and display corrected station names", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
   await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
@@ -671,7 +671,7 @@ test("#418 VOR columns keep assignments, release candidates, and display correct
   await expect(original.locator('option[value="KGE"]')).toHaveCount(1);
 });
 
-test("WIND commits on Enter, keeps the automatic component on reload, and resets on unchanged recalculation", async ({ page }) => {
+test("WIND commits on Enter, keeps the automatic component on reload, and resets on unchanged recalculation", { tag: "@local-main" }, async ({ page }) => {
   test.setTimeout(180_000);
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   await page.goto("/");

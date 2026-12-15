@@ -160,7 +160,7 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     assert "skip_local_auth: ${{ steps.changes.outputs.skip_local_auth }}" in source
     assert "shard: [1]" in block
     assert '["smoke","auth"]' in block
-    assert "--grep '#534 PR smoke:'" in block
+    assert "--grep '@local-smoke'" in block
     assert "github.event_name == 'pull_request' && '[]'" in block
     for shard in [2, 3, 4]:
         assert f'{{"suite":"local","shard":{shard}}}' in block
@@ -193,7 +193,7 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     )[1].split("      - name:")[0]
     assert "if: matrix.suite != 'auth'" in server_step
     assert "if [ '${{ matrix.shard }}' = 1 ]; then" in block
-    assert "production artifact rejects a different build manifest and recovers on reload" in block
+    assert "--grep '@local-static'" in block
     assert "name: local-browser-${{ matrix.suite }}-${{ matrix.shard }}-failure" in block
 
 

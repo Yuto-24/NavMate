@@ -22,7 +22,7 @@ async function mockTiles(page: Page) {
 }
 
 for (const width of [1100, 1440]) {
-  test(`#243 imagery preserves route, viewport, airspace and workflow at ${width}px`, async ({ page }) => {
+  test(`#243 imagery preserves route, viewport, airspace and workflow at ${width}px`, { tag: "@local-main" }, async ({ page }) => {
     await mockTiles(page);
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
@@ -94,7 +94,7 @@ test("#243 missing photos reveal satellite, provider failure reveals map, zoom b
   await expect(page.locator('.leaflet-tile[src*="tile.openstreetmap.org"]').first()).toBeVisible();
 });
 
-test("#243 invalid or blocked device preferences do not prevent switching; outside Japan uses map", async ({ page }) => {
+test("#243 invalid or blocked device preferences do not prevent switching; outside Japan uses map", { tag: "@local-main" }, async ({ page }) => {
   await mockTiles(page);
   const gsiRequests: string[] = [];
   page.on("request", request => { if (request.url().includes("cyberjapandata.gsi.go.jp")) gsiRequests.push(request.url()); });
@@ -139,7 +139,7 @@ async function expectAirspacePane(page: Page, width: number) {
 }
 
 for (const width of [1100, 1440]) {
-  test(`#312 restricted airspace hover preserves raw limits and map editing at ${width}px`, async ({ page }, info) => {
+  test(`#312 restricted airspace hover preserves raw limits and map editing at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await mockTiles(page);
     await page.setViewportSize({ width, height: 1000 });
     const reference = page.waitForResponse(response => /Restricted_area_Airspace_restrictions-.*\.geojson$/.test(response.url()));
@@ -207,7 +207,7 @@ for (const width of [1100, 1440]) {
 }
 
 for (const width of [390, 1100, 1440]) {
-  test(`#312 #502 airspace pane preserves creation, Planning, re-edit and reload at ${width}px`, async ({ page }, info) => {
+  test(`#312 #502 airspace pane preserves creation, Planning, re-edit and reload at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await mockTiles(page);
     await page.setViewportSize({ width, height: 1100 });
     const requests: string[] = [];
@@ -328,7 +328,7 @@ for (const width of [390, 1100, 1440]) {
 }
 
 for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control_area_MIL", "Take_off_flight_path_area", "FIR"]]) {
-  test(`#312 #502 existing AIP preference ${JSON.stringify(hidden)} survives reload and Project switches`, async ({ page }) => {
+  test(`#312 #502 existing AIP preference ${JSON.stringify(hidden)} survives reload and Project switches`, { tag: "@local-main" }, async ({ page }) => {
     await mockTiles(page);
     await start(page);
     await page.evaluate(hidden => localStorage.setItem("autonavlog.aip-layers.v1", JSON.stringify(hidden)), hidden);
@@ -361,7 +361,7 @@ for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control
   });
 }
 
-test("#312 #542 AIP requests follow saved visibility and isolate a failed layer", async ({ page }) => {
+test("#312 #542 AIP requests follow saved visibility and isolate a failed layer", { tag: "@local-main" }, async ({ page }) => {
   await mockTiles(page);
   const civil = "Civil_training_and_testing_areas";
   const restricted = "Restricted_area_Airspace_restrictions";

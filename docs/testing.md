@@ -248,6 +248,22 @@ npm --prefix web run test:notification
 ```
 
 `test:local:full`はLocal configの全ケースを収集する手動の拡張確認。
+
+Local E2E を追加する際は `playwright.local.config.ts` の `testMatch` 対象に含め、Playwright の `test` 第2引数の `tag` に下表のタグのいずれか 1 つを必ず指定する（説明文や Issue 番号の記載は自由）。画面幅や失敗種別などでケースを分ける場合は、その引数値に応じてタグを決定する。
+
+| タグ | 実行対象・用途 |
+| --- | --- |
+| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で4分割して実行 |
+| `@local-smoke` | 上記のうち PR でも実行 |
+| `@sea-detail` | 週次・手動 `browser-regression` |
+| `@map-detail` | 週次・手動 `browser-regression` |
+| `@local-clipboard` | `main`・`release/1.x`・`release/2.x` への push・手動 CI の別枠（Chromium・WebKit） |
+| `@local-manual` | Local CI 対象外。Local 全件の手動確認時に実行（`@static-artifact` 併記時は別途 Static 配信検証で実行） |
+
+Static 配信検証には `@static-artifact` を追加する。そのうち Local shard 1 でも実行するケースには `@local-static` も付ける。
+
+`test:local` は `@local-main`・`@local-smoke`・`@sea-detail`・`@map-detail` の合計、`test:local:full` は全件を実行する。タグ割り当ての確認は `node web/scripts/check-account-sync-partition.mjs` で行い、必須化の判断は既存の担当表を参照する。
+
 手動計算のキャンセルは `local-weather.spec.ts` で実 Worker の計算済み応答を保留して検証する。キャンセル後の編集、遅延応答の破棄、再読込後の入力・前回結果、次の再計算までを確認する。
 
 固定 MSM の catalog が 503 を返すと、初回計算と NAV LOG 編集後の再計算で取得失敗を表示する。Local のブラウザ検証は予備 API への通信を拒否し、旧予備計算の出典、編集後の入力、保存済み Project、Last Calculation と再読込後の stale 状態を確認する。
