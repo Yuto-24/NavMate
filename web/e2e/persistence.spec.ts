@@ -385,11 +385,14 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
 });
 
 test("a stale selector cannot delete a Project updated by another tab", { tag: "@local-main" }, async ({ page, context }) => {
-  await start(page); await confirm(page); await save(page, "Shared");
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await expectCalculatedSea(page);
+  await save(page, "Shared");
   const saved = (await records(page))[0];
   const other = await context.newPage();
   await start(other);
   expect((await working(other)).project).toBeNull();
+  await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
   await page.getByLabel("FUEL gal", { exact: true }).fill("74");
   await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
   other.on("dialog", dialog => dialog.accept());
@@ -397,7 +400,11 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   await other.getByLabel("保存済み", { exact: true }).selectOption(saved.id);
   await other.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
   await expect(other.getByRole("alert")).toContainText("別のタブでプロジェクトが更新または削除されています。編集内容を確認してから開き直してください。");
-  expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
+  const edited = (await records(page))[0];
+  expect(edited.draft.total_usable_fuel_gal).toBe(74);
+  expect(edited.token).not.toBe(saved.token);
+  expect(edited.lastCalculation).toEqual(saved.lastCalculation);
+  await page.close();
   await other.reload();
   await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
   await openProjectMenu(other);

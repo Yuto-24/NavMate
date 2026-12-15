@@ -7,6 +7,7 @@ from http.client import BadStatusLine, IncompleteRead
 from unittest.mock import patch
 
 import s2019
+from airport_parser_core import parse_airport
 from probe import probe, summarize
 
 
@@ -392,29 +393,66 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(probe(self.config, self.start, self.end, series="A+B", transport=fetch),
                          {"status": "failed"})
 
-    def test_airport_search_requires_matching_scope_and_never_lists_other_airports(self):
-        def request(payload, expected):
+    def test_airport_worker_and_snapshot_match(self):
+        start, end = "202612012000", "202612022200"
+        query = {
+            "location": "RJFM", "display": "0",
+            "validDatetimeStart": start, "validDatetimeEnd": end,
+        }
+        notice = xml().replace("ZZZZ", "RJFM")
+        other = xml("0002").replace("ZZZZ", "RJFO")
+
+        def check(payload, kind, ids=None):
             def fetch(req, _):
                 if req.get_method() == "POST":
                     return 200, response(0), self.cookies()
                 sent = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
                 self.assertNotIn("fir", sent)
                 self.assertEqual(sent["location"], ["RJFM"])
-                payload["query"] = {key: values[0] for key, values in sent.items()}
-                payload["query"]["location"] = expected
                 return 200, payload, Message()
 
-            return s2019.s2019_snapshot(
+            worker = parse_airport(payload, "RJFM", start, end)
+            result = s2019.s2019_snapshot(
                 self.config, self.start, self.end, airport="RJFM", transport=fetch
             )
+            if ids is None:
+                self.assertEqual(worker, {"kind": kind})
+                self.assertEqual(result, {"kind": kind})
+                return
+            self.assertEqual(result["kind"], kind)
+            snapshot = result["snapshot"]
+            self.assertEqual(snapshot["status"], kind)
+            self.assertEqual([row["id"] for row in snapshot["notices"]], ids)
+            self.assertEqual(worker, {"kind": kind, "notices": snapshot["notices"]})
 
-        notice = xml().replace("ZZZZ", "RJFM")
-        self.assertEqual(request(response("0", data(notice)), ["RJFM"])["kind"], "complete")
-        self.assertEqual(request(response("1"), ["RJFM"])["snapshot"]["notices"], [])
-        self.assertEqual(request(response("1"), ["RJFO"]), {"kind": "failed"})
-        unexpected = request(response("0", data(xml())), ["RJFM"])
-        self.assertEqual(unexpected["kind"], "partial")
-        self.assertEqual(unexpected["snapshot"]["notices"], [])
+        check({**response(0, data(notice)), "query": query}, "complete", ["N0001/26"])
+        check({**response(1), "query": dict(query, location=["RJFM"])}, "complete", [])
+        check({**response(0, data(other, notice)), "query": query}, "partial", ["N0001/26"])
+        check({**response(0, data(other)), "query": query}, "partial", [])
+        check(response(14), "limited")
+        for mismatch in (
+            {"location": ["RJFO"]}, {"display": "1"}, {"fir": "RJJJ"}, {"series": "N"},
+            {"validDatetimeStart": end}, {"validDatetimeEnd": start},
+        ):
+            with self.subTest(mismatch=mismatch):
+                check({**response(1), "query": {**query, **mismatch}}, "failed")
+
+    def test_verified_fir_series_accepts_non_airport_notice(self):
+        def fetch(req, _):
+            if req.get_method() == "POST":
+                return 200, response(0), self.cookies()
+            sent = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
+            self.assertEqual(sent["fir"], ["RJJJ"])
+            self.assertEqual(sent["series"], ["N"])
+            payload = response(0, data(xml()))
+            payload["query"] = {key: values[0] for key, values in sent.items()}
+            return 200, payload, Message()
+
+        result = s2019.s2019_snapshot(
+            self.config, self.start, self.end, series="N", verify_scope=True, transport=fetch
+        )
+        self.assertEqual(result["kind"], "partial")
+        self.assertEqual(result["snapshot"]["notices"][0]["id"], "N0001/26")
 
     def test_malformed_http_cannot_expose_response_in_exception(self):
         # Protocol exceptions can carry raw response bytes; keep probe output aggregate-only.

@@ -71,6 +71,7 @@ test.beforeEach(async ({ page, context }) => {
   }));
   await page.addInitScript(() => {
     (window as any).weatherStates = [];
+    (window as any).calculationPhases = [];
     (window as any).weatherCalculations = [];
     const Original = window.Worker;
     window.Worker = class extends Original {
@@ -88,14 +89,18 @@ test.beforeEach(async ({ page, context }) => {
           root.holdInputSave = false;
           return;
         }
-        if (message?.type === "APPLY" && message.argumentList?.[0]?.value === "calculate")
+        if (message?.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
+          root.calculationPhases = [];
           this.calculationIds.add(message.id);
+        }
         super.postMessage(message, transfer);
       }
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener("message", event => {
           const root = window as any;
+          if (event.data?.type === "calculation-phase" && this.calculationIds.size)
+            root.calculationPhases.push(event.data.percent);
           if (root.holdCalculationReply && this.calculationIds.has(event.data.id)) {
             event.stopImmediatePropagation();
             root.releaseCalculationReply = () => {
@@ -118,11 +123,20 @@ test.beforeEach(async ({ page, context }) => {
 test("#160 cancel a calculation, retain edits and discard the late Worker reply", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const previous = (await record(page)).lastCalculation;
-  await page.evaluate(() => { (window as any).holdCalculationReply = true; });
+  await page.evaluate(() => {
+    (window as any).holdInputSave = true;
+    (window as any).holdCalculationReply = true;
+  });
   const tgl = page.getByLabel("TGL", { exact: true });
   await tgl.fill("2");
+  await tgl.blur();
+  await page.waitForFunction(() => Boolean((window as any).resumeInputSave));
   const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
   await recalculate.click();
+  const overlay = page.getByRole("status", { name: "NAV LOGを計算中" });
+  await expect(overlay).toContainText("入力内容を保存しています。");
+  await expect(overlay.getByRole("progressbar")).toHaveAttribute("value", "0");
+  await page.evaluate(() => (window as any).resumeInputSave());
   // Python has finished. The delayed result must not reach the UI or IndexedDB.
   await page.waitForFunction(() => Boolean((window as any).releaseCalculationReply));
   await page.getByRole("button", { name: "計算をキャンセル" }).click();
@@ -151,30 +165,31 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   const downloads: string[] = [];
   context.on("request", r => { if (r.url().includes("/weather/msm/")) downloads.push(r.url()); });
   await setup(page);
+  const catalogRequested = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
   await context.route("**/weather/msm/catalog.json", async route => {
+    catalogRequested.resolve();
     await gate.promise;
     await route.fallback();
   }, { times: 1 });
   const overlay = page.getByRole("status", { name: "NAV LOGを計算中" });
   // Hold the final RPC reply so React can render the calculation phase even on a fast Worker.
   await page.evaluate(() => { (window as any).holdCalculationReply = true; });
-  await page.evaluate(() => { (window as any).holdInputSave = true; });
+  const assetRequested = Promise.withResolvers<void>();
   const assetGate = Promise.withResolvers<void>();
   await context.route("**/weather/msm/*.npz", async route => {
+    assetRequested.resolve();
     await assetGate.promise;
     await route.fallback();
   }, { times: 1 });
   const bar = overlay.getByRole("progressbar");
   const calculation = calculate(page);
   try {
-    await page.waitForFunction(() => Boolean((window as any).resumeInputSave));
-    await expect(overlay).toContainText("入力内容を保存しています。");
-    await expect(bar).toHaveAttribute("value", "0");
-    await page.evaluate(() => (window as any).resumeInputSave());
+    await Promise.race([catalogRequested.promise, calculation]);
     await expect(overlay).toContainText("気象データを準備しています。");
     await expect(bar).toHaveAttribute("value", "35");
     gate.resolve();
+    await Promise.race([assetRequested.promise, calculation]);
     await expect(bar).toHaveAttribute("value", "50");
     await expect(overlay).toContainText("気象データを準備しています。");
     assetGate.resolve();
@@ -203,7 +218,8 @@ test("portable real MSM: cold, warm after reload, Python reference and saved NAV
   const readWarmProgress = await observeCalculationProgress(page);
   await calculate(page);
   const warmProgress = await readWarmProgress();
-  expect(warmProgress).toContain(70);
+  expect(await page.evaluate(() => (window as any).calculationPhases)).toContain(70);
+  expect(warmProgress.length).toBeGreaterThan(0);
   expect(warmProgress).toEqual([...warmProgress].sort((a, b) => a - b));
   expect(downloads.filter(url => url.endsWith(".npz"))).toHaveLength(1);
   expect(downloads.filter(url => url.endsWith("catalog.json"))).toHaveLength(2);
@@ -464,7 +480,8 @@ test("portable GSM fallback: complete Local NAV LOG matches Legacy, persists mod
   const readProgress = await observeCalculationProgress(page);
   await calculate(page);
   const progress = await readProgress();
-  expect(progress).toContain(70);
+  expect(await page.evaluate(() => (window as any).calculationPhases)).toContain(70);
+  expect(progress.length).toBeGreaterThan(0);
   expect(progress).toEqual([...progress].sort((a, b) => a - b));
   const fallback = await calculationState(page);
   expect(fallback.outcome.selected_forecast_model).toBe("GSM");

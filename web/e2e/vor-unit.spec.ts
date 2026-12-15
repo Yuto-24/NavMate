@@ -124,7 +124,7 @@ test("shared station resource keeps OLE CRS/provenance and excludes departure-on
     .toBe("094 / 50.0");
 });
 
-import { navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation } from "../src/vorSelection";
+import { airportVorStations, navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation } from "../src/vorSelection";
 import type { VorColumn } from "../src/applicationSession";
 
 const candidates = ["MZE", "HKC", "KGE", "AKE"].map(id => VOR_STATIONS.find(s => s.identifier === id)!);
@@ -211,4 +211,16 @@ test("NOTAM and NAV LOG share the resolved automatic station after changing depa
   expect(saved[0]?.automaticStationIdentifier).toBe("MZE");
   expect(resolve(candidates[0]!, saved).selectedVorStations[0]?.identifier).toBe("MZE");
   expect(resolve(candidates[3]!, saved).selectedVorStations[0]?.identifier).toBe("AKE");
+});
+
+test("#418 / #521 airport columns follow endpoint order, merge shared stations and omit missing associations", () => {
+  const airports = [
+    { id: "RJFM", vorIdentifier: "MZE" }, { id: "RJFO", vorIdentifier: "TFE" }, { id: "unmapped" },
+  ];
+  const stations = (from: string, to: string) =>
+    airportVorStations(airports, from, to).map(station => station.identifier);
+  expect(stations("RJFM", "RJFM")).toEqual(["MZE"]);
+  expect(stations("RJFO", "RJFM")).toEqual(["TFE", "MZE"]);
+  expect(stations("unmapped", "RJFO")).toEqual(["TFE"]);
+  expect(stations("unmapped", "unmapped")).toEqual([]);
 });

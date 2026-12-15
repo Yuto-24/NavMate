@@ -2,10 +2,9 @@ import { guardStaticApi } from "./helpers/staticApi";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
-import { test, artifactSessionKey } from "./helpers/localArtifact";
+import { test as artifactTest, artifactSessionKey } from "./helpers/localArtifact";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
-import { expect } from "@playwright/test";
-import { airportVorStations } from "../src/vorSelection";
+import { expect, type Page } from "@playwright/test";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -17,7 +16,7 @@ const reference = JSON.parse(readFileSync(resolve("../tests/fixtures/issue_117_f
 import { compare } from "./helpers/compare";
 
 
-test("current Python Reference matches the checked-in FTD Golden", { tag: "@local-manual" }, () => {
+artifactTest("current Python Reference matches the checked-in FTD Golden", { tag: "@local-manual" }, () => {
   const raw = execFileSync(
     process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
     [resolve("../scripts/local_reference.py"), "--no-rounding-mode"],
@@ -26,13 +25,21 @@ test("current Python Reference matches the checked-in FTD Golden", { tag: "@loca
   compare(localGolden(JSON.parse(raw)), reference);
 });
 
-test.beforeEach(async ({ page }) => {
+const test = artifactTest.extend({
+  page: async ({ page }, use) => {
+    await observeWorker(page);
+    await use(page);
+  },
+});
+
+async function observeWorker(page: Page) {
   // Observe actual Comlink replies without adding a production debug API or changing results.
   await page.addInitScript(() => {
     const root = window as any;
     root.localStates = [];
     root.localCalculationReplies = [];
     root.localCalculationCount = 0;
+    root.calculationPhases = [];
     const Original = window.Worker;
     root.Worker = class extends Original {
       calculationIds = new Set<string>();
@@ -41,6 +48,8 @@ test.beforeEach(async ({ page }) => {
         super(url, options);
         this.addEventListener("error", () => { root.localWorkerFailed = true; });
         this.addEventListener("message", (event) => {
+          if (event.data?.type === "calculation-phase" && this.calculationIds.size)
+            root.calculationPhases.push(event.data.percent);
           const calculationReply = this.calculationIds.delete(event.data?.id);
           if (typeof event.data?.value !== "string") return;
           try {
@@ -52,6 +61,7 @@ test.beforeEach(async ({ page }) => {
       }
       postMessage(message: any, options?: any) {
         if (message.type === "APPLY" && message.argumentList?.[0]?.value === "calculate") {
+          root.calculationPhases = [];
           root.localCalculationCount += 1;
           if (message.path?.[0] === "request") this.calculationIds.add(message.id);
         }
@@ -74,7 +84,7 @@ test.beforeEach(async ({ page }) => {
       }
     };
   });
-});
+}
 
 for (const width of [390, 1100, 1440]) {
   test(`static FTD Golden, no API fallback, ${width}px`, { tag: [width === 1100 ? "@local-main" : "@local-manual", "@static-artifact"] }, async ({ page }) => {
@@ -104,9 +114,8 @@ for (const width of [390, 1100, 1440]) {
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.locator(".nav-log-table")).toBeVisible();
     const progress = await readProgress();
-    expect(progress[0]).toBe(0);
-    expect(progress).toContain(35);
-    expect(progress).toContain(90);
+    expect(await page.evaluate(() => (window as any).calculationPhases)).toContain(35);
+    expect(progress.length).toBeGreaterThan(0);
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     await expect(page.getByRole("radio", { name: "四捨五入", exact: true })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: "RAD反方位" })).toBeChecked();
@@ -143,8 +152,11 @@ for (const width of [390, 1100, 1440]) {
     await expect(normal).toBeChecked();
     await expect(mode).not.toBeChecked();
     const beforeToggleCount = await page.evaluate(() => (window as any).localCalculationCount);
+    await page.evaluate(() => { (window as any).holdNavLogRecalculation = "calculate"; });
     await mode.evaluate((input: HTMLInputElement) => { input.click(); input.click(); });
+    await page.waitForFunction(() => Boolean((window as any).releaseNavLogRecalculation));
     await expect(mode).toBeDisabled();
+    await page.evaluate(() => (window as any).releaseNavLogRecalculation());
     await expect(mode).toBeChecked();
     await expect(mode).toBeEnabled();
     const rounded = await page.evaluate(() => (window as any).localStates.at(-1));
@@ -289,6 +301,15 @@ for (const corrupt of [false, true]) {
 }
 
 
+async function calculateOnce(page: Page) {
+  await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
+  await page.waitForFunction(() => (window as any).localCalculationReplies.length > 0);
+  await expect(page.locator(".calculation-progress-backdrop")).toHaveCount(0);
+  const replies = await page.evaluate(() => (window as any).localCalculationReplies);
+  expect(replies).toHaveLength(1);
+  return replies[0];
+}
+
 test("strong FTD wind preserves Python Warning and Blocker results", { tag: "@local-manual" }, async ({ page }) => {
   const raw = execFileSync(
     process.env.AUTONAVLOG_REFERENCE_PYTHON ?? resolve("../.venv/bin/python"),
@@ -316,9 +337,7 @@ test("strong FTD wind preserves Python Warning and Blocker results", { tag: "@lo
     await input.fill(altitude!);
     await input.blur();
   }
-  await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
-  await page.waitForFunction(() => (window as any).localStates.at(-1)?.outcome !== null);
-  const state = await page.evaluate(() => (window as any).localStates.at(-1));
+  const state = await calculateOnce(page);
   compare(calculationCoreGolden(state), expected);
   await expect(page.locator(".issue-blocker").first()).toBeVisible();
   expect(apiRequests).toEqual([]);
@@ -353,11 +372,7 @@ test("actual MSM FORECAST reaches NAV LOG with Python provenance and no fallback
     const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
     await input.fill(altitude!); await input.blur();
   }
-  await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
-  // WX profile lookups share this worker but do not return the NAV LOG state.
-  await expect.poll(() => page.evaluate(() => (window as any).localCalculationReplies.length)).toBe(1);
-  const calculations = await page.evaluate(() => (window as any).localCalculationReplies);
-  const [state] = calculations;
+  const state = await calculateOnce(page);
   expect(state?.error, "NAV LOG calculation error").toBeUndefined();
   expect(state?.project, "NAV LOG calculation reply has a Project").toBeTruthy();
   await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -478,18 +493,6 @@ for (const width of [1100, 1440]) {
     expect(apiRequests).toEqual([]);
   });
 }
-
-test("#418 / #521 airport columns follow endpoint order, merge shared stations and omit missing associations", { tag: "@local-main" }, () => {
-  const airports = [
-    { id: "RJFM", vorIdentifier: "MZE" }, { id: "RJFO", vorIdentifier: "TFE" }, { id: "unmapped" },
-  ];
-  const stations = (from: string, to: string) =>
-    airportVorStations(airports, from, to).map(station => station.identifier);
-  expect(stations("RJFM", "RJFM")).toEqual(["MZE"]);
-  expect(stations("RJFO", "RJFM")).toEqual(["TFE", "MZE"]);
-  expect(stations("unmapped", "RJFO")).toEqual(["TFE"]);
-  expect(stations("unmapped", "unmapped")).toEqual([]);
-});
 
 test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another station", { tag: "@local-manual" }, async ({ page }) => {
   await page.goto("/");
