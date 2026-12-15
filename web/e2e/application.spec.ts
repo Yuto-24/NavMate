@@ -195,6 +195,42 @@ test("Local uses common operations, real progress milestones, and durable reposi
   expect(operations.slice(-2)).toEqual(["newWork", "bootstrap"]);
 });
 
+test("Local forwards Worker phases before committing the calculation", async () => {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const repository = { list: async () => ({ projects: [], unavailable: [] }) } as unknown as LocalProjectRepository;
+  const app = new LocalApplication(() => repository, () => ({
+    async request<T>(operation: string, _input, _startup, phase) {
+      if (operation === "calculate") {
+        phase!("calculation", 35);
+        phase!("weather", 35);
+        phase!("weather", 50);
+        phase!("calculation", 70);
+        started.resolve();
+        await finish.promise;
+      }
+      return state as T;
+    },
+    dispose() {},
+  }));
+  const progress: CalculationProgress[] = [];
+  await app.bootstrap();
+  const calculation = app.calculate(value => progress.push(value));
+  try {
+    await Promise.race([started.promise, calculation]);
+    expect(progress.map(value => value.percent)).toEqual([20, 35, 35, 50, 70]);
+    expect(progress.slice(1).map(value => value.message)).toEqual([
+      "経路と条件をもとに計算しています。", "気象データを準備しています。",
+      "気象データを準備しています。", "経路と条件をもとに計算しています。",
+    ]);
+  } finally {
+    finish.resolve();
+    await calculation;
+    app.dispose();
+  }
+  expect(progress.at(-1)?.percent).toBe(90);
+});
+
 test("Local failure never invokes Legacy or emits successful progress", async () => {
   const calls = responses(json(state));
   const domainError = new ApplicationError("catalog unavailable", "WEATHER_DISCOVERY_FAILED");
@@ -502,6 +538,52 @@ test("explicit Local Save adopts the same working Project without a recovery boo
   expect(saved.workingRecovery?.last_calculation).toEqual({ retained: true });
 });
 
+
+test("#526 Local serializes SEA persistence and calculation without losing the saved result", async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const sample = JSON.parse(readFileSync(resolve("e2e/fixtures/calculated-ftd.json"), "utf8"));
+  const project = sample.project;
+  const operations: string[] = [];
+  const writes: string[] = [];
+  const factory = new IDBFactory();
+  const repository = new IndexedDbProjectRepository(async record => record, undefined, () => factory);
+  const write = repository.write.bind(repository);
+  repository.write = async (record, expected, latest) => {
+    if (!writes.length) {
+      started.resolve();
+      await release.promise;
+    }
+    await write(record, expected, latest);
+    writes.push(record.token);
+  };
+  const app = new LocalApplication(() => repository, () => ({
+    async request<T>(operation: string) {
+      operations.push(operation);
+      if (operation === "calculate") expect(writes).toHaveLength(1);
+      const calculated = operation === "calculate";
+      const workingRecovery = { project, last_calculation: calculated ? sample : null };
+      return structuredClone({ ...state, project, workingRecovery }) as T;
+    },
+    dispose() {},
+  }));
+  try {
+    const sea = app.updateSea({} as Parameters<typeof app.updateSea>[0]);
+    await Promise.race([started.promise, sea]);
+    const calculation = app.calculate();
+    release.resolve();
+    const [first, result] = await Promise.all([sea, calculation]);
+    expect(operations).toEqual(["updateSea", "calculate"]);
+    expect(writes).toEqual([first.workingRecovery?.durableToken, result.workingRecovery?.durableToken]);
+    expect(writes[1]).not.toBe(writes[0]);
+    expect((await repository.read(project.id)).lastCalculation).toEqual(sample);
+    await app.updateSea({} as Parameters<typeof app.updateSea>[0]);
+    expect((await repository.read(project.id)).lastCalculation).toEqual(sample);
+  } finally {
+    release.resolve();
+    app.dispose();
+  }
+});
 
 test("#529 calculation and terrain updates preserve the distinction between derived data and planning edits", () => {
   const { project } = JSON.parse(readFileSync(resolve("e2e/fixtures/calculated-msm.json"), "utf8"));
