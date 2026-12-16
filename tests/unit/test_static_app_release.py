@@ -1252,6 +1252,43 @@ def test_canonical_root_headers_bytes_and_missing_asset_gate(
         assert urls[2] == gate.ORIGIN + "/local/" + NEW + ".missing.whl"
 
 
+@pytest.mark.parametrize("resource", ["releases/cloud.firestore", "rulesets/ruleset-id"])
+@pytest.mark.parametrize("quota_project", [None, "navmate-prod", "other-project"])
+def test_rules_get_optional_quota_project(tmp_path, monkeypatch, resource, quota_project):
+    operator = app.Operator(tmp_path)
+    operator.env = {"STATIC_GOOGLE_ACCESS_TOKEN": "synthetic-token"}
+    if quota_project:
+        operator.env["STATIC_GOOGLE_QUOTA_PROJECT"] = quota_project
+
+    calls = []
+
+    class Opener:
+        def open(self, request, *, timeout):
+            calls.append(request)
+            assert timeout == 30
+            assert request.get_method() == "GET"
+            base_url = "https://firebaserules.googleapis.com/v1/projects/navmate-prod/"
+            assert request.full_url == base_url + resource
+            assert request.get_header("Authorization") == "Bearer synthetic-token"
+            assert request.get_header("Cache-control") == "no-cache"
+            assert request.get_header("X-goog-user-project") == quota_project
+            return io.BytesIO(b'{"name":"example"}')
+
+    def build(handler):
+        assert handler is app.NoRedirect
+        return Opener()
+
+    monkeypatch.setattr(app, "build_opener", build)
+    path = "projects/navmate-prod/" + resource
+    if quota_project == "other-project":
+        with pytest.raises(app.Blocked, match="Rules quota project must match the target project"):
+            operator.rules_get(path)
+        assert not calls
+    else:
+        assert operator.rules_get(path) == {"name": "example"}
+        assert len(calls) == 1
+
+
 @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
 @pytest.mark.parametrize("resource", ["/", "/local/manifest.json", "/missing.whl"])
 def test_verify_serving_never_follows_redirects(prepared, monkeypatch, code, resource):
