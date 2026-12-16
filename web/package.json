@@ -14,7 +14,7 @@
     "test:e2e": "npm run test:local --",
     "dev:local": "VITE_CALCULATION_MODE=local vite --host 127.0.0.1 --port 5174",
     "build:local": "npm run generate:release-notes && VITE_CALCULATION_MODE=local tsc -b && VITE_CALCULATION_MODE=local vite build --outDir dist-local",
-    "prepare:local": "python3 ../scripts/prepare_local.py && python3 ../scripts/reference/build_aip_runtime.py",
+    "prepare:local": "python3 ../scripts/prepare_local.py && python3 ../scripts/reference/build_aip_runtime.py && node scripts/prepare-test-pyodide.mjs",
     "prebuild:local": "npm run prepare:local",
     "predev:local": "npm run generate:release-notes && npm run prepare:local",
     "test:local": "playwright test --config playwright.local.config.ts --grep '@local-main|@local-smoke|@sea-detail|@map-detail'",

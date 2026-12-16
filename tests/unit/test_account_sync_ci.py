@@ -207,3 +207,27 @@ def test_migration_harness_is_only_started_for_contracts():
     assert "http://127.0.0.1:8186/healthz" in guarded
     assert step.count("python -m uvicorn migration_harness:app") == 1
     assert step.index("          fi\n") < step.index("npx --yes firebase-tools")
+
+
+def test_java_archive_is_verified_before_extraction(tmp_path):
+    source = (ROOT / ".github/workflows/test.yml").read_text()
+    step = source.split("      - name: Install Java 21 for Firebase emulators\n")[1]
+    script = step.split("        run: |\n")[1].split("      - run:")[0]
+    assert "temurin21-binaries/releases/download/jdk-21." in script
+    assert "java -version" in script
+    stubs = """
+        curl() { echo invalid > jre.tar.gz; }
+        tar() { echo extracted; }
+        ln() { return 1; }
+    """
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", stubs + script],
+        cwd=tmp_path,
+        env={"TMPDIR": str(tmp_path), "LC_ALL": "C"},
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode != 0
+    assert "jre.tar.gz: FAILED" in result.stdout
+    assert "extracted" not in result.stdout

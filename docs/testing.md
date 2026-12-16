@@ -101,6 +101,23 @@ GitHub Actions の実行一覧は最新の attempt の結果を表示します�
 - 同じ run の宮崎帰路テストでは、復元時に旧規則 V3 の保存入力が V4 に正規化され、保存した計算結果が古いと正しく判定されました。現行結果を表示するテストの記録は、変更前の入力から現行の計算器で再計算して更新し、再読み込み後も案内が表示されることを確認します。[帰路テスト](https://github.com/Yuto-24/NavMate/actions/runs/48349085307/job/148464909904)
 - アカウントを切り替えると端末の計算環境も起動し直します。切替直後には元の画面がまだ見えるため、移行先の保存方式を起動時の待機時間内に確認します。[共有保存ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/48348587960/job/148462799512)
 
+点検時の観測値（2026-11-17 02:38〜12-17 02:38 JST）では、`test.yml` で作成された 669 Run の初回結果が成功 339、失敗 121、キャンセル 209 でした。
+再実行で成功した 35 Run のうち 30 Run は初回が `failure`、5 Run は初回が `cancelled` で、後者のうち 2 Run では個別ジョブの失敗も起きていました。
+同一 Run 内でコード変更がなくても、再実行の成功だけでは原因も修正効果も判断できません。
+
+週次運用では、`browser-regression.yml` の `schedule` 実行時に `ci-reliability` が直前に完了した日曜〜土曜（UTC）の `test.yml` Run を作成日基準で集計します。
+Actions のジョブ概要には初回成功率（初回成功/(初回成功+初回失敗)）、初回失敗→成功、初回キャンセル→成功に加え、再実行で成功した各 Run の初回、途中で失敗またはキャンセルした個別 job、成功回へのリンクを出力し、job ログの JSON には step も記録します。
+週次集計は参考情報であり、通常の必須判定は変わりません。
+ローカルでは対象リポジトリで認証済みの `gh` と Python 3.12 を使い、`python3 scripts/ci_reliability.py` を実行できます。
+集計では原因を自動確定しないため、まず初回ログと trace を保存し、変更前後を同条件で比較します。
+
+具体的な失敗例として、[#2079](https://github.com/Yuto-24/NavMate/actions/runs/49277334494/attempts/1) と [#2081](https://github.com/Yuto-24/NavMate/actions/runs/49280744922/attempts/2) では、`Project storage save/conflict` のログが記録され、`TGL=3` を入力した後にタブの保存値が `0` になる事象が観測されました。
+ローカル検証では、自動保存中に無効入力が後続の同内容保存を誘発し、IndexedDB 反映後から `sessionStorage` 更新前までの間に再読み込みが重なると版がずれる機序を再現できました。
+ただし、当時の Run における保存発生源がすべて同じ機序だったとは断定できません。
+
+現在のテストでは地形の評価完了を分離して debounce 発火を制御し、同内容の保存が 1 回に収まること、無効入力が保持されること、再読み込み後に有効な入力を保存できることまで確認しています。
+現在の実装は同一 Project で先行成功後の補完後 payload が完全一致する保存だけをまとめており、別の変更や他タブとの競合判定は維持しています。
+
 ## Python CI の依存バージョン（#654）
 
 runtime、pytest、アカウント同期の各ジョブは、Python 3.12 で
@@ -569,6 +586,19 @@ Playwrightの依存導入が急に変わらないようにする。`local-browse
 キャンセル時はcheck annotationと失敗stepを確認する。imageや依存の取得でtimeoutした場合、
 後続のテストは未実行であり、テスト失敗やconcurrencyによる中止とは区別する。
 
+過去の CI では、[#2043](https://github.com/Yuto-24/NavMate/actions/runs/49004999723/job/150730547850) で端末移行テストの WebKit 実行時に外部 CDN の名前解決が失敗し、#2081 の初回実行では `pydantic_core` の取得に 27 秒かかりました。
+現在は `AUTONAVLOG_TEST_FIXTURES=1` を付けて `prepare:local` を実行すると、npm に固定した Pyodide 本体、ロック済みの依存、SHA-256 照合済みの wheel（`defusedxml` と `geographiclib` を含む）が `public-local/test-pyodide` に用意されます。
+この仕組みは通常ビルドと Static ビルドでは無効であり、テストブラウザ起動時の CDN 依存を準備段階へ移しています。
+準備段階にはネットワークが必要なため、依存を更新した際は `web/scripts/prepare-test-pyodide.mjs` と `web/src/local.worker.ts` の整合に加え、外部通信を遮断した状態での起動も確認します。
+
+また、[#2108](https://github.com/Yuto-24/NavMate/actions/runs/49851555817/job/153612081235) で観測された Ubuntu ミラーの不整合を受け、現在のテスト用 Java は `test.yml` に固定した Temurin JRE 21 のアーカイブを検証してから展開しています。
+更新時は URL と SHA-256 を併せて更新します。
+なお、#2090 で発生したイメージ取得遅延（16 分 55 秒）はこれらとは別の事象です。
+
+WebKit での旧端末初期準備については、[#2045](https://github.com/Yuto-24/NavMate/actions/runs/49043247104/job/150854476805)、#1824、#1632 で旧端末の初回送信後に 2 回目の書き込みが失敗しました。
+現在は初期書き込みで実 SDK の commit と acknowledge、および送信待ちが空になることを検証し、同じ版を再取得する不要な Listen を分離しています。
+WebKit 内部エラーの根本原因は未確定のため、再発時は trace で IndexedDB の操作モードや例外名と通信状況を照合します。
+
 ### Browser worker count
 
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
@@ -601,8 +631,8 @@ FUEL編集で再計算前のSEA評価が始まると、最初の同期完了後�
 旧構成の比較は[同期worker計測](evidence/ci/account-sync-workers-20261101.md)と
 [project分割](evidence/ci/account-sync-project-shards-20261101.md)に残す。
 
-`#350` ARITA回帰の初回NAV LOG表示待ちは、[Issue #408のtrace調査](evidence/ci/arita-calculation-wait-20261109.md)
-に基づき60秒とする。共通expectの30秒、テスト全体の120秒、retryなしは維持する。
+ARITA テスト #350 では、以前の[Issue #408のtrace調査](evidence/ci/arita-calculation-wait-20261109.md)における 60 秒待ちを現在は適用していません。
+PR #586 以降は、専用降下区間の固定高度と保存後の再読み込みに加え、幅 1440px で記録済み計算結果による RJFM 帰路案内が表示されることを確認しています。
 
 同期テストの初回ログインは、テスト用`authTest`の存在だけでなく、初期画面の
 「アカウント」ボタン表示を待つ。この表示は匿名Applicationのworker bootstrap完了後で、
@@ -779,6 +809,12 @@ Playwright 1.62.1では、明示的な親stepがないassertionを記録する�
 この知見は当該traceとPlaywright 1.62.1の実装に基づく観測です。
 別のtimeoutへ適用する前に、起動・操作待ちとassertionの記録時間を切り分けてください。
 修正後のHosted CI成功を示すものではありません。
+
+2026-12-14 の[週次 Run 4](https://github.com/Yuto-24/NavMate/actions/runs/49251163882/job/151521305979) では、親 step を導入済みであっても、#412 を含むテストで Chromium と iPad WebKit が各 97,381 回の `expect` を伴う実行中に 180 秒でタイムアウトしました。
+ただし、`expect` の記録負荷が時間切れの唯一の原因とは断定できません。
+なお、iPhone 側の事象は起動段階の問題であり、この記録負荷とは別です。
+現在は格子内の反復検査を `node:assert` に移して不一致位置を残し、Playwright は構造や操作の確認に利用しています。
+全セル対象、1px 許容、180 秒上限の条件はそのまま維持しています。
 
 #### スクロール中の位置測定と時計の停止
 
