@@ -213,6 +213,20 @@ def test_deep_item_does_not_bypass_collection_validation():
         import_projects(batch.replace("0}", "0]", 1))
 
 
+def test_batch_checks_original_item_bytes(app):
+    app.session.project.name = "日本語"
+    text = export_project(app.session.project)
+    exact = "{" + " " * (MAX_BYTES - len(text.encode("utf-8"))) + text[1:]
+    oversized = "{ " + exact[1:]
+    with pytest.raises(ValueError, match="2 MiB"):
+        import_project(oversized)
+    envelope = '{"format":"navmate.projects","version":1,"projects":['
+    batch = envelope + oversized + ", " + exact + "]}"
+    projects, invalid = import_projects(batch)
+    assert invalid == 1
+    assert [export_project(project) for project in projects] == [text]
+
+
 def test_batch_limits():
     for count in (0, 51):
         with pytest.raises(ValueError):
@@ -241,11 +255,13 @@ def test_fingerprint_uses_route_sequence(app, field):
     assert input_fingerprint(original) == input_fingerprint(reordered)
 
 
-def test_fingerprint_of_checkpoint_without_ui_state(app):
+def test_fingerprint_and_export_of_checkpoint_without_ui_state(app):
     checkpoint = app.session.project.model_dump(mode="json")
     checkpoint["metadata"].pop("ui_state")
     payload = {"checkpoint": checkpoint}
     result = json.loads(app.dispatch_response("projectInputFingerprint", payload))
+    exported = app.dispatch("exportProject", payload)
     assert "ui_state" not in checkpoint["metadata"]
     checkpoint["metadata"]["ui_state"] = PersistedUiState().model_dump(mode="json")
     assert result == json.loads(app.dispatch("projectInputFingerprint", payload))
+    assert exported == app.dispatch("exportProject", payload)

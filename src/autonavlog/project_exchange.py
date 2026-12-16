@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Iterator
 from typing import Any
 
 from autonavlog.application.project_service import ProjectService
@@ -73,6 +74,8 @@ def _require_fields(raw: Any, canonical: Any) -> None:
 
 
 def _inputs(project: Project) -> dict[str, Any]:
+    if project.metadata.get("ui_state") is None:
+        project = ProjectService._normalize_ui_state(project)
     raw = project.model_dump(mode="json")
     ui = ProjectService.ui_state(project).model_dump(mode="json")
     manual = {item["key"]: item["manual_ft"] for item in sea_plan(project)["intervals"]
@@ -83,8 +86,6 @@ def _inputs(project: Project) -> dict[str, Any]:
 
 
 def input_fingerprint(project: Project) -> str:
-    if project.metadata.get("ui_state") is None:
-        project = ProjectService._normalize_ui_state(project)
     payload = _inputs(project)
     inputs = payload["inputs"]
     for field in ("route_nodes", "sections"):
@@ -117,13 +118,10 @@ def export_project(project: Project) -> str:
     return text
 
 
-def _mask_deep_items(text: str) -> str:
+def _item_spans(text: str) -> Iterator[tuple[int, int, bool]]:
     decoder = json.JSONDecoder()
-    # Replace only over-depth entries of an array directly inside the root object
-    # with null so the decoder checks the envelope and the importer counts invalid entries.
     stack = bytearray()
-    parts: list[str] = []
-    start = index = 0
+    index = 0
     while index < len(text):
         char = text[index]
         if char == '"':
@@ -139,11 +137,23 @@ def _mask_deep_items(text: str) -> str:
         elif char in "]}":
             if not stack or stack.pop() != ord(char):
                 raise ValueError("invalid Project collection")
-            if stack == b"}]" and too_deep:
-                parts.extend((text[start:item_start], "null"))
-                start = index + 1
+            if stack == b"}]":
+                yield item_start, index + 1, too_deep
         index += 1
-    if stack or not parts:
+    if stack:
+        raise ValueError("invalid Project collection")
+
+
+def _mask_deep_items(text: str) -> str:
+    # Replace only over-depth entries of an array directly inside the root object
+    # with null so the decoder checks the envelope and the importer counts invalid entries.
+    parts: list[str] = []
+    start = 0
+    for left, right, too_deep in _item_spans(text):
+        if too_deep:
+            parts.extend((text[start:left], "null"))
+            start = right
+    if not parts:
         raise ValueError("invalid Project collection")
     return "".join(parts) + text[start:]
 
@@ -184,9 +194,13 @@ def import_projects(text: str) -> tuple[list[Project], int]:
             or not isinstance(items, list) or not 1 <= len(items) <= MAX_PROJECTS):
         raise ValueError("invalid Project collection")
     projects = []
-    for item in items:
+    # A valid collection has only one top-level array. Only its direct object
+    # entries can be Projects, but all entries count toward the total.
+    for left, right, too_deep in _item_spans(text):
+        if too_deep or text[left] != "{":
+            continue
         try:
-            projects.append(import_project(json.dumps(item, ensure_ascii=False, allow_nan=False)))
+            projects.append(import_project(text[left:right]))
         except (ValueError, TypeError, RecursionError, OverflowError):
             continue
     return projects, len(items) - len(projects)
