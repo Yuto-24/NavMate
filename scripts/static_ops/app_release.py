@@ -615,10 +615,15 @@ class Operator:
         )
         token = self.env.get("STATIC_GOOGLE_ACCESS_TOKEN")
         require(token, "Existing Google Rules read authentication unavailable")
-        request = Request(
-            "https://firebaserules.googleapis.com/v1/" + path,
-            headers={"Authorization": "Bearer " + token, "Cache-Control": "no-cache"},
-        )
+        headers = {"Authorization": "Bearer " + token, "Cache-Control": "no-cache"}
+        quota_project = self.env.get("STATIC_GOOGLE_QUOTA_PROJECT")
+        if quota_project:
+            require(
+                quota_project == path.split("/")[1],
+                "Rules quota project must match the target project",
+            )
+            headers["x-goog-user-project"] = quota_project
+        request = Request("https://firebaserules.googleapis.com/v1/" + path, headers=headers)
         with build_opener(NoRedirect).open(request, timeout=30) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
         require(len(raw) <= 8 * 1024 * 1024, "Rules response too large")
