@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -41,6 +42,11 @@ def test_sync_projects_keep_all_tests_and_worker_setting(command_runner, project
     result, calls = command_runner([project])
     assert result.returncode == 0
     assert calls == [f"--prefix web run test:sync -- --project={project} --workers=2"]
+
+
+def test_isolated_migration_generates_release_notes_without_storage_upgrade():
+    scripts = json.loads((ROOT / "web/package.json").read_text())["scripts"]
+    assert scripts["pretest:migration"] == "npm run generate:release-notes"
 
 
 def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner):
@@ -141,8 +147,6 @@ def test_browser_install_failure_is_not_ignored(command_runner):
 
 
 def test_browser_jobs_use_matching_preinstalled_image():
-    import json
-
     source = (ROOT / ".github/workflows/test.yml").read_text()
     version = json.loads((ROOT / "web/package.json").read_text())["devDependencies"][
         "@playwright/test"

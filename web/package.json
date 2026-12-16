@@ -32,6 +32,7 @@
     "pretest:storage-upgrade": "npm run generate:release-notes",
     "test:storage-upgrade": "playwright test --config playwright.storage-upgrade.config.ts",
     "test:firestore": "playwright test --config playwright.firestore.config.ts",
+    "pretest:migration": "npm run generate:release-notes",
     "test:migration": "playwright test --config playwright.migration.config.ts",
     "build:static": "node scripts/build-static.mjs",
     "check:static": "node scripts/check-static.mjs",
