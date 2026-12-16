@@ -270,7 +270,7 @@ Local E2E を追加する際は `playwright.local.config.ts` の `testMatch` 対
 
 | タグ | 実行対象・用途 |
 | --- | --- |
-| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で4分割して実行 |
+| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で5分割して実行 |
 | `@local-smoke` | 上記のうち PR でも実行 |
 | `@sea-detail` | 週次・手動 `browser-regression` |
 | `@map-detail` | 週次・手動 `browser-regression` |
@@ -602,15 +602,12 @@ WebKit 内部エラーの根本原因は未確定のため、再発時は trace 
 ### Browser worker count
 
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
-Local regression、NAV LOG scroll、browser acceptance、focused UX、ClipboardはCI引数で
-`--workers=2`を指定し、ファイル内順序を保つ。認証・同期component・通知は同じauth runner、acceptanceは
-browser acceptance→TAFの順序で実行する。NAV LOG scroll と focused UX は browser-regression で実行する。
-認証、TAF、Firestore Rules、storage-upgrade、migrationは従来のworker設定を保つ。
+Local回帰、`NAV LOG scroll`、`browser acceptance`、`focused UX`、`clipboard` は2ワーカーで実行し、各ファイル内の順序を保つ。
+`NAV LOG scroll` と `focused UX` は週次の `browser-regression` で実行し、`acceptance` はTAF確認へ進む。
+AuthとChromium同期は各3ランナーで1ワーカーずつ動かし、`--fully-parallel` でケース単位に分割する。
+WebKit同期の代表ケース、`Firestore Rules`、`storage-upgrade`、移行は各1ワーカーとし、エミュレータ・ランダムなsubject・ブラウザコンテキストを分離する。
+共有開発環境テストではサーバー起動前にリリースノートを生成する。
 
-同期の Chromium は2分割し、CIでは`--fully-parallel --workers=1 --shard=N/2`を使用する。
-WebKit の代表フローは分割しない。各runnerのemulatorは独立し、ランダムsubjectとcontextによる分離も維持する。
-Firestore Rules→storage-upgrade→migrationはcontracts runnerで全対象を順番に実行する。
-共有開発は別runnerで、起動前にrelease notesを生成する。
 同期と移行には、経路全体と巡航部分の地形評価済み記録を持つ固定の計算結果を使います。保存・競合解決・別端末からの読込は実際の SDK とストレージを通します。
 [PR #493のCI](https://github.com/Yuto-24/NavMate/actions/runs/45040943412/job/137265089639)では、保存後のSEA更新と別端末の読込が重なり、同期の競合保護によって読込が拒否された。
 2026-11-24、[PR #517のiPhone同期CI](https://github.com/Yuto-24/NavMate/actions/runs/45228943720/job/137883294565)でも、
@@ -713,12 +710,15 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 詳細ケースでしか見つからない不具合は、mainへのマージ後に検知します。
 公開用の検証と `ci-required` の必須登録は変更しません。
 
-On main pushes and manual runs, `local-browser-tests` runs the existing Local regression selection on four runners using
-Playwright's file-level `--shard=N/4`. Tests within a file remain ordered, and each runner
-keeps `--workers=2`. Selected tests except `@sea-detail` and `@map-detail` are assigned by Playwright, without a file allowlist.
-Terrain, static storage notice and manifest mismatch/reload tests run once, on Local shard 1.
-The auth runner also runs sync component and notification suites; `acceptance` runs the desktop lifecycle flows and the narrow scroll case
-and TAF. `clipboard` keeps its existing configuration and two workers.
+### Independent CI shards
+
+`main` とリリースブランチへの `push` および手動実行では、Local回帰を `--shard=N/5` と2ワーカーで実行する。
+`@sea-detail` と `@map-detail` を除外し、新規テストもファイル単位で自動収集する。
+terrain・Staticの保存注意・manifest不一致・再読込の確認は `shard 1` のみで実施し、PRのLocal検証は従来のsmoke実行を維持する。
+認証スイートは対象時に `test:auth` のgrep条件を保ったまま3分割し、同期コンポーネント検証は `shard 1` のみで行う。
+通知確認は `test:notification`、未公開変更の確認は `test:unreleased` として、`push` と手動実行のときだけ専用ランナーで実行する。
+Authと通知はViteで動かすためLocal準備とリリースノート生成だけを行い、他のランナーは各自でビルドする。
+`clipboard`、`acceptance`、TAFの確認範囲は従来どおりとする。
 
 [#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
 `@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移しました。
@@ -731,51 +731,28 @@ VOR Tracking Mode のラベル操作と配置は390 px・1440 pxを `map-detail`
 クリップボードの実際のユーザー操作権限、失敗後の入力保護、二重操作の防止、経路確定後の上書き防止は必須に残します。
 main 系の新アプリ公開では同一 SHA の `test.yml` の main push と最新 attempt の必須成功を照合します。保守リリースは既存の信頼済み push 条件を使います。
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
-Each runner owns its build directory, including the TAF-specific rebuild. The auth runner uses
-its suite-owned Vite harnesses and does not start the unused port 4174 static server.
-Local asset preparation remains necessary for notification tests using the real Worker.
 
-Account Sync runs the full Chromium suite on two isolated runners with
-`--fully-parallel --workers=1 --shard=N/2`. One unsharded WebKit runner
-executes the representative cross-device flow tagged `@webkit-sync`.
-Each runner has its own Firestore emulator.
-Only `contracts` starts the migration HTTP harness. Device sync uses Local/Pyodide and Firestore,
-so it does not start that server. Rules, storage upgrade and migration stay together in `contracts`; shared development runs
-once in its own Auth/Firestore emulator runner. Sync helper/dialog assertions run separately in
-`test:sync-component` on Chromium, without an emulator.
-Local developer commands without a shard keep their previous behavior.
+Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shard=N/3` で3分割し、WebKit側は `@webkit-sync` を1ランナーで実行する。
+`contracts` ジョブでは `Firestore Rules`、`storage-upgrade`、Firestore移行の証跡検査を順に実施する。
+移行テストは `migration-chromium` と `migration-ipad-webkit` に分離し、それぞれのジョブでのみHTTPハーネスを起動する。
+公開時の証跡チェックでは同一attemptにおけるこれら3ジョブと対応ステップの成功を必須とする。
+ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。
+`dev-shared` では各テストの前にテスト用エミュレータのFirestoreのみを初期化する。
+そのため `@dev-account-switch` と残りのテストを別々のAuth・Firestoreエミュレータへ分け、各1ワーカーで動かす。
+`web` ジョブ側でPlaywrightの実際の収集結果を照合して分割前後の不足や重複を拒否しつつ、既存の集約条件を維持する。
 
-The `web` job compares real Playwright collection before and after sharding: Local's existing
-npm grep selection and all sync projects must each occur exactly once. It also checks the
-workflow matrices. The `local-browser` and `account-sync` aggregate names are unchanged and
-fail unless every matrix entry succeeds. `ci-required` still requires every selected suite,
-including `web`; moving collection checks there avoids an npm install after sync finishes.
+`pytest` は独立した4つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
+`Ruff`、`mypy`、`release`、`data`、`schema`、配布物ビルドの共通検査は `shard 1` のみが担当し、引数なしのローカル実行では全件を検証する。
+Docker内はNode 22だが、`release-sources` と `release-build` ではPR契約とNode 24環境での配布物を別途検証する。
 
-`pytest-tests` uses two independent Docker test-stage runners. Lint, typing,
-release/data/schema validation and package build run once in `run_ci_checks.sh` on shard 1.
-Shard 2 uses its `pytest` argument; the aggregate requires both runners, so a shared-check failure
-cannot pass the Python gate. The default invocation still runs every shared check and all tests.
-Both runners keep their own Docker build, Python 3.12, installed package, generated `static`
-and source `public` assets. Image transfer is not introduced: its transfer/storage cost is not
-measured, and both environments must test the current installed package.
-Release-source validation and release-build remain independent: they cover PR body/base contracts
-and the Node 24 release package, whereas Docker builds use their existing Node 22 environment.
-The pytest plugin partitions the complete collected test list by file, using measured file
-durations and longest-first balancing. New files are included automatically; tests within each
-file retain collection order. Local runs without `CI_PYTEST_SHARD` still run the complete suite.
-The timing file controls balance, not membership: no allowlist can silently omit new tests.
+分割時は実測秒の長いものから割当合計秒が最小のランナーへ順に割り当て、通常はファイル単位で実行順を維持する。
+`tests/unit/test_rjfm_inbound_guidance.py` だけは独立ケースを `pytest` のnode IDごとに配分し、未計測の新規ファイルも中央値を用いて全件を対象に含める。
+重み付けデータは非分割Docker全件実行のJUnit XMLから `python scripts/pytest_timing_weights.py report.xml > scripts/pytest_file_durations.json` で更新する。
 
-The `pytest` aggregate checks that both shards collected the same complete test list and that
-their selected lists cover it exactly once. Both coverage files are mandatory and are combined
-before the complete report is produced. Coverage combines map installed-package paths inside Docker back to `src/autonavlog` in
-the checkout; the Docker tests still exercise the installed package. A failing, missing, or cancelled shard cannot
-make either aggregate green. PR selection is applied to complete suites as described above; branch pushes run all suites.
-
-This reduces elapsed time by using more simultaneous standard runners, not by reducing test
-coverage. Queue time, cold dependency downloads, and runner variation can still exceed ten
-minutes. Account Sync runs in separate project and contracts runners as described above.
-The complete workflow combines all three partitions; use hosted timings to assess Issue #421’s five-minute performance goal. Timing evidence
-and the refresh procedure are in [the shard evidence](evidence/ci/independent-shards-20261101.md).
+集約時は収集一覧の一致、スキップを含めた全収集ケースの割当が必ず1回であること、4つのカバレッジが揃っていることを必須とし、合成時にパスを補正する。
+所要時間はRun作成から `ci-required` 成功までの経過時間と合計ランナー秒を区別する。
+初回成功やPRと `push` を分けて比較し、準備時間・待ち時間・分散コストの増加に注意する。
+旧ベースラインの計測履歴は [evidence](evidence/ci/independent-shards-20261101.md) に記録している。
 
 ### Playwright の準備
 

@@ -553,8 +553,9 @@ production migration approval. The operational entry remains
 [schema_transition.md](schema_transition.md#github上の移行証跡と承認).
 
 - A successful aggregate CI job cannot establish that the migration suite ran.
-  Require the exact contracts job and execution step, and pin executable test inputs,
-  including `web/package.json`. The dependency lock alone does not prevent an npm
+  Require successful `contracts`, `migration-chromium`, and `migration-ipad-webkit` jobs
+  and their corresponding execution steps from the same workflow attempt, and pin executable test inputs including
+  `web/package.json`. The dependency lock alone does not prevent an npm
   script from becoming a successful no-op. Negative coverage lives in
   `tests/unit/test_migration_release.py`.
 - The frozen pre-AIP adapters import shared helpers from the candidate through the

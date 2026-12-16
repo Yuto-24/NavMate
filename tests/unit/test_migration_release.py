@@ -250,25 +250,41 @@ def test_source_receipt_requires_exact_completed_workflow_and_job(fault):
         assert verify() == run
 
 
-@pytest.mark.parametrize("fault", ["skipped", "missing", "attempt"])
-def test_browser_evidence_requires_executed_contracts_step(monkeypatch, fault):
+BROWSER_SUITES = ("contracts", "migration-chromium", "migration-ipad-webkit")
+
+
+@pytest.mark.parametrize("suite", BROWSER_SUITES)
+@pytest.mark.parametrize(
+    "fault", [None, "skipped", "missing", "attempt", "absent", "failed", "duplicate"]
+)
+def test_browser_evidence_requires_all_contract_steps(monkeypatch, suite, fault):
     receipt = {"run_id": 12, "run_attempt": 1}
     step = {
         "name": "Verify real SDK, Rules and cross-device Local-first workflows",
         "status": "completed",
         "conclusion": "success",
     }
-    job = {
-        "id": 1,
-        "name": "account-sync-tests (contracts, 1)",
-        "status": "completed",
-        "conclusion": "success",
-        "steps": [step],
-    }
+    jobs = [
+        {
+            "id": index,
+            "name": f"account-sync-tests ({name}, 1)",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [step.copy()],
+        }
+        for index, name in enumerate(BROWSER_SUITES, start=1)
+    ]
+    job = jobs[BROWSER_SUITES.index(suite)]
     if fault == "skipped":
-        step["conclusion"] = "skipped"
+        job["steps"][0]["conclusion"] = "skipped"
     elif fault == "missing":
         job["steps"] = []
+    elif fault == "absent":
+        jobs.remove(job)
+    elif fault == "failed":
+        job["conclusion"] = "failure"
+    elif fault == "duplicate":
+        jobs.append({**job, "id": 4})
     monkeypatch.setattr(
         evidence_tools.source_ci,
         "require_success",
@@ -277,10 +293,15 @@ def test_browser_evidence_requires_executed_contracts_step(monkeypatch, fault):
     operator = SimpleNamespace(
         git=lambda *_: SHA,
         source_digest=lambda *_: "same",
-        gh=lambda _: {"total_count": 1, "jobs": [job]},
+        gh=lambda _: {"total_count": len(jobs), "jobs": jobs},
     )
-    with pytest.raises(app.Blocked):
-        evidence_tools.browser_ci(operator, SHA, receipt)
+    if fault:
+        with pytest.raises(app.Blocked):
+            evidence_tools.browser_ci(operator, SHA, receipt)
+    else:
+        assert evidence_tools.browser_ci(operator, SHA, receipt) == {
+            **receipt, "job_id": 1, "migration_job_ids": [2, 3],
+        }
 
 
 def test_publish_never_resumes_weather_after_release_creation_failure(monkeypatch, tmp_path):

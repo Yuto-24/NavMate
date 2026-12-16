@@ -15,7 +15,10 @@ def weights(report: Path, root: Path) -> dict[str, float]:
         while parts:
             source = Path(*parts).with_suffix(".py")
             if (root / source).is_file():
-                totals[source.as_posix()] += float(case.attrib["time"])
+                key = source.as_posix()
+                if key == "tests/unit/test_rjfm_inbound_guidance.py":
+                    key = f"{key}::{case.attrib['name']}"
+                totals[key] += float(case.attrib["time"])
                 break
             parts.pop()
         else:

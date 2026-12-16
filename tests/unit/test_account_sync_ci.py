@@ -51,6 +51,20 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
     ]
 
 
+@pytest.mark.parametrize(
+    ("suite", "expected"),
+    [
+        (["contracts", "storage"], ["firestore", "storage-upgrade"]),
+        (["migration-chromium"], ["migration -- --project=chromium"]),
+        (["migration-ipad-webkit"], ["migration -- --project=ipad-webkit"]),
+    ],
+)
+def test_contract_runners_are_disjoint_and_propagate_failure(command_runner, suite, expected):
+    result, calls = command_runner(suite, f"--prefix web run test:{expected[-1]}")
+    assert result.returncode != 0
+    assert calls == [f"--prefix web run test:{name}" for name in expected]
+
+
 @pytest.mark.parametrize("suite", [[], ["unknown"], ["chromium; true"]])
 def test_unknown_suite_fails_without_running_a_test(command_runner, suite):
     result, calls = command_runner(suite)
@@ -76,10 +90,21 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     assert '"sh scripts/run_account_sync_suite.sh $SUITE $SHARD"' in block
     web = source.split("  web:\n")[1].split("  taf-proxy:\n")[0]
     assert "node web/scripts/check-account-sync-partition.mjs" in web
-    assert "shard: [1, 2]" in block
+    assert "shard: [1, 2, 3]" in block
+    assert "matrix.suite == 'chromium' && format('{0}/3', matrix.shard)" in block
+    assert "matrix.suite == 'contracts' && 'storage' || ''" in block
     assert "- {suite: webkit, shard: 1}" in block
-    assert "- {suite: contracts, shard: 1}" in block
-    assert "- {suite: dev-shared, shard: 1}" in block
+    for suite in ["contracts", "migration-chromium", "migration-ipad-webkit"]:
+        assert block.count(f"- {{suite: {suite}, shard: 1}}") == 1
+    assert "if: matrix.suite == 'contracts' && matrix.shard == 1" in block
+    for shard in [1, 2]:
+        assert block.count(f"- {{suite: dev-shared, shard: {shard}}}") == 1
+    assert "if: matrix.suite == 'dev-shared'" in block
+    assert block.count("npm --prefix web run test:dev-shared") == 1
+    assert (
+        "npm --prefix web run test:dev-shared -- "
+        "${{ matrix.shard == 1 && '--grep-invert' || '--grep' }} @dev-account-switch" in block
+    )
     assert "name: account-sync-${{ matrix.suite }}-${{ matrix.shard }}-failure" in block
 
 
@@ -89,6 +114,8 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
         ("chromium", "chromium"),
         ("webkit", "webkit"),
         ("contracts", "chromium webkit"),
+        ("migration-chromium", "chromium"),
+        ("migration-ipad-webkit", "webkit"),
     ],
 )
 def test_browser_install_matches_suite(command_runner, suite, engines):
@@ -135,7 +162,7 @@ def test_browser_jobs_use_matching_preinstalled_image():
         assert "npm --prefix web ci" in block
 
 
-@pytest.mark.parametrize("shard", ["1/2", "2/2"])
+@pytest.mark.parametrize("shard", ["1/2", "2/2", "1/3", "2/3", "3/3"])
 def test_sync_shards_keep_project_and_one_worker(command_runner, shard):
     project = "chromium"
     result, calls = command_runner([project, shard])
@@ -146,7 +173,7 @@ def test_sync_shards_keep_project_and_one_worker(command_runner, shard):
     ]
 
 
-@pytest.mark.parametrize("shard", ["", "0/2", "3/2", "1/3", "1/2; true"])
+@pytest.mark.parametrize("shard", ["", "0/3", "4/3", "3/2", "1/3; true"])
 def test_invalid_sync_shard_never_runs_tests(command_runner, shard):
     result, calls = command_runner(["chromium", shard])
     assert result.returncode == 2
@@ -156,17 +183,19 @@ def test_invalid_sync_shard_never_runs_tests(command_runner, shard):
 def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     source = (ROOT / ".github/workflows/test.yml").read_text()
     block = source.split("  local-browser-tests:\n")[1].split("  local-browser:\n")[0]
-    assert '["local","acceptance","clipboard","auth"]' in block
+    assert '["local","acceptance","clipboard","notification"]' in block
     assert "skip_local_auth: ${{ steps.changes.outputs.skip_local_auth }}" in source
     assert "shard: [1]" in block
-    assert '["smoke","auth"]' in block
+    assert '["smoke"]' in block
+    auth = '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3}'
+    assert "&& '[]' || '" + auth + "]')" in block
+    assert "|| '" + auth + ',{"suite":"local","shard":2}' in block
     assert "--grep '@local-smoke'" in block
-    assert "github.event_name == 'pull_request' && '[]'" in block
-    for shard in [2, 3, 4]:
+    for shard in [2, 3, 4, 5]:
         assert f'{{"suite":"local","shard":{shard}}}' in block
     assert (
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
-        "--workers=2 --shard=${{ matrix.shard }}/4"
+        "--workers=2 --shard=${{ matrix.shard }}/5"
     ) in block
     terrain_step = (
         "      - run: npm --prefix web run test:terrain\n"
@@ -174,13 +203,28 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     )
     assert terrain_step in block
     assert block.count("npm --prefix web run test:terrain\n") == 1
-    auth_step = block.split(
-        "      - name: Verify auth, browser components and notification recovery\n"
-    )[1].split("      - name:")[0]
-    assert "if: matrix.suite == 'auth'" in auth_step
+    guard = "if: matrix.suite != 'auth' && matrix.suite != 'notification'"
+    assert "npm --prefix web run build:local\n        " + guard in block
+    assert "if: matrix.suite == 'auth' || matrix.suite == 'notification'" in block
+    assert "npm --prefix web run prepare:local\n" in block
+    assert "npm --prefix web run generate:release-notes\n" in block
+    assert (
+        "if: matrix.suite == 'auth'\n"
+        "        run: npm --prefix web run test:auth -- --fully-parallel --workers=1 "
+        "--shard=${{ matrix.shard }}/3"
+    ) in block
+    assert (
+        "if: matrix.suite == 'auth' && matrix.shard == 1\n"
+        "        run: npm --prefix web run test:sync-component"
+    ) in block
+    assert (
+        "if: matrix.suite == 'notification'\n"
+        "        run: |\n"
+        "          npm --prefix web run test:notification\n"
+        "          npm --prefix web run test:unreleased\n"
+    ) in block
     for suite in ["auth", "sync-component", "notification", "unreleased"]:
-        assert f"npm --prefix web run test:{suite}\n" in auth_step
-        assert block.count(f"npm --prefix web run test:{suite}\n") == 1
+        assert block.count(f"npm --prefix web run test:{suite}") == 1
     for output in [
         "autonavlog-sync-component-browser",
         "navmate-416-443-test-results",
@@ -191,18 +235,18 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
         "      - name: Verify Local persistence and session/calculation "
         "regression without FastAPI\n"
     )[1].split("      - name:")[0]
-    assert "if: matrix.suite != 'auth'" in server_step
+    assert guard in server_step
     assert "if [ '${{ matrix.shard }}' = 1 ]; then" in block
     assert "--grep '@local-static'" in block
     assert "name: local-browser-${{ matrix.suite }}-${{ matrix.shard }}-failure" in block
 
 
-def test_migration_harness_is_only_started_for_contracts():
+def test_migration_harness_is_only_started_for_migration():
     source = (ROOT / ".github/workflows/test.yml").read_text()
     step = source.split(
         "      - name: Verify real SDK, Rules and cross-device Local-first workflows\n"
     )[1].split("      - name:")[0]
-    guarded = step.split('if [ "$SUITE" = contracts ]; then\n')[1].split('          fi\n')[0]
+    guarded = step.split('if [[ "$SUITE" == migration-* ]]; then\n')[1].split('          fi\n')[0]
     assert "python -m uvicorn migration_harness:app" in guarded
     assert "http://127.0.0.1:8186/healthz" in guarded
     assert step.count("python -m uvicorn migration_harness:app") == 1
