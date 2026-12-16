@@ -571,14 +571,6 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
   font-size: 10px;
   line-height: 1.45;
 }
-.descent-rate-result {
-  display: block;
-  margin-top: 3px;
-  color: var(--teal-700);
-  font-size: 9px;
-  font-weight: 700;
-  white-space: nowrap;
-}
 
 .flight-plan-section > h2 { margin-bottom: 12px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -1050,7 +1042,6 @@ tbody tr:last-child td { border-bottom: 0; }
   font-weight: 750;
   line-height: 1.4;
 }
-.altitude-warning-cell { background: var(--amber-100); }
 .altitude-warning-row .altitude-course { color: var(--amber-700); font-weight: 700; }
 .altitude-warning-row .table-number-input {
   color: var(--amber-700);

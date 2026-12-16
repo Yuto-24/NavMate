@@ -47,7 +47,7 @@ async function assertIntervalRows(page: Page) {
       const rect = (e: Element) => { const b=e.getBoundingClientRect(); return {top:b.top,bottom:b.bottom,left:b.left,right:b.right}; };
       const from=document.getElementById(`route-point-${element.getAttribute("data-from-node-id")}`)!;
       const to=document.getElementById(`route-point-${element.getAttribute("data-to-node-id")}`)!;
-      return {leg:rect(element),from:rect(from.closest(".timeline-node")!),to:rect(to.closest(".timeline-node")!),controls:[...element.querySelectorAll("input,select,.fixed-phase,.descent-rate-result")].filter(control => control.getClientRects().length > 0).map(rect)};
+      return {leg:rect(element),from:rect(from.closest(".timeline-node")!),to:rect(to.closest(".timeline-node")!),controls:[...element.querySelectorAll("input,select,.fixed-phase,.timeline-approach")].filter(control => control.getClientRects().length > 0).map(rect)};
     });
     expect(g.leg.top).toBeGreaterThanOrEqual(g.from.bottom - 1);
     expect(g.leg.bottom).toBeLessThanOrEqual(g.to.top + 1);
@@ -93,9 +93,9 @@ for (const containerWidth of [600, 390]) {
     expect(await page.locator(".route-timeline").evaluate(e => e.getBoundingClientRect().width)).toBe(containerWidth);
     await expect(page.getByText("本アプリは地表高を判定しないため、候補外の値は違法判定ではなく要確認表示です。", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("OMARU出発Legの固定高度")).toContainText("4,500 ft 固定");
-    await expect(page.getByLabel("有田のVREP通過高度", { exact: true })).toHaveValue("1500");
+    await expect(page.getByLabel("有田のVREP通過高度", { exact: true })).toHaveValue("1,500 ft");
     await expect(page.locator(".arrival-airport-reference")).toContainText("19 ft MSL");
-    await expect(page.getByLabel("今回採用する場周経路高度", { exact: true })).toHaveValue("1000");
+    await expect(page.getByLabel("今回採用する場周経路高度", { exact: true })).toHaveValue("1,000 ft");
     await assertFitsContainer(page);
     await assertIntervalRows(page);
     await page.locator(".route-timeline").screenshot({ path: testInfo.outputPath(`inbound-container-${containerWidth}.png`) });
@@ -109,7 +109,7 @@ for (const containerWidth of [600, 390]) {
       await assertFitsContainer(page);
       await assertIntervalRows(page);
     }
-    await expect(row.locator(".field-error")).toContainText("候補外（警告）");
+    await expect(row.locator(".field-error")).toHaveCount(0);
     expect((await others.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).slice(1)).toEqual(before.slice(1));
     const point = page.locator(".timeline-stop").filter({ has: page.locator(".route-name-edit, .route-name-editor") }).first();
     await point.locator(".route-name-edit").click();
@@ -129,7 +129,7 @@ for (const containerWidth of [600, 390]) {
     await assertIntervalRows(page);
     await page.locator(".route-timeline").screenshot({ path: testInfo.outputPath(`inbound-container-${containerWidth}-warnings.png`) });
     await selectFirstCandidate(row);
-    await expect(row.locator(".altitude-warning-cell")).toHaveCount(0);
+    await expect(row.locator(".table-number-input")).toHaveCount(0);
     await page.getByLabel("今回採用する場周経路高度", { exact: true }).fill("1000");
     await assertFitsContainer(page);
     await assertIntervalRows(page);
@@ -172,8 +172,8 @@ for (const width of [390, 1100, 1440]) {
     await assertIntervalRows(page);
     const candidateRow = page.locator(".timeline-leg").filter({ has: page.locator(".altitude-candidate-select") }).first();
     await candidateRow.locator(".table-number-input").fill("4400");
-    await expect(candidateRow.locator(".altitude-warning-cell")).toBeVisible();
-    await expect(candidateRow.locator(".field-error")).toContainText("候補外（警告）");
+    await expect(candidateRow).toHaveCSS("background-color", "rgb(254, 242, 214)");
+    await expect(candidateRow.locator(".field-error")).toHaveCount(0);
     await assertIntervalRows(page);
     // Repeated raw edits keep the same section and neighbouring input values.
     const neighbours = page.locator(".timeline-leg .table-number-input");
@@ -185,14 +185,12 @@ for (const width of [390, 1100, 1440]) {
     }
     expect((await neighbours.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).slice(1)).toEqual(before.slice(1));
     await selectFirstCandidate(candidateRow);
-    await expect(candidateRow.locator(".altitude-warning-cell")).toHaveCount(0);
-    await expect(candidateRow.locator(".custom-altitude-warning")).toHaveCount(0);
+    await expect(candidateRow.locator(".table-number-input")).toHaveCount(0);
     await candidateRow.locator(".altitude-candidate-select").selectOption("custom");
-    await expect(candidateRow.locator(".custom-altitude-warning")).toBeVisible();
+    await expect(candidateRow.locator(".table-number-input")).toHaveCSS("background-color", "rgb(254, 242, 214)");
     await expect(candidateRow.locator(".field-error")).toHaveCount(0);
     await candidateRow.locator(".table-number-input").fill("4400");
-    await expect(candidateRow.locator(".field-error")).toContainText("候補外（警告）");
-    await expect(candidateRow.locator(".custom-altitude-warning")).toHaveCount(0);
+    await expect(candidateRow.locator(".field-error")).toHaveCount(0);
     await selectFirstCandidate(candidateRow);
     await assertIntervalRows(page);
 
@@ -217,7 +215,8 @@ for (const width of [390, 1100, 1440]) {
     await expect(editablePoint.locator("strong")).toHaveText(originalName);
 
     await openCalculatedProject(page);
-    await expect(page.locator(".descent-rate-result")).toBeVisible();
+    await expect(page.locator(".timeline-approach")).toHaveText("進入");
+    await expect(page.locator(".route-timeline")).not.toContainText(/計算結果.*fpm/);
     await assertIntervalRows(page);
     await assertWorkflowOrder(page, width);
     await page.locator(".route-timeline").screenshot({ path: testInfo.outputPath(`altitude-interval-${width}.png`) });

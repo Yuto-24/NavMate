@@ -332,7 +332,7 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(calculated.project.sections).toHaveLength(2);
   expect(calculated.outcome.check_point_projections).toHaveLength(1);
   await expect(page.getByRole("button", { name: "飛行段階を編集" })).toHaveCount(0);
-  await expect(page.locator(".timeline-leg").first().locator(".descent-rate-result")).toBeVisible();
+  await expect(page.locator(".timeline-leg").first().locator(".timeline-leg-metrics")).toContainText("Dist");
   await expect(table).toContainText("RCA");
   await expect(table).toContainText("EOC");
   expect(calculated.outcome.check_point_projections[0].section_id).toBe(calculated.project.sections[0].id);
@@ -511,8 +511,8 @@ for (const manualVor of [false, true]) {
     await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
     await page.getByLabel("気象モード").selectOption("FTD");
     // Confirmed KML routes require valid leg inputs before a named save.
-    await expect(page.getByRole("spinbutton", { name: /出発Legの計画高度$/ }).first()).toBeVisible();
-    for (const altitude of await page.getByRole("spinbutton", { name: /出発Legの計画高度$/ }).all()) {
+    await expect(page.getByLabel(/出発Legの計画高度$/).first()).toBeVisible();
+    for (const altitude of await page.getByLabel(/出発Legの計画高度$/).all()) {
       if (await altitude.isEditable() && !(await altitude.inputValue())) await altitude.fill("6500");
     }
     await page.getByRole("button", { name: "保存", exact: true }).click();
