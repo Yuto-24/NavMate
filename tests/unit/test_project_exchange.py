@@ -193,6 +193,26 @@ def test_batch_isolates_bad_items_and_duplicate_keys(app):
         import_projects(envelope.replace('"version":', '"version":1,"version":') + text + "]}")
 
 
+def test_batch_keeps_valid_project_after_deep_item(app):
+    app.session.project.name = 'valid ],"[,\\'
+    text = export_project(app.session.project)
+    deep = "[" * 20_000 + json.dumps({"nested": text}) + "]" * 20_000
+    batch = '{"projects":[' + deep + "," + text + '],"version":1,"format":"navmate.projects"}'
+    result = json.loads(app.dispatch("prepareProjectImport", {"text": batch}))
+    assert result["invalid"] == 1
+    assert [item["name"] for item in result["projects"]] == [app.session.project.name]
+
+
+def test_deep_item_does_not_bypass_collection_validation():
+    deep = '{"nested":' * 20_000 + "0" + "}" * 20_000
+    batch = '{"format":"navmate.projects","version":1,"projects":[' + deep + ']}'
+    assert import_projects(batch) == ([], 1)
+    with pytest.raises(ValueError):
+        import_projects(batch.replace('"version":', '"version":1,"version":'))
+    with pytest.raises(ValueError):
+        import_projects(batch.replace("0}", "0]", 1))
+
+
 def test_batch_limits():
     for count in (0, 51):
         with pytest.raises(ValueError):

@@ -15,6 +15,7 @@ from autonavlog.web.models import UpdateProjectRequest
 MAX_BYTES = 2 * 1024 * 1024
 MAX_BATCH_BYTES = 10 * 1024 * 1024
 MAX_PROJECTS = 50
+MAX_DEPTH = 24
 PROJECT_FIELDS = (
     "name", "pilot_name", "ship_identifier", "flight_date",
     "planned_departure_time_jst", "departure_airport_id", "destination_airport_id",
@@ -30,7 +31,7 @@ UI_FIELDS = (
 
 
 def _bounded(value: Any, depth: int = 0) -> None:
-    if depth > 24:
+    if depth > MAX_DEPTH:
         raise ValueError("JSON nesting exceeds 24")
     if isinstance(value, dict):
         if len(value) > 4096:
@@ -116,6 +117,37 @@ def export_project(project: Project) -> str:
     return text
 
 
+def _mask_deep_items(text: str) -> str:
+    decoder = json.JSONDecoder()
+    # Replace only over-depth entries of an array directly inside the root object
+    # with null so the decoder checks the envelope and the importer counts invalid entries.
+    stack = bytearray()
+    parts: list[str] = []
+    start = index = 0
+    while index < len(text):
+        char = text[index]
+        if char == '"':
+            _, index = decoder.raw_decode(text, index)
+            continue
+        if char in "[{":
+            stack.append(ord("]" if char == "[" else "}"))
+            if len(stack) == 3:
+                item_start = index
+                too_deep = False
+            elif len(stack) > MAX_DEPTH + 3:
+                too_deep = True
+        elif char in "]}":
+            if not stack or stack.pop() != ord(char):
+                raise ValueError("invalid Project collection")
+            if stack == b"}]" and too_deep:
+                parts.extend((text[start:item_start], "null"))
+                start = index + 1
+        index += 1
+    if stack or not parts:
+        raise ValueError("invalid Project collection")
+    return "".join(parts) + text[start:]
+
+
 def import_projects(text: str) -> tuple[list[Project], int]:
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BATCH_BYTES:
         raise ValueError("Project JSON exceeds 10 MiB")
@@ -135,8 +167,16 @@ def import_projects(text: str) -> tuple[list[Project], int]:
         except ValueError:
             return invalid
 
-    document = json.loads(text, object_pairs_hook=decode, parse_int=parse_integer)
+    decoder = json.JSONDecoder(object_pairs_hook=decode, parse_int=parse_integer)
+    masked = False
+    try:
+        document = decoder.decode(text)
+    except RecursionError:
+        document = decoder.decode(_mask_deep_items(text))
+        masked = True
     if not isinstance(document, dict) or document.get("format") != "navmate.projects":
+        if masked:
+            raise ValueError("invalid Project collection")
         return [import_project(text)], 0
     items = document.get("projects")
     if (set(document) != {"format", "version", "projects"}
