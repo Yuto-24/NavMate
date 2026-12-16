@@ -5,8 +5,16 @@ from pathlib import Path
 
 import pytest
 
+from autonavlog.domain.planning import PersistedUiState
 from autonavlog.local import LocalApplication
-from autonavlog.project_exchange import MAX_BYTES, export_project, import_project
+from autonavlog.project_exchange import (
+    MAX_BATCH_BYTES,
+    MAX_BYTES,
+    export_project,
+    import_project,
+    import_projects,
+    input_fingerprint,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +28,17 @@ def app():
     local.dispatch("confirmRoute", inputs["confirm"])
     yield local
     local.close()
+
+
+def test_export_uses_selected_checkpoint_without_switching_active_project(app):
+    active = app.session.project
+    saved = active.model_copy(deep=True)
+    saved.name = "saved"
+    active.name = "editing"
+    text = json.loads(app.dispatch("exportProject", {"checkpoint": saved.model_dump(mode="json")}))
+    assert text == export_project(saved)
+    assert app.session.project is active
+    assert active.name == "editing"
 
 
 def test_input_round_trip_and_recalculate_in_another_environment(app):
@@ -160,3 +179,89 @@ def test_missing_checkpoint_identity_is_not_generated(app):
     del payload["inputs"]["visual_references"][0]["id"]
     with pytest.raises(ValueError, match="nested Project input"):
         import_project(json.dumps(payload))
+
+def test_batch_isolates_bad_items_and_duplicate_keys(app):
+    text = export_project(app.session.project)
+    duplicate = text.replace('"inputs":', '"inputs": {}, "inputs":')
+    envelope = '{"format":"navmate.projects","version":1,"projects":['
+    huge = text.replace('"version": 1', '"version": ' + '9' * 5000)
+    result, invalid = import_projects(envelope + ",".join([duplicate, "null", huge, text]) + "]}")
+    assert invalid == 3
+    assert [export_project(item) for item in result] == [text]
+    assert result[0].id != app.session.project.id
+    with pytest.raises(ValueError):
+        import_projects(envelope.replace('"version":', '"version":1,"version":') + text + "]}")
+
+
+def test_batch_keeps_valid_project_after_deep_item(app):
+    app.session.project.name = 'valid ],"[,\\'
+    text = export_project(app.session.project)
+    deep = "[" * 20_000 + json.dumps({"nested": text}) + "]" * 20_000
+    batch = '{"projects":[' + deep + "," + text + '],"version":1,"format":"navmate.projects"}'
+    result = json.loads(app.dispatch("prepareProjectImport", {"text": batch}))
+    assert result["invalid"] == 1
+    assert [item["name"] for item in result["projects"]] == [app.session.project.name]
+
+
+def test_deep_item_does_not_bypass_collection_validation():
+    deep = '{"nested":' * 20_000 + "0" + "}" * 20_000
+    batch = '{"format":"navmate.projects","version":1,"projects":[' + deep + ']}'
+    assert import_projects(batch) == ([], 1)
+    with pytest.raises(ValueError):
+        import_projects(batch.replace('"version":', '"version":1,"version":'))
+    with pytest.raises(ValueError):
+        import_projects(batch.replace("0}", "0]", 1))
+
+
+def test_batch_checks_original_item_bytes(app):
+    app.session.project.name = "日本語"
+    text = export_project(app.session.project)
+    exact = "{" + " " * (MAX_BYTES - len(text.encode("utf-8"))) + text[1:]
+    oversized = "{ " + exact[1:]
+    with pytest.raises(ValueError, match="2 MiB"):
+        import_project(oversized)
+    envelope = '{"format":"navmate.projects","version":1,"projects":['
+    batch = envelope + oversized + ", " + exact + "]}"
+    projects, invalid = import_projects(batch)
+    assert invalid == 1
+    assert [export_project(project) for project in projects] == [text]
+
+
+def test_batch_limits():
+    for count in (0, 51):
+        with pytest.raises(ValueError):
+            document = {"format": "navmate.projects", "version": 1, "projects": [None] * count}
+            import_projects(json.dumps(document))
+    with pytest.raises(ValueError):
+        import_projects(" " * (MAX_BATCH_BYTES + 1))
+
+def test_input_fingerprint_ignores_name_and_identity_but_keeps_planning(app):
+    original = app.session.project
+    copy = import_project(export_project(original))
+    copy.name = "renamed"
+    assert input_fingerprint(copy) == input_fingerprint(original)
+    copy.pilot_name = "changed"
+    assert input_fingerprint(copy) != input_fingerprint(original)
+
+
+@pytest.mark.parametrize("field", ["route_nodes", "sections"])
+def test_fingerprint_uses_route_sequence(app, field):
+    text = export_project(app.session.project)
+    payload = json.loads(text)
+    payload["inputs"][field].reverse()
+    original = import_project(text)
+    reordered = import_project(json.dumps(payload))
+    assert getattr(original, field) != getattr(reordered, field)
+    assert input_fingerprint(original) == input_fingerprint(reordered)
+
+
+def test_fingerprint_and_export_of_checkpoint_without_ui_state(app):
+    checkpoint = app.session.project.model_dump(mode="json")
+    checkpoint["metadata"].pop("ui_state")
+    payload = {"checkpoint": checkpoint}
+    result = json.loads(app.dispatch_response("projectInputFingerprint", payload))
+    exported = app.dispatch("exportProject", payload)
+    assert "ui_state" not in checkpoint["metadata"]
+    checkpoint["metadata"]["ui_state"] = PersistedUiState().model_dump(mode="json")
+    assert result == json.loads(app.dispatch("projectInputFingerprint", payload))
+    assert exported == app.dispatch("exportProject", payload)

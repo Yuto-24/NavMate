@@ -25,18 +25,22 @@
 
 ### Project のJSONファイル交換
 
-Static Web / Localモードでは、操作ペインの「ファイルを選択」「Google Earth からペースト」の下段にある「JSONファイルから追加」から、新しい保存済みProjectを追加できます。経路作成画面でのみ表示され、経路確定後の飛行計画画面では表示されません。
+Static Web / Localモードでは、右上の三点メニューから保存済みProjectの計画入力をJSONファイルで交換できます。
 
-書き出しは計算後にNAV LOG末尾の「JSON」ボタンからのダウンロードのみで行います。`navmate.project` version 1形式で現在の確定済みProject入力を出力します。再計算前の変更も対象です。
+- 「Projectをエクスポート」で保存済みProjectにチェックを入れ、「エクスポート」を押します。計算は不要です。自動保存や未保存の変更は対象外です。
+- 1件の場合は `navmate.project` v1、複数の場合は `navmate.projects` v1 の `projects` 配列に単体形式のデータを格納します。
+- 「Projectをインポート」でJSONファイルを1つ選びます。正常な項目のみを追加し、既存の保存済みProjectまたは同一ファイル内で名前を問わず計画入力が一致する項目は単体・一括ともに除外します。同名で入力が異なる場合は追加分に ` (2)` から連番を付けます。追加・重複・不正の件数を通知します。
 
-ダウンロード名は、JSONが出力時刻の日本時間（JST）を使った `プロジェクト名_yyyymmdd-hhmm.json`（飛行日付ではありません）、PNGが時刻なしの `NAVLOG_プロジェクト名.png` です。どちらも、プロジェクト名にファイル名として使えない記号や制御文字があれば `_` に置き換えます。
+[Issue #541](https://github.com/Yuto-24/NavMate/issues/541)（2026-12-15 本人承認）で、上記の部分取込・重複除外・連番と、交換上限を最大50件、合計10 MiB、1件あたり2 MiBと決定しました。
+
+ダウンロード名は、JSONが出力時刻の日本時間（JST）を使った `プロジェクト名_yyyymmdd-hhmm.json`（複数の場合は `Projects_yyyymmdd-hhmm.json`）、PNGが時刻なしの `NAVLOG_プロジェクト名.png` です。どちらも、プロジェクト名にファイル名として使えない記号や制御文字があれば `_` に置き換えます。
 
 - **含める入力**：Route、Check Point、Planning入力、選択時点の参照データ、手動SEA。
 - **含めない情報**：未確定のMAP Route Draft、Last Calculation・計算結果、気象raw cache、認証・所有者情報、内部revision・同期情報。自動SEAは取込先で再取得が必要です。
 
 取込は新しいIDの保存済みProjectを追加し、現在の作業画面を維持します。保存済み一覧から開き、通常の確認・計算を行ってください。同名のProjectも上書きしません。ログイン中は受信側Account、未ログイン時はLocal-onlyの通常Projectとして保存します。取消・検証失敗・保存失敗でも既存データと現在の作業を保持します。
 
-ファイルは2 MiB以下、Route node・section・Check Pointは各500件以下です。形式・対応version・必須項目・型・有限数・参照整合・重複IDを検証し、不正ファイルは理由を表示して拒否します。旧NAV LOG JSON v1（`autonavlog.navlog`）は復元に必要な入力を含まないため、取込時に理由を表示して拒否します。旧形式のダウンロード・コピーは提供しません。旧版や将来versionを推測で移行しません。
+各ProjectのRoute node・section・Check Pointは各500件以下です。形式・対応version・必須項目・型・有限数・参照整合・重複IDを検証し、不正な項目を除外します。旧NAV LOG JSON v1（`autonavlog.navlog`）は復元に必要な入力を含まないため、取込時に理由を表示して拒否します。旧形式のダウンロード・コピーは提供しません。旧版や将来versionを推測で移行しません。
 
 FORECASTは再計算時に利用できるWeather model / Runを通常の規則で選び、元と同じ結果を保証しません。URL共有とは別の機能で、配布済みファイルや受信側のProjectを遠隔回収することはできません。
 

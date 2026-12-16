@@ -1,3 +1,4 @@
+import { exportSaved } from "./helpers/header";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
@@ -231,7 +232,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
         boxes: [".nav-log-summary", ".nav-log-scroll", ".fuel-plan-section", ".navlog-export-actions"].map(rect),
         footer: rect(".nav-log-footer"),
         sea: rect(".sea-panel"),
-        buttons: [1, 2, 3].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
+        buttons: [1, 2].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
       };
     });
     for (let i = 1; i < 3; i++) {
@@ -240,10 +241,9 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
     expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(footer.y + footer.height, 0);
     const actions = content.locator(".navlog-export-actions");
-    await expect(actions.locator("button")).toHaveCount(3);
-    await expect(actions.locator("button").nth(0)).toHaveAccessibleName("プロジェクトJSONをダウンロード");
-    await expect(actions.locator("button").nth(1)).toHaveAccessibleName("PNG");
-    await expect(actions.locator("button").nth(2)).toHaveAccessibleName("Google Earth");
+    await expect(actions.locator("button")).toHaveCount(2);
+    await expect(actions.locator("button").nth(0)).toHaveAccessibleName("PNG");
+    await expect(actions.locator("button").nth(1)).toHaveAccessibleName("Google Earth");
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
@@ -256,7 +256,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
       expect(buttons[1]!.y).toBe(buttons[0]!.y);
-      expect(buttons[2]!.x + buttons[2]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+      expect(buttons[1]!.x + buttons[1]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     }
     expect(buttons[1]!.x + buttons[1]!.width).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
@@ -284,6 +284,8 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const seaCells = page.locator('.nav-log-table .nav-log-sea-cell[data-display-text]:not([data-display-text=""])');
   await expect(seaCells.first()).toBeVisible();
   await expect(seaCells.locator("input")).toHaveCount(0);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
   const original = (await snapshot(page)).working;
   const downloadKml = async () => {
     const pending = page.waitForEvent("download");
@@ -320,7 +322,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     };
   });
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード" }).click();
+  await exportSaved(page);
   const file = await download;
   if (isLocal()) expect(await page.evaluate(() => (window as any).exportDraftWrites)).toBe(0);
   expect(file.suggestedFilename().startsWith(`${original.project.name}_`)).toBe(true);
@@ -333,7 +335,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   expect(result).not.toHaveProperty("outcome");
   expect(result).not.toHaveProperty("sea");
   await expect(page.getByRole("button", { name: "プロジェクトJSONをコピー" })).toHaveCount(0);
-  // Export current Project inputs while preserving the displayed calculation.
+  // Export saved Project inputs while preserving the displayed calculation.
   await page.getByLabel("TGL", { exact: true }).fill("2");
   await expect(page.locator("#kml-export-notice")).toContainText("再計算前の結果を出力します。");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("position", "static");
@@ -354,13 +356,13 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await expect.poll(async () => (await snapshot(page)).working.project.tgl_count).toBe(2);
   await expect(seaCells).toHaveCount(0);
   const staleDownload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード" }).click();
+  await exportSaved(page);
   const staleExport = JSON.parse(readFileSync((await (await staleDownload).path())!, "utf8"));
   expect(staleExport).not.toHaveProperty("outcome");
   expect(staleExport).not.toHaveProperty("sea");
-  expect(staleExport.inputs.tgl_count).toBe(2);
+  expect(staleExport.inputs.tgl_count).toBe(original.project.tgl_count);
   await page.evaluate(() => { URL.createObjectURL = undefined as any; });
-  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード" }).click();
+  await exportSaved(page);
   await expect(page.getByRole("alert").filter({ hasText: "この環境ではファイルを保存できません" })).toBeVisible();
   // A pending autosave may update readiness status after the TGL edit; export must retain the calculation content.
   const currentOutcome = (await snapshot(page)).working.outcome;

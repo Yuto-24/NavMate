@@ -19,6 +19,7 @@ from autonavlog.application.navlog_display import destination_wind_cell
 from autonavlog.application.project_service import ProjectService
 from autonavlog.application.sea import SeaUpdate
 from autonavlog.application.wx_profile import WxForecastInput, query_wx_profile
+from autonavlog.domain.project import Project
 from autonavlog.domain.project_naming import refresh_automatic_name
 from autonavlog.domain.weather import (
     ForecastCoverageError,
@@ -33,7 +34,7 @@ from autonavlog.importers.kml import (
 )
 from autonavlog.local_persistence import migrate_record
 from autonavlog.performance.repository import PerformanceRepository
-from autonavlog.project_exchange import export_project, import_project
+from autonavlog.project_exchange import export_project, import_projects, input_fingerprint
 from autonavlog.reference_points import refresh_legacy_references
 from autonavlog.storage.airports import AirportRepository
 from autonavlog.storage.local import LocalProjectRepository
@@ -281,14 +282,18 @@ class LocalApplication:
                     record.lastCalculation.project.revision = 0
                     record.lastCalculation.outcome.project_id = identity
             return migrate_record(record.model_dump(mode="json")).model_dump_json()
+        if path == "projectInputFingerprint":
+            return json.dumps(input_fingerprint(Project.model_validate(payload["checkpoint"])))
         if path in {"exportProject", "prepareProjectImport"}:
             try:
                 if path == "exportProject":
-                    if self.session.project is None:
-                        raise ValueError("Project is required")
-                    return json.dumps(export_project(self.session.project), ensure_ascii=False)
-                imported_project = import_project(payload["text"])
-                return imported_project.model_dump_json()
+                    checkpoint = Project.model_validate(payload["checkpoint"])
+                    return json.dumps(export_project(checkpoint), ensure_ascii=False)
+                projects, invalid = import_projects(payload["text"])
+                return json.dumps({
+                    "projects": [project.model_dump(mode="json") for project in projects],
+                    "invalid": invalid,
+                }, ensure_ascii=False)
             except ValidationError as error:
                 # Do not echo untrusted file contents in the user-facing error.
                 issues = error.errors(include_url=False, include_input=False)

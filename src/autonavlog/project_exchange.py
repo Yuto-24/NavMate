@@ -1,8 +1,10 @@
 """Versioned input-only Project exchange; never a repository serialization."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+from collections.abc import Iterator
 from typing import Any
 
 from autonavlog.application.project_service import ProjectService
@@ -12,6 +14,9 @@ from autonavlog.domain.project import Project
 from autonavlog.web.models import UpdateProjectRequest
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_BATCH_BYTES = 10 * 1024 * 1024
+MAX_PROJECTS = 50
+MAX_DEPTH = 24
 PROJECT_FIELDS = (
     "name", "pilot_name", "ship_identifier", "flight_date",
     "planned_departure_time_jst", "departure_airport_id", "destination_airport_id",
@@ -27,7 +32,7 @@ UI_FIELDS = (
 
 
 def _bounded(value: Any, depth: int = 0) -> None:
-    if depth > 24:
+    if depth > MAX_DEPTH:
         raise ValueError("JSON nesting exceeds 24")
     if isinstance(value, dict):
         if len(value) > 4096:
@@ -68,18 +73,137 @@ def _require_fields(raw: Any, canonical: Any) -> None:
             _require_fields(supplied, expected)
 
 
-def export_project(project: Project) -> str:
+def _inputs(project: Project) -> dict[str, Any]:
+    if project.metadata.get("ui_state") is None:
+        project = ProjectService._normalize_ui_state(project)
     raw = project.model_dump(mode="json")
     ui = ProjectService.ui_state(project).model_dump(mode="json")
     manual = {item["key"]: item["manual_ft"] for item in sea_plan(project)["intervals"]
               if item["manual_ft"] is not None}
-    payload = {"format": "navmate.project", "version": 1,
+    return {"format": "navmate.project", "version": 1,
                "inputs": {key: raw[key] for key in PROJECT_FIELDS},
                "planning": {key: ui[key] for key in UI_FIELDS}, "manual_sea": manual}
+
+
+def input_fingerprint(project: Project) -> str:
+    payload = _inputs(project)
+    inputs = payload["inputs"]
+    for field in ("route_nodes", "sections"):
+        inputs[field].sort(key=lambda item: item["sequence"])
+    del inputs["name"]
+    # Recreated routes have fresh UUIDs. Compare links by position and SEA by interval.
+    ids = {item["id"]: f"{key}:{index}" for key in ("route_nodes", "sections", "visual_references")
+           for index, item in enumerate(inputs[key])}
+    if payload["manual_sea"]:
+        payload["manual_sea"] = [item["manual_ft"] for item in sea_plan(project)["intervals"]]
+
+    def normalize(value: Any, field: str = "") -> Any:
+        if isinstance(value, dict):
+            return {ids.get(k, k): normalize(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [normalize(v, field) for v in value]
+        if isinstance(value, str) and (field == "id" or field.endswith(("_id", "_ids"))):
+            return ids.get(value, value)
+        return value
+
+    canonical = json.dumps(normalize(payload), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def export_project(project: Project) -> str:
+    payload = _inputs(project)
     text = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     # Export and import have the same contract and budgets.
     import_project(text)
     return text
+
+
+def _item_spans(text: str) -> Iterator[tuple[int, int, bool]]:
+    decoder = json.JSONDecoder()
+    stack = bytearray()
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == '"':
+            _, index = decoder.raw_decode(text, index)
+            continue
+        if char in "[{":
+            stack.append(ord("]" if char == "[" else "}"))
+            if len(stack) == 3:
+                item_start = index
+                too_deep = False
+            elif len(stack) > MAX_DEPTH + 3:
+                too_deep = True
+        elif char in "]}":
+            if not stack or stack.pop() != ord(char):
+                raise ValueError("invalid Project collection")
+            if stack == b"}]":
+                yield item_start, index + 1, too_deep
+        index += 1
+    if stack:
+        raise ValueError("invalid Project collection")
+
+
+def _mask_deep_items(text: str) -> str:
+    # Replace only over-depth entries of an array directly inside the root object
+    # with null so the decoder checks the envelope and the importer counts invalid entries.
+    parts: list[str] = []
+    start = 0
+    for left, right, too_deep in _item_spans(text):
+        if too_deep:
+            parts.extend((text[start:left], "null"))
+            start = right
+    if not parts:
+        raise ValueError("invalid Project collection")
+    return "".join(parts) + text[start:]
+
+
+def import_projects(text: str) -> tuple[list[Project], int]:
+    if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BATCH_BYTES:
+        raise ValueError("Project JSON exceeds 10 MiB")
+
+    # Keep duplicate keys and oversized integers local to the offending item.
+    invalid = object()
+
+    def decode(pairs: list[tuple[str, Any]]) -> Any:
+        try:
+            return _object(pairs)
+        except ValueError:
+            return invalid
+
+    def parse_integer(token: str) -> object:
+        try:
+            return int(token)
+        except ValueError:
+            return invalid
+
+    decoder = json.JSONDecoder(object_pairs_hook=decode, parse_int=parse_integer)
+    masked = False
+    try:
+        document = decoder.decode(text)
+    except RecursionError:
+        document = decoder.decode(_mask_deep_items(text))
+        masked = True
+    if not isinstance(document, dict) or document.get("format") != "navmate.projects":
+        if masked:
+            raise ValueError("invalid Project collection")
+        return [import_project(text)], 0
+    items = document.get("projects")
+    if (set(document) != {"format", "version", "projects"}
+            or type(document["version"]) is not int or document["version"] != 1
+            or not isinstance(items, list) or not 1 <= len(items) <= MAX_PROJECTS):
+        raise ValueError("invalid Project collection")
+    projects = []
+    # A valid collection has only one top-level array. Only its direct object
+    # entries can be Projects, but all entries count toward the total.
+    for left, right, too_deep in _item_spans(text):
+        if too_deep or text[left] != "{":
+            continue
+        try:
+            projects.append(import_project(text[left:right]))
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            continue
+    return projects, len(items) - len(projects)
 
 
 def import_project(text: str) -> Project:

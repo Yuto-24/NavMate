@@ -15,7 +15,7 @@ interface SyncMetadata {
   resolutionCopyId?: string;
   importPending?: boolean;
 }
-type ProjectWriter = Pick<IDBObjectStore, "put" | "delete">;
+type ProjectWriter = Pick<IDBObjectStore, "add" | "put" | "delete">;
 type Row = LocalProjectRecord & { sync?: SyncMetadata };
 const conflict = () => new ApplicationError("他の端末の変更と競合しています。内容を選択してください。", "PROJECT_REVISION_CONFLICT");
 const unavailable = () => new ApplicationError("このプロジェクトは利用できません。", "LOCAL_PROJECT_UNAVAILABLE");
@@ -73,6 +73,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     const result = await this.safe(() => this.transaction("readwrite", (store, rows) => {
       modified = false;
       return action({
+        add: value => { modified = true; return store.add(value); },
         put: value => { modified = true; return store.put(value); },
         delete: key => { modified = true; return store.delete(key); },
       }, rows as Row[]);
@@ -105,11 +106,22 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       }
     });
   }
+  private visibleRows(rows: Row[]) {
+    return rows.filter(row => !(row.sync?.importPending && this.importCollision(row, rows)) &&
+      (!row.sync || deletionState(row.sync.value) === "ACTIVE"));
+  }
   async list() {
-    const rows = await this.rows();
-    return this.listRows(rows.filter(row =>
-      !(row.sync?.importPending && this.importCollision(row, rows)) &&
-      (!row.sync || deletionState(row.sync.value) === "ACTIVE")), row => this.decode(row), confirmedActive);
+    return this.listRows(this.visibleRows(await this.rows()), row => this.decode(row), confirmedActive);
+  }
+  async addImported(records: LocalProjectRecord[], savedVersions: string) {
+    const valid = await Promise.all(records.map(record => this.validate(record)));
+    const additions = valid.map(record => this.row(record));
+    await this.change((store, rows) => {
+      if (rows.some(row => row.sync?.conflict) || this.savedVersions(this.visibleRows(rows)) !== savedVersions) throw conflict();
+      for (const row of additions) store.add(row);
+    });
+    for (const record of valid) this.rememberRecord(record);
+    this.changed();
   }
   async read(id: string, remember = true) {
     const row = await this.readRow<Row>(id);

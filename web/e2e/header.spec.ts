@@ -206,6 +206,10 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   await page.keyboard.press("Escape");
   await more.press("Enter");
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Projectをエクスポート" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Projectをインポート" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: /^お知らせ/ })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator(".map-source-details summary")).toBeFocused();

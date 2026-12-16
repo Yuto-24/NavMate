@@ -1,7 +1,8 @@
 import { openCalculatedProject } from "./helpers/calculatedProject";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { expectPlanningLayout } from "./helpers/planningLayout";
-import { openProjectMenu } from "./helpers/header";
+import { readFileSync } from "node:fs";
+import { exportSaved, openProjectMenu } from "./helpers/header";
 import { observeStartupProgress } from "./helpers/startupProgress";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
 import { selectAirport } from "./helpers/mapCandidates";
@@ -298,11 +299,10 @@ test("#540 reload restores committed planning values, import and route selection
   expect((await snapshot(page)).working.project.id).toBe(before.working.project.id);
 });
 
-test("#540 JSON export stops if a required draft write fails", { tag: "@local-main" }, async ({ page }) => {
+test("#540 unsaved draft is not offered for JSON export after a failed write", { tag: "@local-main" }, async ({ page }) => {
   test.skip(!isLocal(), "IndexedDB write failure");
   await calculated(page);
-  const downloads: string[] = [];
-  page.on("download", file => downloads.push(file.suggestedFilename()));
+  const saved = (await snapshot(page)).working.project;
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(...args) {
@@ -312,11 +312,12 @@ test("#540 JSON export stops if a required draft write fails", { tag: "@local-ma
   });
   const tgl = page.getByLabel("TGL", { exact: true });
   await tgl.fill("2");
-  const exportButton = page.getByRole("button", { name: "プロジェクトJSONをダウンロード" });
-  await exportButton.click();
+  await tgl.blur();
   await expect(page.getByRole("alert").filter({ hasText: "プロジェクトを自動保存できませんでした" }).first()).toBeVisible();
-  await expect(exportButton).toBeEnabled();
-  expect(downloads).toEqual([]);
+  const download = page.waitForEvent("download");
+  await exportSaved(page);
+  const exported = JSON.parse(readFileSync((await (await download).path())!, "utf8"));
+  expect(exported.inputs.tgl_count).toBe(saved.tgl_count);
   await expect(tgl).toHaveValue("2");
   expect((await snapshot(page)).working.project.tgl_count).not.toBe(2);
 });
@@ -347,7 +348,7 @@ async function expectNoRecalculation(page: Page) {
   await page.clock.runFor(1200);
   // Export shares the Local queue and finishes after any work enqueued by the timers.
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "プロジェクトJSONをダウンロード" }).click();
+  await exportSaved(page);
   await downloaded;
   expect(await page.evaluate(() => (window as any).replayedCalculations)).toEqual([]);
 }

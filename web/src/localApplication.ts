@@ -316,20 +316,61 @@ export class LocalApplication implements AutoNavLogApplication {
     try { return await Promise.race([pending, cancelled]); }
     finally { signal.removeEventListener("abort", cancel); }
   }
-  exportProject() { return this.serial(() => this.request<string>("exportProject")); }
+  exportProject(ids: string[]) {
+    return this.serial(async () => {
+      if (!ids.length || ids.length > 50) throw new Error("Project数が上限（50件）を超えています。50件以下に分けてやり直してください。");
+      const documents: string[] = [];
+      let bytes = 0;
+      for (const id of ids) {
+        const { checkpoint } = await atProjectStage("local-read", () => this.repository.read(id, false));
+        if (!checkpoint) throw new Error("保存済みのProjectがありません。");
+        const text = await this.request<string>("exportProject", { checkpoint });
+        bytes += new TextEncoder().encode(text).length;
+        if (bytes > 10 * 1024 * 1024) throw new Error("選択したProjectの合計サイズが上限（10 MiB）を超えています。件数を減らしてもう一度お試しください。");
+        documents.push(text);
+      }
+      if (documents.length === 1) return documents[0]!;
+      const text = `{"format":"navmate.projects","version":1,"projects":[${documents.join(",")}]}`;
+      if (new TextEncoder().encode(text).length > 10 * 1024 * 1024) throw new Error("ファイルサイズが上限（10 MiB）を超えています。件数を減らしてやり直してください。");
+      return text;
+    });
+  }
   importProject(text: string) {
     return this.serial(async () => {
       this.assertResolved();
-      // Prepare is pure: a rejected file or write never changes the active work.
-      const project = await this.request<Project>("prepareProjectImport", { text });
+      const { projects, invalid } = await this.request<{ projects: Project[]; invalid: number }>("prepareProjectImport", { text });
       const state = await this.request<WebState>("state");
-      const record: LocalProjectRecord = {
-        schemaVersion: 2, id: project.id, token: crypto.randomUUID(),
-        draft: project, checkpoint: structuredClone(project), lastCalculation: null,
-        updatedAt: project.updated_at,
-      };
-      await atProjectStage("save", () => this.repository.write(record, null, false));
-      return this.present(state);
+      const listing = await atProjectStage("local-read", () => this.repository.list());
+      const names = new Set<string>();
+      const seen = new Set<string>();
+      const fingerprint = (checkpoint: Project) => this.request<string>("projectInputFingerprint", { checkpoint });
+      for (const row of listing.projects) {
+        if (row.kind !== "SAVED") continue;
+        const { checkpoint } = await atProjectStage("local-read", () => this.repository.read(row.id, false));
+        if (!checkpoint) continue;
+        names.add(checkpoint.name);
+        seen.add(await fingerprint(checkpoint));
+      }
+      const additions: LocalProjectRecord[] = [];
+      for (const project of projects) {
+        const key = await fingerprint(project);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const base = project.name;
+        for (let index = 2; names.has(project.name); index++) {
+          const suffix = ` (${index})`;
+          project.name = Array.from(base).slice(0, 60 - suffix.length).join("") + suffix;
+        }
+        names.add(project.name);
+        additions.push({
+          schemaVersion: 2, id: project.id, token: crypto.randomUUID(),
+          draft: project, checkpoint: structuredClone(project), lastCalculation: null,
+          updatedAt: project.updated_at,
+        });
+      }
+      const added = additions.length;
+      if (added) await atProjectStage("save", () => this.repository.addImported(additions, listing.savedVersions));
+      return { ...await this.present(state), added, duplicate: projects.length - added, invalid };
     });
   }
   saveProject(name: string) {

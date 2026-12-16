@@ -683,13 +683,13 @@ for (const account of [false, true]) test(`#540 unrelated validation cannot dela
       "device", async record => record, () => factory)
     : new IndexedDbProjectRepository(validate, undefined, () => factory), () => ({
     async request<T>(operation: string, input?: any) {
-      if (operation === "prepareProjectImport") return other as T;
+      if (operation === "prepareProjectImport") return { projects: [other], invalid: 0 } as T;
       if (operation === "validateRecord") {
         if (holdOther && input.id === other.id) await held;
         return input as T;
       }
       if (operation === "adoptSavedProject") Object.assign(project, input.working.project);
-      if (operation === "exportProject") return project.name as T;
+      if (operation === "exportProject") return input.checkpoint.name as T;
       return { ...state, project, workingRecovery: { project } } as T;
     }, dispose() {},
   }));
@@ -701,7 +701,7 @@ for (const account of [false, true]) test(`#540 unrelated validation cannot dela
     const saved = await app.saveProject("named");
     expect(saved.savedProjects.map(row => row.name)).toEqual(["named", "other"]);
     expect((await app.calculate()).project?.name).toBe("named");
-    expect(await app.exportProject()).toBe("named");
+    expect(await app.exportProject([project.id])).toBe("named");
     await Promise.all(updates);
   } finally { release(); app.dispose(); }
 });
@@ -717,12 +717,13 @@ test("#319 imports add independent saved Projects without opening or replacing c
       operations.push(operation);
       if (operation === "prepareProjectImport") {
         if (input.text === "invalid") throw new ApplicationError("invalid file", "PROJECT_JSON_INVALID");
-        return { ...current, id: randomUUID() } as T;
+        return { projects: [{ ...current, id: randomUUID(), pilot_name: input.text }], invalid: 0 } as T;
       }
       if (operation === "validateRecord") {
-        if (fail) throw new ApplicationError("storage failed", "LOCAL_STORAGE_FAILED");
+        if (fail && input.draft.pilot_name === "different") throw new ApplicationError("storage failed", "LOCAL_STORAGE_FAILED");
         return input as T;
       }
+      if (operation === "projectInputFingerprint") return input.checkpoint.pilot_name as T;
       if (operation === "exportProject") return 'input-only' as T;
       return { ...state, project: current, workingRecovery: { project: current, outcome: null } } as T;
     }, dispose() {},
@@ -733,16 +734,17 @@ test("#319 imports add independent saved Projects without opening or replacing c
   const second = await app.importProject("file");
   expect(first.project!.id).toBe(current.id);
   expect(second.project!.id).toBe(current.id);
-  expect(second.savedProjects).toHaveLength(3);
-  expect(new Set(second.savedProjects.map(row => row.id)).size).toBe(3);
+  expect(second.duplicate).toBe(1);
+  expect(second.savedProjects.map(row => row.name).sort()).toEqual(["same", "same (2)"]);
+  expect(new Set(second.savedProjects.map(row => row.id)).size).toBe(2);
   expect(second.savedProjects.every(row => row.kind === "SAVED")).toBe(true);
   await expect(app.importProject("invalid")).rejects.toMatchObject({ code: "PROJECT_JSON_INVALID" });
   fail = true;
-  await expect(app.importProject("file")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  await expect(app.importProject("different")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
   fail = false;
   expect((await app.refreshProjects()).savedProjects).toEqual(second.savedProjects);
   expect(second.savedProjects.find(row => row.id === current.id)).toEqual(before.savedProjects[0]);
-  expect(await app.exportProject()).toBe("input-only");
+  expect(await app.exportProject([current.id])).toBe("input-only");
   expect(operations).not.toContain("bootstrap");
   app.dispose();
 });
@@ -760,12 +762,15 @@ test("#319 imported Project belongs to the receiving Account repository and its 
     return repository;
   }, () => ({
     request: async <T>(operation: string, input?: unknown) => {
-      if (operation === "prepareProjectImport") return project as T;
+      if (operation === "prepareProjectImport") return { projects: [project], invalid: 0 } as T;
       if (operation === "validateRecord") return input as T;
       return { ...state } as T;
     }, dispose() {},
   }));
+  let commits = 0;
+  repository.onCommit = () => { commits++; };
   await app.importProject("validated inputs");
+  expect(commits).toBe(1);
   const pending = (await repository.pending()).flat();
   expect(pending).toHaveLength(1);
   expect(pending[0].expectedVersion).toBeNull();
