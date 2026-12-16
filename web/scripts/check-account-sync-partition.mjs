@@ -6,13 +6,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export function identities(report) {
+export function identities(report, visitTest = () => {}) {
   assert.deepEqual(report.errors ?? [], [], 'Playwright collection errors');
   const found = [];
   const visit = suite => {
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests) {
-        found.push(JSON.stringify([spec.file, spec.line, spec.column, spec.title, test.projectName]));
+        const id = JSON.stringify([spec.file, spec.line, spec.column, spec.title, test.projectName]);
+        visitTest(spec, id);
+        found.push(id);
       }
     }
     for (const child of suite.suites ?? []) visit(child);
@@ -20,6 +22,19 @@ export function identities(report) {
   for (const suite of report.suites) visit(suite);
   assert.ok(found.length, 'empty collection');
   return found.sort();
+}
+
+export function localAssignments(report) {
+  const groups = {
+    'local-main': [], 'local-smoke': [], 'sea-detail': [], 'map-detail': [],
+    'local-clipboard': [], 'local-manual': [],
+  };
+  identities(report, (spec, id) => {
+    const tags = spec.tags.filter(tag => Object.hasOwn(groups, tag));
+    assert.equal(tags.length, 1, id);
+    groups[tags[0]].push(id);
+  });
+  return groups;
 }
 
 export function verify(full, shards) {
@@ -77,21 +92,44 @@ export function check() {
   assert.ok(regression.includes('/tmp/autonavlog-navlog-scroll-browser'));
   assert.ok(!workflow.includes('browser-regression'), 'regressions must not affect required CI');
 
-  const listLocal = (script, args = []) => identities(JSON.parse(execFileSync('npm', [
+  assert.ok(localBlock.includes("npm --prefix web run test:local:full -- --grep '@local-smoke'"));
+  assert.ok(localBlock.includes("npm --prefix web run test:static -- --grep '@local-static'"));
+  const listLocal = (script, args = []) => JSON.parse(execFileSync('npm', [
     '--silent', 'run', script, '--', '--list', '--reporter=json', ...args,
-  ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })));
+  ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+  const groups = localAssignments(listLocal('test:local:full'));
+  const smoke = identities(listLocal('test:local:full', ['--grep', '@local-smoke']));
+  verify(smoke, [groups['local-smoke']]);
+  const clipboard = groups['local-clipboard'].flatMap(id => {
+    const fields = JSON.parse(id);
+    return ['chromium', 'webkit'].map(project => JSON.stringify([...fields.slice(0, -1), project]));
+  });
+  verify(collect('clipboard'), [clipboard]);
+  const staticLocal = [];
+  identities(listLocal('test:static'), (spec, id) => {
+    if (spec.tags.includes('local-static')) staticLocal.push(id);
+  });
+  assert.equal(staticLocal.length, 2);
+  verify(identities(listLocal('test:static', ['--grep', '@local-static'])), [staticLocal]);
   const local = shard => listLocal('test:local', [
     '--grep-invert', '@sea-detail|@map-detail', ...(shard ? [`--shard=${shard}/4`] : []),
   ]);
-  const localFull = local();
-  verify(localFull, [1, 2, 3, 4].map(local));
-  const seaDetail = listLocal('test:local:full', ['--grep', '@sea-detail']);
+  let savedRunRefresh = 0;
+  const localFull = identities(local(), spec => {
+    if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;
+  });
+  assert.equal(savedRunRefresh, 2);
+  verify(localFull, [groups['local-main'], smoke]);
+  verify(localFull, [1, 2, 3, 4].map(shard => identities(local(shard))));
+  const seaDetail = identities(listLocal('test:local:full', ['--grep', '@sea-detail']));
+  verify(seaDetail, [groups['sea-detail']]);
   assert.equal(seaDetail.length, 4, 'all four SEA detail cases must run in regression');
   assert.ok(seaDetail.every(id => JSON.parse(id)[0].endsWith('sea.spec.ts')),
     'only SEA specs belong in the SEA detail selection');
-  const mapDetail = listLocal('test:local:full', ['--grep', '@map-detail']);
+  const mapDetail = identities(listLocal('test:local:full', ['--grep', '@map-detail']));
+  verify(mapDetail, [groups['map-detail']]);
   assert.ok(regression.includes("npm --prefix web run test:local:full -- --grep '@map-detail' --workers=2"));
-  verify(listLocal('test:local'), [localFull, seaDetail, mapDetail]);
+  verify(identities(listLocal('test:local')), [localFull, seaDetail, mapDetail]);
   const contracts = Object.fromEntries(['firestore', 'storage-upgrade', 'migration']
     .map(config => [config, collect(config).length]));
   console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, contracts }));

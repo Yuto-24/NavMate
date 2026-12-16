@@ -15,6 +15,7 @@ interface SyncMetadata {
   resolutionCopyId?: string;
   importPending?: boolean;
 }
+type ProjectWriter = Pick<IDBObjectStore, "add" | "put" | "delete">;
 type Row = LocalProjectRecord & { sync?: SyncMetadata };
 const conflict = () => new ApplicationError("他の端末の変更と競合しています。内容を選択してください。", "PROJECT_REVISION_CONFLICT");
 const unavailable = () => new ApplicationError("このプロジェクトは利用できません。", "LOCAL_PROJECT_UNAVAILABLE");
@@ -38,6 +39,7 @@ function sameConfirmedVersion(row: Row | undefined, value: SyncProject) {
 // Account namespace keeps the existing #124 record and transaction store. Sync
 // metadata is outside the domain record and is never passed to Python or UI.
 export class AccountProjectRepository extends IndexedDbProjectRepository {
+  onCommit: () => void = () => {};
   changed: () => void = () => {};
   private loaded = new Map<string, Row>();
   constructor(validate: (raw: unknown) => Promise<LocalProjectRecord>, context: LocalAccountContext,
@@ -66,8 +68,18 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       throw error;
     }
   }
-  private async change<T>(action: (store: IDBObjectStore, rows: Row[]) => T) {
-    return this.safe(() => this.transaction("readwrite", (store, rows) => action(store, rows as Row[])), true);
+  private async change<T>(action: (store: ProjectWriter, rows: Row[]) => T) {
+    let modified = false;
+    const result = await this.safe(() => this.transaction("readwrite", (store, rows) => {
+      modified = false;
+      return action({
+        add: value => { modified = true; return store.add(value); },
+        put: value => { modified = true; return store.put(value); },
+        delete: key => { modified = true; return store.delete(key); },
+      }, rows as Row[]);
+    }), true);
+    if (modified) this.onCommit();
+    return result;
   }
   async initialize(imported: LocalProjectRecord[], stageLatest = false) {
     // Existing #184 account copies enter the outbox without changing their tokens.
@@ -149,7 +161,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     row.sync!.baseVersion = base.baseVersion; row.sync!.baseRevision = base.baseRevision!;
     this.loaded.set(project.id, row);
   }
-  private discardLatest(store: IDBObjectStore, rows: Row[], except: string, group: string) {
+  private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
       row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE") {
       if (row.sync.conflict) throw conflict();
@@ -220,9 +232,13 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       next.sync!.dirty = true; store.put(next);
     });
   }
-  async status() {
+  async status(imported: LocalProjectRecord[] = []) {
     const rows = await this.rows();
-    return { conflicts: rows.filter(row => row.sync?.conflict).map(row => ({ id: row.id, name: row.draft?.name || "Latest" })),
+    const ids = new Set(rows.map(row => row.id));
+    const imports = imported.filter(record => !ids.has(record.id) ||
+      rows.some(row => row.id === record.id && row.sync?.importPending && this.importCollision(row, rows)))
+      .map(row => ({ id: row.id, name: row.draft.name || "Latest" }));
+    return { imports, conflicts: rows.filter(row => row.sync?.conflict).map(row => ({ id: row.id, name: row.draft?.name || "Latest" })),
       undo: rows.filter(row => row.sync && deletionState(row.sync.value) === "PENDING_DELETE").map(row => ({ id: row.id, name: row.draft?.name || "Latest", until: row.sync!.value.undoUntil! })) };
   }
   private importCollision(row: Row, rows: Row[]) {
@@ -259,11 +275,6 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       store.put(next);
     });
     this.changed();
-  }
-  async missingImports(imported: LocalProjectRecord[]) {
-    const rows = await this.rows(), ids = new Set(rows.map(row => row.id));
-    return imported.filter(record => !ids.has(record.id) ||
-      rows.some(row => row.id === record.id && row.sync?.importPending && this.importCollision(row, rows)));
   }
   async pending(): Promise<SyncMutation[][]> {
     await this.change((store, rows) => {
@@ -329,7 +340,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   }
 
   // Both paths compare the confirmed envelope and the editor's token inside the IDB write transaction.
-  private repair(store: IDBObjectStore, current: Row | undefined, observed: Row, value: SyncProject) {
+  private repair(store: ProjectWriter, current: Row | undefined, observed: Row, value: SyncProject) {
     if (!current || current.token !== observed.token || !sameConfirmedVersion(current, value)) return false;
     store.put({ ...value.record, sync: { ...current.sync!, value } });
     return true;

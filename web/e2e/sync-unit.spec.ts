@@ -162,13 +162,13 @@ test("anonymous claim is durable, hidden from anonymous/B, interrupted import re
 test("anonymous Latest collision preserves account Latest until named save or discard", async () => {
   const account = repo("A").repository, existing = record(undefined, false), imported = record(undefined, false);
   await account.write(existing, null, true); await account.initialize([imported]);
-  expect(await account.missingImports([imported])).toHaveLength(1);
+  expect((await account.status([imported])).imports).toHaveLength(1);
   expect((await account.list()).projects.map(p => p.id)).toEqual([existing.id]);
   await account.importLatest(imported, "Imported");
   expect((await account.read(imported.id)).checkpoint?.name).toBe("Imported");
   expect((await account.list()).projects.filter(p => p.kind === "LATEST").map(p => p.id)).toEqual([existing.id]);
   const discarded = record(undefined, false); await account.importLatest(discarded, null);
-  await account.initialize([discarded]); expect(await account.missingImports([discarded])).toHaveLength(0);
+  await account.initialize([discarded]); expect((await account.status([discarded])).imports).toHaveLength(0);
   expect((await account.list()).projects).toHaveLength(2);
 });
 
@@ -793,3 +793,50 @@ for (const state of ["ACTIVE", "PENDING_DELETE", "DELETED"] as const) {
     expect(queued.sync.value.record).toEqual(bad);
   });
 }
+
+test("#652 idle status reads and cross-tab Undo", async () => {
+  const factory = new IDBFactory(), remote = new Remote();
+  const first = repo("A", factory).repository, second = repo("A", factory).repository;
+  const projects = Array.from({ length: 8 }, () => record());
+  for (const project of projects) await first.write(project, null, false);
+  await remote.sync(first);
+  let lists = 0, commits = 0;
+  const start = (local: AccountProjectRepository) => new AccountSyncController(local,
+    { account_id: "account-a", assertActive() {}, onClose() { return () => {}; } },
+    async () => ({
+      list: async () => { lists++; return [...remote.rows.values()]; },
+      commit: async mutations => { commits++; return remote.commit(mutations); },
+      subscribe: () => () => {}, dispose() {},
+    }), async () => []);
+  const viewer = start(first);
+  const getAll = IDBObjectStore.prototype.getAll, now = Date.now;
+  let writer: AccountSyncController | undefined;
+  try {
+    await expect.poll(() => viewer.getState().generation).toBeGreaterThanOrEqual(4);
+    let reads = 0;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      reads++;
+      return getAll.apply(this, args);
+    };
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    expect({ reads, lists, commits }).toEqual({ reads: 0, lists: 1, commits: 0 });
+
+    writer = start(second);
+    await expect.poll(() => writer!.getState().generation).toBeGreaterThanOrEqual(4);
+    const project = projects[0]!;
+    await second.delete(project.id, project.token);
+    await expect.poll(() => writer!.getState().undo.length).toBe(1);
+    await expect.poll(() => viewer.getState().undo).toEqual(writer.getState().undo);
+    const deadline = viewer.getState().undo[0]!.until;
+    writer.dispose();
+    writer = undefined;
+    Date.now = () => deadline;
+    await expect.poll(() => viewer.getState().undo).toEqual([]);
+    expect(lists).toBe(2);
+  } finally {
+    IDBObjectStore.prototype.getAll = getAll;
+    Date.now = now;
+    writer?.dispose();
+    viewer.dispose();
+  }
+});

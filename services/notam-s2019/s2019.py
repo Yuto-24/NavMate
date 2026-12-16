@@ -476,6 +476,29 @@ def normalize(payload):
     return ("partial" if partial else "complete"), notices
 
 
+def normalize_airport(payload, airport, start_utc, end_utc):
+    kind, notices = normalize(payload)
+    if kind not in ("complete", "partial"):
+        return kind, notices
+    query = payload.get("query")
+    if (
+        not isinstance(query, dict)
+        or query.get("location") not in (airport, [airport])
+        or query.get("display") != "0"
+        or query.get("validDatetimeStart") != start_utc
+        or query.get("validDatetimeEnd") != end_utc
+        or query.get("fir") not in (None, "")
+        or query.get("series") not in (None, "")
+    ):
+        return "failed", []
+    scoped = [
+        row for row in notices if airport in re.split(r"[\s,]+", row.get("areaText", ""))
+    ]
+    if len(scoped) != len(notices):
+        kind = "partial"
+    return kind, scoped
+
+
 def s2019_snapshot(
     config, start, end, *, series=None, airport=None, verify_scope=False,
     transport=upstream, now=None,
@@ -535,26 +558,21 @@ def s2019_snapshot(
     http_status, payload, _ = transport(search, MAX_RESPONSE_BYTES)
     if http_status != 200:
         return {"kind": status(http_status)}
-    kind, notices = normalize(payload)
+    if airport is not None:
+        kind, notices = normalize_airport(
+            payload, airport, params["validDatetimeStart"], params["validDatetimeEnd"]
+        )
+    else:
+        kind, notices = normalize(payload)
     if kind not in ("complete", "partial"):
         return {"kind": kind}
-    if verify_scope or airport is not None:
+    if airport is None and verify_scope:
         echo = payload.get("query")
         if not isinstance(echo, dict) or any(
-            echo.get(key) != value and not (key == "location" and echo.get(key) == [value])
-            for key, value in params.items() if key != "userId"
+            echo.get(key) != value for key, value in params.items() if key != "userId"
         ):
             return {"kind": "failed"}
-        if airport is not None:
-            if echo.get("fir") not in (None, "") or echo.get("series") not in (None, ""):
-                return {"kind": "failed"}
-            scoped = [
-                row for row in notices if airport in re.split(r"[\s,]+", row.get("areaText", ""))
-            ]
-            if len(scoped) != len(notices):
-                kind = "partial"
-            notices = scoped
-        elif echo.get("location") not in (None, "", []) or (
+        if echo.get("location") not in (None, "", []) or (
             series is None and echo.get("series") not in (None, "")
         ) or (series is not None and any(not row["id"].startswith(series) for row in notices)):
             return {"kind": "failed"}

@@ -1,7 +1,5 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
-import { resolve } from "node:path";
 import { artifactSessionKey } from "./helpers/localArtifact";
-import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { openProjectMenu } from "./helpers/header";
 import { test, expect, type Page } from '@playwright/test';
 for (const width of [390, 1100, 1440]) {
@@ -282,26 +280,44 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   await waitForTerrain();
   await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
   await acquire.click();
-  await expect.poll(() => page.evaluate(() => (window as any).seaTest.previous.pending)).toBe(1);
+  await page.evaluate(() => (window as any).seaTest.previous.started.promise);
   await expect(acquire).toBeDisabled();
   await page.evaluate(() => { (window as any).seaTest.active = null; });
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
   await waitForTerrain();
+  const readWorking = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
+  const before = await readWorking();
+  expect(before.project.id).toBe(savedId);
+  expect(before.last_calculation).not.toBeNull();
   await page.evaluate(() => { (window as any).seaTest.active = "retry"; });
   await acquire.click();
-  await expect.poll(() => page.evaluate(() => (window as any).seaTest.retry.pending)).toBe(1);
-  await page.evaluate(() => (window as any).seaTest.previous.release());
-  await expect.poll(() => page.evaluate(() => (window as any).seaTest.previous.completed)).toBe(1);
+  await page.evaluate(() => (window as any).seaTest.retry.started.promise);
+  await page.evaluate(() => (window as any).seaTest.previous.resume.resolve());
+  await page.evaluate(() => (window as any).seaTest.previous.completed.promise);
   await expect(acquire).toBeDisabled();
   await expect(page.locator(".nav-log-table .sea-loading-icon").first()).toBeVisible();
-  await page.evaluate(() => { (window as any).seaTest.active = null; (window as any).seaTest.retry.release(); });
+  await page.evaluate(() => { (window as any).seaTest.active = null; (window as any).seaTest.retry.resume.resolve(); });
+  await page.evaluate(() => (window as any).seaTest.retry.completed.promise);
   await expect(acquire).toBeEnabled({ timeout: 90_000 });
   await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
+  const settled = await readWorking();
+  expect(settled.project.id).toBe(savedId);
+  expect(settled.outcome).toEqual(before.outcome);
+  expect(settled.last_calculation).toEqual(before.last_calculation);
+  expect(settled.destination_wind).toEqual(before.destination_wind);
+  const { sea: _beforeSea, ...beforeMetadata } = before.project.metadata;
+  const { sea: _afterSea, ...afterMetadata } = settled.project.metadata;
+  expect({ ...settled.project, metadata: afterMetadata }).toEqual({ ...before.project, metadata: beforeMetadata });
+  await page.reload();
+  await expect(page.locator(".nav-log-table")).toBeVisible({ timeout: 90_000 });
+  const restored = await readWorking();
+  expect(restored.outcome).toEqual(settled.outcome);
+  expect(restored.project.metadata.sea).toEqual(settled.project.metadata.sea);
 });
 
-async function prepareSeaReview(page: Page, mode: "delay" | "failure") {
+async function prepareSeaReview(page: Page) {
   // A single reacquisition can read hundreds of missing tiles before reaching the save under test.
   await page.addInitScript(() => {
     const fetch = window.fetch.bind(window);
@@ -313,58 +329,13 @@ async function prepareSeaReview(page: Page, mode: "delay" | "failure") {
       return fetch(input, init);
     };
   });
-  const harness = `/e2e/notification-harness/index.html?review-sea=${mode}&fail-link=1`;
-  if (mode === "failure") {
-    await openCalculatedProject(page, calculatedRecord(), harness);
-    await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
-    return;
-  }
-  await page.goto(harness);
-  await enterImportWorkflow(page);
-  await page.locator("#route-file").setInputFiles(resolve("e2e/fixtures/terrain/sea-route.kml"));
-  await confirmImportedDraft(page);
-  await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
-  await page.getByLabel("気象モード").selectOption("FTD");
-  for (const [label, value] of [["地上風向 ° FROM", "360"], ["地上風速 kt", "15"],
-    ["5,000 ft風向 ° FROM", "270"], ["5,000 ft風速 kt", "30"]]) {
-    await page.getByLabel(label!).fill(value!);
-  }
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.locator(".nav-log-table")).toBeVisible();
+  const harness = "/e2e/notification-harness/index.html?review-sea=failure&fail-link=1";
+  await openCalculatedProject(page, calculatedRecord(), harness);
+  await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
 }
 
-test("#526 delayed SEA response preserves calculation recovery and current planning", async ({ page }) => {
-  await prepareSeaReview(page, "delay");
-  await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
-  const before = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  expect(before.outcome).not.toBeNull();
-  expect(before.last_calculation).not.toBeNull();
-  await page.evaluate(() => (window as any).seaReview.releases[0]());
-  // Hold the next response so a fresh snapshot cannot hide adoption of the stale one.
-  await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(2);
-  const after = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  expect(after.outcome).toEqual(before.outcome);
-  expect(after.last_calculation).toEqual(before.last_calculation);
-  expect(after.destination_wind).toEqual(before.destination_wind);
-  const { sea: _beforeSea, ...beforeMetadata } = before.project.metadata;
-  const { sea: _afterSea, ...afterMetadata } = after.project.metadata;
-  expect({ ...after.project, metadata: afterMetadata }).toEqual({ ...before.project, metadata: beforeMetadata });
-  // Resume ordinary Local ordering before checking its persistence tokens.
-  // The synthetic Legacy delivery order above does not model Local token ordering.
-  await page.evaluate(() => { (window as any).seaReview.hold = false; (window as any).seaReview.releases[1](); });
-  await expect(page.getByRole("button", { name: "地形を再取得", exact: true })).toBeEnabled({ timeout: 90_000 });
-  const settled = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  await page.reload();
-  await expect(page.locator(".nav-log-table")).toBeVisible({ timeout: 90_000 });
-  const restored = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
-  expect(restored.outcome).toEqual(settled.outcome);
-  expect(restored.project.metadata.sea).toEqual(settled.project.metadata.sea);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
-});
-
 test("#526 reacquiring terrain and saving clear only the SEA save failure", async ({ page }) => {
-  await prepareSeaReview(page, "failure");
+  await prepareSeaReview(page);
   const acquire = page.getByRole("button", { name: "地形を再取得", exact: true });
   const errorToast = page.locator('.app-notification[role="alert"]');
   for (const recovery of ["reacquire", "save", "unrelated-error"] as const) {
@@ -381,9 +352,9 @@ test("#526 reacquiring terrain and saving clear only the SEA save failure", asyn
         await page.getByRole("button", { name: "保存", exact: true }).click();
         await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
       } else {
-        await page.evaluate(() => { (window as any).seaReview.hold = true; });
+        await page.evaluate(() => (window as any).seaReview.pauseNext());
         await acquire.click();
-        await expect.poll(() => page.evaluate(() => (window as any).seaReview.releases.length)).toBe(1);
+        await page.evaluate(() => (window as any).seaReview.started.promise);
         if (recovery === "unrelated-error") {
           await page.getByRole("button", { name: /^その他/ }).click();
           await page.locator(".map-source-details summary").click();
@@ -393,7 +364,7 @@ test("#526 reacquiring terrain and saving clear only the SEA save failure", asyn
         }
         const unrelated = recovery === "unrelated-error"
           ? await errorToast.innerText() : null;
-        await page.evaluate(() => { (window as any).seaReview.hold = false; (window as any).seaReview.releases.shift()(); });
+        await page.evaluate(() => (window as any).seaReview.resume.resolve());
         await expect(acquire).toBeEnabled({ timeout: 90_000 });
         if (unrelated) await expect(errorToast).toHaveText(unrelated);
         else await expect(errorToast.filter({ hasText: "Test: SEA save failed" })).toHaveCount(0);

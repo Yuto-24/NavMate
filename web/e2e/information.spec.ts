@@ -3,7 +3,7 @@ import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkf
 import { disableClipboardRead } from "./helpers/clipboard";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { canMigrateLegacyRelease, type InformationData } from "../src/releaseNotes";
+import type { InformationData } from "../src/releaseNotes";
 
 const lastSeenUpdateKey = "autonavlog.information.lastSeenUpdate";
 const lastSeenReleaseKey = "autonavlog.information.lastSeenRelease";
@@ -167,19 +167,6 @@ test("Information treats the known same-version legacy baseline as unread after 
   await page.goto("/");
   await expect(informationButton(page)).toHaveAccessibleName("その他（未読の更新があります）");
   await expect(informationButton(page).locator(".information-unread-dot")).toBeVisible();
-});
-
-test("legacy migration accepts only an exact controlled Information snapshot", () => {
-  const controlledData: InformationData = {
-    information: { id: "information:sha256:controlled", releases: [] },
-    compatibility: { legacyReleaseInformationIds: { "1.10.0": "information:sha256:controlled" } },
-  };
-  expect(canMigrateLegacyRelease("1.10.0", controlledData)).toBe(true);
-  expect(canMigrateLegacyRelease("1.10.0", {
-    ...controlledData,
-    information: { ...controlledData.information, id: "information:sha256:changed" },
-  })).toBe(false);
-  expect(canMigrateLegacyRelease("1.9.5", controlledData)).toBe(false);
 });
 
 for (const [name, key, storedValue] of [

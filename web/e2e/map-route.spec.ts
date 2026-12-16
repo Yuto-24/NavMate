@@ -170,7 +170,7 @@ test("Leaflet zoom controls contain long-press styling without blocking map inte
 });
 
 for (const width of [1100, 1440]) {
-  test(`MAP to Planning and NAV LOG, reload, save and reopen at ${width}px`, async ({ page }, info) => {
+  test(`MAP to Planning and NAV LOG, reload, save and reopen at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     test.setTimeout(360_000);
     const local = info.config.metadata.applicationMode === "local";
     if (local) await installPlanningRenderDelay(page);
@@ -305,7 +305,7 @@ for (const width of [1100, 1440]) {
   });
 }
 
-test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Earth output", async ({ page }) => {
+test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Earth output", { tag: "@local-main" }, async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "" }));
@@ -392,7 +392,7 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(descent.points.at(-1)![2]).toBeCloseTo(arrival * 0.3048, 6);
 });
 
-test("repeated airport occurrence removal, clear and new-work cancellation", async ({ page }) => {
+test("repeated airport occurrence removal, clear and new-work cancellation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await selectAirport(page, "RJFM");
   await zoomMapTo(page, 9);
@@ -416,7 +416,7 @@ test("repeated airport occurrence removal, clear and new-work cancellation", asy
 });
 
 
-test("direct airport route survives failed local persistence and can be saved", async ({ page }, info) => {
+test("direct airport route survives failed local persistence and can be saved", { tag: "@local-main" }, async ({ page }, info) => {
   test.skip(info.config.metadata.applicationMode !== "local", "Local repository failure path");
   test.setTimeout(180_000);
   await start(page);
@@ -449,7 +449,7 @@ test("direct airport route survives failed local persistence and can be saved", 
 });
 
 for (const width of [1100, 1440]) {
-  test(`Issue 235: click the OMARU marker and restore the draft at ${width}px`, async ({ page }) => {
+  test(`Issue 235: click the OMARU marker and restore the draft at ${width}px`, { tag: "@local-manual" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
     await expect(page.locator('.map-route-controls .field-hint')).toHaveCount(0);
@@ -481,7 +481,7 @@ for (const width of [1100, 1440]) {
 }
 
 for (const manualVor of [false, true]) {
-  test(`MAP to Planning and NAV LOG: VOR defaults follow FROM but preserve explicit ${manualVor}`, async ({ page }) => {
+  test(`MAP to Planning and NAV LOG: VOR defaults follow FROM but preserve explicit ${manualVor}`, { tag: "@local-main" }, async ({ page }) => {
     test.setTimeout(180_000);
     await start(page);
     const golden = readFileSync(resolve("../tests/fixtures/issue_43_golden.kml"), "utf8");
@@ -529,7 +529,7 @@ for (const manualVor of [false, true]) {
   });
 }
 
-test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM", async ({ page }) => {
+test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM", { tag: "@local-main" }, async ({ page }) => {
   test.setTimeout(180_000);
   await start(page);
   for (const from of ["RJFK", "RJFM"]) {
@@ -546,7 +546,7 @@ test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM
 });
 
 for (const width of [390, 1100, 1440]) {
-  const details = width === 1100 ? {} : { tag: "@map-detail" };
+  const details = { tag: width === 1100 ? "@local-main" : "@map-detail" };
   test(`MAP to Planning and NAV LOG: VOR Tracking Mode ${width === 1100 ? "survives reload" : "label and placement"} at ${width}px`, details, async ({ page }, info) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 1100 });
@@ -625,7 +625,7 @@ for (const width of [390, 1100, 1440]) {
   });
 }
 
-test("#658 nationwide airport icons support route creation and editing", async ({ page }) => {
+test("#658 nationwide airport icons support route creation and editing", { tag: "@local-manual" }, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.addInitScript(() => {
     localStorage.setItem("autonavlog.map-viewport.v1.anonymous.last", JSON.stringify({
@@ -650,7 +650,7 @@ test("#658 nationwide airport icons support route creation and editing", async (
   await expect(page.locator(".timeline-stop").last()).toContainText("RJEC");
 });
 
-test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", async ({ page }) => {
+test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
     <LineString><coordinates>141.692222,42.775278,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>

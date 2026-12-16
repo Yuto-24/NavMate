@@ -67,9 +67,8 @@ startApplication(browserPlatform, ({ application, platform }) => {
   if (new URLSearchParams(location.search).has("pending-sea") && application.seaPlan) {
     const plan = application.seaPlan.bind(application);
     function gate() {
-      let release!: () => void;
-      const wait = new Promise<void>(resolve => { release = resolve; });
-      return { wait, release, pending: 0, completed: 0 };
+      return { started: Promise.withResolvers<void>(), resume: Promise.withResolvers<void>(),
+        completed: Promise.withResolvers<void>() };
     }
     const control = { active: null as "previous" | "retry" | null, previous: gate(), retry: gate() };
     (window as any).seaTest = Object.assign(control, {
@@ -83,24 +82,35 @@ startApplication(browserPlatform, ({ application, platform }) => {
       const held = control.active && control[control.active];
       const result = await plan();
       if (held) {
-        held.pending++;
-        await held.wait;
-        held.completed++;
+        held.started.resolve();
+        await held.resume.promise;
+        held.completed.resolve();
       }
       return result;
     };
   }
   const reviewSea = new URLSearchParams(location.search).get("review-sea");
-  if (reviewSea && application.updateSea) {
+  if (reviewSea === "failure" && application.updateSea) {
     const update = application.updateSea.bind(application);
-    const control = { hold: reviewSea === "delay", failNext: reviewSea === "failure",
-      releases: [] as (() => void)[] };
+    const control = {
+      failNext: true,
+      paused: false,
+      started: Promise.withResolvers<void>(),
+      resume: Promise.withResolvers<void>(),
+      pauseNext() {
+        this.started = Promise.withResolvers<void>();
+        this.resume = Promise.withResolvers<void>();
+        this.paused = true;
+      },
+    };
     (window as any).seaReview = control;
     application.updateSea = async input => {
+      if (control.paused) {
+        control.paused = false;
+        control.started.resolve();
+        await control.resume.promise;
+      }
       const result = await update(input);
-      // Synthesize Legacy HTTP delivery order after Local's serial queue has completed.
-      // Local itself cannot deliver an older response after a later calculation.
-      if (control.hold) await new Promise<void>(resolve => control.releases.push(resolve));
       if (control.failNext) {
         control.failNext = false;
         throw new ApplicationError("Test: SEA save failed", "LOCAL_STORAGE_FAILED", {}, result);

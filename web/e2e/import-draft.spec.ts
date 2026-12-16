@@ -17,7 +17,7 @@ async function start(page: Page) {
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible({ timeout: 90_000 });
 }
 
-for (const width of [1100, 1440]) test(`#176 import Draft single route, reload and Planning order at ${width}`, async ({ page }, info) => {
+for (const width of [1100, 1440]) test(`#176 import Draft single route, reload and Planning order at ${width}`, { tag: "@local-main" }, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 1000 });
   const longLeg = width === 1100;
   const viewport = { latitude: 32.0707164417, longitude: 138.4486111111, zoom: 10 };
@@ -147,7 +147,7 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   expect((await snapshot(page)).working.outcome).toBeNull();
 });
 
-test("#176 invalid, cancelled and repeated import preserve the old Draft until a valid choice", async ({ page }) => {
+test("#176 invalid, cancelled and repeated import preserve the old Draft until a valid choice", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await upload(page, kml(route("old")));
   await expect(strip(page).locator("li")).toHaveCount(3);
@@ -189,7 +189,7 @@ test("#176 invalid, cancelled and repeated import preserve the old Draft until a
   expect((await snapshot(page)).working.project).toBeNull();
 });
 
-test("#176 unmatched imported endpoints survive reload without enabling confirmation", async ({ page }) => {
+test("#176 unmatched imported endpoints survive reload without enabling confirmation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await upload(page, kml(route("unmatched", "140,40,0 131.2,32,0 130.7194,31.8034,0")));
   await expect(page.getByRole("alert")).toContainText("KML始点から5 NM以内");
@@ -201,7 +201,7 @@ test("#176 unmatched imported endpoints survive reload without enabling confirma
   expect((await snapshot(page)).mapRouteDraft).toEqual([]);
 });
 
-for (const restorePending of [false, true]) test(`#176 #170 unmatched TO becomes editable and confirms after airport selection (old pending: ${restorePending})`, async ({ page }) => {
+for (const restorePending of [false, true]) test(`#176 #170 unmatched TO becomes editable and confirms after airport selection (old pending: ${restorePending})`, { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await upload(page, kml(route("unmatched TO", "131.4486,31.8772,0 131.2,32,0 131.1,31.9,0")));
   await expect(strip(page).locator("li")).toHaveCount(3);
@@ -233,7 +233,7 @@ for (const restorePending of [false, true]) test(`#176 #170 unmatched TO becomes
   expect(project.route_nodes.map((point: { name: string }) => point.name)).toEqual(["RJFM", "WP1", "WP2", "RJFM"]);
 });
 
-test("#176 denied Clipboard falls back to manual paste without losing the Draft", async ({ page }) => {
+test("#176 denied Clipboard falls back to manual paste without losing the Draft", { tag: "@local-main" }, async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true,
     value: { readText: () => Promise.reject(new DOMException("Denied", "NotAllowedError")) } }));
   await start(page);
@@ -251,7 +251,7 @@ test("#176 denied Clipboard falls back to manual paste without losing the Draft"
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);
 });
 
-test("#176 parser warnings remain visible on the Map and after reload", async ({ page }) => {
+test("#176 parser warnings remain visible on the Map and after reload", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await upload(page, kml(route("A", "131.4486,31.8772,0 131.1,31.9,0"),
     route("B", "131.1,31.90015,0 130.7194,31.8034,0")));
@@ -275,7 +275,7 @@ test("#176 distant import fits once and ordinary Draft editing retains the view"
   expect(await viewport()).toEqual(fitted);
 });
 
-test("#176 empty Clipboard cannot offer a previously imported KML for replacement", async ({ page }) => {
+test("#176 empty Clipboard cannot offer a previously imported KML for replacement", { tag: "@local-main" }, async ({ page }) => {
   await page.addInitScript(text => {
     let reads = 0;
     Object.defineProperty(navigator, "clipboard", { configurable: true,
@@ -296,7 +296,7 @@ test("#176 empty Clipboard cannot offer a previously imported KML for replacemen
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);
 });
 
-test("#176 #361 #293 selected names survive Draft edits, reload, confirmation and saved Project reopening", async ({ page }) => {
+test("#176 #361 #293 selected names survive Draft edits, reload, confirmation and saved Project reopening", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await upload(page, kml(
     `<Folder><name>other</name>${route("START→OTHER→END")}</Folder>`,
