@@ -327,10 +327,7 @@ export function ImportPlanPanel({
                         checked={form.descentRateFpm === rate}
                         onChange={() => update("descentRateFpm", rate)}
                       />
-                      <span>
-                        {rate} fpm
-                        {rate === 500 && <small>標準</small>}
-                      </span>
+                      <span>{rate} fpm</span>
                     </label>
                   ))}
                 </div>

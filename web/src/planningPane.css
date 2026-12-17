@@ -386,7 +386,6 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
-  gap: 4px;
   white-space: nowrap;
   color: #364c45;
 }
@@ -399,12 +398,6 @@
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.planning-pane .descent-rate-segments label > span small {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--muted);
-}
-
 .planning-pane .descent-rate-segments input:checked + span {
   position: relative;
   z-index: 1;
@@ -413,10 +406,6 @@
   color: var(--brand-950);
   box-shadow: none;
   text-decoration: none;
-}
-
-.planning-pane .descent-rate-segments input:checked + span small {
-  color: var(--brand-900);
 }
 
 .planning-pane .descent-rate-segments label:has(input:focus) {
