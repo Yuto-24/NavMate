@@ -815,16 +815,16 @@ export function NavLogTable({
       <div className="nav-log-toolbar">
         <div className="nav-log-column-actions">
           <Button
-            variant="secondary" className="nav-log-add-column-button"
+            variant="secondary" className="nav-log-add-column-button" aria-label="VOR/DME列を追加"
             onClick={addVorColumn}
           >
             <Plus aria-hidden="true" size={15} />
-            VOR/DME列を追加
+            <span>VOR/DME<span className="toolbar-long-label">列を追加</span></span>
           </Button>
           <label className="nav-log-rad-control">
-            <Checkbox checked={radReciprocal} disabled={exporting}
+            <Checkbox aria-label="RAD反方位" checked={radReciprocal} disabled={exporting}
               onChange={event => onRadReciprocalChange?.(event.target.checked)} />
-            RAD反方位
+            <span><span className="toolbar-long-label">RAD</span>反方位</span>
           </label>
         </div>
         <div className="nav-log-rounding-control">

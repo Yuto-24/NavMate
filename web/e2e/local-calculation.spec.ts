@@ -561,7 +561,7 @@ test("#243 changing the background map preserves the calculated NAV LOG", { tag:
 test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
-  for (const width of [390, 1100, 1440]) {
+  for (const width of [320, 390, 510, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const scrollFrame = page.locator(".nav-log-scroll");
     for (const edge of ["top", "right", "bottom", "left"]) {
@@ -599,12 +599,10 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "
     expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
     expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
     expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);
-    if (width >= 1100) {
-      expect(Math.abs(controlBox!.y + controlBox!.height / 2 - addColumnBox!.y - addColumnBox!.height / 2)).toBeLessThan(1);
-      expect(controlBox!.x).toBeGreaterThanOrEqual(addColumnBox!.x + addColumnBox!.width);
-    } else {
-      expect(controlBox!.y).toBeGreaterThanOrEqual(addColumnBox!.y + addColumnBox!.height);
-    }
+    const rad = (await page.locator(".nav-log-rad-control").boundingBox())!;
+    expect(rad.y).toBeCloseTo(addColumnBox!.y, 0);
+    expect(controlBox!.y).toBeCloseTo(addColumnBox!.y, 0);
+    expect(controlBox!.x).toBeGreaterThanOrEqual(rad.x + rad.width);
   }
 });
 

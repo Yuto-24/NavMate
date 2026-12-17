@@ -1088,7 +1088,7 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .nav-log-column-actions {
   display: flex;
-  flex: 1 1 360px;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
@@ -1122,6 +1122,30 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-log-rounding-options input {
   width: 14px; height: 14px; min-height: 0; padding: 0; margin: 0;
   flex: 0 0 auto; accent-color: var(--brand-accent);
+}
+@media (max-width: 500px) {
+  .nav-log-toolbar, .nav-log-column-actions { column-gap: 6px; }
+  .nav-log-toolbar :is(.nav-log-add-column-button, .nav-log-rad-control, .nav-log-rounding-options label) {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .nav-log-rounding-options input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: inherit;
+  }
+  .nav-log-rounding-options label { position: relative; min-width: var(--field-height); justify-content: center; }
+  .nav-log-rounding-options label:has(input:focus-visible) { outline: 2px solid currentColor; outline-offset: -4px; }
+}
+@media (max-width: 379px) {
+  .nav-log-add-column-button .toolbar-long-label { display: none; }
+}
+@media (max-width: 339px) {
+  .nav-log-rad-control .toolbar-long-label { display: none; }
 }
 .nav-log-heading > span { color: var(--slate-500); font-size: 10px; overflow-wrap: anywhere; }
 .forecast-fallback { margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid var(--teal-700); background: var(--slate-50); color: var(--navy-800); font-size: 12px; line-height: 1.6; }
@@ -1263,14 +1287,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .vor-reference-cell { min-width: 86px; font-variant-numeric: tabular-nums; }
 
 .nav-leg-heading-row td {
-  color: var(--brand-950);
-  background: #eaf1f7;
   font-weight: 800;
 }
-.nav-leg-heading-row td:not(.vor-reference-cell):not(.route-name-cell) { background: #f3f6f8; }
-.nav-leg-detail-row .route-from-cell { background: #f7f9fb; }
-.nav-leg-detail-row .route-to-cell { padding-left: 10px; background: #ffffff; }
-.nav-destination-info-row td { background: #fff9e8; }
+.nav-leg-detail-row .route-to-cell { padding-left: 10px; }
 .nav-destination-info-row .route-to-cell { font-weight: 800; }
 .nav-leg-spacer-row td {
   height: 4px;
@@ -1278,7 +1297,7 @@ tbody tr:last-child td { border-bottom: 0; }
   background: #ffffff;
 }
 .manual-value small { display: block; margin-top: 2px; color: var(--teal-700); font-size: 8px; font-weight: 700; }
-.manual-entry-cell { min-width: 48px; background: #fffdf5; }
+.manual-entry-cell { min-width: 48px; }
 .nav-log-focus-target {
   width: 100%;
   min-width: 0;
@@ -1307,16 +1326,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .fuel-plan-table col:nth-child(1) { width: 10%; }
 .fuel-plan-table col:nth-child(2) { width: 15.5%; }
 .fuel-plan-table col:nth-child(3) { width: 25.2%; }
-.derived-readonly-cell { background-image: linear-gradient(rgba(238, 243, 247, .26), rgba(238, 243, 247, .26)); }
-.nav-log-editable-cell { min-width: 0; background: var(--teal-50); }
+.nav-log-editable-cell { min-width: 0; background: #fff; }
 .nav-log-number-input {
   width: 100%;
   min-width: 0;
   min-height: var(--nav-log-cell-height);
   padding: 2px 4px;
-  color: var(--teal-700);
+  color: inherit;
   background: #ffffff;
-  border: 1px solid #6ba9a6;
+  border: 1px solid var(--slate-300);
   border-radius: 3px;
   font-size: 11px;
   font-weight: 700;
@@ -1710,11 +1728,13 @@ tbody tr:last-child td { border-bottom: 0; }
 .project-export-dialog time { font-size: 12px; }
 .project-export-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
-/* Preserve existing NAV LOG styles */
+/* On-screen NAV LOG */
 .nav-log-section { margin-top: 16px; }
-.nav-log-section .nav-log-table { --nav-log-grid: #94aaa3; }
-.nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { background: #e4eee9; color: #163f34; }
+.nav-log-section .nav-log-table { --nav-log-grid: var(--slate-300); }
+.nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { background: var(--band); color: var(--brand-950); }
 .nav-log-section .nav-log-table :is(.nav-leg-heading-row, .nav-leg-detail-row) td { height: 29px; padding-block: 3px; }
-.nav-log-section .nav-leg-heading-row td:not(.vor-reference-cell):not(.route-name-cell) { background-color: #f6f8f7; }
-.nav-log-section .nav-log-table td.route-name-cell { background: #edf5f2; color: #194638; font-weight: 650; }
+.nav-log-section .nav-log-table td:not(.nav-log-editable-cell, .nav-log-invalid-cell, .unavailable-value) {
+  background: var(--slate-50);
+}
+.nav-log-section .nav-log-table td.route-name-cell { font-weight: 650; }
 .nav-log-section .fuel-plan-table tr:last-child td { border-top: 2px solid var(--brand-900); font-weight: 700; }
