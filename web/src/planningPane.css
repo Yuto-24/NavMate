@@ -403,7 +403,7 @@
 @media (min-width: 1000px) {
   .app-workspace > .route-workspace:not(.is-route-building) {
     grid-template-columns: minmax(0, 1fr) clamp(440px, 40vw, 620px);
-    gap: 10px;
+    column-gap: 10px;
   }
 }
 

@@ -62,13 +62,13 @@
 .readiness-blocked, .readiness-warning { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; }
 .readiness-blocked { color:var(--red-700); }
 .readiness-warning { color:var(--amber-700); }
-.planning-pane-footer .status-rail { display:flex; align-items:center; gap:8px; padding:6px 9px; }
+.planning-pane-footer .status-rail { display:flex; align-items:center; gap:8px; padding:8px 9px; }
 .planning-pane-footer .status-actions { flex:1; min-width:max-content; margin:0; }
 .planning-pane-footer .status-rail:has(#wind-reset-notice) { flex-wrap:wrap; }
 #wind-reset-notice { flex-basis:100%; font-size:11px; color:var(--amber-700); text-align:right; }
 #readiness-details .issue-list{overflow:visible;max-height:none}
 @media(max-width:700px){
-.planning-pane-footer .status-rail{gap:6px;padding:5px 8px;flex-wrap:wrap}
+.planning-pane-footer .status-rail{gap:6px;padding:6px 8px;flex-wrap:wrap}
 .planning-pane-footer .status-actions button{padding:0 6px}
 .readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
@@ -423,7 +423,7 @@
  .app-workspace > .route-workspace.has-wx-profile {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
-  row-gap: 6px;
+  row-gap: 0;
  }
 }
 @media (max-width: 700px) {
