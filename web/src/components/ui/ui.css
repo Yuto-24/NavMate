@@ -79,8 +79,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 3px 8px;
-  min-height: calc(var(--field-height) + 12px);
-  padding: 5px var(--inset);
+  /* Reserve one control-height line independently of padding and borders. */
+  box-sizing: content-box;
+  min-height: var(--field-height);
+  padding: 3px var(--inset);
   border-block: 1px solid var(--line);
   background: var(--band);
   color: #162420;
