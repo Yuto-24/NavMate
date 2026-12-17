@@ -63,6 +63,8 @@ test("the calculated corridor lists confirmed matches and groups uncertainty sep
   await expect(panel.locator(".notam-completion")).toHaveText("NOTAMを取得しました");
   await expect(panel.locator(".notam-spinner")).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "広域等（1件）" })).toBeVisible();
+  await expect(panel.locator(".notam-broad")).toHaveJSProperty("open", false);
+  await panel.locator(".notam-broad > summary").click();
   await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
   await expect(panel.getByText("TEST-HIGH", { exact: true })).toHaveCount(0);
   for (const [key, count] of [["routes", 2], ["training", 1]] as const) {

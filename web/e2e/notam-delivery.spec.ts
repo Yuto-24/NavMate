@@ -55,7 +55,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   const routeGroup = fir.locator("details.notam-disclosure:not(.notam-broad)");
   const broad = fir.locator("details.notam-broad");
   await expect(routeGroup).toHaveJSProperty("open", true);
-  await expect(broad).toHaveJSProperty("open", true);
+  await expect(broad).toHaveJSProperty("open", false);
   await expect(from.getByRole("heading", { name: "RJFM", exact: true })).toBeVisible();
   await expect(to.getByRole("heading", { name: "RJFS", exact: true })).toBeVisible();
   await expect(to.getByRole("list", { name: "NOTAM", exact: true }).getByRole("listitem")).toHaveCount(2);
@@ -70,7 +70,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
     /^FROM: [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2} JST\nTO  : [0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2} JST$/);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true }).getByText("DEMO-RJFM-1 NOTAMR A1233/26", { exact: true })).toBeVisible();
   await expect(firstNotice.getByRole("button")).toHaveCount(0);
-  await expect(fir.getByText("DEMO-RJJJ-2", { exact: true })).toBeVisible();
+
   await expect(from.getByText("飛行時間外", { exact: false })).toHaveCount(0);
   await expect(from.getByText("TWY B CLSD NEAR 315300N1312600E", { exact: false })).toHaveCount(0);
   await expect.poll(() => requests.size).toBe(6);
@@ -104,11 +104,14 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await page.getByRole("button", { name: "経路全体を表示" }).click();
   const area = fir.locator(".notam-row").filter({ hasText: /DEMO-RJJJ-1/ });
   const broadSummary = broad.locator(":scope > summary");
-  await broadSummary.click();
   await expect(broadSummary).toHaveText(/^広域等（\d+件）$/);
   await expect(broad.locator(".notam-list")).toBeHidden();
   await expect(area).toBeVisible();
   await broadSummary.press("Enter");
+  await expect(fir.getByText("DEMO-RJJJ-2", { exact: true })).toBeVisible();
+  await broadSummary.click();
+  await expect(broad).toHaveJSProperty("open", false);
+  await broadSummary.click();
   await routeGroup.locator(":scope > summary").click();
   await expect(area).toBeHidden();
   await expect(fir.getByRole("list", { name: "広域等" })).toBeVisible();

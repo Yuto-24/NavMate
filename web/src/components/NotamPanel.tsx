@@ -277,7 +277,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const reviewLists = (["broad", "training", "routes", "distant"] as const).map(group => {
     const rows = grouped?.broad.filter(item => item.reviewGroup === group);
     if (!rows?.length) return null;
-    return <details key={group} className={`notam-disclosure notam-${group}`} open={group === "broad"}>
+    return <details key={group} className={`notam-disclosure notam-${group}`}>
       <summary><h4>{copy[group]}（{rows.length}件）</h4></summary>
       <Notices label={copy[group]} items={rows} sectionId={sectionId} opened={opened} onShow={onShow} onToggle={toggle} />
     </details>;

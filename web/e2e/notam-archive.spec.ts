@@ -139,6 +139,7 @@ for (const withOverlappingDuplicate of [false, true]) {
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     if (withOverlappingDuplicate) {
       await expect(region.getByRole("heading", { name: "広域等（1件）" })).toBeVisible();
+      await region.locator(".notam-broad > summary").click();
       const row = region.locator(".notam-row").filter({ hasText: "DEMO-PAST" });
       await row.locator("summary").click();
       await expect(row.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();

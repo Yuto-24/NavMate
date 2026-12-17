@@ -334,7 +334,7 @@
    /* The root scroll padding already clears the app header. */
    scroll-margin-top: calc(var(--mobile-toolbar-height) + var(--mobile-map-height));
  }
- .nav-log-focus-target { scroll-margin-top:0; }
+ .nav-log-focus-target { scroll-margin-top:calc(-1 * var(--scroll-gap)); }
  .planning-pane { height:auto; overflow:visible; border:0; }
  .planning-pane-scroll { overflow:visible; }
  .is-route-building .planning-pane { width:100%; }
