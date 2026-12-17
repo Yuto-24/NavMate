@@ -468,11 +468,8 @@
   .planning-pane .form-grid .ftd-weather-fields {
     grid-template-columns: var(--label) repeat(2, minmax(0, 1fr));
   }
-  .planning-pane .timeline-stop {
-    padding-bottom: 0;
-  }
   .planning-pane .timeline-leg {
-    padding: 0 0 0 4px;
+    padding-left: 4px;
   }
   .planning-pane .timeline-node:has(.timeline-node-altitude) .timeline-node-altitude {
     flex-basis: 100%;
