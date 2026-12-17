@@ -615,31 +615,18 @@ function DestinationWindSummary({
   );
 }
 
-function NavLogSummary({
-  outcome,
-  destinationWind,
-}: {
-  outcome: CalculationOutcome;
-  destinationWind: DestinationWindForecast | null;
-}) {
-  const summary = outcome.summary;
+function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   return (
-    <section className="nav-log-summary" aria-labelledby="nav-log-summary-title">
-      <div className="nav-log-summary-totals">
-        <h3 id="nav-log-summary-title">NAV LOG Summary</h3>
-        <dl>
-          <div>
-            <dt>TTL DIST</dt>
-            <dd>{summary?.distance.text ? `${summary.distance.text} NM` : "未取得"}</dd>
-          </div>
-          <div>
-            <dt>TTL TIME</dt>
-            <dd>{summary?.time.text ?? "未取得"}</dd>
-          </div>
-        </dl>
+    <dl className="nav-log-summary-totals">
+      <div>
+        <dt>TTL DIST</dt>
+        <dd>{summary?.distance.text ? `${summary.distance.text} NM` : "未取得"}</dd>
       </div>
-      <DestinationWindSummary forecast={destinationWind} />
-    </section>
+      <div>
+        <dt>TTL TIME</dt>
+        <dd>{summary?.time.text ?? "未取得"}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -779,16 +766,51 @@ export function NavLogTable({
   );
   return (
     <section ref={sectionRef} className="nav-log-section" aria-labelledby="nav-log-title">
-      <div className="nav-log-heading">
-        <div>
+      <header className="nav-log-heading nav-log-summary">
+        <div className="nav-log-overview">
           <h2 id="nav-log-title">NAV LOG</h2>
+          <NavLogTotals summary={outcome.summary} />
         </div>
-        <span aria-label="使用Forecast">
-          {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
-            <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
-          )}
-        </span>
-      </div>
+        <div className="nav-log-toolbar">
+          <div className="nav-log-column-actions">
+            <Button
+              variant="secondary" className="nav-log-add-column-button" aria-label="VOR/DME列を追加"
+              onClick={addVorColumn}
+            >
+              <Plus aria-hidden="true" size={15} />
+              <span>VOR/DME<span className="toolbar-long-label">列を追加</span></span>
+            </Button>
+            <label className="nav-log-rad-control">
+              <Checkbox aria-label="RAD反方位" checked={radReciprocal} disabled={exporting}
+                onChange={event => onRadReciprocalChange?.(event.target.checked)} />
+              <span><span className="toolbar-long-label">RAD</span>反方位</span>
+            </label>
+          </div>
+          <div className="nav-log-rounding-control">
+            <div className="nav-log-rounding-options" role="radiogroup"
+              aria-label="四捨五入モード">
+              <label>
+                <input type="radio" name="nav-log-rounding-mode" checked={!roundingMode}
+                  disabled={roundingDisabled} onChange={() => onRoundingChange?.(false)} />
+                通常
+              </label>
+              <label>
+                <input type="radio" name="nav-log-rounding-mode" checked={roundingMode}
+                  disabled={roundingDisabled} onChange={() => onRoundingChange?.(true)} />
+                四捨五入
+              </label>
+            </div>
+          </div>
+        </div>
+        <div className="nav-log-weather">
+          <span aria-label="使用Forecast">
+            {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
+              <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
+            )}
+          </span>
+          <DestinationWindSummary forecast={destinationWind} />
+        </div>
+      </header>
       {outcome.forecast_provenance?.fallback === true && (
         <p className="forecast-fallback" role="note" aria-label="Forecast切替理由">
           GSM日本域を使用しています。MSMでは今回の経路・時刻・高度に必要な予報範囲を満たせないため、
@@ -806,42 +828,10 @@ export function NavLogTable({
           )}
         </p>
       )}
-      <NavLogSummary outcome={outcome} destinationWind={destinationWind} />
       <div className="nav-log-edit-guide" id="nav-log-edit-guide">
         <span className={`nav-log-edit-status nav-log-edit-status-${editStatus.kind}`} role="status" aria-live="polite">
           {editStatus.message}
         </span>
-      </div>
-      <div className="nav-log-toolbar">
-        <div className="nav-log-column-actions">
-          <Button
-            variant="secondary" className="nav-log-add-column-button" aria-label="VOR/DME列を追加"
-            onClick={addVorColumn}
-          >
-            <Plus aria-hidden="true" size={15} />
-            <span>VOR/DME<span className="toolbar-long-label">列を追加</span></span>
-          </Button>
-          <label className="nav-log-rad-control">
-            <Checkbox aria-label="RAD反方位" checked={radReciprocal} disabled={exporting}
-              onChange={event => onRadReciprocalChange?.(event.target.checked)} />
-            <span><span className="toolbar-long-label">RAD</span>反方位</span>
-          </label>
-        </div>
-        <div className="nav-log-rounding-control">
-          <div className="nav-log-rounding-options" role="radiogroup"
-            aria-label="四捨五入モード">
-            <label>
-              <input type="radio" name="nav-log-rounding-mode" checked={!roundingMode}
-                disabled={roundingDisabled} onChange={() => onRoundingChange?.(false)} />
-              通常
-            </label>
-            <label>
-              <input type="radio" name="nav-log-rounding-mode" checked={roundingMode}
-                disabled={roundingDisabled} onChange={() => onRoundingChange?.(true)} />
-              四捨五入
-            </label>
-          </div>
-        </div>
       </div>
       <div className="table-scroll nav-log-scroll">
         <div className="nav-log-tables">
