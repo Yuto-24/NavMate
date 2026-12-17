@@ -1287,7 +1287,6 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-leg-heading-row td {
   font-weight: 800;
 }
-.nav-leg-detail-row .route-to-cell { padding-left: 10px; }
 .nav-destination-info-row .route-to-cell { font-weight: 800; }
 .manual-value small { display: block; margin-top: 2px; color: var(--teal-700); font-size: 8px; font-weight: 700; }
 .manual-entry-cell { min-width: 48px; }
@@ -1741,7 +1740,7 @@ tbody tr:last-child td { border-bottom: 0; }
   background: #e6f2ee;
   font-weight: 700;
 }
-.nav-log-section .nav-log-table td.route-name-cell { font-weight: 650; }
+.nav-log-section .nav-log-table td.route-name-cell { padding-left: 10px; font-weight: 650; }
 .nav-log-section .nav-log-number-input { font-size: inherit; }
 .nav-log-section .nav-log-number-input::placeholder { color: var(--navy-800); opacity: 1; font-weight: 500; }
 .nav-log-section .fuel-plan-table tr:last-child td { border-top: 2px solid var(--brand-900); font-weight: 700; }
