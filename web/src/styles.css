@@ -1698,7 +1698,20 @@ tbody tr:last-child td { border-bottom: 0; }
   position: fixed; left: -100000px; top: 0; width: max-content; padding: 12px;
   background: white; color: black; pointer-events: none;
 }
-.nav-log-png-paper h2 { margin: 0 0 8px; font-size: 18px; }
+/* The table sets the paper width. A long route wraps within that width. */
+.nav-log-png-paper header {
+  contain: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 24px;
+  margin-bottom: 8px;
+}
+.nav-log-png-paper h2 { margin: 0; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.nav-log-png-paper h2 small { display: block; font-size: 11px; font-weight: 500; }
+.nav-log-png-totals { display: flex; gap: 24px; margin: 0; text-align: right; line-height: 1.25; }
+.nav-log-png-totals dt { font-size: 11px; font-weight: 600; }
+.nav-log-png-totals dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nav-log-png-paper h3 { margin: 12px 0 6px; font-size: 14px; }
 .nav-log-png-paper :is(.nav-log-table, .fuel-plan-table) :is(th, td) {
   position: static !important; color: black !important;

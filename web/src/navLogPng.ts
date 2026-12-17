@@ -1,14 +1,25 @@
 import type { PlatformFile } from "./platform";
 
 // Use the browser's table layout and Canvas text, without SVG foreignObject or
-// remote image/font fetching. Only the result tables enter this clean copy.
-export async function exportNavLogPng(section: HTMLElement, modeText: string): Promise<PlatformFile> {
+// remote image/font fetching. Only the result summary and tables enter this copy.
+export async function exportNavLogPng(
+  section: HTMLElement, modeText: string, route: readonly string[],
+): Promise<PlatformFile> {
   const paper = document.createElement("div");
   paper.className = "nav-log-png-paper";
   paper.setAttribute("aria-hidden", "true");
+  const totals = section.querySelector(".nav-log-summary-totals");
+  if (!totals) throw new Error("Missing NAV LOG totals");
+  const header = document.createElement("header");
   const title = document.createElement("h2");
-  title.textContent = `NAV LOG — ${modeText}`;
-  paper.append(title);
+  title.textContent = route.join(" → ");
+  const mode = document.createElement("small");
+  mode.textContent = `NAV LOG — ${modeText}`;
+  title.append(mode);
+  const summary = totals.cloneNode(true) as HTMLElement;
+  summary.className = "nav-log-png-totals";
+  header.append(title, summary);
+  paper.append(header);
   for (const selector of [".nav-log-table", ".fuel-plan-table"]) {
     const original = section.querySelector<HTMLTableElement>(selector);
     if (!original) throw new Error("Missing NAV LOG table");

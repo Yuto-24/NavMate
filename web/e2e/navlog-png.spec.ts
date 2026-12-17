@@ -65,6 +65,8 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
           root.pngSnapshot = {
             width: bounds.width, height: bounds.height,
             tableWidth: box(".nav-log-table").width,
+            route: box("header h2"),
+            totals: box(".nav-log-png-totals"),
             windWidth: box(".nav-log-table thead th:nth-last-child(11)").width,
             fuelWidth: box(".fuel-plan-table").width,
             fuelRowHeight: box(".fuel-extra-row").height,
@@ -174,6 +176,10 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
         .filter((_, index) => !empty.includes(index))
         .map(cell => cell.dataset.displayText ?? cell.textContent));
   });
+  const expectedRoute = (await page.locator(
+    ".nav-leg-heading-row:first-child .route-from-cell, .nav-leg-heading-row .route-to-cell",
+  ).allTextContents()).join(" → ");
+  const expectedTotals = await page.locator(".nav-log-summary-totals :is(dt, dd)").allTextContents();
   const downloadPromise = page.waitForEvent("download");
   await output.click();
   const download = await downloadPromise;
@@ -233,6 +239,11 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   expect(snapshot.snapshot.spacers).toHaveLength(snapshot.snapshot.parents - 1);
   expect(snapshot.snapshot.spacers.every((row: any) => row.height >= 20 && row.next.includes("nav-leg-heading-row"))).toBe(true);
   expect(snapshot.snapshot.emptyActuals.every((value: string) => value === "")).toBe(true);
+  expect(snapshot.text).toContain(expectedRoute);
+  for (const value of expectedTotals) expect(snapshot.text).toContain(value);
+  const { route, totals, tableWidth } = snapshot.snapshot;
+  expect(route.x + route.width).toBeLessThan(totals.x);
+  expect(totals.x + totals.width).toBeCloseTo(route.x + tableWidth, 0);
   expect(snapshot.text.join(" ")).toContain("TIME / FUEL PLAN");
   expect(snapshot.text.join(" ")).toContain("四捨五入 / RAD 反方位");
   expect(snapshot.snapshot.rows[0].join(" ")).toContain("AKE AMAKUSA");

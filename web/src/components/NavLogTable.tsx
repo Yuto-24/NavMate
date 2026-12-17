@@ -14,6 +14,7 @@ import {
 import { draftFromSection } from "../navLogEditing";
 import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
+import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
 import { buildFuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
@@ -687,7 +688,8 @@ export function NavLogTable({
     setExporting(true);
     try {
       const modeText = `${roundingMode ? "四捨五入" : "通常"} / RAD ${radReciprocal ? "反方位" : "通常"}`;
-      await savePng(await exportNavLogPng(sectionRef.current, modeText));
+      const route = [...project.route_nodes].sort((a, b) => a.sequence - b.sequence).map(routeNodeName);
+      await savePng(await exportNavLogPng(sectionRef.current, modeText, route));
       onExportMessage?.("PNGのダウンロードを開始しました。", "success");
     } catch {
       onExportMessage?.("PNGを保存できませんでした。もう一度お試しください。", "error");
