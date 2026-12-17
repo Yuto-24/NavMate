@@ -76,6 +76,13 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
       const tgl = await page.locator(".tgl-field input").boundingBox();
       expect(fuel!.y).toBeCloseTo(tgl!.y, 0);
       expect(fuel!.x + fuel!.width).toBeLessThan(tgl!.x);
+      expect(fuel!.width).toBeCloseTo(tgl!.width, 0);
+      for (const selector of [".fuel-field span", ".tgl-field span"]) {
+        const label = await page.locator(selector).boundingBox();
+        expect(label!.y + label!.height / 2).toBeCloseTo(fuel!.y + fuel!.height / 2, 0);
+      }
+      const descent = await page.locator(".descent-rate-segments").boundingBox();
+      expect(fuel!.x).toBeCloseTo(descent!.x, 0);
       const labels = map.locator(".route-map-label");
       await expect(labels).toHaveCount(5);
       await expect.poll(() => labels.evaluateAll(elements => {

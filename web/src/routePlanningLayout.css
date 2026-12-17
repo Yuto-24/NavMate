@@ -318,6 +318,12 @@
    padding-bottom: var(--map-grip-height);
    flex: none;
  }
+ .route-workspace:not(.is-route-building) > .map-frame:not(.is-fullscreen, .is-picking-checkpoint) {
+   box-shadow: 0 calc(var(--scroll-gap) + 4px) 0 white;
+ }
+ .route-workspace:not(.is-route-building) > .wx-profile {
+   margin-top: calc(var(--scroll-gap) * 2);
+ }
  .map-frame:not(.is-fullscreen) > .map-resize-handle {
    display: flex;
    position: absolute;
@@ -330,8 +336,8 @@
  }
  .route-workspace :is(.planning-pane, .wx-profile),
  .route-workspace :is(.planning-pane, .wx-profile) * {
-   /* The root scroll padding already clears the app header. */
-   scroll-margin-top: calc(var(--mobile-toolbar-height) + var(--mobile-map-height));
+   /* Keep focused fields clear of the sticky map and its lower edge. */
+   scroll-margin-top: calc(var(--mobile-toolbar-height) + var(--mobile-map-height) + var(--scroll-gap));
  }
  .nav-log-focus-target { scroll-margin-top:calc(-1 * var(--scroll-gap)); }
  .planning-pane { height:auto; overflow:visible; border:0; }
