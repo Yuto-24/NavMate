@@ -102,6 +102,8 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", { tag
   await context.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
   await start(page);
   await confirm(page, "FTD");
+  // calculate() fills the same fields again, which can mask a failed first replacement.
+  await expect(page.getByLabel("RJFM出発Legの計画高度", { exact: true })).toHaveValue("6500");
   await calculate(page);
   await save(page, "PR smoke");
   const id = (await working(page)).project.id;

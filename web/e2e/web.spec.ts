@@ -501,10 +501,10 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   await expect(page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT]")).toHaveCount(1);
   const altitudeInputs = page.locator(".timeline-stop:not([data-node-role=VISUAL_REPORTING_POINT]) .table-number-input");
   const vrepAltitudeInput = page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT] .table-number-input");
-  await expect(altitudeInputs.first()).toHaveValue("3,000 ft");
+  await expect(altitudeInputs.first()).toHaveValue("3000");
   await altitudeInputs.first().fill("");
   await expect(altitudeInputs.first()).toHaveValue("");
-  await expect(vrepAltitudeInput).toHaveValue("1,500 ft");
+  await expect(vrepAltitudeInput).toHaveValue("1500");
   for (let index = 0; index < await altitudeInputs.count(); index += 1) {
     await altitudeInputs.nth(index).fill("4500");
   }
@@ -533,7 +533,7 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   await expect(arrivalRow.getByText("飛行場標高", { exact: true })).toBeVisible();
   await expect(arrivalRow.getByText("17 ft MSL", { exact: true })).toBeVisible();
   // The compact arrival row retains adopted altitude and airport elevation, not duplicate reference prose.
-  await expect(patternAltitude).toHaveValue("1,000 ft");
+  await expect(patternAltitude).toHaveValue("1000");
   await expect(page.getByRole("button", { name: "目的空港・場周高度を確定" })).toHaveCount(0);
   await patternAltitude.fill("");
   await expect(patternAltitude).toHaveAttribute("aria-invalid", "true");
@@ -548,7 +548,7 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   expect(patternPayload.selected_pattern_altitude_ft_msl).toBe(1300);
   await expect(patternAltitude).toHaveValue("1300");
   await expect(altitudeCandidates.first()).toHaveValue(firstAltitudeCandidate);
-  await expect(vrepAltitudeInput).toHaveValue("1,800 ft");
+  await expect(vrepAltitudeInput).toHaveValue("1800");
   await expect(cruiseAltitude).toHaveValue(cruiseCandidate);
   await expect(page.locator(".timeline-altitude .field-error")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "NAV LOGを作る", exact: true })).toBeEnabled();
@@ -975,16 +975,16 @@ test("valid planning drafts autosave before calculation and coalesce rapid edits
   await page.reload();
   await expect(page.getByLabel("FUEL gal")).toHaveValue("77.5");
   await expect(page.getByLabel("ETD JST")).toHaveValue("10:15");
-  await expect(routeAltitudes.first()).toHaveValue("5,500 ft");
-  await expect(routeAltitudes.nth(1)).toHaveValue("6,500 ft");
+  await expect(routeAltitudes.first()).toHaveValue("5500");
+  await expect(routeAltitudes.nth(1)).toHaveValue("6500");
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
 
   await context.clearCookies();
   await page.reload();
   await expect(page.getByLabel("FUEL gal")).toHaveValue("77.5");
   await expect(page.getByLabel("ETD JST")).toHaveValue("10:15");
-  await expect(routeAltitudes.first()).toHaveValue("5,500 ft");
-  await expect(routeAltitudes.nth(1)).toHaveValue("6,500 ft");
+  await expect(routeAltitudes.first()).toHaveValue("5500");
+  await expect(routeAltitudes.nth(1)).toHaveValue("6500");
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
 
   let checkpointRequested = false;
@@ -1121,7 +1121,7 @@ test("manual save flushes a pending destination pattern exactly once before chec
   expect(draftPayloads).toHaveLength(1);
   expect(draftPayloads[0]?.selected_pattern_altitude_ft_msl).toBe(1300);
   await page.reload();
-  await expect(patternAltitude).toHaveValue("1,300 ft");
+  await expect(patternAltitude).toHaveValue("1300");
 });
 
 test("tab-only drafts become shared projects only after explicit save", async ({
@@ -1355,7 +1355,7 @@ test("edited VREP altitude reaches the calculation request and NAV LOG", async (
     await routeAltitudes.nth(index).fill("3500");
   }
   const vrepAltitude = page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT] .table-number-input");
-  await expect(vrepAltitude).toHaveValue("1,500 ft");
+  await expect(vrepAltitude).toHaveValue("1500");
   await vrepAltitude.fill("2100");
   await expect(vrepAltitude).toHaveValue("2100");
 
@@ -1455,7 +1455,7 @@ test("destination altitude drafts validate locally and latest valid edit recalcu
   await expect.poll(() => recalculationPayloads.length).toBe(1);
   expect(recalculationPayloads[0]?.selected_pattern_altitude_ft_msl).toBe(1500);
   await expect(patternAltitude).toHaveValue("1500");
-  await expect(page.locator(".route-timeline .table-number-input").last()).toHaveValue("2,000 ft");
+  await expect(page.locator(".route-timeline .table-number-input").last()).toHaveValue("2000");
 });
 
 test("phase-specific TAS drafts on one RCA-split Physical Leg persist independently", async ({ page }) => {
@@ -1643,12 +1643,12 @@ test("stale destination pattern response cannot overwrite a loaded project or du
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(replacementProjectId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
-  await expect(patternAltitude).toHaveValue("1,900 ft");
+  await expect(patternAltitude).toHaveValue("1900");
   await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
 
   releaseFirstResponse();
   await page.waitForTimeout(900);
-  await expect(patternAltitude).toHaveValue("1,900 ft");
+  await expect(patternAltitude).toHaveValue("1900");
   await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
   expect(recalculationBodies).toHaveLength(1);
 });

@@ -245,8 +245,7 @@
 }
 .timeline-altitude .altitude-candidate-select { padding-inline:5px; }
 .altitude-unit-input { position:relative; display:inline-flex; flex:none; }
-.timeline-altitude .altitude-unit-input input { padding-inline:9px; appearance:textfield; }
-.timeline-altitude .altitude-unit-input input[type=number] { padding-right:24px; }
+.timeline-altitude .altitude-unit-input input { padding-inline:9px 24px; appearance:textfield; }
 .altitude-unit-input input::-webkit-inner-spin-button { appearance:none; }
 .altitude-unit-input > span {
   position:absolute;
@@ -258,9 +257,18 @@
   color:var(--brand-950);
   pointer-events:none;
 }
-.altitude-unit-input input[aria-invalid="true"] + span { color:var(--red-700); }
+.altitude-unit-input > .altitude-readout {
+  inset:1px;
+  padding-left:9px;
+  border-radius:5px;
+  background:var(--altitude-background, white);
+  font-variant-numeric:tabular-nums;
+}
+.altitude-unit-input input:focus ~ .altitude-readout { display:none; }
+.altitude-unit-input input[aria-invalid="true"] ~ span { color:var(--red-700); }
 .timeline-leg:has(.altitude-candidate-select + .altitude-unit-input) {
-  background-color:var(--amber-100);
+  --altitude-background:var(--amber-100);
+  background-color:var(--altitude-background);
 }
 .timeline-altitude .altitude-candidate-select:has(+ .altitude-unit-input),
 .timeline-altitude .altitude-candidate-select + .altitude-unit-input input {

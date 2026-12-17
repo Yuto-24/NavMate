@@ -137,23 +137,23 @@ interface RouteWorkspaceProps {
 }
 
 function AltitudeInput({ value, ...props }: ComponentPropsWithoutRef<"input"> & { value: string }) {
-  const [editing, setEditing] = useState(false);
-  const formatted = !editing && /^\d{1,5}$/.test(value);
+  const formatted = /^\d{1,5}$/.test(value);
   return (
     <span className="altitude-unit-input">
       <input
         {...props}
-        type={formatted ? "text" : "number"}
+        type="number"
         inputMode="numeric"
         min="100"
         max="25000"
         step="100"
-        value={formatted ? `${Number(value).toLocaleString("ja-JP")} ft` : value}
+        value={value}
         aria-description="単位 ft"
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
       />
-      {!formatted && <span aria-hidden="true">ft</span>}
+      <span aria-hidden="true">ft</span>
+      {formatted && (
+        <span aria-hidden="true" className="altitude-readout">{Number(value).toLocaleString("ja-JP")} ft</span>
+      )}
     </span>
   );
 }
