@@ -244,7 +244,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const windRows = settings ? altitudes.map(altitude => {
     const wind = wxFtdWindAtAltitude(settings, altitude);
     const direction = wind.directionFrom === null ? null : (Math.round(wind.directionFrom) % 360 || 360);
-    return { altitude, direction, label: direction === null ? copy.calm : `${direction}° / ${wind.speedKt.toFixed(1)} kt` };
+    return { altitude, direction, label: direction === null ? copy.calm : `${direction}° / ${Math.round(wind.speedKt)} kt` };
   }) : [];
   // Keep forecast samples and markers at their actual coordinates; only move the label.
   const windBox = displayedWind.flatMap(cell => {
@@ -496,7 +496,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             <td>{windStations?.[cell.station] ? jst.format(Date.parse(windStations[cell.station]!.time)) : "—"}</td>
             <td>{cell.altitude_ft_msl}</td>
             <td>{cell.speed_kt === null ? "欠測" : cell.direction_from === null ? copy.calm :
-              `${Math.round(cell.direction_from)}° / ${cell.speed_kt.toFixed(1)} kt`}</td>
+              `${Math.round(cell.direction_from)}° / ${Math.round(cell.speed_kt)} kt`}</td>
           </tr>)}</tbody>
         </table>}
       </div>

@@ -44,7 +44,8 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
   await page.getByLabel("5,000 ft風速 kt").fill("30");
   await expect(chart.getByText("FTD 風", { exact: true })).toBeVisible();
-  await expect(chart).toContainText("270° / 30.0 kt");
+  await expect(chart.locator("svg")).toContainText("270° / 30 kt");
+  await expect(chart).not.toContainText(/\d+\.\d+ kt/);
   await expect(chart).not.toContainText("未接続");
   for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
     const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
