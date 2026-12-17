@@ -14,9 +14,7 @@ import App from "../../src/App";
 import { activateLegacyAccount, type MigrationProgress } from "../../src/legacyMigration";
 import { CalculationProgressOverlay } from "../../src/components/CalculationProgressOverlay";
 import "leaflet/dist/leaflet.css";
-import "../../src/styles.css";
-import "../../src/flightPlanLayout.css";
-import "../../src/routePlanningLayout.css";
+import "../../src/app.css";
 
 const syncEnabled = new URLSearchParams(location.search).has("sync");
 const config = { apiKey: "issue-184-test", projectId: syncEnabled ? "demo-autonavlog-sync" : "autonavlog-test", authDomain: "autonavlog-test.firebaseapp.com", appId: "test-app" };

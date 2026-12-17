@@ -1,112 +1,268 @@
 .notam-panel {
   min-width: 0;
-  margin: 0.35rem 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border, #d5dfe3);
-  border-radius: 0.45rem;
+  padding: 0;
+  background: #ffffff;
+  color: #162420;
   overflow-wrap: anywhere;
-  font-size: 0.875rem;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   scroll-margin-top: 4rem;
 }
 .notam-panel :is(h3, h4, p, ul, pre) { margin: 0; }
-.notam-panel h3 { font-size: 1rem; }
-.notam-panel h4 { font-size: inherit; letter-spacing: 0.025em; }
+.notam-panel h3 {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #162420;
+}
+.notam-panel h4 {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 
-.notam-header,
 .notam-group-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.1rem 0.55rem;
+  gap: 4px 8px;
+  padding: 4px 0 2px;
 }
-.notam-header a { display: inline-flex; align-items: center; gap: 0.25rem; margin-inline-start: auto; color: var(--brand-accent, #166453); }
+.notam-panel .ui-section-heading a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+  color: var(--brand-900, #225c4d);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.notam-panel .ui-section-heading a:hover {
+  color: var(--brand-950, #194638);
+  text-decoration: underline;
+}
+.notam-panel .ui-section-heading a:focus-visible {
+  outline: 2px solid var(--brand-900, #225c4d);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.notam-trial {
+  padding: 4px 0;
+  background: #fffaf0;
+  border-bottom: 1px solid #e7cd9b;
+  color: #77500e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .notam-group {
-  margin-top: 0.4rem;
-  padding-block-start: 0.35rem;
-  border-block-start: 1px solid var(--border, #d5dfe3);
+  padding: 6px 0;
+  border-block-start: 1px solid var(--line, #d8e2df);
 }
-.notam-group-header { margin-bottom: 0.12rem; }
+.notam-group:first-child,
+.notam-trial + .notam-group {
+  border-block-start: 0;
+}
+
 .notam-disclosure > summary {
   cursor: pointer;
-  padding: 0.25rem 0.4rem;
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  padding: 4px 8px;
+  border: 1px solid var(--line, #d8e2df);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--band, #f6f8f7);
+  color: var(--brand-950, #194638);
+  line-height: 1.35;
 }
-.notam-group-content, :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > .notam-list {
-  margin-inline-start: 0.5rem;
-  padding-inline-start: 0.5rem;
-  border-inline-start: 2px solid var(--border, #d5dfe3);
+.notam-disclosure > summary:hover {
+  background: #edf5f2;
+  border-color: #b9ccc6;
 }
-.notam-broad, .notam-training, .notam-routes, .notam-distant { margin-block-start: 0.35rem; }
-.notam-completion { font-size: 0.85em; }
+.notam-disclosure > summary:focus-visible {
+  outline: 2px solid var(--brand-900, #225c4d);
+  outline-offset: 1px;
+}
+:is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary {
+  background: #ffffff;
+  color: #364c45;
+}
+:is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary > h4 {
+  font-weight: 600;
+}
+
+.notam-group-content,
+:is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > .notam-list {
+  margin-inline-start: 6px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--line, #d8e2df);
+}
+.notam-broad, .notam-training, .notam-routes, .notam-distant {
+  margin-block-start: 6px;
+}
+.notam-completion {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand-900, #225c4d);
+}
 .notam-completion:empty { position: absolute; }
-.notam-spinner { animation: notam-spin 1s linear infinite; }
+.notam-spinner {
+  color: var(--brand-900, #225c4d);
+  flex: none;
+  animation: notam-spin 1s linear infinite;
+}
 @keyframes notam-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .notam-spinner { animation: none; } }
 .notam-disclosure > summary > h4 { display: inline; }
 .notam-list { list-style: none; padding: 0; }
 
-.notam-row { position: relative; padding: 0.28rem 0; }
-.notam-row + .notam-row { border-block-start: 1px solid var(--border, #d5dfe3); }
-.notam-row:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
-.notam-row-heading { cursor: pointer; min-height: 2.25rem; align-content: center; }
-.notam-row:has(.notam-pin) .notam-row-heading { padding-inline-end: 2.35rem; }
-.notam-explanation { margin-inline-start: 0.45rem; }
-.notam-row-heading--excerpt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.notam-notice[open] > .notam-original { margin-block-start: 0.22rem; }
-.notam-validity { font: 0.9em/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
-.notam-meta, .notam-status { font-size: 0.85em; color: var(--slate-600, #485661); }
+.notam-row {
+  position: relative;
+  padding: 4px 0;
+}
+.notam-row + .notam-row {
+  border-block-start: 1px solid var(--line, #d8e2df);
+}
+.notam-row:focus {
+  outline: 2px solid var(--brand-900, #225c4d);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm, 4px);
+}
+.notam-row-heading {
+  cursor: pointer;
+  min-height: 28px;
+  align-content: center;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm, 4px);
+  color: #162420;
+  line-height: 1.4;
+}
+.notam-row-heading:hover {
+  background: var(--band, #f6f8f7);
+}
+.notam-row-heading > strong {
+  color: var(--brand-950, #194638);
+  font-weight: 700;
+}
+.notam-row:has(.notam-pin) .notam-row-heading {
+  padding-inline-end: 34px;
+}
+.notam-explanation {
+  margin-inline-start: 6px;
+  color: #243b35;
+}
+.notam-row-heading--excerpt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notam-notice[open] > .notam-original {
+  margin-block-start: 4px;
+}
+.notam-validity {
+  margin-top: 3px;
+  color: #243b35;
+  font: 11px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+}
+.notam-meta,
+.notam-status {
+  font-size: 11px;
+  color: var(--muted, #526660);
+}
+.notam-status {
+  font-weight: 600;
+}
 
 .notam-pin,
 .notam-retry {
-  color: var(--brand-accent, #166453);
+  color: var(--brand-900, #225c4d);
   background: transparent;
-  border: 0;
   font: inherit;
   cursor: pointer;
 }
 .notam-pin {
   position: absolute;
-  inset-block-start: 0.28rem;
+  inset-block-start: 4px;
   inset-inline-end: 0;
   display: inline-grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 28px;
+  height: 28px;
   flex: none;
-  border-radius: 0.35rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
 }
-.notam-pin:hover, .notam-pin:focus-visible { background: color-mix(in srgb, currentColor 10%, transparent); }
-.notam-retry { padding: 0 0.25rem; text-decoration: underline; }
+.notam-pin:hover,
+.notam-pin:focus-visible {
+  background: #edf5f2;
+  border-color: #b9ccc6;
+  color: var(--brand-950, #194638);
+}
+.notam-retry {
+  padding: 2px 8px;
+  border: 1px solid var(--brand-900, #225c4d);
+  border-radius: var(--radius-sm, 4px);
+  background: #ffffff;
+  color: var(--brand-950, #194638);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.notam-retry:hover {
+  background: #edf5f2;
+}
 
 .notam-original {
   min-width: 0;
-  padding: 0.28rem 0.5rem;
-  border-inline-start: 2px solid #91a5ae;
-  border-radius: 0.2rem;
-  background: color-mix(in srgb, currentColor 5%, transparent);
-  font: 0.925em/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--line, #d8e2df);
+  border-inline-start: 3px solid var(--brand-900, #225c4d);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--band, #f6f8f7);
+  color: #162420;
+  font: 11px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
-.notam-original-label { font: 600 0.85em/1.2 system-ui, sans-serif; }
-.notam-received-header { font-weight: 650; }
+.notam-original-label {
+  font: 700 10px/1.2 "Noto Sans JP Variable", system-ui, sans-serif;
+  color: var(--brand-900, #225c4d);
+}
+.notam-received-header {
+  font-weight: 700;
+  color: var(--brand-950, #194638);
+}
 .notam-source-head { align-items: baseline; }
-.notam-item-line { display: flex; flex-wrap: wrap; column-gap: 0.8rem; }
+.notam-item-line { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .notam-original :is(pre, .notam-received-q, .notam-item-line) { font: inherit; white-space: pre-wrap; }
-.notam-original pre { margin-block: 0.12rem; }
+.notam-original pre { margin-block: 2px; }
 
-.notam-reference { padding-top: 0.15rem; }
-.notam-reference > h5 { margin: 0; font-size: inherit; }
+.notam-reference {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line, #d8e2df);
+}
+.notam-reference > h5 {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber-700, #a8660d);
+}
 
 @media (max-width: 700px) {
   #route-map-frame { scroll-margin-top: 4rem; }
-  .notam-panel { padding-inline: 0.5rem; }
-  .notam-row:has(.notam-pin) .notam-row-heading { min-height: 2.75rem; padding-inline-end: 2.85rem; }
-  .notam-pin { width: 2.75rem; height: 2.75rem; }
+  .notam-row:has(.notam-pin) .notam-row-heading { min-height: 44px; padding-inline-end: 48px; }
+  .notam-pin { width: 44px; height: 44px; }
 }
 
 #route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point, .notam-map-line) { pointer-events: none; }
 
-.notam-disclosure > summary .notam-coverage { margin-inline-start: 0.55rem; }
+.notam-disclosure > summary .notam-coverage {
+  margin-inline-start: 6px;
+  font-weight: 500;
+}
 
 .notam-map-band { filter: url(#notam-band); }
 .notam-map-band.is-selected { filter: url(#notam-band-selected); }

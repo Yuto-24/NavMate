@@ -6,7 +6,7 @@ import { AccountSyncControl } from '../../src/components/AccountSyncControl';
 import { TransientMessage } from '../../src/components/TransientMessage';
 import { useNotificationState } from '../../src/useNotificationState';
 import type { AccountSyncControl as Control, SyncStatus } from '../../src/accountSync';
-import '../../src/styles.css';
+import '../../src/app.css';
 let state:SyncStatus={conflicts:[],imports:[],undo:[],generation:0};
 let fail=true;
 const listeners=new Set<()=>void>();

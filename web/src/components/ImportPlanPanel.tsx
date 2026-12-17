@@ -1,3 +1,4 @@
+import { Button, Checkbox, Input, Section, Select } from "./ui";
 import { Time24Picker } from "./Time24Picker";
 import { ClipboardPaste, Route } from "lucide-react";
 import type { Dispatch, ReactNode, Ref, SetStateAction } from "react";
@@ -87,25 +88,24 @@ export function ImportPlanPanel({
   return (
     <aside ref={panelRef} className="input-rail" aria-label="経路と飛行計画">
       {onResumePaste && (
-        <button className="secondary-button" onClick={onResumePaste}>貼り付けたKMLの編集を続ける</button>
+        <Button variant="secondary" onClick={onResumePaste}>貼り付けたKMLの編集を続ける</Button>
       )}
       {onResumeKmz && (
-        <button className="secondary-button" onClick={onResumeKmz}>KMZからの選択を続ける</button>
+        <Button variant="secondary" onClick={onResumeKmz}>KMZからの選択を続ける</Button>
       )}
       <section className="rail-section" aria-label={projectExists ? "確定済み経路" : "経路を取り込む"}>
         {!projectExists && <div className="section-heading-row"><h2>経路を取り込む</h2></div>}
         {!projectExists && (
           <>
             {fileInput}
-            <button
-              className="secondary-button full-width"
-              type="button"
+            <Button
+              variant="secondary" className="full-width"
               onClick={onPaste}
               disabled={busy}
             >
               <ClipboardPaste aria-hidden="true" size={17} />
               Google Earth からペースト
-            </button>
+            </Button>
           </>
         )}
         {importState.filename && (
@@ -130,7 +130,7 @@ export function ImportPlanPanel({
                 使用する飛行経路を選択してください。
               </p>
             )}
-            <select
+            <Select
               id="route-candidate"
               aria-label="飛行経路候補"
               aria-describedby={routeSelectionRequired ? "route-candidate-required" : undefined}
@@ -163,7 +163,7 @@ export function ImportPlanPanel({
                   )}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
         {importState.warnings.map((warning) => (
@@ -173,206 +173,221 @@ export function ImportPlanPanel({
         ))}
       </section>
 
-      <section className="rail-section flight-plan-section">
-        <div className="section-heading-row">
-          <h2>飛行計画</h2>
-          {projectExists && <span className="quiet-state">経路 確定済み</span>}
-        </div>
-        <div className="form-grid">
-          <h3 className="plan-category span-two">日時・空港</h3>
-          <label className="flight-date-field">
-            <span>DATE</span>
-            <input
-              type="date"
-              value={form.flightDate}
-              onChange={(event) => update("flightDate", event.target.value)}
-            />
-          </label>
-          <Time24Picker value={form.departureTimeJst} onChange={value => update("departureTimeJst", value)} disabled={busy} />
-          <div className="endpoint-row span-two">
-            <div className="departure-field">
-              <label>
-                <span>FROM</span>
-                <input
-                  aria-label="FROM"
-                  type="text"
-                  readOnly
-                  value={selectedDeparture ? `${selectedDeparture.icao} ${selectedDeparture.name}` : ""}
-                  placeholder="経路を選択すると自動設定"
-                  aria-invalid={Boolean(form.candidateKey && !selectedDeparture)}
-                />
-              </label>
-
-            </div>
-            <label>
-              <span>TO</span>
-              <input
-                aria-label="TO"
-                type="text"
-                readOnly
-                value={selectedDestination ? destinationAirportLabel(selectedDestination) : ""}
-                placeholder="経路を選択すると自動設定"
-                aria-invalid={Boolean(form.candidateKey && !selectedDestination)}
-              />
-            </label>
-            {form.candidateKey && (!selectedDeparture || !selectedDestination) && (
-              <small className="field-help field-error span-two">
-                KML端点から5 NM以内に空港が見つかりません。
-              </small>
-            )}
-          </div>
-          <h3 className="plan-category span-two">航法</h3>
-          <div className="span-two">              <label className="checkbox-row departure-vor-option">
-                <input type="checkbox" checked={form.departureOrigin === "VOR"}
-                  disabled={!selectedDeparture?.vorIdentifier}
-                  onChange={(event) => update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")} />
-                <span>VOR Tracking Mode</span>
-              </label></div>
-          <h3 className="plan-category span-two">燃料・TGL</h3>
-          <div className="fuel-input-row span-two">
-            <label>
-              <span>FUEL gal</span>
-              <input
-                type="number"
-                min="0.1"
-                max="200"
-                step="0.1"
-                value={form.totalUsableFuelGal}
-                onChange={(event) => update("totalUsableFuelGal", event.target.value)}
-              />
-            </label>
-            <label>
-              <span>TGL</span>
-              <input
-                type="number"
-                min="0"
-                max="20"
-                step="1"
-                value={form.tglCount}
-                onChange={(event) => update("tglCount", event.target.value)}
-              />
-            </label>
-          </div>
-          <h3 className="plan-category span-two">運用設定</h3>
-          <fieldset className="descent-rate-control span-two">
-            <legend>計画降下率</legend>
-            <div className="descent-rate-segments">
-              {([500, 1000] as const).map((rate) => (
-                <label key={rate}>
-                  <input
-                    type="radio"
-                    name="descent-rate-fpm"
-                    value={rate}
-                    checked={form.descentRateFpm === rate}
-                    onChange={() => update("descentRateFpm", rate)}
+      <Section className="flight-plan-section" title="飛行計画"
+        actions={projectExists && <span className="quiet-state">経路 確定済み</span>}>
+        <div
+          className={`form-grid${
+            form.weatherMode === "FTD" ? " is-ftd-weather" : " is-forecast-weather"
+          }`}
+        >
+          <div className="plan-upper-band span-two">
+            <div className="plan-mode-row">
+              <div className="tracking">
+                <label className="checkbox-row departure-vor-option">
+                  <Checkbox
+                    checked={form.departureOrigin === "VOR"}
+                    disabled={!selectedDeparture?.vorIdentifier}
+                    onChange={(event) =>
+                      update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
+                    }
                   />
-                  <span>
-                    {rate} fpm
-                    {rate === 500 && <small>標準</small>}
-                  </span>
+                  <span>VOR Tracking Mode</span>
                 </label>
-              ))}
-            </div>
-            {form.descentRateFpm === 1000 && (
-              <small className="descent-rate-note">標準計画値は500 fpmです。</small>
-            )}
-          </fieldset>
-          <div className="fuel-option-row span-two">
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={form.runUpIncluded}
-                onChange={(event) => update("runUpIncluded", event.target.checked)}
-              />
-              <span>RUN UP あり</span>
-            </label>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={form.airConditioningEnabled}
-                onChange={(event) => update("airConditioningEnabled", event.target.checked)}
-              />
-              <span>A/C ON (巡航速度 -2 kt)</span>
-            </label>
-            <label className="checkbox-row nose-fairing-option">
-              <input
-                type="checkbox"
-                checked={form.noseFairingEnabled}
-                onChange={(event) => update("noseFairingEnabled", event.target.checked)}
-              />
-              <span>ノーズフェアリングあり (OFF: -10 kt)</span>
-            </label>
-          </div>
-          <h3 className="plan-category span-two">気象</h3>
-          <label className="span-two">
-            <span>気象モード</span>
-            <select
-              aria-label="気象モード"
-              value={form.weatherMode}
-              onChange={(event) =>
-                update("weatherMode", event.target.value as "FORECAST" | "FTD")
-              }
-            >
-              <option value="FORECAST">予報気象</option>
-              <option value="FTD">FTD固定気象</option>
-            </select>
-          </label>
-          {form.weatherMode === "FTD" && (
-            <div className="ftd-weather-fields span-two" aria-label="FTD固定気象入力">
-              <p>
-                地上から5,000 ftまでは風ベクトルを線形補間し、それ以上は
-                5,000 ftの風を使用します。気温は各高度の標準大気です。
-              </p>
-              <label>
-                <span>地上風向 ° FROM</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="360"
-                  step="1"
-                  value={form.ftdSurfaceWindDirection}
+              </div>
+              <label className="weather-mode-field">
+                <span>気象モード</span>
+                <Select
+                  aria-label="気象モード"
+                  value={form.weatherMode}
                   onChange={(event) =>
-                    update("ftdSurfaceWindDirection", event.target.value)
+                    update("weatherMode", event.target.value as "FORECAST" | "FTD")
                   }
-                />
-              </label>
-              <label>
-                <span>地上風速 kt</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="200"
-                  step="1"
-                  value={form.ftdSurfaceWindSpeed}
-                  onChange={(event) => update("ftdSurfaceWindSpeed", event.target.value)}
-                />
-              </label>
-              <label>
-                <span>5,000 ft風向 ° FROM</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="360"
-                  step="1"
-                  value={form.ftdWind5000Direction}
-                  onChange={(event) => update("ftdWind5000Direction", event.target.value)}
-                />
-              </label>
-              <label>
-                <span>5,000 ft風速 kt</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="200"
-                  step="1"
-                  value={form.ftdWind5000Speed}
-                  onChange={(event) => update("ftdWind5000Speed", event.target.value)}
-                />
+                >
+                  <option value="FORECAST">予報気象</option>
+                  <option value="FTD">FTD固定気象</option>
+                </Select>
               </label>
             </div>
-          )}
+
+            <div className="plan-upper-body">
+              <div className="plan-flight-info-block">
+                <h3 className="plan-category">日時・空港・航法</h3>
+                <label className="flight-date-field">
+                  <span>DATE</span>
+                  <Input
+                    type="date"
+                    value={form.flightDate}
+                    onChange={(event) => update("flightDate", event.target.value)}
+                  />
+                </label>
+                <Time24Picker
+                  value={form.departureTimeJst}
+                  onChange={(value) => update("departureTimeJst", value)}
+                  disabled={busy}
+                />
+                <label className="departure-field">
+                  <span>FROM</span>
+                  <Input
+                    aria-label="FROM"
+                    type="text"
+                    readOnly
+                    value={selectedDeparture ? `${selectedDeparture.icao} ${selectedDeparture.name}` : ""}
+                    placeholder="経路を選択すると自動設定"
+                    aria-invalid={Boolean(form.candidateKey && !selectedDeparture)}
+                  />
+                </label>
+                <label className="destination-field">
+                  <span>TO</span>
+                  <Input
+                    aria-label="TO"
+                    type="text"
+                    readOnly
+                    value={selectedDestination ? destinationAirportLabel(selectedDestination) : ""}
+                    placeholder="経路を選択すると自動設定"
+                    aria-invalid={Boolean(form.candidateKey && !selectedDestination)}
+                  />
+                </label>
+                {form.candidateKey && (!selectedDeparture || !selectedDestination) && (
+                  <small className="field-help field-error span-two">
+                    KML端点から5 NM以内に空港が見つかりません。
+                  </small>
+                )}
+              </div>
+
+              {form.weatherMode === "FTD" && (
+                <div className="ftd-weather-fields" aria-label="FTD固定気象入力">
+                  <span>高度</span><span>風向 (° FROM)</span><span>風速 (kt)</span>
+                  <strong>5,000 ft</strong>
+                  <label>
+                    <span className="visually-hidden">5,000 ft風向 ° FROM</span>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="360"
+                      step="1"
+                      value={form.ftdWind5000Direction}
+                      onChange={(event) => update("ftdWind5000Direction", event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span className="visually-hidden">5,000 ft風速 kt</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="200"
+                      step="1"
+                      value={form.ftdWind5000Speed}
+                      onChange={(event) => update("ftdWind5000Speed", event.target.value)}
+                    />
+                  </label>
+                  <strong>地上</strong>
+                  <label>
+                    <span className="visually-hidden">地上風向 ° FROM</span>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="360"
+                      step="1"
+                      value={form.ftdSurfaceWindDirection}
+                      onChange={(event) =>
+                        update("ftdSurfaceWindDirection", event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span className="visually-hidden">地上風速 kt</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="200"
+                      step="1"
+                      value={form.ftdSurfaceWindSpeed}
+                      onChange={(event) => update("ftdSurfaceWindSpeed", event.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="plan-aircraft-band span-two">
+            <h3 className="plan-category">燃料・機体・運用設定</h3>
+            <div className="plan-fuel-group">
+              <label className="fuel-field">
+                <span>FUEL gal</span>
+                <Input
+                  type="number"
+                  min="0.1"
+                  max="200"
+                  step="0.1"
+                  value={form.totalUsableFuelGal}
+                  onChange={(event) => update("totalUsableFuelGal", event.target.value)}
+                />
+              </label>
+              <label className="tgl-field">
+                <span>TGL</span>
+                <Input
+                  type="number"
+                  min="0"
+                  max="20"
+                  step="1"
+                  value={form.tglCount}
+                  onChange={(event) => update("tglCount", event.target.value)}
+                />
+              </label>
+              <div className="control-offset-row">
+                <label className="checkbox-row">
+                  <Checkbox
+                    checked={form.runUpIncluded}
+                    onChange={(event) => update("runUpIncluded", event.target.checked)}
+                  />
+                  <span>RUN UP あり</span>
+                </label>
+              </div>
+            </div>
+            <div className="plan-nav-group">
+              <fieldset className="descent-rate-control">
+                <legend>降下率</legend>
+                <div className="descent-rate-segments">
+                  {([500, 1000] as const).map((rate) => (
+                    <label key={rate}>
+                      <input
+                        type="radio"
+                        name="descent-rate-fpm"
+                        value={rate}
+                        checked={form.descentRateFpm === rate}
+                        onChange={() => update("descentRateFpm", rate)}
+                      />
+                      <span>
+                        {rate} fpm
+                        {rate === 500 && <small>標準</small>}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="control-offset-row">
+                <label className="checkbox-row">
+                  <Checkbox
+                    checked={form.airConditioningEnabled}
+                    onChange={(event) => update("airConditioningEnabled", event.target.checked)}
+                  />
+                  <span>A/C ON <small>(巡航速度 -2 kt)</small></span>
+                </label>
+              </div>
+              <div className="control-offset-row nose-fairing-row">
+                <label className="checkbox-row nose-fairing-option">
+                  <Checkbox
+                    checked={form.noseFairingEnabled}
+                    onChange={(event) => update("noseFairingEnabled", event.target.checked)}
+                  />
+                  <span>ノーズフェアリングあり <small>(OFF: -10 kt)</small></span>
+                </label>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
+      </Section>
     </aside>
   );
 }

@@ -1,0 +1,420 @@
+/* Route timeline: continuous rail, boundary hairlines on WP rows, unified right-edge altitude column */
+.planning-pane .route-timeline {
+  --kind-column: 38px;
+  padding: 0;
+}
+
+.planning-pane .timeline-stop {
+  position: relative;
+  margin: 0;
+  padding: 0 0 6px 20px;
+  border-left: 0;
+}
+
+.planning-pane .timeline-stop:last-child {
+  padding-bottom: 0;
+}
+
+.planning-pane .timeline-stop::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--brand-900);
+  pointer-events: none;
+}
+
+.planning-pane .timeline-stop:last-child::before {
+  display: none;
+}
+
+.planning-pane .timeline-node {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0 6px;
+  min-height: 32px;
+  padding: 0;
+  color: #162420;
+}
+
+.planning-pane .timeline-node::after {
+  content: "";
+  order: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1px;
+  margin-top: 16px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.planning-pane .timeline-node:has(.route-name-editor)::after {
+  display: none;
+}
+
+.planning-pane .timeline-stop:last-child > .timeline-node::before {
+  content: "";
+  position: absolute;
+  left: -17px;
+  top: 0;
+  height: 16px;
+  width: 2px;
+  background: var(--brand-900);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.planning-pane .timeline-stop:first-child > .timeline-node::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: -2px;
+  height: 18px;
+  width: 10px;
+  background: #ffffff;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.planning-pane .timeline-node .point-index {
+  display: block;
+  position: absolute;
+  left: -20px;
+  top: 16px;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  min-width: 8px;
+  padding: 0;
+  font-size: 0;
+  background: var(--brand-900);
+  border: 0;
+  box-shadow: 0 0 0 3px #ffffff;
+  border-radius: 50%;
+  z-index: 2;
+}
+
+.planning-pane .timeline-node-kind {
+  order: -1;
+  flex: 0 0 var(--kind-column);
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.planning-pane .timeline-node .route-point-content {
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.planning-pane .timeline-node .route-point-content:has(.route-name-editor) {
+  flex: 1 1 70%;
+}
+
+.planning-pane .timeline-node .route-name-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.planning-pane .timeline-node.has-node-altitude {
+  flex-wrap: wrap;
+  padding-block: 0;
+}
+
+.planning-pane .timeline-node-altitude {
+  order: 2;
+  flex: 0 0 auto;
+  margin-left: auto;
+  max-width: 100%;
+  padding: 0;
+}
+
+.planning-pane .timeline-node-altitude .timeline-altitude {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px 6px;
+}
+
+.planning-pane .timeline-node-altitude :is(
+  .timeline-altitude-label,
+  .arrival-altitude-control label > span:first-child,
+  .arrival-airport-reference span
+) {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.planning-pane .timeline-node-altitude .arrival-altitude-control {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  padding: 0;
+}
+
+.planning-pane .timeline-node-altitude .arrival-altitude-control label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.planning-pane .timeline-node-altitude .arrival-airport-reference {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  padding: 0;
+  gap: 4px;
+  border: 0;
+}
+
+.planning-pane .timeline-node-altitude .arrival-airport-reference strong {
+  font-size: 11px;
+  font-weight: 600;
+  color: #162420;
+}
+
+.planning-pane .timeline-node-altitude .arrival-altitude-help {
+  text-align: right;
+  width: 0;
+  min-width: 100%;
+  line-height: 1.4;
+}
+
+.planning-pane .timeline-leg {
+  position: relative;
+  background: #ffffff;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 2px 0 2px calc(var(--kind-column) + 6px);
+  margin: 0;
+}
+
+.planning-pane .timeline-leg:not(.is-visual-arrival)::before {
+  content: "";
+  display: block;
+  position: absolute;
+  left: -19px;
+  top: 14px;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: #ffffff;
+  border: solid var(--brand-900);
+  border-width: 0 2px 2px 0;
+  pointer-events: none;
+}
+
+.planning-pane .timeline-leg:focus-within {
+  background: var(--band);
+}
+
+.planning-pane .timeline-leg:has(.altitude-candidate-select + .altitude-unit-input),
+.planning-pane .timeline-leg:has(.altitude-candidate-select + .altitude-unit-input):focus-within {
+  background: var(--amber-100);
+}
+
+.planning-pane .timeline-leg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 32px;
+}
+
+.planning-pane .timeline-leg.has-checkpoints .timeline-leg-row {
+  align-items: flex-start;
+}
+
+.planning-pane .timeline-leg:not(.is-visual-arrival) .timeline-leg-metrics {
+  order: -1;
+  margin: 0;
+  justify-content: flex-start;
+}
+
+.planning-pane .timeline-leg.has-checkpoints > .timeline-leg-metrics {
+  margin: 0 0 2px;
+  justify-content: flex-start;
+}
+
+.planning-pane .timeline-leg-row .timeline-cps-lead {
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: min(100%, 160px);
+  max-width: 100%;
+}
+
+.planning-pane .timeline-leg-row .timeline-cps-lead .checkpoint-item {
+  padding: 0 !important;
+  min-height: 32px !important;
+}
+
+.planning-pane .timeline-leg:not(.is-visual-arrival) .timeline-leg-controls {
+  flex: 0 0 auto;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.planning-pane .timeline-leg.is-visual-arrival .timeline-leg-row {
+  justify-content: flex-start;
+  min-height: 24px;
+}
+
+.planning-pane .timeline-leg.is-visual-arrival .timeline-leg-metrics {
+  margin: 0;
+}
+
+.planning-pane .timeline-altitude .altitude-controls {
+  flex: 0 0 auto;
+}
+
+.planning-pane .timeline-altitude .altitude-input-row {
+  justify-content: flex-end;
+}
+
+.planning-pane .timeline-altitude :is(
+  .altitude-candidate-select,
+  .altitude-unit-input input,
+  .table-number-input,
+  .arrival-pattern-input
+) {
+  width: 90px;
+  max-width: 90px;
+  height: 32px;
+  min-height: 32px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-pane .timeline-altitude .altitude-candidate-select {
+  padding: 4px 22px 4px 6px;
+  background-position: right 5px center;
+  background-size: 12px 12px;
+  font-size: 12px;
+}
+
+.planning-pane .timeline-altitude .altitude-candidate-select:has(+ .altitude-unit-input) {
+  background-color: var(--amber-100);
+  border-color: #b9b9b9;
+}
+
+.planning-pane .timeline-approach {
+  color: var(--brand-900);
+  font-weight: 700;
+}
+
+.planning-pane .timeline-leg-metrics {
+  color: #364c45;
+  font-size: 11px;
+  gap: 3px 10px;
+}
+
+/* Consistent adjacent edit controls for WP/VREP and CP; no separator between altitude and CPs */
+.planning-pane .timeline-cps {
+  margin: 1px 0 0;
+  padding: 0;
+  border-left: 0;
+  border-top: 0;
+}
+
+.planning-pane .timeline-cps .checkpoint-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 2px 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  min-height: 28px !important;
+  background: transparent;
+}
+
+.planning-pane .timeline-cps .checkpoint-item > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.planning-pane .timeline-cps .checkpoint-item strong {
+  overflow-wrap: anywhere;
+}
+
+.planning-pane .timeline-cps .checkpoint-item span {
+  margin-top: 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.planning-pane .timeline-cps .checkpoint-item em {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+
+.planning-pane .timeline-cps .checkpoint-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.planning-pane .timeline-node .route-name-edit,
+.planning-pane .timeline-cps .checkpoint-item-actions .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  opacity: 1;
+  flex: 0 0 auto;
+}
+
+.planning-pane .timeline-node .route-name-edit,
+.planning-pane .timeline-cps .checkpoint-item-actions .icon-button:not(.danger-icon-button) {
+  color: var(--muted);
+}
+
+.planning-pane .timeline-node .route-name-edit:hover,
+.planning-pane .timeline-cps .checkpoint-item-actions .icon-button:not(.danger-icon-button):hover {
+  background: #edf5f2;
+  color: var(--brand-900);
+}
+
+.planning-pane .timeline-cps .checkpoint-item-actions .danger-icon-button:hover {
+  background: var(--red-50);
+}
+
+.planning-pane-footer {
+  border-color: var(--line);
+}

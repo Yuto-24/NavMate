@@ -3675,7 +3675,7 @@ test("500 and 1000 fpm descent rates recalculate, render, and persist", async ({
   await page.goto("/");
   await calculateNavLog(page, { ftd: true });
 
-  const rateGroup = page.getByRole("group", { name: "計画降下率" });
+  const rateGroup = page.getByRole("group", { name: "降下率" });
   const standardRate = page.getByRole("radio", { name: /500 fpm/ });
   const fastRate = page.getByRole("radio", { name: /1000 fpm/ });
   await expect(rateGroup).toBeVisible();
@@ -3711,7 +3711,7 @@ test("500 and 1000 fpm descent rates recalculate, render, and persist", async ({
   await fastRate.check();
   await expect(fastRate).toBeChecked();
   await expect(standardRate).not.toBeChecked();
-  await expect(page.getByText("標準計画値は500 fpmです。", { exact: true })).toBeVisible();
+  await expect(page.getByText("標準計画値は500 fpmです。", { exact: true })).toHaveCount(0);
   await page.getByLabel("気象モード").selectOption("FTD");
 
   await page.locator(".status-actions .primary-button").click();

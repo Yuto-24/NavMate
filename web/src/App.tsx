@@ -1,3 +1,4 @@
+import { Button, Dialog, IconButton, Select } from "./components/ui";
 import { focusCalculatedNotam } from "./components/NotamPanel";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
@@ -69,7 +70,6 @@ import { WxRouteProfile } from "./components/WxRouteProfile";
 import { StatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
-import { useModalFocusTrap } from "./useModalFocusTrap";
 import { createInformationState } from "./releaseNotes";
 import type { InformationData } from "./releaseNotes";
 import releaseNotesData from "./generated/releaseNotes.json";
@@ -283,7 +283,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   const scrollToCalculatedNavLogRef = useRef<NonNullable<WebState["outcome"]> | null>(null);
-  const kmzDialogRef = useModalFocusTrap<HTMLElement>(kmzOpen && Boolean(pendingKmz));
   const calculationInputGenerationRef = useRef(0);
   const navLogEditPendingRef = useRef(false);
   const navLogDraftsRef = useRef<NavLogEditDrafts>({});
@@ -718,17 +717,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   }, [form.candidateKey, state]);
 
   useEffect(() => {
-    if (!pendingKmz) { setKmzOpen(false); return; }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
-        setPendingKmz(null);
-      }
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [busy, pendingKmz]);
+    if (!pendingKmz) setKmzOpen(false);
+  }, [pendingKmz]);
 
   const applyCommittedFailure = (reason: unknown) => {
     if (reason instanceof ApplicationError && reason.committedState &&
@@ -2139,7 +2129,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   } : undefined;
 
   if (!state) {
-    const retry = error && <button className="secondary-button" type="button" onClick={() => {
+    const retry = error && <Button variant="secondary" onClick={() => {
       if (localMode) {
         window.location.reload();
         return;
@@ -2147,7 +2137,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       setError(null);
       setBootstrapErrorCode(null);
       setBootstrapAttempt(attempt => attempt + 1);
-    }}>起動を再試行</button>;
+    }}>起動を再試行</Button>;
     const failure = error && <p role="alert">{error}<br /><code>{bootstrapErrorCode}</code></p>;
     return <StartupLayout savedProjectsStatus={savedProjectsStatus}>
       {localMode && !restoringRoute && mapBuilder ? <StartupRoute builder={mapBuilder} storage={platform.persistence.values} scope={viewportScope}
@@ -2307,14 +2297,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           <div className="message-bar message-success calculation-toast">
             <CheckCircle2 aria-hidden="true" size={18} />
             <span>{calculationNotice.message}</span>
-            <button
-              className="icon-button"
-              type="button"
+            <IconButton
               onClick={() => setCalculationNotice(null)}
               aria-label="メッセージを閉じる"
             >
               <X aria-hidden="true" size={17} />
-            </button>
+            </IconButton>
           </div>
         )}
       </div>
@@ -2340,21 +2328,21 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           notamVorUse={notamVorUse}
           onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
-          {editingRouteProjectId && <button className="secondary-button" disabled={busy} onClick={() => {
+          {editingRouteProjectId && <Button variant="secondary" disabled={busy} onClick={() => {
             if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
-          }}>キャンセル</button>}
+          }}>キャンセル</Button>}
           {!editingRouteProjectId && <>
-          {pastedKml && !pasteOpen && <button className="secondary-button" onClick={() => setPasteOpen(true)}>貼り付けたKMLの編集を続ける</button>}
-          {pendingKmz && !kmzOpen && <button className="secondary-button" onClick={() => setKmzOpen(true)}>KMZからの選択を続ける</button>}
+          {pastedKml && !pasteOpen && <Button variant="secondary" onClick={() => setPasteOpen(true)}>貼り付けたKMLの編集を続ける</Button>}
+          {pendingKmz && !kmzOpen && <Button variant="secondary" onClick={() => setKmzOpen(true)}>KMZからの選択を続ける</Button>}
           {state.import.warnings.map((warning, index) => <p className="inline-warning" key={`${index}:${warning}`}>{warning}</p>)}
-          {pendingImportDraft && <button className="secondary-button" disabled={busy} onClick={() => { if (confirmDiscardMapDraft()) setPendingImportDraft(false); }}>キャンセル</button>}
+          {pendingImportDraft && <Button variant="secondary" disabled={busy} onClick={() => { if (confirmDiscardMapDraft()) setPendingImportDraft(false); }}>キャンセル</Button>}
           {pendingImportedDraft?.status === "unmatched-endpoints" && <p role="alert">{
             pendingImportedDraft.missingEndpoints.includes("departure")
               ? "KML始点から5 NM以内に出発空港が見つかりません。経路始点を確認してください。"
               : "KML終点から5 NM以内に目的空港が見つかりません。経路終点を確認してください。"
           }</p>}
           <div className="draft-import-controls"><FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />
-          <button className="secondary-button" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></button></div>
+          <Button variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
           panelRef={planningPanelRef}
@@ -2491,14 +2479,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               }
             }}
             kmlExport={<>
-              <button className="primary-button" disabled={busy || !state.verticalProfile}
+              <Button variant="primary" disabled={busy || !state.verticalProfile}
                 aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
                   () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
                     Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
-                )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></button>
+                )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></Button>
               {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
                 || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
                 {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
@@ -2600,22 +2588,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       />
 
       {pendingKmz && kmzOpen && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={() => {
-            if (!busy) setPendingKmz(null);
-          }}
-        >
-          <section
-            ref={kmzDialogRef}
-            className="modal-panel compact-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="kmz-dialog-title"
-            tabIndex={-1}
-            onMouseDown={(event) => event.stopPropagation()}
-          >
+        <Dialog open={kmzOpen} labelledBy="kmz-dialog-title" className="compact-modal"
+          busy={busy} onClose={() => setPendingKmz(null)}>
             <div className="modal-heading">
               <div>
                 <h2 id="kmz-dialog-title">KMZ内のKMLを選択</h2>
@@ -2624,7 +2598,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             </div>
             <label className="field-group">
               <span>KML文書</span>
-              <select
+              <Select
                 data-modal-autofocus
                 value={selectedKmzDocument}
                 onChange={(event) => setSelectedKmzDocument(event.target.value)}
@@ -2632,20 +2606,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 {pendingKmz.candidates.map((candidate) => (
                   <option key={candidate} value={candidate}>{candidate}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <div className="modal-actions">
-              <button
-                className="secondary-button"
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => setPendingKmz(null)}
                 disabled={busy}
               >
                 キャンセル
-              </button>
-              <button
-                className="primary-button"
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 disabled={!selectedKmzDocument || busy}
                 onClick={async () => {
                   await runTask(
@@ -2659,10 +2631,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 }}
               >
                 選択したKMLを読み込む
-              </button>
+              </Button>
             </div>
-          </section>
-        </div>
+        </Dialog>
       )}
     </div>
   );

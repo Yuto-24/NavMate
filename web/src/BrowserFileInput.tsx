@@ -1,3 +1,4 @@
+import { Input } from "./components/ui";
 import { FileUp } from "lucide-react";
 import type { DragEvent, RefObject } from "react";
 import type { FileContentSource } from "./platform";
@@ -36,7 +37,7 @@ export function BrowserFileInput({ busy, onFile, inputRef }: FileInputProps) {
         <span className="file-picker-label">ファイルを選択</span>
         <span className="file-picker-drop-description">{dropDescription}</span>
       </label>
-      <input
+      <Input
         ref={inputRef}
         id="route-file"
         className="visually-hidden"

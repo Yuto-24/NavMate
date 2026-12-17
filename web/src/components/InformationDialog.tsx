@@ -1,8 +1,8 @@
+import { Button, Dialog, IconButton } from "./ui";
 import { devSharedMode } from "../executionMode";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { KnownIssue, ReleaseBlock, ReleaseNote } from "../releaseNotes";
-import { useModalFocusTrap } from "../useModalFocusTrap";
 
 function InlineText({ text }: { text: string }) {
   return <>{text.split(/(`[^`]+`)/g).map((part, index) => part.startsWith("`") && part.endsWith("`")
@@ -28,33 +28,17 @@ interface InformationDialogProps {
 export function InformationDialog({ open, releases, knownIssues, onClose, onOpened }: InformationDialogProps) {
   const unreleased = __LOCAL_UNRELEASED__;
   const [activeTab, setActiveTab] = useState("history");
-  const dialogRef = useModalFocusTrap<HTMLElement>(open);
-  useEffect(() => {
-    if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose, open]);
   useEffect(() => {
     if (open) onOpened();
   }, [onOpened, open]);
-  if (!open) return null;
-  return <div
-    className="modal-backdrop"
-    role="presentation"
-    onMouseDown={(event) => {
-      event.preventDefault();
-      onClose();
-    }}
-  >
-    <section ref={dialogRef} className="modal-panel information-dialog" role="dialog" aria-modal="true" aria-labelledby="information-dialog-title" tabIndex={-1} onMouseDown={(event) => event.stopPropagation()}>
+  return <Dialog open={open} className="information-dialog" labelledBy="information-dialog-title" onClose={onClose}>
       <div className="modal-heading">
         <div><h2 id="information-dialog-title">お知らせ</h2><p>NavMateのお知らせ</p></div>
-        <button className="icon-button" type="button" onClick={onClose} aria-label="お知らせを閉じる" data-modal-autofocus><X aria-hidden="true" size={20} /></button>
+        <IconButton onClick={onClose} aria-label="お知らせを閉じる" data-modal-autofocus><X aria-hidden="true" size={20} /></IconButton>
       </div>
       {unreleased && <div role="tablist" className="information-tabs">
-        {([ ["history", "お知らせ"], ["unreleased", "未リリース"] ] as const).map(([id, label]) => <button
-          key={id} id={`information-tab-${id}`} type="button" className="secondary-button" role="tab" aria-selected={activeTab === id}
+        {([ ["history", "お知らせ"], ["unreleased", "未リリース"] ] as const).map(([id, label]) => <Button
+          key={id} id={`information-tab-${id}`} variant="secondary" role="tab" aria-selected={activeTab === id}
           aria-controls={`information-panel-${id}`} tabIndex={activeTab === id ? 0 : -1}
           onClick={() => setActiveTab(id)} onKeyDown={(event) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -63,7 +47,7 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
               : activeTab === "history" ? "unreleased" : "history";
             setActiveTab(next);
             document.getElementById(`information-tab-${next}`)?.focus();
-          }}>{label}</button>)}
+          }}>{label}</Button>)}
       </div>}
       {unreleased && activeTab === "unreleased" && <div role="tabpanel" id="information-panel-unreleased" aria-labelledby="information-tab-unreleased">
         <dl className="information-build">
@@ -107,6 +91,5 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
         </article>)}
       </div>
       </div>}
-    </section>
-  </div>;
+  </Dialog>;
 }

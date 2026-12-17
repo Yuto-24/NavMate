@@ -1,0 +1,39 @@
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Pencil } from "lucide-react";
+import "@fontsource-variable/noto-sans-jp";
+import "./app.css";
+import { Button, Checkbox, Dialog, IconButton, Input, Section, Select, TextArea } from "./components/ui";
+
+function Catalog() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return <>
+    <h1>NavMate 共通UIカタログ</h1>
+    <Section title="Button" actions={<IconButton aria-label="編集"><Pencil size={16} /></IconButton>}>
+      <Button variant="primary">保存</Button>
+      <Button variant="secondary">キャンセル</Button>
+      <Button variant="danger">削除</Button>
+      <Button disabled>保存</Button>
+    </Section>
+    <Section title="Input / Select / Checkbox / TextArea">
+      <label>FUEL gal <Input type="number" defaultValue={90} /></label>
+      <label>気象モード <Select><option>FTD固定気象</option><option>予報気象</option></Select></label>
+      <label><Checkbox defaultChecked /> RUN UP あり</label>
+      <label><Checkbox disabled /> A/C ON</label>
+      <TextArea aria-label="KML/XML" placeholder="KML/XML" />
+    </Section>
+    <Section title="Dialog">
+      <Button onClick={() => setOpen(true)}>ダイアログを開く</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} busy={busy} labelledBy="dialog-title">
+        <h2 id="dialog-title">Dialog</h2>
+        <label><Checkbox checked={busy} onChange={event => setBusy(event.target.checked)} /> 入力内容を確認しています（処理中）</label>
+        <div className="modal-actions">
+          <Button disabled={busy} onClick={() => setOpen(false)}>閉じる</Button>
+        </div>
+      </Dialog>
+    </Section>
+  </>;
+}
+
+createRoot(document.getElementById("catalog")!).render(<Catalog />);

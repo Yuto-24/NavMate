@@ -197,16 +197,18 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
     ...(profile?.lines.flat().map(point => point.altitudeFtMsl) ?? []),
     ...(ground?.flatMap(point => point ? [point.feet] : []) ?? []),
   ];
-  const maxAltitude = Math.max(5000, ...heights, ...sectionAltitudes);
-  const minAltitude = Math.min(0, ...sectionAltitudes);
-  const scale = maxAltitude > 15000 ? 5000 : maxAltitude > 8000 ? 2500 : maxAltitude > 5000 ? 2000 : 1250;
-  const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / scale) * scale;
-  const floor = Math.floor(minAltitude / scale) * scale;
-  const altitudes = [...new Set(forecast ? [floor, 0, ...heights, ceiling] :
-    [...Array.from({ length: (ceiling - floor) / scale + 1 }, (_, i) => floor + i * scale), ceiling])]
-    .sort((a, b) => a - b);
+  const maxAltitude = Math.max(11000, ...heights, ...sectionAltitudes);
+  const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / 1000) * 1000;
+  const floor = Math.floor(Math.min(0, ...sectionAltitudes) / 1000) * 1000;
   const plot = { left: 62, right: width - (settings ? 98 : 33), top: 31, bottom: height - 31 };
   const y = (altitude: number) => plot.bottom - (altitude - floor) * (plot.bottom - plot.top) / (ceiling - floor);
+  const maxIntervals = Math.max(1, Math.floor((plot.bottom - plot.top) / 15));
+  const step = Math.ceil((ceiling - floor) / maxIntervals / 1000) * 1000;
+  const ticks = new Set([floor, ceiling]);
+  for (let h = floor + step; h < ceiling; h += step) {
+    if (y(h) - plot.top >= 13) ticks.add(h);
+  }
+  const altitudes = [...new Set([...ticks, ...heights])].sort((a, b) => a - b);
   const x = (distance: number) => plot.left + distance * (plot.right - plot.left) / profile!.distanceNm;
   // Only thin the painted wind columns. Forecast requests and the data table still use every sample.
   const visibleWindStations: { station: number; left: number; right: number; primary: boolean }[] = [];
@@ -398,9 +400,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           const wind = windRows[index];
           return <g key={altitude}>
             <line className="wx-profile-grid" x1={plot.left} x2={plot.right} y1={vertical} y2={vertical} />
-            {((wxDewPointPreviewEnabled && altitude === ceiling) ||
-              ((!wxDewPointPreviewEnabled || Math.abs(vertical - y(ceiling)) >= 12) &&
-               (index === 0 || Math.abs(vertical - y(altitudes[index - 1]!)) >= 12))) &&
+            {ticks.has(altitude) &&
               <text x="50" y={vertical + 3} textAnchor="end">{altitude.toLocaleString("ja-JP")}</text>}
             {wind && <g>
               {wind.direction !== null && <path className="wx-profile-wind-arrow"

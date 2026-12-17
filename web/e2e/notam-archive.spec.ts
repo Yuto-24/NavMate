@@ -59,7 +59,7 @@ test("private NOTAM source review renders an expired archive without making a ne
     if (picked && !expired(picked)) expected.push(picked);
     const geographyMayAddRows = notices.some(n => !expired(n) && (n.location.kind === "geographic" || [...notamTextGeometries(n.text)].length > 0) && n !== picked);
     await expect(page.getByRole("note", { name: "試用情報" })).toHaveText("保存データ・運航使用不可");
-    await expect(page.locator(".notam-header").getByText("保存データ・運航使用不可")).toHaveCount(0);
+    await expect(page.locator(".notam-panel .ui-section-heading").getByText("保存データ・運航使用不可")).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
     await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
     const summary = region.locator(".notam-reference > h5, :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary > h4").first();

@@ -9,7 +9,8 @@ const transparentTile = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000
 const gsiBounds: [[number, number], [number, number]] = [[20, 122], [46, 154]];
 const gsiCredit = '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
 const landsatCredit = `${gsiCredit} / データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）`;
-const photoCredit = `${gsiCredit} / GRUS画像（© Axelspace）`;
+// The Landsat base below the photo layer already links to the same GSI page.
+const photoCredit = "GRUS画像（© Axelspace）";
 
 export function MapBackground({ imagery }: { imagery: boolean }) {
   const [zoom, setZoom] = useState<number | null>(null);

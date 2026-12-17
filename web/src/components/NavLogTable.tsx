@@ -1,3 +1,4 @@
+import { Button, Checkbox, Input, Select } from "./ui";
 import { type navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
 import type { ComponentPropsWithoutRef, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import type { VorColumn } from "../applicationSession";
@@ -101,7 +102,7 @@ function BufferedNumberInput({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const initial = useRef("");
-  return <input
+  return <Input
     {...props}
     type="number"
     value={draft ?? committed}
@@ -813,16 +814,15 @@ export function NavLogTable({
       </div>
       <div className="nav-log-toolbar">
         <div className="nav-log-column-actions">
-          <button
-            className="secondary-button nav-log-add-column-button"
-            type="button"
+          <Button
+            variant="secondary" className="nav-log-add-column-button"
             onClick={addVorColumn}
           >
             <Plus aria-hidden="true" size={15} />
             VOR/DME列を追加
-          </button>
+          </Button>
           <label className="nav-log-rad-control">
-            <input type="checkbox" checked={radReciprocal} disabled={exporting}
+            <Checkbox checked={radReciprocal} disabled={exporting}
               onChange={event => onRadReciprocalChange?.(event.target.checked)} />
             RAD反方位
           </label>
@@ -886,7 +886,7 @@ export function NavLogTable({
                       <Trash2 aria-hidden="true" size={12} />
                     </button>
                   </div>
-                  <select
+                  <Select
                     id={`nav-log-vor-station-${column.id}`}
                     aria-label={index === 0 ? "VOR基準局" : `VOR基準局 ${index + 1}`}
                     title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"}・距離`}
@@ -910,7 +910,7 @@ export function NavLogTable({
                         {`${station.identifier} — ${station.name} (${station.type})`}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </th>
               ))}
               {fixedStations.map(station => (
@@ -1092,8 +1092,8 @@ export function NavLogTable({
             </aside>
           ))}
           <div className="navlog-export-actions nav-log-download-actions">
-            <button className="primary-button" type="button" disabled={exportDisabled || exporting || !savePng}
-              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={17} /></button>
+            <Button variant="primary" disabled={exportDisabled || exporting || !savePng}
+              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={17} /></Button>
             {kmlExport}
           </div>
         </div>

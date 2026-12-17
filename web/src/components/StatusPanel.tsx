@@ -1,3 +1,4 @@
+import { Button, Checkbox } from "./ui";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -204,8 +205,7 @@ export function StatusPanel({
                   {issue.code !== "FORECAST_STALE_RUN" && <small>次の操作: {issue.action}</small>}
                   {issue.acknowledgementRequired && (
                     <label className="checkbox-row issue-acknowledgement">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={issue.acknowledged}
                         onChange={(event) =>
                           onAcknowledge(issue.ackKey, event.target.checked)
@@ -224,9 +224,8 @@ export function StatusPanel({
 
       </div>
       <div className="status-actions">
-        <button
-          className="primary-button full-width"
-          type="button"
+        <Button
+          variant="primary" className="full-width"
           onClick={onCalculate}
           disabled={!canCalculate || busy}
         >
@@ -234,7 +233,7 @@ export function StatusPanel({
           {activeOperation === "calculate"
             ? "NAV LOGを計算中…"
             : outcomeExists ? "NAV LOGを再計算" : "NAV LOGを作る"}
-        </button>
+        </Button>
       </div>
     </aside>
   );

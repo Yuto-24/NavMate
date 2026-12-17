@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
@@ -129,8 +130,8 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
     {points.length >= 500 && <p role="status">経路は500地点までです。</p>}
     {children}
     <div className="map-route-actions">
-      <button className="secondary-button" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</button>
-      <button className="primary-button" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</button>
+      <Button variant="secondary" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</Button>
+      <Button variant="primary" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
       {retry}
     </div>
   </div>;

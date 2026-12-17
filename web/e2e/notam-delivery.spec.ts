@@ -79,7 +79,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   expect(queried).toHaveLength(3);
   expect(new Set(queried.map(path => path.split("?")[1])).size).toBe(1);
   expect([...requests.values()]).toEqual([1, 1, 1, 1, 1, 1]);
-  await expect(panel(page).locator(".notam-header .notam-coverage")).toContainText("(I)");
+  await expect(panel(page).locator(".ui-section-heading .notam-coverage")).toContainText("(I)");
 
   expect(await panel(page).evaluate(el => {
     const map = document.querySelector("#route-map-frame")!;
@@ -257,7 +257,7 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   await expect(page.locator("#route-map-frame")).toBeInViewport({ ratio: 0.99 });
   const mapBottom = await page.locator("#route-map-frame").evaluate(el => el.getBoundingClientRect().bottom);
   expect(await list.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(mapBottom);
-  await expect(list.locator(".notam-header")).toBeInViewport({ ratio: 0.99 });
+  await expect(list.locator(".ui-section-heading")).toBeInViewport({ ratio: 0.99 });
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   await expect(from.getByText("DEMO-MIDFLIGHT", { exact: true })).toBeVisible();
   const reference = from.getByText("飛行時間との重なり未確認（2件）", { exact: true });
@@ -294,7 +294,7 @@ test("outside coverage is not reported as a clear flight and its collapsed entri
   await expect(from.getByText("該当なし", { exact: true })).toHaveCount(0);
   await expect(from.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
   await expect(from.getByText("飛行時間との重なり未確認（2件）")).toBeVisible();
-  await expect(panel(page).locator(".notam-header .notam-coverage")).toHaveCount(0);
+  await expect(panel(page).locator(".ui-section-heading .notam-coverage")).toHaveCount(0);
   await expect(from.getByRole("group", { name: "取得範囲" })).toBeVisible();
   await expect(from.getByText("滑走路 09/27 は閉鎖", { exact: true })).toBeVisible();
 });

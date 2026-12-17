@@ -71,7 +71,7 @@ for (const width of [390, 1100, 1440]) {
     expect(picker.x + picker.width).toBeLessThan(button.x);
 
     const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
-    if (width === 390) await legend.getByRole("button").click();
+    await expect(legend).toHaveCount(0);
     await zoomMapTo(page, 6);
     const frame = (await map.boundingBox())!;
     await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
@@ -81,13 +81,12 @@ for (const width of [390, 1100, 1440]) {
     const activate = width === 390 ? () => fit.click() : () => fit.press("Enter");
     await activate();
     const line = (await page.locator(".planning-route-line").first().boundingBox())!;
-    const key = (await legend.boundingBox())!;
     const zoom = (await map.locator(".leaflet-control-zoom").boundingBox())!;
     const credit = (await map.locator(".leaflet-control-attribution").boundingBox())!;
     const availableLeft = zoom.x + zoom.width + 8;
     const availableTop = button.y + button.height + 12;
     const availableRight = frame.x + frame.width - 28;
-    const availableBottom = Math.min(key.y, credit.y) - 12;
+    const availableBottom = credit.y - 12;
     // Leaflet rounds projected coordinates to the nearest pixel.
     expect(line.x).toBeGreaterThanOrEqual(availableLeft - 1);
     expect(line.y).toBeGreaterThanOrEqual(availableTop - 1);
@@ -156,13 +155,8 @@ test("Leaflet zoom controls contain long-press styling without blocking map inte
   )).toBe(initialZoom - 1);
 
   await page.getByRole("button", { name: "経路を確定", exact: true }).click();
-  await expect(frame.getByRole("button", { name: "RJFM空域凡例を表示", exact: true })).toBeVisible();
-  const legend = frame.getByRole("group", { name: "RJFMガイダンス凡例" });
-  expect(await legend.locator("*").evaluateAll(elements => elements.every(element => {
-    const style = getComputedStyle(element);
-    return (style.userSelect || style.getPropertyValue("-webkit-user-select")) === "none"
-      && (!CSS.supports("-webkit-touch-callout", "none") || style.getPropertyValue("-webkit-touch-callout") === "none");
-  }))).toBe(true);
+  await expect(page.locator(".flight-plan-section")).toBeVisible();
+  await expect(frame.getByRole("group", { name: "RJFMガイダンス凡例" })).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "RJFM空域データ注記" })).toHaveCount(0);
   await expect(attribution).toBeVisible();
   await expect(osm).toBeVisible();
@@ -570,7 +564,8 @@ for (const width of [390, 1100, 1440]) {
         checkbox: bounds(checkbox), label: bounds(label), text: bounds(label.querySelector("span")!),
         from: bounds(document.querySelector('input[aria-label="FROM"]')!),
         to: bounds(document.querySelector('input[aria-label="TO"]')!),
-        category: bounds([...document.querySelectorAll(".plan-category")].find(e => e.textContent === "航法")!),
+        headings: [...document.querySelectorAll(".planning-pane .ui-section-heading")].map(bounds),
+        date: bounds(document.querySelector(".flight-date-field input")!),
         form: bounds(document.querySelector(".flight-plan-section .form-grid")!),
       };
     });
@@ -580,14 +575,22 @@ for (const width of [390, 1100, 1440]) {
     expect(Math.abs((layout.text.top + layout.text.bottom) / 2
       - (layout.checkbox.top + layout.checkbox.bottom) / 2)).toBeLessThanOrEqual(2);
     expect(layout.label.x).toBeCloseTo(layout.from.x, 0);
-    expect(layout.label.top).toBeGreaterThanOrEqual(layout.from.bottom);
-    expect(layout.category.top).toBeGreaterThanOrEqual(Math.max(layout.from.bottom, layout.to.bottom));
-    expect(layout.label.top).toBeGreaterThanOrEqual(layout.category.bottom);
-    expect(layout.label.top - layout.category.bottom).toBeLessThanOrEqual(10);
+    expect(layout.label.bottom).toBeLessThanOrEqual(layout.date.top);
+    expect(layout.headings.length).toBeGreaterThanOrEqual(2);
+    for (const heading of layout.headings.slice(1)) {
+      expect(heading.x).toBeCloseTo(layout.headings[0]!.x, 0);
+      expect(heading.width).toBeCloseTo(layout.headings[0]!.width, 0);
+    }
+    expect(layout.headings[1]!.height).toBeCloseTo(layout.headings[0]!.height, 0);
     expect(layout.label.right).toBeLessThanOrEqual(layout.form.right + 1);
     expect(layout.to.height).toBeCloseTo(layout.from.height, 0);
-    expect(layout.to.x).toBeGreaterThan(layout.from.right);
-    expect(layout.to.top).toBeCloseTo(layout.from.top, 0);
+    if (layout.form.width < 452) {
+      expect(layout.to.x).toBeCloseTo(layout.from.x, 0);
+      expect(layout.to.top).toBeGreaterThan(layout.from.bottom);
+    } else {
+      expect(layout.to.x).toBeGreaterThan(layout.from.right);
+      expect(layout.to.top).toBeCloseTo(layout.from.top, 0);
+    }
     // Clicking the visible text must activate the independent checkbox label.
     await page.getByText("VOR Tracking Mode", { exact: true }).click();
     await expect(vor).toBeChecked();

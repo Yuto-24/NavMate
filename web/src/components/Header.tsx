@@ -1,3 +1,4 @@
+import { IconButton, Input, Select } from "./ui";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LegacyAccountControl } from "./LegacyAccountControl";
 import { AccountControl } from "./AccountControl";
@@ -138,7 +139,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
         <div id="header-project-panel" className="header-panel project-panel" hidden={panel !== "project"}>
           <p className="header-project-full-name">{projectName || "プロジェクト"}</p>
           <label className="header-project-label" htmlFor="project-name">プロジェクト</label>
-          <input id="project-name" className="header-project-name" type="text" value={projectName}
+          <Input id="project-name" className="header-project-name" type="text" value={projectName}
             maxLength={60} disabled={revision === null || busy}
             aria-invalid={revision !== null && normalizedProjectName.length === 0}
             onChange={(event) => onProjectNameChange?.(event.target.value)} />
@@ -146,21 +147,21 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           <div className="saved-project-control">
             <label htmlFor="saved-project">保存済み</label>
             {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
-            <select id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
+            <Select id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
               onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
               <option value="">選択</option>
               {savedProjects.map((project) => (
                 <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
               ))}
-            </select>
-            <button className="icon-button header-icon-button" type="button" onClick={onLoad}
+            </Select>
+            <IconButton className="header-icon-button" onClick={onLoad}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを開く" title="保存済みプロジェクトを開く">
               <FolderOpen aria-hidden="true" size={18} />
-            </button>
-            <button className="icon-button header-icon-button" type="button" onClick={onDelete}
+            </IconButton>
+            <IconButton className="header-icon-button" onClick={onDelete}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを削除" title="保存済みプロジェクトを削除">
               <Trash2 aria-hidden="true" size={18} />
-            </button>
+            </IconButton>
           </div>
 
         </div>
@@ -174,7 +175,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           <Plus aria-hidden="true" size={18} /><span className="header-action-label">新規</span>
         </button>
         {localMode ? <AccountControl syncMessages={syncMessages} auth={auth} busy={busy} onBeforeChange={onBeforeAccountChange} networkAvailability={networkAvailability ?? (() => "unknown")} /> : <LegacyAccountControl busy={busy} />}
-        {onProjectImport && <input ref={projectFile} type="file" hidden accept=".json,application/json"
+        {onProjectImport && <Input ref={projectFile} type="file" hidden accept=".json,application/json"
           aria-label="Projectをインポート" disabled={busy} onChange={event => {
             const file = event.target.files?.[0];
             event.target.value = "";

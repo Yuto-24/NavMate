@@ -142,7 +142,13 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   expect(distances.every(distance => distance > 0)).toBe(true);
   expect(new Set(plotted).size).toBeGreaterThan(8);
   const total = requests;
+  const axis = chart.locator("svg text[x='50']");
+  await expect(axis.filter({ hasText: /^11,000$/ })).toHaveCount(1);
+  await editable[1]!.fill("20000");
+  await expect(axis.filter({ hasText: /^20,000$/ })).toHaveCount(1);
+  await expect(axis.filter({ hasText: /^1[2-9],000$/ }).first()).toBeVisible();
   await editable[1]!.fill("7500");
+  await expect(axis.filter({ hasText: /^20,000$/ })).toHaveCount(0);
   await expect(chart.locator("polyline title").filter({ hasText: "7,500 ft MSL" })).toHaveCount(1);
   expect(await chart.locator(".wx-profile-forecast-wind").allTextContents()).toEqual(plotted);
   expect(requests).toBe(total);
