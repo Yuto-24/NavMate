@@ -23,7 +23,7 @@ import type {
   NavLogEditableField,
 } from "../navLogEditing";
 import type {
-  AdoptedValue, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
+  AdoptedValue, AirportOption, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
   NavSection, Project, RjfmDepartureGuidance,
   FlightPhase,
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
@@ -635,7 +635,7 @@ export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
   radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport,
-  endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
+  airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
   altitudeGuidance,
@@ -646,6 +646,7 @@ export function NavLogTable({
   editStatus,
   onEdit,
 }: {
+  airports: readonly AirportOption[];
   endpointName: (id: string | null, label: string) => string;
   sea?: SeaPlan | null;
   seaDisabled?: boolean;
@@ -687,9 +688,14 @@ export function NavLogTable({
     if (!sectionRef.current || !savePng || exporting || exportDisabled) return;
     setExporting(true);
     try {
-      const modeText = `${roundingMode ? "四捨五入" : "通常"} / RAD ${radReciprocal ? "反方位" : "通常"}`;
-      const route = [...project.route_nodes].sort((a, b) => a.sequence - b.sequence).map(routeNodeName);
-      await savePng(await exportNavLogPng(sectionRef.current, modeText, route));
+      const nodes = [...project.route_nodes].sort((a, b) => a.sequence - b.sequence);
+      const icao = (id: string) => airports.find(airport => airport.id === id)?.icao;
+      await savePng(await exportNavLogPng(sectionRef.current, {
+        route: nodes.slice(1, -1).map(routeNodeName),
+        flightDate: project.flight_date,
+        departure: icao(project.departure_airport_id) ?? nodes[0]!.name,
+        destination: icao(project.destination_airport_id) ?? nodes[nodes.length - 1]!.name,
+      }));
       onExportMessage?.("PNGのダウンロードを開始しました。", "success");
     } catch {
       onExportMessage?.("PNGを保存できませんでした。もう一度お試しください。", "error");

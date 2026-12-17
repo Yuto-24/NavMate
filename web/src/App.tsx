@@ -2470,6 +2470,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           aria-label="計算済みNAV LOG"
         >
           <NavLogTable
+            airports={state.airports}
             endpointName={endpointName}
             sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
