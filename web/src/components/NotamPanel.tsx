@@ -78,37 +78,6 @@ export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
   }
 }
 
-export function focusCalculatedNotam(target: HTMLElement): (() => void) | undefined {
-  target.focus({ preventScroll: true });
-  const pane = target.closest<HTMLElement>(".planning-pane-scroll");
-  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
-    scrollToNotam(target, "start");
-    return;
-  }
-  const preceding = target.previousElementSibling;
-  const heading = preceding instanceof HTMLElement && preceding.classList.contains("aip-layer-control")
-    ? preceding : target;
-  scrollToNotam(heading, "start");
-  // A loading panel can be too short to reach the top of the scrollport. Retry
-  // as its entries arrive, unless the reader has already taken control.
-  if (heading.getBoundingClientRect().top <= pane.getBoundingClientRect().top + 1) return;
-  const events = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
-  const observer = new ResizeObserver(() => {
-    if (document.activeElement === target && window.matchMedia("(min-width: 701px)").matches) {
-      scrollToNotam(heading, "start");
-      if (heading.getBoundingClientRect().top > pane.getBoundingClientRect().top + 1) return;
-    }
-    stop();
-  });
-  const stop = () => {
-    observer.disconnect();
-    for (const event of events) pane.removeEventListener(event, stop);
-  };
-  for (const event of events) pane.addEventListener(event, stop, { passive: true });
-  observer.observe(target);
-  return stop;
-}
-
 function useSnapshotClock(expiry: string | undefined) {
   const [tick, setTick] = useState(0);
   useEffect(() => {

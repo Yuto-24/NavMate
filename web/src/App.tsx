@@ -1,5 +1,4 @@
 import { Button, Dialog, IconButton, Select } from "./components/ui";
-import { focusCalculatedNotam } from "./components/NotamPanel";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
 import { routeEndpointName } from "./routePointDisplay";
@@ -631,23 +630,15 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   useLayoutEffect(() => {
     if (!state?.outcome || state.outcome !== scrollToCalculatedNavLogRef.current) return;
     scrollToCalculatedNavLogRef.current = null;
-    let stopReviewFocus: (() => void) | undefined;
     const frame = window.requestAnimationFrame(() => {
       if (calculationBlocked(state)) {
         showFirstCorrection();
         return;
       }
-      const review = document.getElementById("calculation-notam");
-      if (review) stopReviewFocus = focusCalculatedNotam(review);
-      else {
-        navLogRef.current?.focus({ preventScroll: true });
-        navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      navLogRef.current?.focus({ preventScroll: true });
+      navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      stopReviewFocus?.();
-    };
+    return () => window.cancelAnimationFrame(frame);
   }, [state?.outcome]);
 
   useLayoutEffect(() => {

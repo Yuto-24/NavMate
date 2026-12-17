@@ -14,6 +14,14 @@ async function goldenPlan(page: Page, beforeConfirm?: () => Promise<void>) {
 
 const panel = (page: Page) => page.getByRole("region", { name: "NOTAM", exact: true });
 
+async function returnToNotamAfterCalculation(page: Page) {
+  const result = page.getByLabel("計算済みNAV LOG");
+  await expect(result).toBeFocused();
+  await expect.poll(() => result.evaluate(el => el.getBoundingClientRect().top))
+    .toBeLessThan(150);
+  await panel(page).evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
+}
+
 test("route confirmation opens NOTAMs before calculation and acquisition switches to an hourly window", async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 950 });
   const requests = new Map<string, number>();
@@ -42,7 +50,7 @@ test("route confirmation opens NOTAMs before calculation and acquisition switche
   await expect(page.locator(".notam-map-point:not(.is-selected)").first()).toBeVisible();
   await expect(page.locator(".notam-map-area:not(.is-selected)")).toHaveCount(1);
   await calculateForNotam(page, 1, true);
-  await expect(panel(page)).toBeFocused();
+  await returnToNotamAfterCalculation(page);
   await expect(panel(page).getByText("適用条件は原文で要確認。", { exact: true })).toHaveCount(0);
   const from = page.getByRole("region", { name: "出発空港", exact: true });
   const to = page.getByRole("region", { name: "目的地空港", exact: true });
@@ -255,7 +263,7 @@ test("KML omits unknown or inconsistent validity and airport notices outside the
   await goldenPlan(page);
   await calculateForNotam(page, 1, true);
   const list = panel(page);
-  await expect(list).toBeFocused();
+  await returnToNotamAfterCalculation(page);
   await expect(list).toHaveJSProperty("scrollTop", 0);
   await expect(page.locator("#route-map-frame")).toBeInViewport({ ratio: 0.99 });
   const mapBottom = await page.locator("#route-map-frame").evaluate(el => el.getBoundingClientRect().bottom);
