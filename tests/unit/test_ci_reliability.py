@@ -14,6 +14,15 @@ def run(number, result, attempt=1):
     }
 
 
+def failed_job(name, step):
+    return {
+        "name": name,
+        "conclusion": "failure",
+        "html_url": "https://example.org/failed",
+        "steps": [{"name": step, "conclusion": "failure"}],
+    }
+
+
 def test_first_attempt_and_recovery(monkeypatch):
     pages = [
         {"total_count": 6, "workflow_runs": [run(1, "success"), run(2, "success", 3)]},
@@ -40,8 +49,8 @@ def test_first_attempt_and_recovery(monkeypatch):
         return {
             "total_count": 3,
             "jobs": [
-                {"name": "ci-required", "conclusion": "failure"},
-                {"name": "local-browser", "conclusion": "failure"},
+                failed_job("ci-required", "Require selected suites and report intentional skips"),
+                failed_job("local-browser", "Require every Local browser suite"),
                 {
                     "name": "local-browser-tests (local, 1)",
                     "html_url": "https://example.org/job",
@@ -83,3 +92,35 @@ def test_missing_results(monkeypatch):
     page["total_count"] = 2
     with pytest.raises(ValueError):
         ci.report("a", "b")
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["Run actions/download-artifact@v4", "Verify complete collection and combine coverage"],
+)
+def test_pytest_recovery_keeps_own_failure_and_ignores_propagated_failure(monkeypatch, step):
+    def api(path, *options):
+        if path.startswith("actions/workflows/"):
+            return [{"total_count": 1, "workflow_runs": [run(1, "success", 3)]}]
+        if path.endswith("/attempts/1"):
+            return run(1, "failure")
+        if "/attempts/1/" in path:
+            jobs = [
+                {"name": "pytest-tests (1)", "conclusion": "success"},
+                failed_job("pytest", step),
+            ]
+        else:
+            jobs = [
+                failed_job("pytest-tests (1)", "Run tests"),
+                failed_job("pytest", "Require every Python shard"),
+            ]
+        return {"total_count": len(jobs), "jobs": jobs}
+
+    monkeypatch.setattr(ci, "api", api)
+    result = ci.report("a", "b")
+    assert result["failure_to_success"] == 1
+    incidents = result["recoveries"][0]["incidents"]
+    assert [(i["attempt"], i["job"], i["steps"]) for i in incidents] == [
+        (1, "pytest", [step]),
+        (2, "pytest-tests (1)", ["Run tests"]),
+    ]

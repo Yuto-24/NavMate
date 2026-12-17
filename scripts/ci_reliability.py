@@ -4,7 +4,13 @@ import subprocess
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 
-AGGREGATES = {"ci-required", "account-sync", "local-browser", "pytest"}
+GATE_STEPS = {
+    "ci-required": "Require selected suites and report intentional skips",
+    "account-sync": "Require every Account Sync suite",
+    "local-browser": "Require every Local browser suite",
+    "pytest": "Require every Python shard",
+}
+UNSUCCESSFUL = {"failure", "cancelled", "timed_out"}
 
 
 def api(path, *options):
@@ -54,11 +60,14 @@ def report(start, end):
             if len(jobs["jobs"]) != jobs["total_count"]:
                 raise ValueError(run_id)
             for job in jobs["jobs"]:
-                if job["name"] in AGGREGATES or job["conclusion"] not in {
-                    "failure",
-                    "cancelled",
-                    "timed_out",
-                }:
+                if job["conclusion"] not in UNSUCCESSFUL:
+                    continue
+                steps = job.get("steps", [])
+                failed_steps = [
+                    step["name"] for step in steps if step["conclusion"] in UNSUCCESSFUL
+                ]
+                gate = GATE_STEPS.get(job["name"])
+                if gate and failed_steps == [gate]:
                     continue
                 incidents.append(
                     {
@@ -66,12 +75,8 @@ def report(start, end):
                         "job": job["name"],
                         "result": job["conclusion"],
                         "url": job["html_url"],
-                        "container_setup_seconds": container_setup_seconds(job["steps"]),
-                        "steps": [
-                            s["name"]
-                            for s in job["steps"]
-                            if s["conclusion"] in {"failure", "cancelled", "timed_out"}
-                        ],
+                        "container_setup_seconds": container_setup_seconds(steps),
+                        "steps": failed_steps,
                     }
                 )
         recovered.append(
