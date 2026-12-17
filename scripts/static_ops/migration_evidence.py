@@ -60,25 +60,33 @@ def browser_ci(operator, sha, receipt):
         app.require(len(rows) == 100, "Incomplete CI jobs")
     else:
         raise app.Blocked("CI job inventory limit exceeded")
-    matches = [job for job in jobs if job.get("name") == "account-sync-tests (contracts, 1)"]
-    app.require(
-        len(matches) == 1 and source_ci.successful(matches[0]),
-        "Real SDK and storage migration tests must execute successfully",
-    )
-    steps = [
-        step
-        for step in matches[0].get("steps", [])
-        if step.get("name") == "Verify real SDK, Rules and cross-device Local-first workflows"
-    ]
-    app.require(
-        len(steps) == 1 and source_ci.successful(steps[0]),
-        "Migration test step was skipped or failed",
-    )
+    job_ids = {}
+    for suite in ("contracts", "migration-chromium", "migration-ipad-webkit"):
+        name = f"account-sync-tests ({suite}, 1)"
+        matches = [job for job in jobs if job.get("name") == name]
+        app.require(
+            len(matches) == 1 and source_ci.successful(matches[0]),
+            "Real SDK and storage migration tests must execute successfully",
+        )
+        steps = [
+            step
+            for step in matches[0].get("steps", [])
+            if step.get("name") == "Verify real SDK, Rules and cross-device Local-first workflows"
+        ]
+        app.require(
+            len(steps) == 1 and source_ci.successful(steps[0]),
+            "Migration test step was skipped or failed",
+        )
+        job_ids[suite] = matches[0]["id"]
     app.require(
         source_ci.require_success(operator.gh, sha) == receipt,
         "Source CI attempt changed during evidence collection",
     )
-    return {**receipt, "job_id": matches[0]["id"]}
+    return {
+        **receipt,
+        "job_id": job_ids["contracts"],
+        "migration_job_ids": [job_ids["migration-chromium"], job_ids["migration-ipad-webkit"]],
+    }
 
 
 def browser_sources(operator, sha, current):

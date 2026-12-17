@@ -2,7 +2,7 @@
 
 ## 結論・適用範囲と限界
 
-Python 2 shard 分割（計測時間による最長優先・ファイル単位）と Local ブラウザ分割の初期導入記録である。現行の 4 shard Local 分割および Account Sync 2 分割への拡張は [testing.md](../../testing.md#independent-ci-shards) と [impact-selection-20261110.md](impact-selection-20261110.md) に引き継がれている。
+Python 2 shard 分割（計測時間による最長優先・ファイル単位）と Local ブラウザ分割の初期導入記録である。その後の 4 shard Local 分割および Account Sync 2 分割への拡張経緯は [impact-selection-20261110.md](impact-selection-20261110.md) に、最新の構成は [testing.md](../../testing.md#independent-ci-shards) に引き継がれている。
 
 **再利用可能な制約**: Python はファイル単位で分割するため、単一の重いファイル（当時 `tests/unit/test_rjfm_inbound_guidance.py` がローカル 145.99 秒 / Hosted 約 398 秒）がクリティカルパスになる。重みファイル（`scripts/pytest_file_durations.json`）は配置バランス専用であり、テストの取捨選択には使わない。
 
