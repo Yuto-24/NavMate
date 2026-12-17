@@ -95,7 +95,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {points.filter(point => !point.airport_id && !point.reference_snapshot).map(point => <CircleMarker key={point.id}
       center={[point.latitude_deg, point.longitude_deg]} radius={6} interactive={false}
       pathOptions={{ color: "#173b5e", fillColor: "white", fillOpacity: 1 }}>
-      <Tooltip permanent>{point.name}</Tooltip>
+      <Tooltip className="route-map-label" permanent>{point.name}</Tooltip>
     </CircleMarker>)}
     {groups.map(group => group.length === 1 ? renderPoint(group[0]!) : <Marker key={group.map(point => point.id).join("|")}
       position={[group.reduce((sum, point) => sum + point.latitude, 0) / group.length, group.reduce((sum, point) => sum + point.longitude, 0) / group.length]}

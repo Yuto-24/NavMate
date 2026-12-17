@@ -446,6 +446,18 @@
   .planning-pane .form-grid .plan-aircraft-band {
     grid-template-columns: minmax(0, 1fr);
   }
+  .planning-pane .form-grid .plan-fuel-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+  }
+  .planning-pane .form-grid .plan-fuel-group > :is(.fuel-field, .tgl-field) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 0;
+  }
+  .planning-pane .form-grid .plan-fuel-group .control-offset-row {
+    grid-column: 1 / -1;
+  }
   .planning-pane .form-grid .plan-nav-group::before {
     display: none;
   }
@@ -456,8 +468,16 @@
   .planning-pane .form-grid .ftd-weather-fields {
     grid-template-columns: var(--label) repeat(2, minmax(0, 1fr));
   }
+  .planning-pane .timeline-stop {
+    padding-bottom: 0;
+  }
   .planning-pane .timeline-leg {
-    padding-left: 4px;
+    padding: 0 0 0 4px;
+  }
+  .planning-pane .timeline-leg:not(.is-visual-arrival, .has-checkpoints):not(:has(.timeline-leg-metrics, .fixed-phase, .altitude-unit-input)) .timeline-leg-row::before {
+    content: "";
+    flex: 1;
+    border-top: 1px dashed var(--line);
   }
   .planning-pane .timeline-node:has(.timeline-node-altitude) .timeline-node-altitude {
     flex-basis: 100%;

@@ -871,7 +871,13 @@ test("tab last-good calculation survives reload and cookie loss until explicit d
   expect(stale.readiness.calculationIsCurrent).toBe(false);
 
   await page.reload();
-  await expect(page.getByText("RECALCULATION_REQUIRED", { exact: true })).toBeVisible();
+  const readinessToggle = page.locator(".readiness-toggle");
+  await expect(readinessToggle).toContainText("未反映の変更があります");
+  await expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
+  await readinessToggle.click();
+  await expect(page.locator("#readiness-details")).toContainText("入力変更を反映するには再計算してください。");
+  await expect(page.locator("#readiness-details")).not.toContainText("RECALCULATION_REQUIRED");
+  await readinessToggle.click();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("issue94-stale-last-good.png"),

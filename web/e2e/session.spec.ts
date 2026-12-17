@@ -231,7 +231,13 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
   await expect(pattern).toHaveValue("1,100 ft");
-  await expect(page.getByText("RECALCULATION_REQUIRED", { exact: true })).toBeVisible();
+  const readinessToggle = page.locator(".readiness-toggle");
+  await expect(readinessToggle).toContainText("未反映の変更があります");
+  await expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
+  await readinessToggle.click();
+  await expect(page.locator("#readiness-details")).toContainText("入力変更を反映するには再計算してください。");
+  await expect(page.locator("#readiness-details")).not.toContainText("RECALCULATION_REQUIRED");
+  await readinessToggle.click();
   await expect(page.locator(".status-rail").getByText("FLIGHT_PHASE_SEQUENCE_INVALID", { exact: true })).toHaveCount(0);
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
@@ -256,7 +262,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await expect(pattern).toHaveValue("1,100 ft");
   await expect(recalculate).toBeEnabled();
   await recalculate.click();
-  await expect(page.getByText("RECALCULATION_REQUIRED", { exact: true })).toHaveCount(0);
+  await expect(readinessToggle).not.toContainText("未反映の変更があります");
   await expect(recalculate).toBeEnabled();
   const after = await snapshot(page);
   expect(after.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl).toBe(1100);

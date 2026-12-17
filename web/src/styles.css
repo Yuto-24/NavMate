@@ -1061,18 +1061,6 @@ button.checkpoint-add-button:not(:disabled) { background: #fff; border-color: #a
 .demo-weather-warning p, .demo-weather-warning strong { display: block; margin: 0; }
 .demo-weather-warning p { font-size: 11px; line-height: 1.5; }
 
-.issue-summary {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 0;
-  color: #40586d;
-  border-top: 1px solid var(--slate-200);
-  border-bottom: 1px solid var(--slate-200);
-  font-size: 11px;
-  font-weight: 700;
-}
-
 .issue-list { max-height: 510px; overflow-y: auto; }
 .issue-item { display: grid; grid-template-columns: 20px 1fr; gap: 9px; padding: 12px 4px; border-bottom: 1px solid var(--slate-200); }
 .issue-item strong { display: block; font-size: 11px; overflow-wrap: anywhere; }

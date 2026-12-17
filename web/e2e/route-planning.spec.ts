@@ -71,6 +71,19 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
     await expect(page.getByText("再計算後に表示",{exact:true})).toHaveCount(0);
     await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /RJFM/);
     await expect(routeEndpoint(page, "TO")).toHaveText(/RJFO/);
+    if (width === 390) {
+      const fuel = await page.locator(".fuel-field input").boundingBox();
+      const tgl = await page.locator(".tgl-field input").boundingBox();
+      expect(fuel!.y).toBeCloseTo(tgl!.y, 0);
+      expect(fuel!.x + fuel!.width).toBeLessThan(tgl!.x);
+      const labels = map.locator(".route-map-label");
+      await expect(labels).toHaveCount(5);
+      await expect.poll(() => labels.evaluateAll(elements => {
+        const boxes = elements.map(element => element.getBoundingClientRect());
+        return boxes.every((a, index) => boxes.slice(index + 1).every(b =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      })).toBe(true);
+    }
     await page.getByLabel("気象モード").selectOption("FTD");
     await page.getByLabel("DATE",{exact:true}).fill("2026-11-17");
     await page.getByLabel("ETD JST",{exact:true}).fill("09:00");

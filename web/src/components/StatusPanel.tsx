@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Calculator,
   Check,
+  ChevronDown,
   CloudSun,
   Database,
   XCircle,
@@ -47,16 +48,21 @@ export function StatusPanel({
   const manuallyOpened = useRef(false);
   const detailsRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const blockerKey = blockers.map(issue => issue.code ?? issue.message).join("|");
+  const needsRecalculation = blockers.some(issue => issue.code === "RECALCULATION_REQUIRED");
+  const blockerKey = blockers
+    .filter(issue => issue.code !== "RECALCULATION_REQUIRED")
+    .map(issue => issue.code ?? issue.message)
+    .join("|");
+  const recalculationOnly = needsRecalculation && !blockerKey;
   useEffect(() => {
     if (blockerKey) {
       setDetailsOpen(true);
-    } else if (blockers.length === 0 && !manuallyOpened.current) {
+    } else if (!manuallyOpened.current) {
       // Do not leave keyboard focus inside the automatically hidden details.
       if (detailsRef.current?.contains(document.activeElement)) toggleRef.current?.focus({ preventScroll: true });
       setDetailsOpen(false);
     }
-  }, [blockerKey, blockers.length]);
+  }, [blockerKey]);
   const warnings = readiness.issues.filter((issue) => issue.severity === "WARNING");
   const formatCondition = (condition: BoundaryCondition) => (
     <>PA {condition.pressureAltitudeFt?.toLocaleString()} ft / ISA {condition.isaDeviationC}°C</>
@@ -82,15 +88,30 @@ export function StatusPanel({
 
   return (
     <aside className="status-rail" aria-label="準備状況">
-      <Button variant="plain" ref={toggleRef} className="readiness-toggle" aria-expanded={detailsOpen} aria-controls="readiness-details" onClick={() => { manuallyOpened.current = !detailsOpen; setDetailsOpen(!detailsOpen); }}>
-        {blockers.length === 0 && warnings.length === 0 ? <span className="readiness-clear"><Check size={14} aria-hidden="true" />要対応・確認事項なし</span> : `要対応 ${blockers.length}・確認事項 ${warnings.length}`}<span>詳細</span>
+      <Button
+        variant="plain"
+        ref={toggleRef}
+        className="readiness-toggle"
+        aria-expanded={detailsOpen}
+        aria-controls="readiness-details"
+        onClick={() => {
+          manuallyOpened.current = !detailsOpen;
+          setDetailsOpen(!detailsOpen);
+        }}
+      >
+        {recalculationOnly ? (
+          <>未反映の変更があります{warnings.length > 0 && `・確認事項 ${warnings.length}`}</>
+        ) : blockers.length === 0 && warnings.length === 0 ? (
+          <span className="readiness-clear"><Check size={14} aria-hidden="true" />要対応・確認事項なし</span>
+        ) : `要対応 ${blockers.length}・確認事項 ${warnings.length}`}
+        <span className="readiness-detail-label">詳細<ChevronDown size={13} aria-hidden="true" /></span>
       </Button>
       <div ref={detailsRef} id="readiness-details" className="readiness-expanded" hidden={!detailsOpen}>
       <h2>準備状況</h2>
-      <div className="next-action">
+      {!recalculationOnly && <div className="next-action">
         <span>次の操作</span>
         <strong>{readiness.nextAction}</strong>
-      </div>
+      </div>}
 
       <dl className="provenance-list">
         <div>
@@ -128,17 +149,20 @@ export function StatusPanel({
       )}
 
 
-      <div className="issue-summary">
-        <span>要対応 {blockers.length}</span>
-        <span>確認事項 {warnings.length}</span>
-      </div>
-
       <div className="issue-list">
         {readiness.issues.length === 0 && projectExists && (
           <p className="no-issues">対応が必要な項目や確認事項はありません。</p>
         )}
         {readiness.issues.map((issue) => (
           (() => {
+            if (issue.code === "RECALCULATION_REQUIRED") {
+              return (
+                <article className="issue-item" key={issue.ackKey}>
+                  <Calculator aria-hidden="true" size={18} />
+                  <p>入力変更を反映するには再計算してください。</p>
+                </article>
+              );
+            }
             const boundaryProvenance = issue.boundaryProvenance ?? [];
             const axisBoundaries = boundaryProvenance.filter((item) => item.axis !== "POWER_PERCENT");
             const powerBoundaries = boundaryProvenance.filter((item) => item.axis === "POWER_PERCENT");

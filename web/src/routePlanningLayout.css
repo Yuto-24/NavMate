@@ -56,7 +56,8 @@
 .planning-pane .checkpoint-item strong{font-size:12px}
 .planning-pane .leg-checkpoint-row:has(div:empty){display:none}
 .readiness-toggle{border:0;background:transparent;font-size:12px;color:#344b58;text-align:left;cursor:pointer;padding:0 8px;white-space:nowrap}
-.readiness-toggle span{text-decoration:underline;margin-left:6px}
+.readiness-detail-label { display:inline-flex; align-items:center; margin-left:4px; vertical-align:middle; }
+.readiness-toggle[aria-expanded="true"] .readiness-detail-label svg { transform:rotate(180deg); }
 .readiness-expanded{padding:12px;background:#f5f7f9;border-top:1px solid #ccd7dc}
 .readiness-expanded h2{font-size:14px;margin:0 0 8px}
 .readiness-expanded .issue-list{overflow:visible;max-height:none}
@@ -69,7 +70,7 @@
 .planning-pane-footer .status-rail{display:flex;align-items:center;gap:6px;padding:8px}
 .planning-pane-footer .status-actions{flex:1;margin:0}
 .planning-pane-footer .status-actions button{padding:0 6px;font-size:12px}
-.readiness-toggle{font-size:11px;white-space:normal}
+.readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
 .planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }
 .planning-pane-footer .status-actions { min-width:max-content; }
@@ -423,4 +424,33 @@
  .app-workspace > .route-workspace.has-wx-profile:has(> .wx-profile--compact) {
   grid-template-rows: minmax(320px, 2.29fr) minmax(206px, 1fr);
  }
+}
+
+@media (max-width: 700px) {
+  .route-map .route-map-label {
+    padding: 2px 6px;
+    font-size: 11px;
+    width: max-content;
+    max-width: 50vw;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .route-map .route-map-label::before { display: none; }
+  .route-map .route-map-label::after {
+    content: "";
+    position: absolute;
+    left: var(--leader-x);
+    top: var(--leader-y);
+    width: var(--leader-length, 0);
+    height: 1px;
+    background: var(--muted);
+    transform-origin: left center;
+    transform: rotate(var(--leader-angle));
+  }
+}
+@media (max-width: 360px) {
+  .map-frame:has(.map-route-edit) .map-background-picker select {
+    width: calc(100vw - 202px);
+    padding-inline: 6px 20px;
+  }
 }

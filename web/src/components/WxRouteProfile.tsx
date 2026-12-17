@@ -310,35 +310,37 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           {forecastPending ? copy.forecastLoading : result ? copy.forecastUnavailable : copy.timingUnavailable}
         </span>}
         {form.weatherMode === "FTD" && !settings && <span>{copy.ftdUnavailable}</span>}
-        <details className="wx-profile-legend">
-          <summary>凡例</summary>
-          <div className="wx-profile-legend-content">
-            <span className="wx-profile-altitude-key" title={profile.kind === "preview" ? copy.plannedAltitude : copy.calculatedAltitude}>
-              <i aria-hidden="true" />{modeLabel}
-            </span>
-            {form.weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
-              title={forecast ? `${forecast.model} · ${forecast.run} UTC。 ${copy.forecastMissing}` : undefined}>
-              {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
-            </span>}
+        <div className="wx-profile-actions">
+          <details className="wx-profile-legend">
+            <summary>凡例</summary>
+            <div className="wx-profile-legend-content">
+              <span className="wx-profile-altitude-key" title={profile.kind === "preview" ? copy.plannedAltitude : copy.calculatedAltitude}>
+                <i aria-hidden="true" />{modeLabel}
+              </span>
+              {form.weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
+                title={forecast ? `${forecast.model} · ${forecast.run} UTC。 ${copy.forecastMissing}` : undefined}>
+                {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
+              </span>}
 
-            {form.weatherMode === "FORECAST" && moisture && (
-              field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
-                : <span className="wx-profile-missing">湿域データなし</span>
-            )}
-            {Boolean(field?.estimatedEdges.length) && <span className="wx-profile-estimated-key"
-              title="MSMの地上1.5 mと最も低い有効な気圧面の間を補間した目安です。雲の有無を示すものではありません。地形高：気象庁のMSM地形データ（MERIT-DEM加工・CC BY 4.0）。">低層は補間値</span>}
-            {showDewCoverage && <span className="wx-profile-missing-key">露点差欠測</span>}
-            {ground !== undefined && <span className="wx-profile-terrain-key"
-              title="出典：国土地理院 標高タイル（DEM10B）。経路直下を約1 NM間隔で抜き出した参考断面です。取得できない範囲は線をつなぎません。">
-              {groundPieces.length ? "地形（地理院）" : "地形データなし"}</span>}
-            {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
-          </div>
-        </details>
-        {moisture?.failed && <Button variant="plain" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</Button>}
-        {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
-        {result && "error" in result && <Button variant="plain" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
-          {copy.forecastRetry}
-        </Button>}
+              {form.weatherMode === "FORECAST" && moisture && (
+                field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
+                  : <span className="wx-profile-missing">湿域データなし</span>
+              )}
+              {Boolean(field?.estimatedEdges.length) && <span className="wx-profile-estimated-key"
+                title="MSMの地上1.5 mと最も低い有効な気圧面の間を補間した目安です。雲の有無を示すものではありません。地形高：気象庁のMSM地形データ（MERIT-DEM加工・CC BY 4.0）。">低層は補間値</span>}
+              {showDewCoverage && <span className="wx-profile-missing-key">露点差欠測</span>}
+              {ground !== undefined && <span className="wx-profile-terrain-key"
+                title="出典：国土地理院 標高タイル（DEM10B）。経路直下を約1 NM間隔で抜き出した参考断面です。取得できない範囲は線をつなぎません。">
+                {groundPieces.length ? "地形（地理院）" : "地形データなし"}</span>}
+              {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
+            </div>
+          </details>
+          {moisture?.failed && <Button variant="plain" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</Button>}
+          {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
+          {result && "error" in result && <Button variant="plain" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
+            {copy.forecastRetry}
+          </Button>}
+        </div>
       </figcaption>
       <div className="wx-profile-plot-area" ref={plotRef}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={titleId} aria-describedby={captionId}>

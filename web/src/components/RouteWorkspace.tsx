@@ -6,6 +6,7 @@ import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPrefere
 import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
+import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
 import type { ComponentPropsWithoutRef, Dispatch, SetStateAction, ReactNode } from "react";
@@ -818,6 +819,7 @@ export function RouteWorkspace({
         >
           <MapBackground imagery={imageryAirspace} />
           <MapAttributionLayout />
+          <RouteLabelLayout />
           {routeNotamSource && <>
             <NotamBandOutline imagery={imageryAirspace} />
             <Pane name="notam-visible" style={{ zIndex: 410 }}>
@@ -931,7 +933,7 @@ export function RouteWorkspace({
                   weight: 3,
                 }}
               >
-                <Tooltip permanent direction="top" offset={[0, -7]}>
+                <Tooltip className="route-map-label" permanent direction="top" offset={[0, -7]}>
                   {isVrep ? node.name + " (VREP)" : node.name}
                 </Tooltip>
               </CircleMarker>
@@ -949,7 +951,7 @@ export function RouteWorkspace({
                 weight: 3,
               }}
             >
-              <Tooltip permanent direction="bottom" offset={[0, 7]}>
+              <Tooltip className="route-map-label" permanent direction="bottom" offset={[0, 7]}>
                 {point.type}
               </Tooltip>
             </CircleMarker>
@@ -988,7 +990,7 @@ export function RouteWorkspace({
                     weight: 3,
                   }}
                 >
-                  <Tooltip permanent direction="right" offset={[8, 0]}>
+                  <Tooltip className="route-map-label" permanent direction="right" offset={[8, 0]}>
                     CP {checkPoint.name}
                   </Tooltip>
                 </CircleMarker>
@@ -1022,7 +1024,7 @@ export function RouteWorkspace({
                 weight: 3,
               }}
             >
-              <Tooltip permanent direction="right" offset={[10, 0]}>
+              <Tooltip className="route-map-label" permanent direction="right" offset={[10, 0]}>
                 仮CP（未保存）
               </Tooltip>
             </CircleMarker>
