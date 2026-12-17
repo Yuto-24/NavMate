@@ -19,7 +19,7 @@ Static Web（Local 実行）では、地図上の「背景地図」切替によ�
 
 ## 出典表示
 
-標準地図・画像共通で、背景地図の出典として MAP 下端に [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) のリンクのみを表示します。Leaflet のプレフィックスは表示しません。
+地図下端には [© OpenStreetMap](https://www.openstreetmap.org/copyright) のリンクを表示し、衛星・空中写真の表示時は[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)のリンクを併記します。
 
 三点メニュー → お知らせ内の「地図の出典」に以下の出典を集約します。
 

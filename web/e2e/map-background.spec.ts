@@ -38,13 +38,15 @@ for (const width of [1100, 1440]) {
     expect(await strip.innerText()).toBe(routeBefore);
     expect(await map!.evaluate(el => el === document.querySelector(".route-map"))).toBe(true);
     await expect(page.locator(".leaflet-control-attribution")).not.toContainText(/GEBCO|Leaflet|特別管制区/);
+    await expect(page.locator(".leaflet-control-attribution").getByRole("link", { name: "地理院タイル" }))
+      .toHaveAttribute("href", "https://maps.gsi.go.jp/development/ichiran.html");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(page.locator(".rjfm-pca-boundary")).toBeAttached();
     const paths = await page.locator(".leaflet-overlay-pane path").elementHandles();
     await page.getByLabel("背景地図").selectOption("map");
     await expect(tiles(page, "lndst")).toHaveCount(0);
-    await expect(page.locator(".leaflet-control-attribution")).not.toContainText("GEBCO");
+    await expect(page.locator(".leaflet-control-attribution")).not.toContainText("地理院タイル");
     await page.getByLabel("背景地図").selectOption("imagery");
     // Airspace may finish loading during the switch; existing overlays must survive.
     for (const path of paths) expect(await path.evaluate(element => element.isConnected)).toBe(true);

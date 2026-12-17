@@ -738,7 +738,7 @@ test("desktop workflow renders without the removed A4 output", async ({ page }, 
   await calculateNavLog(page);
   await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFO\b/);
   await expect(page.getByLabel("RUN UP あり")).toBeChecked();
-  await expect(page.getByLabel("ノーズフェアリングあり (OFF: -10 kt)")).not.toBeChecked();
+  await expect(page.getByLabel("ノーズフェアリング (OFF -10 kt)")).not.toBeChecked();
   await expect(page.getByLabel("A/C ON (巡航速度 -2 kt)")).toBeChecked();
 
   await expect(
@@ -2371,7 +2371,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect(attribution).toHaveCSS("font-size", "9px");
-    await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true }))
+    await expect(attribution.getByRole("link", { name: "OpenStreetMap", exact: true }))
       .toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
     const bounds = await attribution.evaluate(element => {
       const credit = element.getBoundingClientRect();
@@ -2513,7 +2513,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
     await expect(page.locator(".rjfm-training-airspace")).toHaveCount(0);
     await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(0);
     await expect(airspaceCredit).toHaveCount(0);
-    await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true })).toBeVisible();
+    await expect(attribution.getByRole("link", { name: "OpenStreetMap", exact: true })).toBeVisible();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   }
@@ -3560,7 +3560,7 @@ test("RUN UP, nose fairing, and A/C choices persist after save and reload", asyn
   await confirmImportedDraft(page);
 
   const runUp = page.getByLabel("RUN UP あり");
-  const noseFairing = page.getByLabel("ノーズフェアリングあり (OFF: -10 kt)");
+  const noseFairing = page.getByLabel("ノーズフェアリング (OFF -10 kt)");
   const airConditioning = page.getByLabel("A/C ON (巡航速度 -2 kt)");
   await expect(runUp).toBeChecked();
   await expect(noseFairing).not.toBeChecked();

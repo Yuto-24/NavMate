@@ -14,13 +14,14 @@ export function MapBackground({ imagery }: { imagery: boolean }) {
   const currentZoom = zoom ?? map.getZoom();
   return <>
     <TileLayer
-      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
       url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       maxZoom={localMode ? 19 : 18}
       zIndex={1}
       referrerPolicy="strict-origin-when-cross-origin"
     />
     {imagery && currentZoom >= 2 && <TileLayer
+      attribution='<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>'
       url="https://cyberjapandata.gsi.go.jp/xyz/lndst/{z}/{x}/{y}.png"
       minZoom={2}
       maxZoom={19}

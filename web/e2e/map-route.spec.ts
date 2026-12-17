@@ -109,7 +109,7 @@ test("Leaflet zoom controls contain long-press styling without blocking map inte
   await expect(zoomButtons).toHaveCount(2);
   const attribution = page.locator("#route-map-frame .leaflet-control-attribution");
   const leaflet = attribution.getByRole("link", { name: "Leaflet", exact: true });
-  const osm = attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true });
+  const osm = attribution.getByRole("link", { name: "OpenStreetMap", exact: true });
   await expect(leaflet).toHaveCount(0);
   await expect(osm).toBeVisible();
   await expect(osm).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");

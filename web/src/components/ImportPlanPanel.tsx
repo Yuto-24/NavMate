@@ -339,7 +339,16 @@ export function ImportPlanPanel({
                     checked={form.noseFairingEnabled}
                     onChange={(event) => update("noseFairingEnabled", event.target.checked)}
                   />
-                  <span>ノーズフェアリングあり <small>(OFF: -10 kt)</small></span>
+                  <span>ノーズフェアリング <small>(OFF -10 kt)</small></span>
+                </label>
+              </div>
+              <div className="control-offset-row">
+                <label className="checkbox-row">
+                  <Checkbox
+                    checked={form.eocOneMinute}
+                    onChange={(event) => update("eocOneMinute", event.target.checked)}
+                  />
+                  <span>EOC 1分前</span>
                 </label>
               </div>
               <fieldset className="descent-rate-control">
@@ -359,15 +368,6 @@ export function ImportPlanPanel({
                   ))}
                 </div>
               </fieldset>
-              <div className="control-offset-row">
-                <label className="checkbox-row">
-                  <Checkbox
-                    checked={form.eocOneMinute}
-                    onChange={(event) => update("eocOneMinute", event.target.checked)}
-                  />
-                  <span>EOC 1分前</span>
-                </label>
-              </div>
             </div>
           </div>
         </div>
