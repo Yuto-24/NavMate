@@ -90,6 +90,7 @@ function airportNotamPath(airport: AirportOption | null) {
 function MapAttributionLayout() {
   const map = useMap();
   useEffect(() => {
+    map.attributionControl?.setPrefix(false);
     const attribution = map.attributionControl?.getContainer();
     const frame = map.getContainer().closest<HTMLElement>(".map-frame");
     if (!attribution || !frame) return;

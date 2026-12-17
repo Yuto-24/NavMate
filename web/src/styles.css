@@ -148,13 +148,9 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .exchange-item svg { color: var(--brand-900); }
 .exchange-item + .exchange-item { margin-top: 2px; }
 .more-panel hr { margin: 6px 10px; border: 0; border-top: 1px solid var(--slate-200); }
-.more-panel .more-item:hover:not(:disabled), .more-panel details[open] summary { background: var(--teal-50); color: var(--brand-950); }
+.more-panel .more-item:hover:not(:disabled) { background: var(--teal-50); color: var(--brand-950); }
 .more-panel .more-item:active:not(:disabled) { background: #dceee8; }
 .more-panel .more-item:focus-visible { outline: 2px solid var(--brand-900); outline-offset: -2px; }
-.more-panel summary::-webkit-details-marker { display: none; }
-.more-panel summary svg:last-child { margin-left: auto; }
-.more-panel details[open] summary svg:last-child { transform: rotate(180deg); }
-.more-panel details[open] { background: var(--slate-50); border-radius: 8px; padding-bottom: 4px; }
 .more-panel #operation-messages:not(:empty) { padding: 0 12px; overflow-wrap: anywhere; }
 .more-footer {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;

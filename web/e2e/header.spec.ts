@@ -203,6 +203,8 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /^お知らせ/ }).click({ timeout: 5000 });
   await expect(page.getByRole("dialog", { name: "お知らせ", exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".map-source-details summary")).toBeFocused();
   await page.keyboard.press("Escape");
   await more.press("Enter");
   await page.keyboard.press("Tab");
@@ -211,8 +213,6 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   await expect(page.getByRole("button", { name: "Projectをインポート" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: /^お知らせ/ })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.locator(".map-source-details summary")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(more).toHaveAttribute("aria-expanded", "false");
 });

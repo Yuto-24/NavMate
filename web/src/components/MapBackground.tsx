@@ -7,10 +7,6 @@ import { localMode } from "../executionMode";
 // Do not use Leaflet's emptyImageUrl: TileLayer treats it as an aborted load.
 const transparentTile = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/%3E';
 const gsiBounds: [[number, number], [number, number]] = [[20, 122], [46, 154]];
-const gsiCredit = '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
-const landsatCredit = `${gsiCredit} / データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）`;
-// The Landsat base below the photo layer already links to the same GSI page.
-const photoCredit = "GRUS画像（© Axelspace）";
 
 export function MapBackground({ imagery }: { imagery: boolean }) {
   const [zoom, setZoom] = useState<number | null>(null);
@@ -26,7 +22,6 @@ export function MapBackground({ imagery }: { imagery: boolean }) {
     />
     {imagery && currentZoom >= 2 && <TileLayer
       url="https://cyberjapandata.gsi.go.jp/xyz/lndst/{z}/{x}/{y}.png"
-      attribution={landsatCredit}
       minZoom={2}
       maxZoom={19}
       maxNativeZoom={13}
@@ -37,7 +32,6 @@ export function MapBackground({ imagery }: { imagery: boolean }) {
     />}
     {imagery && currentZoom >= 14 && <TileLayer
       url="https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"
-      attribution={photoCredit}
       minZoom={14}
       maxZoom={19}
       maxNativeZoom={18}

@@ -183,8 +183,9 @@ test("#416 UI copy preview covers Draft, sources and CP controls", async ({page}
   await page.screenshot({path:info.outputPath("03-draft-route-mobile.png"),fullPage:true});
   await page.setViewportSize({width:1440,height:950});
   await page.getByRole("button",{name:/^その他/}).click();
+  await page.getByRole("button",{name:/^お知らせ/}).click();
   await page.getByText("地図の出典",{exact:true}).click();
-  await expect(page.getByText("必要な出典表示は地図上にも常時表示します。",{exact:true})).toBeVisible();
+  await expect(page.locator(".map-source-details p").filter({hasText:"GEBCO"})).toBeVisible();
   await page.screenshot({path:info.outputPath("04-map-sources-menu.png"),fullPage:true});
   await page.keyboard.press("Escape");
   await confirmImportedDraft(page);

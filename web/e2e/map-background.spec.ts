@@ -37,7 +37,7 @@ for (const width of [1100, 1440]) {
     expect(await page.evaluate(key => localStorage.getItem(key), viewport)).toBe(viewBefore);
     expect(await strip.innerText()).toBe(routeBefore);
     expect(await map!.evaluate(el => el === document.querySelector(".route-map"))).toBe(true);
-    await expect(page.locator(".leaflet-control-attribution")).toContainText("GEBCO");
+    await expect(page.locator(".leaflet-control-attribution")).not.toContainText(/GEBCO|Leaflet|特別管制区/);
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(page.locator(".rjfm-pca-boundary")).toBeAttached();
@@ -74,7 +74,7 @@ test("#243 missing photos reveal satellite, provider failure reveals map, zoom b
   const photoLayer = page.locator('.leaflet-tile-pane > .leaflet-layer[style*="z-index: 3"]');
   await expect(photoLayer.locator('img[src^="data:image"]')).not.toHaveCount(0);
   await expect(tiles(page, "lndst").first()).toBeVisible();
-  await expect(page.locator(".leaflet-control-attribution")).toContainText("© Axelspace");
+  await expect(page.locator(".leaflet-control-attribution")).not.toContainText("© Axelspace");
   await zoomMapTo(page, 19);
   await expect(tiles(page, "lndst").first()).toHaveAttribute("src", /\/lndst\/13\//);
   await page.unroute("**/seamlessphoto/**");

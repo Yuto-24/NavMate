@@ -39,9 +39,9 @@
 .map-route-edit button { padding:0 10px; }
 .route-map .leaflet-top.leaflet-left { top:50px; }
 .route-workspace .map-frame.is-fullscreen { position:fixed; inset:0; width:100vw; height:100dvh; z-index:10000; }
-.map-source-details { font-size:11px; overflow-wrap:anywhere; }
+.map-source-details { overflow-wrap:anywhere; }
+.map-source-details summary { cursor:pointer; font-weight:600; }
 .map-source-details p { margin:8px 12px; }
-.more-panel:has(.map-source-details[open]) { width:min(360px,calc(100vw - 24px)); max-height:70dvh; overflow:auto; }
 .map-frame .leaflet-control-attribution { max-width:100%; white-space:normal; overflow-wrap:anywhere; font-size:9px; }
 /* Quiet form rhythm; safety colors and original warning content retained. */
 .planning-pane{background:#f8fafb}

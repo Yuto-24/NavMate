@@ -2264,15 +2264,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       <Header
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
-        onOpenExternalUrl={(url) => {
-          try {
-            platform.openExternalUrl(url);
-            const resolvedError = operationErrorsRef.current["external-link"];
-            recordOperationError("external-link", null);
-            setError(current => current === resolvedError ? null : current);
-          }
-          catch (reason) { const message = reason instanceof Error ? reason.message : "外部リンクを開けません。"; recordOperationError("external-link", message); setError(message); }
-        }}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
         syncMessages={[...new Set([syncNotice, ...syncErrors])].filter((message): message is string => Boolean(message))}
         networkAvailability={platform.networkAvailability}
@@ -2592,6 +2583,15 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       />
 
       <InformationDialog
+        onOpenExternalUrl={(url) => {
+          try {
+            platform.openExternalUrl(url);
+            const resolvedError = operationErrorsRef.current["external-link"];
+            recordOperationError("external-link", null);
+            setError(current => current === resolvedError ? null : current);
+          }
+          catch (reason) { const message = reason instanceof Error ? reason.message : "外部リンクを開けません。"; recordOperationError("external-link", message); setError(message); }
+        }}
         open={informationOpen}
         releases={informationData.information.releases}
         knownIssues={informationData.information.knownIssues ?? []}

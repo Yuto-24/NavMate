@@ -381,7 +381,7 @@ test("source links open without an opener and cannot unlock a pending save", { t
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("ETD JST", { exact: true }).fill("09:00");
   const link = page.getByRole("link", { name: "航空情報センター AIP", exact: true, includeHidden: true });
-  const href = (await link.getAttribute("href"))!;
+  const href = "https://top.swim.mlit.go.jp/swim/";
   await context.route(href, route => route.fulfill({ contentType: "text/html", body: "<title>Reference</title>" }));
   for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
     await page.getByLabel(name + "出発Legの計画高度", { exact: true }).fill(altitude);
@@ -419,11 +419,13 @@ test("source links open without an opener and cannot unlock a pending save", { t
   else await expect.poll(() => held).toBe(true);
   try {
     await page.getByRole("button", { name: /^その他/ }).click();
+    await page.getByRole("button", { name: /^お知らせ/ }).click();
     await page.getByText("地図の出典", { exact: true }).click();
     const popup = page.waitForEvent("popup");
     await link.click();
     const reference = await popup;
     await expect(reference).toHaveURL(href);
+    await page.keyboard.press("Escape");
     expect(await reference.evaluate(() => window.opener)).toBeNull();
     await expect(save).toBeDisabled({ timeout: 1000 });
     await expect(page.getByRole("button", { name: "新規", exact: true })).toBeDisabled();
