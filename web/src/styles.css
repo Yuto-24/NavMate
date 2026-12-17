@@ -1289,11 +1289,6 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .nav-leg-detail-row .route-to-cell { padding-left: 10px; }
 .nav-destination-info-row .route-to-cell { font-weight: 800; }
-.nav-leg-spacer-row td {
-  height: 4px;
-  padding: 0;
-  background: #ffffff;
-}
 .manual-value small { display: block; margin-top: 2px; color: var(--teal-700); font-size: 8px; font-weight: 700; }
 .manual-entry-cell { min-width: 48px; }
 .nav-log-focus-target {
@@ -1731,7 +1726,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-log-section .nav-log-table { --nav-log-grid: var(--slate-200); }
 .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { background: var(--band); color: var(--brand-950); }
 /* Wrapped names and validation messages can still expand a row. */
-.nav-log-section .nav-log-table tr:not(.nav-leg-spacer-row) > :is(th, td) {
+.nav-log-section .nav-log-table tr > :is(th, td) {
   height: 36px;
   padding-block: 3px;
 }

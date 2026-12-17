@@ -202,14 +202,13 @@ test("#412 rows align, names size independently, and sticky columns follow edits
     .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
   const before = await numericValues();
   await expect(table.locator("tbody tr:last-child")).toHaveAttribute("data-row-type", "DESTINATION_INFO");
-  const ordinaryRows = table.locator("tbody tr:not(.nav-leg-spacer-row)");
+  const ordinaryRows = table.locator("tbody tr");
   const heights = await ordinaryRows.evaluateAll(rows => rows
     .filter(row => !Array.from(row.querySelectorAll("small")).some(el => el.textContent?.trim()))
     .map(row => row.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(5);
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(36);
-  expect(await table.locator(".nav-leg-spacer-row").first().evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(10);
   // Exercise longer paired numbers in the retained 90px columns without changing calculation data.
   expect(await table.locator(".nav-leg-heading-row .nav-log-pair").evaluateAll(pairs => pairs.every(pair => {
     const values = [pair.firstElementChild!, pair.lastElementChild!];
