@@ -474,11 +474,6 @@
   .planning-pane .timeline-leg {
     padding: 0 0 0 4px;
   }
-  .planning-pane .timeline-leg:not(.is-visual-arrival, .has-checkpoints):not(:has(.timeline-leg-metrics, .fixed-phase, .altitude-unit-input)) .timeline-leg-row::before {
-    content: "";
-    flex: 1;
-    border-top: 1px dashed var(--line);
-  }
   .planning-pane .timeline-node:has(.timeline-node-altitude) .timeline-node-altitude {
     flex-basis: 100%;
     display: flex;
