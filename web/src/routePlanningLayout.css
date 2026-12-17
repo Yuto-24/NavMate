@@ -306,6 +306,7 @@
    --mobile-map-max: 65dvh;
    --mobile-map-height: clamp(var(--mobile-map-min), var(--requested-mobile-map-height, min(360px, 42dvh)), var(--mobile-map-max));
    --map-grip-height: 24px;
+   --map-bottom-gap: calc(var(--scroll-gap) + 4px);
    --mobile-toolbar-height: 0px;
  }
  .route-workspace > .map-frame:not(.is-fullscreen) {
@@ -319,10 +320,10 @@
    flex: none;
  }
  .route-workspace:not(.is-route-building) > .map-frame:not(.is-fullscreen, .is-picking-checkpoint) {
-   box-shadow: 0 calc(var(--scroll-gap) + 4px) 0 white;
+   box-shadow: 0 var(--map-bottom-gap) 0 white;
  }
  .route-workspace:not(.is-route-building) > .wx-profile {
-   margin-top: calc(var(--scroll-gap) * 2);
+   margin-top: var(--map-bottom-gap);
  }
  .map-frame:not(.is-fullscreen) > .map-resize-handle {
    display: flex;

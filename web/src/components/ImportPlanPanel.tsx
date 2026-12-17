@@ -164,8 +164,7 @@ export function ImportPlanPanel({
         ))}
       </section>
 
-      <Section className="flight-plan-section" title="飛行計画"
-        actions={projectExists && <span className="quiet-state">経路 確定済み</span>}>
+      <Section className="flight-plan-section" title="飛行計画">
         <div
           className={`form-grid${
             form.weatherMode === "FTD" ? " is-ftd-weather" : " is-forecast-weather"

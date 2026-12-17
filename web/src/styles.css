@@ -347,7 +347,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   gap: 16px;
 }
 
-.quiet-state, .route-count { color: var(--slate-500); font-size: 11px; font-weight: 650; }
+.route-count { color: var(--slate-500); font-size: 11px; font-weight: 650; }
 
 .drop-zone {
   min-height: 155px;
