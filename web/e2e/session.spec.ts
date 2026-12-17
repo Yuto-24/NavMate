@@ -230,7 +230,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await page.reload();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
-  await expect(pattern).toHaveValue("1100");
+  await expect(pattern).toHaveValue("1,100 ft");
   await expect(page.getByText("RECALCULATION_REQUIRED", { exact: true })).toBeVisible();
   await expect(page.locator(".status-rail").getByText("FLIGHT_PHASE_SEQUENCE_INVALID", { exact: true })).toHaveCount(0);
   await expect(recalculate).toBeEnabled();
@@ -242,7 +242,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await expect(recalculate).toBeDisabled();
   await expect(page.getByText("100～25,000 ftの範囲で100 ft単位の整数を入力してください。")).toBeVisible();
   await page.reload();
-  await expect(pattern).toHaveValue(String(before.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl));
+  await expect(pattern).toHaveValue(`${Number(before.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl).toLocaleString("ja-JP")} ft`);
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
 
@@ -253,7 +253,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
     sessionStorage.setItem(k, JSON.stringify(saved));
   }, key);
   await page.reload();
-  await expect(pattern).toHaveValue("1100");
+  await expect(pattern).toHaveValue("1,100 ft");
   await expect(recalculate).toBeEnabled();
   await recalculate.click();
   await expect(page.getByText("RECALCULATION_REQUIRED", { exact: true })).toHaveCount(0);
@@ -263,7 +263,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   expect(after.working.project.total_usable_fuel_gal).toBe(75);
   expect(after.working.last_calculation).not.toEqual(before.working.last_calculation);
   await page.reload();
-  await expect(pattern).toHaveValue("1100");
+  await expect(pattern).toHaveValue("1,100 ft");
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(after.working.last_calculation);
 });
@@ -526,7 +526,9 @@ test("#540 late autosave after restore updates weather status and preserves newe
   await expect(page.getByLabel("TGL", { exact: true })).toBeVisible();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   const vrep = page.getByLabel(/のVREP通過高度$/);
+  await vrep.focus();
   const initialVrep = Number(await vrep.inputValue());
+  await pattern.focus();
   const initialPattern = Number(await pattern.inputValue());
   let release!: () => void;
   let held = false;
@@ -560,7 +562,7 @@ test("#540 late autosave after restore updates weather status and preserves newe
   if (isLocal()) await page.evaluate(() => (window as any).releaseAutosave());
   else release();
   await expect(page.locator("#readiness-details .provenance-list dd").first()).toHaveText("FTD固定気象");
-  await expect(vrep).toHaveValue(String(initialVrep + 200));
+  await expect(vrep).toHaveValue(`${(initialVrep + 200).toLocaleString("ja-JP")} ft`);
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("99");
   await page.reload();
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("0");
