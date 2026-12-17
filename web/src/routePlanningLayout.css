@@ -74,9 +74,9 @@
 .planning-pane-footer .status-actions{margin:0;flex:1;max-width:265px}
 }
 @media(max-width:700px){
-.planning-pane-footer .status-rail{display:flex;align-items:center;gap:6px;padding:8px}
+.planning-pane-footer .status-rail{display:flex;align-items:center;gap:6px;padding:5px 8px}
 .planning-pane-footer .status-actions{flex:1;margin:0}
-.planning-pane-footer .status-actions button{padding:0 6px;font-size:12px}
+.planning-pane-footer .status-actions button{padding:0 6px}
 .readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
 .planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }

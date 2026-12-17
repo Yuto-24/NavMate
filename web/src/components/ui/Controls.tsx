@@ -7,11 +7,12 @@ function classes(base: string, extra?: string) {
   return extra ? base + " " + extra : base;
 }
 
-export function Button({ variant = "secondary", className, ...props }: ButtonProps & {
+export function Button({ variant = "secondary", size, className, ...props }: ButtonProps & {
+  size?: "large";
   variant?: "primary" | "secondary" | "danger" | "plain" | "outline";
 }) {
   const base = variant === "outline" ? "secondary-button orange-outline" : variant + "-button";
-  return <button type="button" className={classes(base, className)} {...props} />;
+  return <button type="button" className={classes(size === "large" ? base + " button-large" : base, className)} {...props} />;
 }
 
 export function IconButton({ className, ...props }: ButtonProps & { "aria-label": string }) {

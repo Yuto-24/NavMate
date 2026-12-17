@@ -2492,14 +2492,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               }
             }}
             kmlExport={<>
-              <Button variant="primary" disabled={busy || !state.verticalProfile}
+              <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
                   () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
                     Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
-                )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></Button>
+                )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
               {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
                 || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
                 {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length

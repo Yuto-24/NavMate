@@ -1,5 +1,6 @@
 :root {
   --field-height: 32px;
+  --large-button-height: 44px;
   --header-control-size: 40px;
   --map-control-size: 44px;
   --import-control-height: 48px;
@@ -47,6 +48,11 @@
   padding: 0 17px;
   font-size: 13px;
   font-weight: 700;
+}
+
+button.button-large {
+  min-height: var(--large-button-height);
+  font-size: 14px;
 }
 
 .primary-button { color: #ffffff; background: var(--brand-900); border: 1px solid var(--brand-900); }

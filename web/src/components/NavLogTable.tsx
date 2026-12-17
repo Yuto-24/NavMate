@@ -1093,8 +1093,8 @@ export function NavLogTable({
             </aside>
           ))}
           <div className="navlog-export-actions nav-log-download-actions">
-            <Button variant="primary" disabled={exportDisabled || exporting || !savePng}
-              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={17} /></Button>
+            <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
+              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
             {kmlExport}
           </div>
         </div>

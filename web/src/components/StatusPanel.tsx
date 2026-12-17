@@ -224,12 +224,12 @@ export function createStatusPanel({
       ) : status && <span className="readiness-status" role="status">{status}</span>}
       <div className="status-actions">
         <Button
-          variant={latest ? "outline" : "primary"} className="full-width"
+          variant={latest ? "outline" : "primary"} size="large" className="full-width"
           aria-describedby={latest && resetsWind ? "wind-reset-notice" : undefined}
           onClick={onCalculate}
           disabled={!canCalculate || busy}
         >
-          <Calculator aria-hidden="true" size={18} />
+          <Calculator aria-hidden="true" size={20} />
           {activeOperation === "calculate"
             ? "NAV LOGを計算中…"
             : outcomeExists ? "NAV LOGを再計算" : "NAV LOGを作る"}
