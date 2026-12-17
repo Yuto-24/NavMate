@@ -178,6 +178,8 @@
   font-weight: 600;
 }
 
+.notam-status[data-warning] { color: var(--amber-700); }
+
 .notam-pin,
 .notam-retry {
   color: var(--brand-900, #225c4d);
