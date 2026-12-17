@@ -471,11 +471,6 @@
   .planning-pane .timeline-leg {
     padding-left: 4px;
   }
-  .planning-pane .timeline-node:has(.timeline-node-altitude) .timeline-node-altitude {
-    flex-basis: 100%;
-    display: flex;
-    justify-content: flex-end;
-  }
 }
 
 @media (max-width: 700px), (pointer: coarse) {
