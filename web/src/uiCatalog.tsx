@@ -13,6 +13,7 @@ function Catalog() {
     <Section title="Button" actions={<IconButton aria-label="編集"><Pencil size={16} /></IconButton>}>
       <Button variant="primary">保存</Button>
       <Button variant="secondary">キャンセル</Button>
+      <Button variant="outline">NAV LOGを再計算</Button>
       <Button variant="danger">削除</Button>
       <Button variant="plain">詳細</Button>
       <Button disabled>保存</Button>

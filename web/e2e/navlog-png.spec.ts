@@ -161,7 +161,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
     expect(rad.x).toBeGreaterThan(add.x + add.width);
     expect(Math.abs(rad.y - add.y)).toBeLessThan(3);
     await expect(page.getByText("四捨五入モード", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".status-actions .primary-button")).toHaveCSS("background-color", "rgb(194, 65, 12)");
+    await expect(page.locator(".status-actions .orange-outline")).toHaveCSS("border-top-color", "rgb(173, 77, 19)");
     await expect(output).toHaveCSS("background-color", "rgb(34, 92, 77)");
     await expect(page.getByRole("button", { name: "Google Earth" })).toHaveCSS("background-color", "rgb(34, 92, 77)");
   }

@@ -100,7 +100,7 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
   // deadline: jumping an hour can kill a worker request from pending autosave.
   await page.clock.pauseAt(new Date("2026-09-11T00:05:00Z"));
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
-  await expect(toast).toHaveText("NAV LOGを計算しました。準備状況と各値を確認してください。");
+  await expect(toast).toHaveText("NAV LOGを更新しました");
   await page.clock.runFor(500); // Run the existing scroll-to-result frame.
   await expectNavLogAtViewportTop(page);
   expect(await page.evaluate(() => (window as any).navLogScrollsAtCalculationStart)).toBe(0);

@@ -67,6 +67,7 @@ import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
+import { calculationChanges } from "./calculationChanges";
 import { StatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
@@ -1789,6 +1790,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     return () => window.clearTimeout(timeout);
   }, [loadingProject, altitudeInputs, application, form, navLogDrafts, navLogEditVersion, state?.outcome, state?.project]);
 
+  const hasManualWind = (section: NavSection) =>
+    section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
+    Object.keys(section.manual_wind_by_phase ?? {}).length > 0;
+
   const handleCalculate = async (roundingMode?: boolean) => {
     if (busy || calculationInFlight.current) return;
     const requestedPattern = patternAltitudeFtMsl(form.destinationPatternAltitudeFtMsl);
@@ -1822,10 +1827,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         if (epoch === lifecycle.current && generation === calculationInputGenerationRef.current) {
           applyState(edited, { syncCalculationInputs: true });
         }
-      } else if (project && resetWind && project.sections.some(section =>
-        section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
-        Object.keys(section.manual_wind_by_phase ?? {}).length > 0,
-      )) {
+      } else if (project && resetWind && project.sections.some(hasManualWind)) {
         windReset = updatePayload(project.sections.map(section => ({
           ...section,
           manual_wind_direction_deg: null,
@@ -1866,7 +1868,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         recordOperationError("destination-pattern", null);
         setError(current => current === resolvedError ? null : current);
       }
-      setCalculationNotice({ message: "NAV LOGを計算しました。準備状況と各値を確認してください。" });
+      setCalculationNotice({ message: "NAV LOGを更新しました" });
     } else {
       scrollToCalculatedNavLogRef.current = null;
     }
@@ -1947,7 +1949,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const updated = await run(
       () =>
         application.replaceCheckPoints(checkPoints),
-      "チェックポイントを更新しました。NAV LOGを再計算してください。",
+      "チェックポイントを更新しました。",
     );
     return updated !== undefined;
   };
@@ -2361,11 +2363,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             state={state} form={form} altitudeInputs={altitudeInputs}
             calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
           readinessPanel={!buildingRoute && <StatusPanel
-          runtime={state.runtime}
           readiness={state.readiness}
-          projectExists={Boolean(state.project)}
-          weatherMode={state.project?.weather_mode ?? form.weatherMode}
-          forecastRunId={state.outcome?.selected_forecast_run_id ?? null}
+          developmentWeather={state.runtime.developmentWeather && form.weatherMode !== "FTD"}
+          current={calculationIsCurrent}
+          changes={state.outcome && !calculationIsCurrent
+            ? calculationChanges(state, form, altitudeInputs, navLogDrafts) : []}
+          resetsWind={calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind))}
           canCalculate={canCalculate}
           outcomeExists={Boolean(state.outcome)}
           busy={busy}

@@ -28,30 +28,6 @@
   padding: var(--section-gap) var(--inset);
 }
 
-.route-timeline-actions .secondary-button.checkpoint-add-button {
-  padding: 0 10px;
-  gap: 5px;
-  border: 1px solid #ad4d13;
-  border-radius: var(--radius-sm);
-  background: #ffffff;
-  color: #ad4d13;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.route-timeline-actions .secondary-button.checkpoint-add-button:hover:not(:disabled) {
-  background: #fff4ec;
-  border-color: #ad4d13;
-  color: #ad4d13;
-}
-
-.route-timeline-actions .secondary-button.checkpoint-add-button:disabled {
-  color: #8e9aa5;
-  background: #e8edf1;
-  border-color: #c9d1d8;
-}
-
 /* Flight plan form: consistent label-axis and control-column alignment */
 .planning-pane .form-grid {
   display: grid;

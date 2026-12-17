@@ -294,7 +294,7 @@ export function CheckPointEditor({
   const sorted = [...checkPoints].sort((a, b) => (projectionById.get(a.id)?.along_section_distance_nm ?? Infinity) - (projectionById.get(b.id)?.along_section_distance_nm ?? Infinity));
   const addButton = (
     <Button
-      variant="secondary" className="checkpoint-add-button"
+      variant="outline" className="checkpoint-add-button"
       aria-label="チェックポイントを追加"
       onClick={() => {
         onPickedCoordinateClear();

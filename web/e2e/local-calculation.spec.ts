@@ -752,8 +752,10 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await expect(table).toBeVisible();
   await expect.poll(overrides).toEqual([{ direction_deg_from: 142, speed_kt: null }]);
   await expect(speed).toHaveValue("");
+  await expect(page.locator("#wind-reset-notice")).toBeVisible();
   await calculate.click();
   await expect.poll(overrides).toEqual([]);
+  await expect(page.locator("#wind-reset-notice")).toHaveCount(0);
   await expect(direction).toHaveValue("");
 
   await speed.focus();

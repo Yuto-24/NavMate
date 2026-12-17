@@ -8,9 +8,10 @@ function classes(base: string, extra?: string) {
 }
 
 export function Button({ variant = "secondary", className, ...props }: ButtonProps & {
-  variant?: "primary" | "secondary" | "danger" | "plain";
+  variant?: "primary" | "secondary" | "danger" | "plain" | "outline";
 }) {
-  return <button type="button" className={classes(variant + "-button", className)} {...props} />;
+  const base = variant === "outline" ? "secondary-button orange-outline" : variant + "-button";
+  return <button type="button" className={classes(base, className)} {...props} />;
 }
 
 export function IconButton({ className, ...props }: ButtonProps & { "aria-label": string }) {

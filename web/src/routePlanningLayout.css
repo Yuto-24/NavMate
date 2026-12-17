@@ -59,7 +59,16 @@
 .readiness-detail-label { display:inline-flex; align-items:center; margin-left:4px; vertical-align:middle; }
 .readiness-toggle[aria-expanded="true"] .readiness-detail-label svg { transform:rotate(180deg); }
 .readiness-expanded{padding:12px;background:#f5f7f9;border-top:1px solid #ccd7dc}
-.readiness-expanded h2{font-size:14px;margin:0 0 8px}
+.readiness-status, .readiness-changes { font-size:12px; color:var(--brand-950); }
+.readiness-changes { display:flex; flex-wrap:wrap; gap:4px 10px; }
+.readiness-blocked, .readiness-warning { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; }
+.readiness-blocked { color:var(--red-700); }
+.readiness-warning { color:var(--amber-700); }
+.planning-pane-footer .status-actions { margin-left:auto; }
+.planning-pane-footer:has(#wind-reset-notice), .planning-pane-footer .status-rail:has(#wind-reset-notice) {
+  height:auto; max-height:none; flex-wrap:wrap;
+}
+#wind-reset-notice { flex-basis:100%; font-size:11px; color:var(--amber-700); text-align:right; }
 .readiness-expanded .issue-list{overflow:visible;max-height:none}
 @media(min-width:701px){
 .planning-pane-footer{height:56px;max-height:56px;overflow:visible}
@@ -346,7 +355,7 @@
  .is-route-building .planning-pane { width:100%; }
  .app-workspace > .route-workspace:not(.is-route-building) { padding-bottom:env(safe-area-inset-bottom, 0px); }
  .nav-log-focus-target .nav-log-section { margin-top:8px; }
- .planning-pane-footer .status-rail { flex-wrap:nowrap; }
+ .planning-pane-footer .status-rail { flex-wrap:wrap; }
  .planning-pane-footer .status-actions { max-width:none; }
  .is-route-building .route-strip { max-height:260px; }
 
@@ -460,4 +469,9 @@
     width: calc(100vw - 202px);
     padding-inline: 6px 20px;
   }
+}
+
+@media (max-width: 360px) {
+  .planning-pane-footer .status-actions { flex-basis:100%; }
+  .planning-pane-footer .readiness-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; }
 }

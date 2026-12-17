@@ -76,3 +76,16 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
   margin: 0;
   accent-color: var(--brand-accent);
 }
+
+.secondary-button.orange-outline {
+  padding: 0 10px;
+  gap: 5px;
+  border-color: #ad4d13;
+  color: #ad4d13;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.secondary-button.orange-outline:hover:not(:disabled) {
+  background: #fff4ec;
+}
