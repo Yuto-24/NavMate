@@ -407,14 +407,6 @@
   }
 }
 
-@media (min-width: 701px) {
-  .planning-pane-footer,
-  .planning-pane-footer .status-rail {
-    height: 50px;
-    max-height: 50px;
-  }
-}
-
 @container (max-width: 479px) {
   .planning-pane .form-grid .plan-mode-row,
   .planning-pane .form-grid.is-ftd-weather .plan-upper-body,

@@ -62,25 +62,17 @@
 .readiness-blocked, .readiness-warning { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; }
 .readiness-blocked { color:var(--red-700); }
 .readiness-warning { color:var(--amber-700); }
-.planning-pane-footer .status-actions { margin-left:auto; }
-.planning-pane-footer:has(#wind-reset-notice), .planning-pane-footer .status-rail:has(#wind-reset-notice) {
-  height:auto; max-height:none; flex-wrap:wrap;
-}
+.planning-pane-footer .status-rail { display:flex; align-items:center; gap:8px; padding:6px 9px; }
+.planning-pane-footer .status-actions { flex:1; min-width:max-content; margin:0; }
+.planning-pane-footer .status-rail:has(#wind-reset-notice) { flex-wrap:wrap; }
 #wind-reset-notice { flex-basis:100%; font-size:11px; color:var(--amber-700); text-align:right; }
 #readiness-details .issue-list{overflow:visible;max-height:none}
-@media(min-width:701px){
-.planning-pane-footer{height:56px;max-height:56px;overflow:visible}
-.planning-pane-footer .status-rail{height:56px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:6px 9px;gap:8px}
-.planning-pane-footer .status-actions{margin:0;flex:1;max-width:265px}
-}
 @media(max-width:700px){
-.planning-pane-footer .status-rail{display:flex;align-items:center;gap:6px;padding:5px 8px}
-.planning-pane-footer .status-actions{flex:1;margin:0}
+.planning-pane-footer .status-rail{gap:6px;padding:5px 8px;flex-wrap:wrap}
 .planning-pane-footer .status-actions button{padding:0 6px}
 .readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
 .planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }
-.planning-pane-footer .status-actions { min-width:max-content; }
 .planning-pane-footer .status-actions button { white-space:nowrap; }
 .planning-pane .checkpoint-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;background:transparent;border-left:2px solid #b8c6cd;min-height:30px}
 .planning-pane .checkpoint-item>div:first-child{min-width:0}
@@ -359,9 +351,6 @@
    padding:0 6px env(safe-area-inset-bottom, 0px);
  }
  .app-shell:has(.planning-pane-footer:not(:empty)) :is(input, select, button, summary) { scroll-margin-bottom:var(--bar-space); }
- .planning-pane-footer .status-rail { flex-wrap:wrap; }
-
- .planning-pane-footer .status-actions { max-width:none; }
  .is-route-building .route-strip { max-height:260px; }
 
 }
