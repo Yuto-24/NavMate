@@ -57,7 +57,7 @@ for (const sameProfile of [true, false]) test(`delayed old outbox cannot overwri
   const account = "inflight-" + randomUUID(), subject = "inflight-" + randomUUID();
   const record = calculatedRecord(), initial = oldShape(record);
   await start(old, { old: true, account, subject, device: "old-device" });
-  await call(old, "write", initial, null); await call(old, "flush");
+  expect(await call(old, "seed", initial)).toEqual([]);
   const edit = { ...initial, token: randomUUID(), draft: { ...initial.draft, pilot_name: "old pending edit" } };
   await call(old, "write", edit, initial.token); await call(old, "holdPending");
   const targetContext = sameProfile ? context : await browser.newContext(), next = await targetContext.newPage();
@@ -105,7 +105,7 @@ for (const sameProfile of [true, false]) test(`old SDK commit already read befor
   const account = "rpc-" + randomUUID(), subject = "rpc-" + randomUUID();
   const record = calculatedRecord(), initial = oldShape(record);
   await start(old, { old: true, account, subject, device: "old-device" });
-  await call(old, "write", initial, null); await call(old, "flush");
+  expect(await call(old, "seed", initial)).toEqual([]);
   const edit = { ...initial, token: randomUUID(), draft: { ...initial.draft, pilot_name: "started old RPC" } };
   await call(old, "write", edit, initial.token); await call(old, "holdPending");
   let commitObserved!: () => void, releaseCommit!: () => void;
@@ -145,7 +145,7 @@ test("compressed Project and Last Calculation survive fresh browser, editing and
   let expectedRecord;
   try {
     await start(old, { old: true, account, subject, device: "old-device" });
-    await call(old, "write", initial, null); await call(old, "flush");
+    expect(await call(old, "seed", initial)).toEqual([]);
     const oldEdit = { ...structuredClone(initial), token: randomUUID(), draft: { ...initial.draft, pilot_name: "pending old edit" } };
     await call(old, "write", oldEdit, initial.token); await call(old, "holdPending");
     await start(next, { account, subject, device: "new-device" }); await call(next, "flush");

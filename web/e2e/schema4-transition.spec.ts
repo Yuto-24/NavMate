@@ -120,7 +120,7 @@ for (const sameProfile of [true, false]) test(`schema4 stale writer preserves Sa
 for (const sameProfile of [true, false]) test(`schema4 already-started SDK commit cannot overwrite new Saved (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {
   const account = "schema4-rpc-" + randomUUID(), subject = account, saved = fixture();
   await start(old, { schema4: true, account, subject, device: "old-device" });
-  await call(old, "write", saved, null); await call(old, "flush");
+  expect(await call(old, "seed", saved)).toEqual([]);
   const edit = { ...saved, token: randomUUID(), draft: { ...saved.draft, pilot_name: "started old RPC" } };
   await call(old, "write", edit, saved.token); await call(old, "holdPending");
   let observed!: () => void, release!: () => void;
@@ -148,7 +148,7 @@ for (const sameProfile of [true, false]) test(`schema4 already-started SDK commi
 test("schema4 lost acknowledgement and later offline edit recover through candidate without losing either write", async ({ page: old, context, browser }) => {
   const account = "schema4-ack-" + randomUUID(), subject = account, saved = fixture("msm");
   await start(old, { schema4: true, account, subject });
-  await call(old, "write", saved, null); await call(old, "flush");
+  expect(await call(old, "seed", saved)).toEqual([]);
   const edit = { ...saved, token: randomUUID(), draft: { ...saved.draft, pilot_name: "sent but unacknowledged" } };
   await call(old, "write", edit, saved.token); await call(old, "holdPending");
   // Drop the successful response after the real emulator commit.

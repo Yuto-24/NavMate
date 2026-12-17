@@ -145,7 +145,7 @@ async function logout(page: Page) {
   await expect(page.locator(".storage-state")).toHaveText("端末・共有保存", { timeout: 120_000 });
 }
 
-test("Google accounts switch away from shared Projects, sync privately, and delete only dev personal data", async ({ page, browser, baseURL }) => {
+test("Google accounts switch away from shared Projects, sync privately, and delete only dev personal data", { tag: "@dev-account-switch" }, async ({ page, browser, baseURL }) => {
   // Full-range SEA acquisition plus repeated account restarts across two devices.
   test.setTimeout(240_000);
   await start(page);

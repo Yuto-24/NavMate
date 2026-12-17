@@ -87,7 +87,7 @@ for (const blocked of [false, true]) test(`DB2 ${blocked ? "blocked upgrade pres
 for (const sameProfile of [true, false]) test(`pre-AIP in-flight SDK write cannot overwrite the AIP update (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {
   const account = "aip-rpc-" + randomUUID(), subject = account, saved = fixture();
   await start(old, { preAip: true, account, subject, device: "old-device" });
-  await call(old, "write", saved, null); await call(old, "flush");
+  expect(await call(old, "seed", saved)).toEqual([]);
   const edited = { ...saved, token: randomUUID(), draft: { ...saved.draft, pilot_name: "old pending work" } };
   await call(old, "write", edited, saved.token); await call(old, "holdPending");
   let observed!: () => void, release!: () => void;

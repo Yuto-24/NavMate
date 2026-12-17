@@ -56,8 +56,10 @@ def test_check_scope_and_failures(tmp_path, scope, failure):
 def test_workflow_assigns_shared_checks_to_one_required_shard():
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
     block = workflow.split("  pytest-tests:\n")[1].split("  pytest:\n")[0]
-    assert "shard: [1, 2]" in block
-    assert "- {shard: 1, checks: all}" in block
-    assert "- {shard: 2, checks: pytest}" in block
-    assert "autonavlog:test sh scripts/run_ci_checks.sh ${{ matrix.checks }}" in block
+    assert "shard: [1, 2, 3, 4]" in block
+    assert "CI_PYTEST_SHARD=${{ matrix.shard }}/4" in block
+    assert (
+        "autonavlog:test sh scripts/run_ci_checks.sh "
+        "${{ matrix.shard == 1 && 'all' || 'pytest' }}" in block
+    )
     assert "needs: [release-sources, pytest-tests]" in workflow
