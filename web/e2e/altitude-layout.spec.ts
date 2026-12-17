@@ -33,7 +33,7 @@ async function importInboundRoute(page: Page) {
     await point.locator(".route-name-edit").click();
     await point.locator(".route-name-editor input").fill(name);
     await point.locator(".route-name-save").click();
-    await expect(point.locator("strong")).toHaveText(name);
+    await expect(point.locator(".route-point-content strong")).toHaveText(name);
   }
 }
 
@@ -93,9 +93,9 @@ for (const containerWidth of [600, 390]) {
     expect(await page.locator(".route-timeline").evaluate(e => e.getBoundingClientRect().width)).toBe(containerWidth);
     await expect(page.getByText("本アプリは地表高を判定しないため、候補外の値は違法判定ではなく要確認表示です。", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("OMARU出発Legの固定高度")).toContainText("4,500 ft 固定");
-    await expect(page.getByLabel("有田のVREP通過高度", { exact: true })).toHaveValue("1,500 ft");
+    await expect(page.getByLabel("有田のVREP通過高度", { exact: true })).toHaveValue("1500");
     await expect(page.locator(".arrival-airport-reference")).toContainText("19 ft MSL");
-    await expect(page.getByLabel("今回採用する場周経路高度", { exact: true })).toHaveValue("1,000 ft");
+    await expect(page.getByLabel("今回採用する場周経路高度", { exact: true })).toHaveValue("1000");
     await assertFitsContainer(page);
     await assertIntervalRows(page);
     await page.locator(".route-timeline").screenshot({ path: testInfo.outputPath(`inbound-container-${containerWidth}.png`) });
@@ -202,7 +202,7 @@ for (const width of [390, 1100, 1440]) {
     await assertIntervalRows(page);
     await editablePoint.locator(".route-name-cancel").click();
     // A saved long name changes natural row height without changing leg ownership.
-    const originalName = await editablePoint.locator("strong").innerText();
+    const originalName = await editablePoint.locator(".route-point-content strong").innerText();
     await editablePoint.locator(".route-name-edit").click();
     await editablePoint.locator(".route-name-editor input").fill("長い経路点名称を折り返して区間高度の位置を確認する地点");
     await editablePoint.locator(".route-name-save").click();
@@ -212,7 +212,7 @@ for (const width of [390, 1100, 1440]) {
     await editablePoint.locator(".route-name-edit").click();
     await editablePoint.locator(".route-name-editor input").fill(originalName);
     await editablePoint.locator(".route-name-save").click();
-    await expect(editablePoint.locator("strong")).toHaveText(originalName);
+    await expect(editablePoint.locator(".route-point-content strong")).toHaveText(originalName);
 
     await openCalculatedProject(page);
     await expect(page.locator(".timeline-approach")).toHaveText("進入");
