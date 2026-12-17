@@ -259,6 +259,7 @@ export function CheckPointEditor({
                 </div>
                 <div className="checkpoint-item-actions">
                   <IconButton
+                    data-correction={messages.length ? "cp-" + item.id : undefined}
                     aria-label={`${item.name}を編集`}
                     disabled={busy}
                     onClick={() => {

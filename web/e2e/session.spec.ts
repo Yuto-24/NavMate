@@ -775,25 +775,17 @@ test("descent blocker shows both legs once and preserves the diagnostics", { tag
   }
   await bar.getByRole("button", { name: "NAV LOGを作る" }).click();
   await expect(bar).toContainText("計算不可 1件");
-  const details = page.locator(".planning-pane-scroll #readiness-details");
-  const heading = details.locator("summary");
-  await expect(details).toHaveJSProperty("open", true);
-  await expect(heading).toHaveText("計算エラー 1件");
-  await expect(bar.locator(".issue-blocker")).toHaveCount(0);
+  await expect(page.locator("#readiness-details.has-errors")).toHaveCount(0);
   const before = await bar.boundingBox();
-  await bar.locator(".readiness-toggle").click();
-  await expect(heading).toBeFocused();
-  await heading.click();
-  await expect(details).toHaveJSProperty("open", false);
-  await expect.poll(() => bar.boundingBox()).toEqual(before);
-  await bar.locator(".readiness-toggle").click();
-  await expect(details).toHaveJSProperty("open", true);
-  await expect(heading).toBeInViewport();
-  await expect.poll(() => bar.boundingBox()).toEqual(before);
-  await expect(details.locator(".issue-blocker")).toHaveCount(1);
-  await expect(details.locator(".descent-legs dt")).toHaveText(["米ノ津 → 玉名", "玉名 → 大牟田"]);
-  await expect(details.locator(".descent-legs dd")).toHaveText(["7,500 ft", "12,500 ft"]);
-  await expect(details).not.toContainText(/DESCENT_|関連するエラー|次の操作/);
+  await expect(page.locator(".timeline-leg .calculation-correction")).toHaveCount(1);
+  const jump = bar.getByRole("button", { name: "計算不可 1件" });
+  for (const name of ["米ノ津", "玉名", "米ノ津"]) {
+    await jump.click();
+    await expect(altitude(name)).toBeFocused();
+    await expect(altitude(name)).toBeInViewport();
+    await expect(altitude(name)).toHaveAccessibleDescription("連続降下を計算できません");
+    await expect.poll(() => bar.boundingBox()).toEqual(before);
+  }
   await expect(bar.locator(".status-actions button")).toBeDisabled();
   await expect(page.locator(".timeline-altitude [aria-invalid=true]")).toHaveCount(2);
   await expect.poll(async () => (await snapshot(page)).working.outcome?.issues.length).toBe(5);

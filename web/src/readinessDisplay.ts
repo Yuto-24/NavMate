@@ -77,3 +77,45 @@ export function readinessDisplay({ project, readiness, outcome }: WebState) {
   result.issues = issues.filter(i => !hidden.has(i)).map(i => i === cause ? { ...i, descentLegs: legs } : i);
   return result;
 }
+
+// A single cause may have several editable fields. Only remove it from the
+// general list when its explanation is available beside those fields.
+export function correctionFields(state: WebState, issues: DisplayIssue[], ftd: boolean) {
+  const fields = new Map<string, string>();
+  const linked = new Set<DisplayIssue>();
+  const sections = state.project?.sections ?? [];
+  const editable = (id: string) => sections.some(s => s.id === id) &&
+    !state.altitudeGuidance.sections.some(s => s.sectionId === id && s.inputMode !== "EDITABLE");
+  for (const issue of issues) {
+    if (issue.severity !== "BLOCKER" || issue.acknowledgementRequired) continue;
+    const mark = (key: string, message = issue.message) => {
+      fields.set(key, [...new Set([fields.get(key), message].filter(Boolean))].join(" "));
+      linked.add(issue);
+    };
+    if (issue.descentLegs?.every(leg => editable(leg.id))) {
+      for (const leg of issue.descentLegs) mark(leg.id, "連続降下を計算できません");
+    } else if (issue.code.startsWith("CP_") && state.checkPointPlanning.issues.some(cp =>
+      cp.code === issue.code && cp.sectionId === issue.sectionId && cp.message === issue.message &&
+      state.project?.visual_references.some(ref => ref.id === cp.checkPointId))) {
+      // CheckPointEditor already renders the message and marks its edit button.
+      linked.add(issue);
+    } else if (issue.code === "INSUFFICIENT_FUEL") {
+      mark("fuel");
+    } else if (issue.code === "FORECAST_RUN_OUT_OF_COVERAGE") {
+      mark("date");
+    } else if (issue.code === "WIND_TRIANGLE_FAILED" && ftd) {
+      mark("wind");
+    } else if (issue.code === "PATTERN_ALTITUDE_REQUIRED") {
+      mark("pattern");
+    } else if (["RJFM_INBOUND_ALTITUDE_DELTA_INVALID", "ARRIVAL_ALTITUDE_OVERRIDE_REASON_REQUIRED"].includes(issue.code)) {
+      const arrival = sections.find(s => s.phase === "VISUAL_ARRIVAL");
+      if (arrival && editable(arrival.id)) mark(arrival.id);
+    } else if (issue.sectionId && editable(issue.sectionId) && [
+      "RCA_OUTSIDE_ROUTE", "CLIMB_PERFORMANCE_UNAVAILABLE", "CRUISE_PERFORMANCE_UNAVAILABLE",
+      "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE",
+    ].includes(issue.code)) {
+      mark(issue.sectionId);
+    }
+  }
+  return { fields, remaining: issues.filter(i => !linked.has(i)) };
+}

@@ -1,3 +1,4 @@
+import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
 import { Button, Checkbox, Input, Section, Select } from "./ui";
 import { Time24Picker } from "./Time24Picker";
 import { ClipboardPaste, Route } from "lucide-react";
@@ -6,6 +7,7 @@ import type { PlanningForm } from "../forms";
 import type { AirportOption, ImportState } from "../types";
 
 interface ImportPlanPanelProps {
+  corrections: ReadonlyMap<string, string>;
   panelRef?: Ref<HTMLElement>;
   importState: ImportState;
   airports: AirportOption[];
@@ -43,6 +45,7 @@ function routeCandidateLabel(
 }
 
 export function ImportPlanPanel({
+  corrections,
   panelRef,
   importState,
   airports,
@@ -206,6 +209,7 @@ export function ImportPlanPanel({
                   <span>DATE</span>
                   <Input
                     type="date"
+                    {...correctionProps("date", corrections.get("date"))}
                     value={form.flightDate}
                     onChange={(event) => update("flightDate", event.target.value)}
                   />
@@ -215,6 +219,7 @@ export function ImportPlanPanel({
                   onChange={(value) => update("departureTimeJst", value)}
                   disabled={busy}
                 />
+                <CorrectionMessage field="date" message={corrections.get("date")} />
                 {form.candidateKey && (!selectedDeparture || !selectedDestination) && (
                   <small className="field-help field-error span-two">
                     KML端点から5 NM以内に空港が見つかりません。
@@ -223,7 +228,9 @@ export function ImportPlanPanel({
               </div>
 
               {form.weatherMode === "FTD" && (
-                <div className="ftd-weather-fields" aria-label="FTD固定気象入力">
+                <div className="ftd-weather-fields" aria-label="FTD固定気象入力" role="group"
+                  tabIndex={corrections.has("wind") ? -1 : undefined}
+                  {...correctionProps("wind", corrections.get("wind"))}>
                   <span>高度</span><span>風向 (° FROM)</span><span>風速 (kt)</span>
                   <strong>5,000 ft</strong>
                   <label>
@@ -273,6 +280,7 @@ export function ImportPlanPanel({
                       onChange={(event) => update("ftdSurfaceWindSpeed", event.target.value)}
                     />
                   </label>
+                  <CorrectionMessage field="wind" message={corrections.get("wind")} />
                 </div>
               )}
             </div>
@@ -288,6 +296,7 @@ export function ImportPlanPanel({
                   min="0.1"
                   max="200"
                   step="0.1"
+                  {...correctionProps("fuel", corrections.get("fuel"))}
                   value={form.totalUsableFuelGal}
                   onChange={(event) => update("totalUsableFuelGal", event.target.value)}
                 />
@@ -303,6 +312,7 @@ export function ImportPlanPanel({
                   onChange={(event) => update("tglCount", event.target.value)}
                 />
               </label>
+              <CorrectionMessage field="fuel" message={corrections.get("fuel")} />
               <div className="control-offset-row">
                 <label className="checkbox-row">
                   <Checkbox

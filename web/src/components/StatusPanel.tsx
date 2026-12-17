@@ -1,3 +1,4 @@
+import { CorrectionButton, revealCalculationDetails } from "./CalculationCorrection";
 import type { DisplayIssue } from "../readinessDisplay";
 import { Button, Checkbox, Disclosure } from "./ui";
 import {
@@ -14,6 +15,8 @@ import type {
 
 interface StatusPanelProps {
   issues: DisplayIssue[];
+  blockerCount: number;
+  invalidPattern: boolean;
   nextAction: ReadinessState["nextAction"];
   developmentWeather: boolean;
   current: boolean;
@@ -27,21 +30,10 @@ interface StatusPanelProps {
   onAcknowledge: (ackKey: string, checked: boolean) => void;
 }
 
-export function revealCalculationDetails() {
-  const details = document.querySelector<HTMLDetailsElement>("#readiness-details");
-  if (!details) return;
-  details.open = true;
-  details.querySelector("summary")?.focus({ preventScroll: true });
-  const pane = details.closest<HTMLElement>(".planning-pane-scroll");
-  if (pane && window.matchMedia("(min-width: 701px)").matches) {
-    pane.scrollTop += details.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-  } else {
-    details.scrollIntoView({ block: "start" });
-  }
-}
-
 export function createStatusPanel({
   issues,
+  blockerCount,
+  invalidPattern,
   nextAction,
   developmentWeather,
   current,
@@ -62,7 +54,7 @@ export function createStatusPanel({
   const changeSummary = changes.length
     ? `${changes[0]}${changes.length > 1 ? `ほか${changes.length - 1}項目` : ""}を変更`
     : "未反映の変更あり";
-  const errorTitle = !canCalculate ? (blockers.length ? `計算エラー ${blockers.length}件` : "計算不可") : "";
+  const errorTitle = blockers.length || (!canCalculate && !blockerCount && !invalidPattern) ? (blockers.length ? `計算エラー ${blockers.length}件` : "計算不可") : "";
   const warningTitle = warnings.length ? `確認事項 ${warnings.length}件` : developmentWeather ? "確認事項" : "";
   const issueTitle = [errorTitle, warningTitle].filter(Boolean).join("・");
   const title = issueTitle || (stale && changes.length > 1 ? "未反映の変更" : "");
@@ -89,7 +81,7 @@ export function createStatusPanel({
   };
 
   const status = !canCalculate ? (
-    <span className="readiness-blocked"><XCircle size={15} aria-hidden="true" />計算不可{blockers.length > 0 && ` ${blockers.length}件`}</span>
+    <span className="readiness-blocked"><XCircle size={15} aria-hidden="true" />計算不可{blockerCount > 0 && ` ${blockerCount}件`}</span>
   ) : warnings.length || developmentWeather ? (
     <span className="readiness-warning"><AlertTriangle size={15} aria-hidden="true" />
       {warnings.length ? `確認事項 ${warnings.length}件` : "開発用気象モード"}
@@ -102,7 +94,7 @@ export function createStatusPanel({
     <Disclosure key={blockerKey || title} id="readiness-details" title={title}
       className={errorTitle ? "has-errors" : warningTitle ? "has-warnings" : ""}
       open={Boolean(errorTitle)}>
-      {!canCalculate && !blockers.length && <p>{nextAction}</p>}
+      {errorTitle && !blockers.length && <p>{nextAction}</p>}
       {developmentWeather && (
         <div className="demo-weather-warning">
           <AlertTriangle aria-hidden="true" size={18} />
@@ -218,7 +210,9 @@ export function createStatusPanel({
 
   const bar = (
     <aside className="status-rail" aria-label="準備状況">
-      {title ? (
+      {!canCalculate ? (
+        <CorrectionButton hasOtherErrors={Boolean(errorTitle)}>{status}</CorrectionButton>
+      ) : title ? (
         <Button
           variant="plain"
           className="readiness-toggle"

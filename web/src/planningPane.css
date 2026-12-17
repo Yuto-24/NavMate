@@ -461,3 +461,18 @@
     padding: 4px 2px;
   }
 }
+
+.planning-pane .form-grid input[data-correction],
+.planning-pane .ftd-weather-fields[data-correction] input {
+  border-color: var(--red-700);
+  box-shadow: inset 0 0 0 1px var(--red-700);
+}
+.planning-pane .calculation-correction {
+  display: block;
+  grid-column: 1 / -1;
+  color: var(--red-700);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.planning-pane .timeline-leg .calculation-correction { text-align: right; }

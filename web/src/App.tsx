@@ -68,8 +68,9 @@ import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
 import { calculationChanges } from "./calculationChanges";
-import { readinessDisplay } from "./readinessDisplay";
-import { createStatusPanel, revealCalculationDetails } from "./components/StatusPanel";
+import { correctionFields, readinessDisplay } from "./readinessDisplay";
+import { showFirstCorrection } from "./components/CalculationCorrection";
+import { createStatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
 import { createInformationState } from "./releaseNotes";
@@ -633,7 +634,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     let stopReviewFocus: (() => void) | undefined;
     const frame = window.requestAnimationFrame(() => {
       if (calculationBlocked(state)) {
-        revealCalculationDetails();
+        showFirstCorrection();
         return;
       }
       const review = document.getElementById("calculation-notam");
@@ -2191,6 +2192,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       validDestinationPatternAltitude !== null,
   );
   const display = readinessDisplay(state);
+  const corrections = correctionFields(state, display.issues, form.weatherMode === "FTD");
   const hasCalculationBlocker = calculationBlocked(state);
   // handleCalculate strictly saves/validates the displayed altitude before calculating.
   // A restored, unapplied altitude must not deadlock the manual retry.
@@ -2358,6 +2360,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           <Button variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
+          corrections={corrections.fields}
           panelRef={planningPanelRef}
           importState={state.import}
           airports={state.airports}
@@ -2374,7 +2377,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             state={state} form={form} altitudeInputs={altitudeInputs}
             calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
           readinessPanel={buildingRoute ? undefined : createStatusPanel({
-            issues: display.issues,
+            issues: corrections.remaining,
+            blockerCount: display.issues.filter(i => i.severity === "BLOCKER").length,
+            invalidPattern: validDestinationPatternAltitude === null,
             nextAction: state.readiness.nextAction,
             developmentWeather: state.runtime.developmentWeather && form.weatherMode !== "FTD",
             current: calculationIsCurrent,
@@ -2431,6 +2436,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
           altitudeInputs={altitudeInputs}
+          corrections={corrections.fields}
           invalidAltitudes={display.invalidAltitudes}
           destinationAirport={selectedDestinationAirport}
           destinationPatternAltitudeFtMsl={form.destinationPatternAltitudeFtMsl}

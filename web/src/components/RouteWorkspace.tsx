@@ -1,3 +1,4 @@
+import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
 import { Button, IconButton, Input, Section, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
@@ -130,6 +131,7 @@ interface RouteWorkspaceProps {
   showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
+  corrections: ReadonlyMap<string, string>;
   invalidAltitudes: ReadonlyMap<string, number>;
   altitudeInputs: Record<string, string>;
   destinationAirport: AirportOption | null;
@@ -289,6 +291,7 @@ export function RouteWorkspace({
   showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
+  corrections,
   invalidAltitudes,
   altitudeInputs,
   destinationAirport,
@@ -1150,7 +1153,14 @@ export function RouteWorkspace({
                     ? null
                     : Number(enteredAltitude)
                 : null;
-              const invalidAltitude = section && invalidAltitudes.get(section.id) === effectiveAltitude;
+              const correction = section && (!invalidAltitudes.has(section.id) || invalidAltitudes.get(section.id) === effectiveAltitude)
+                ? corrections.get(section.id) : undefined;
+              // Both conflicting heights share one explanation between the legs.
+              const firstConflict = invalidAltitudes.keys().next().value;
+              const descriptionKey = section && firstConflict && invalidAltitudes.has(section.id) &&
+                corrections.get(firstConflict) === correction &&
+                Number(altitudeInputs[firstConflict] ?? invalidAltitudes.get(firstConflict)) === invalidAltitudes.get(firstConflict)
+                ? firstConflict : section?.id;
               const isCandidateAltitude = Boolean(
                 effectiveAltitude !== null &&
                 Number.isFinite(effectiveAltitude) &&
@@ -1245,7 +1255,7 @@ export function RouteWorkspace({
                             {guidance?.appliesToCruisingAltitudeInput && (
                               <Select
                                 className="table-select altitude-candidate-select"
-                                aria-invalid={(!useCustomAltitude && invalidAltitude) || undefined}
+                                {...correctionProps(section.id, useCustomAltitude ? undefined : correction, descriptionKey)}
                                 aria-label={
                                   section.phase === "CRUISE"
                                     ? displayName + "出発Legの巡航高度候補"
@@ -1275,7 +1285,7 @@ export function RouteWorkspace({
                             {(!guidance?.appliesToCruisingAltitudeInput || useCustomAltitude) && (
                               <AltitudeInput
                                 className="table-number-input"
-                                aria-invalid={invalidAltitude || undefined}
+                                {...correctionProps(section.id, correction, descriptionKey)}
                                 aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
                                 value={altitudeInputs[section.id] ?? String(section.planned_altitude_ft_msl)}
                                 placeholder="入力"
@@ -1295,7 +1305,8 @@ export function RouteWorkspace({
                               className="arrival-pattern-input"
                               aria-label="今回採用する場周経路高度"
                               aria-describedby={`${node.id}-pattern-altitude-help`}
-                              aria-invalid={validPatternAltitude === null}
+                              data-correction={validPatternAltitude === null || corrections.has("pattern") ? "pattern" : undefined}
+                              aria-invalid={validPatternAltitude === null || corrections.has("pattern")}
                               value={destinationPatternAltitudeFtMsl}
                               onChange={(event) =>
                                 onDestinationPatternAltitudeChange(event.target.value)
@@ -1312,16 +1323,16 @@ export function RouteWorkspace({
 
                           <small
                             id={`${node.id}-pattern-altitude-help`}
-                            className={`arrival-altitude-help ${validPatternAltitude === null ? "field-error" : ""}`}
+                            className={`arrival-altitude-help ${validPatternAltitude === null || corrections.has("pattern") ? "field-error" : ""}`}
                           >
                             {validPatternAltitude === null
                               ? patternAltitudeBelowAirport
                                 ? "採用場周経路高度は飛行場標高より高くしてください。"
                                 : "100～25,000 ftの範囲で100 ft単位の整数を入力してください。"
-                              : destinationAirport?.patternAltitudeFtMsl != null &&
+                              : corrections.get("pattern") ?? (destinationAirport?.patternAltitudeFtMsl != null &&
                                 destinationAirport.patternAltitudeValidationStatus !== "VERIFIED"
                                 ? destinationAirportLabel(destinationAirport)
-                                : ""}
+                                : "")}
                           </small>
                         </div>
                       ) : (
@@ -1378,6 +1389,7 @@ export function RouteWorkspace({
                         {(isVrepAltitude || !hasSectionCheckPoints) && legMetrics}
                       </div>
                     )}
+                    {section && descriptionKey === section.id && <CorrectionMessage field={section.id} message={correction} />}
                     {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
                   </section>
                 </li>
