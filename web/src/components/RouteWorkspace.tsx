@@ -2,12 +2,12 @@ import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
-import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
+import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
-import type { Dispatch, SetStateAction, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, Dispatch, SetStateAction, ReactNode } from "react";
 import type { CheckPointDraft, NodeNameDraft } from "../applicationSession";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -135,6 +135,30 @@ interface RouteWorkspaceProps {
   onConfirmRoute: () => void;
   onReplaceCheckPoints: (checkPoints: CheckPointInput[]) => Promise<boolean>;
 }
+
+function AltitudeInput({ value, ...props }: ComponentPropsWithoutRef<"input"> & { value: string }) {
+  const [editing, setEditing] = useState(false);
+  const formatted = !editing && /^\d{1,5}$/.test(value);
+  return (
+    <span className="altitude-unit-input">
+      <input
+        {...props}
+        type={formatted ? "text" : "number"}
+        inputMode="numeric"
+        min="100"
+        max="25000"
+        step="100"
+        value={formatted ? `${Number(value).toLocaleString("ja-JP")} ft` : value}
+        aria-description="単位 ft"
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
+      />
+      {!formatted && <span aria-hidden="true">ft</span>}
+    </span>
+  );
+}
+
+const maxSelectableCruiseAltitudeFtMsl = 13_500;
 
 const altitudeBasisLabels: Record<FlightPhase, string> = {
   CLIMB: "上昇先の巡航高度",
@@ -450,12 +474,6 @@ export function RouteWorkspace({
       setNodeNameSaving(false);
     }
   };
-  const descentZone = calculationIsCurrent
-    ? outcome?.sections.find((section) => section.phase === "DESCENT")
-    : undefined;
-  const descentRate = descentZone?.performance_metadata.descent_rate_fpm;
-  const displayedDescentRate = descentRate === 500 || descentRate === 1000 ? descentRate : null;
-  const descentSectionId = displayedDescentRate === null ? undefined : descentZone?.section_id;
   const checkPoints = useMemo(
     () => (project?.visual_references ?? []).filter((item) => item.role === "CHECK_POINT"),
     [project],
@@ -1130,13 +1148,10 @@ export function RouteWorkspace({
                     candidateAltitude === effectiveAltitude,
                 ),
               );
-              const hasAltitudeCandidateWarning =
-                fixedAltitude === null &&
-                Boolean(guidance?.appliesToCruisingAltitudeInput) &&
-                effectiveAltitude !== null &&
-                Number.isFinite(effectiveAltitude) &&
-                effectiveAltitude > 3000 &&
-                !isCandidateAltitude;
+              const useCustomAltitude = !isCandidateAltitude ||
+                effectiveAltitude === null ||
+                effectiveAltitude > maxSelectableCruiseAltitudeFtMsl ||
+                Boolean(section && customAltitudeSections[section.id]);
               const pointContent = (
                 <div className="route-point-content" id={`route-point-${node.id}`}>
                   <span className="point-index" aria-hidden="true" />
@@ -1201,8 +1216,8 @@ export function RouteWorkspace({
               );
               const isVrepAltitude = node.role === "VISUAL_REPORTING_POINT" && section?.phase === "VISUAL_ARRIVAL";
               const altitudeControl = (
-<div className={hasAltitudeCandidateWarning ? "timeline-altitude altitude-warning-cell" : "timeline-altitude"}>
-                      {section && <div className="timeline-altitude-label">{isVrepAltitude ? "VREP通過高度" : "巡航高度"}</div>}
+                    <div className="timeline-altitude">
+                      {isVrepAltitude && <div className="timeline-altitude-label">VREP通過高度</div>}
                       {section && fixedLabels ? (
                         <div
                           className="fixed-altitude-control"
@@ -1225,11 +1240,7 @@ export function RouteWorkspace({
                                       altitudeBasisLabels[section.phase] +
                                       "候補"
                                 }
-                                value={
-                                  isCandidateAltitude && !customAltitudeSections[section.id]
-                                    ? String(effectiveAltitude)
-                                    : "custom"
-                                }
+                                value={useCustomAltitude ? "custom" : String(effectiveAltitude)}
                                 onChange={(event) => {
                                   setCustomAltitudeSections(prev => ({...prev, [section.id]: event.target.value === "custom"}));
                                   if (event.target.value !== "custom") {
@@ -1237,51 +1248,44 @@ export function RouteWorkspace({
                                   }
                                 }}
                               >
-                                {guidance.candidateAltitudesFtMsl.map((altitude) => (
-                                  <option key={altitude} value={altitude}>
-                                    {altitude.toLocaleString("ja-JP")} ft
-                                  </option>
-                                ))}
+                                {guidance.candidateAltitudesFtMsl
+                                  .filter((altitude) => altitude <= maxSelectableCruiseAltitudeFtMsl)
+                                  .map((altitude) => (
+                                    <option key={altitude} value={altitude}>
+                                      {altitude.toLocaleString("ja-JP")} ft
+                                    </option>
+                                  ))}
                                 <option value="custom">任意値</option>
                               </select>
                             )}
-                            {(!guidance?.appliesToCruisingAltitudeInput || !isCandidateAltitude || customAltitudeSections[section.id]) && <span className="altitude-unit-input"><input
-                              className="table-number-input"
-                              aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
-                              type="number"
-                              min="100"
-                              max="25000"
-                              step="100"
-                              value={altitudeInputs[section.id] ?? String(section.planned_altitude_ft_msl)}
-                              aria-description="単位 ft"
-                              placeholder="入力"
-                              onChange={(event) => {
-                                setCustomAltitudeSections(current => ({ ...current, [section.id]: true }));
-                                onAltitudeInputChange(section.id, event.target.value);
-                              }}
-                            /><span aria-hidden="true">ft</span></span>}
+                            {(!guidance?.appliesToCruisingAltitudeInput || useCustomAltitude) && (
+                              <AltitudeInput
+                                className="table-number-input"
+                                aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
+                                value={altitudeInputs[section.id] ?? String(section.planned_altitude_ft_msl)}
+                                placeholder="入力"
+                                onChange={(event) => {
+                                  setCustomAltitudeSections(current => ({ ...current, [section.id]: true }));
+                                  onAltitudeInputChange(section.id, event.target.value);
+                                }}
+                              />
+                            )}
                           </div>
-                          {hasAltitudeCandidateWarning ? <small className="field-error">巡航高度の候補外（警告）</small> : section && customAltitudeSections[section.id] && guidance?.appliesToCruisingAltitudeInput ? <small className="inline-warning custom-altitude-warning">任意値を使用します。巡航高度を確認してください。</small> : null}
                         </div>
                       ) : node.role === "DESTINATION" ? (
                         <div className="arrival-altitude-control">
                           <label>
                             <span>場周高度</span>
-                            <span className="altitude-unit-input"><input
+                            <AltitudeInput
                               className="arrival-pattern-input"
-                              aria-description="単位 ft"
                               aria-label="今回採用する場周経路高度"
                               aria-describedby={`${node.id}-pattern-altitude-help`}
                               aria-invalid={validPatternAltitude === null}
-                              type="number"
-                              min="100"
-                              max="25000"
-                              step="100"
                               value={destinationPatternAltitudeFtMsl}
                               onChange={(event) =>
                                 onDestinationPatternAltitudeChange(event.target.value)
                               }
-                            /><span aria-hidden="true">ft</span></span>
+                            />
                           </label>
                           <div className="arrival-airport-reference">
                             <span>飛行場標高</span>
@@ -1311,24 +1315,37 @@ export function RouteWorkspace({
                 <li key={node.id} className="timeline-stop" data-node-id={node.id} data-node-role={node.role}>
                   <div className={`timeline-node${isVrepAltitude || node.role === "DESTINATION" ? " has-node-altitude" : ""}`}>{pointContent}{(isVrepAltitude || node.role === "DESTINATION") && <div className="timeline-node-altitude">{altitudeControl}</div>}<small className="timeline-node-kind">{index === 0 ? "FROM" : node.role === "DESTINATION" ? "TO" : node.role === "VISUAL_REPORTING_POINT" ? "VREP" : "WP"}</small></div>
                   <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}` : "timeline-arrival"} aria-label={section ? `${displayName}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
-                    {section && <div className="timeline-leg-metrics">{currentLeg && <><span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span><span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span></>}{currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}</div>}
-                    <div className="timeline-leg-controls">
-                    {!isVrepAltitude && node.role !== "DESTINATION" && altitudeControl}
-                    {(fixedLabels || (section && descentSectionId === section.id)) && (
-                      <div className="timeline-phase">
-                        {fixedLabels && (
-                          <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
-                            {fixedLabels.phase}
-                          </span>
+                    {section && (
+                      <div className="timeline-leg-row">
+                        {isVrepAltitude ? (
+                          <strong className="timeline-approach">
+                            進入 <ArrowDownRight aria-hidden="true" size={14} />
+                          </strong>
+                        ) : (
+                          <div className="timeline-leg-controls">
+                            {altitudeControl}
+                            {fixedLabels && (
+                              <div className="timeline-phase">
+                                <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
+                                  {fixedLabels.phase}
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         )}
-                        {section && descentSectionId === section.id && (
-                          <small className="descent-rate-result">
-                            計算結果 {displayedDescentRate} fpm
-                          </small>
+                        {(currentLeg || currentDistance != null) && (
+                          <div className="timeline-leg-metrics">
+                            {currentLeg && (
+                              <>
+                                <span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span>
+                                <span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span>
+                              </>
+                            )}
+                            {currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}
+                          </div>
                         )}
                       </div>
                     )}
-                    </div>
                     {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
                   </section>
                 </li>

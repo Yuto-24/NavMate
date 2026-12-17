@@ -459,7 +459,7 @@ async function prepareNavLog(page: Page, options: LegacyCalculationOptions = {})
     await page.getByLabel("5,000 ft風速 kt").fill("30");
   }
   const cruiseAltitudes = page.locator(".altitude-candidate-select");
-  const editableAltitudes = page.getByRole("spinbutton", { name: /出発Legの計画高度$/ });
+  const editableAltitudes = page.getByLabel(/出発Legの計画高度$/);
   if (options.backtrackedEoc) {
     for (const select of await cruiseAltitudes.all()) await select.selectOption("custom");
     for (const input of await editableAltitudes.all()) await input.fill("7500");
@@ -501,10 +501,10 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   await expect(page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT]")).toHaveCount(1);
   const altitudeInputs = page.locator(".timeline-stop:not([data-node-role=VISUAL_REPORTING_POINT]) .table-number-input");
   const vrepAltitudeInput = page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT] .table-number-input");
-  await expect(altitudeInputs.first()).toHaveValue("3000");
+  await expect(altitudeInputs.first()).toHaveValue("3,000 ft");
   await altitudeInputs.first().fill("");
   await expect(altitudeInputs.first()).toHaveValue("");
-  await expect(vrepAltitudeInput).toHaveValue("1500");
+  await expect(vrepAltitudeInput).toHaveValue("1,500 ft");
   for (let index = 0; index < await altitudeInputs.count(); index += 1) {
     await altitudeInputs.nth(index).fill("4500");
   }
@@ -533,7 +533,7 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   await expect(arrivalRow.getByText("飛行場標高", { exact: true })).toBeVisible();
   await expect(arrivalRow.getByText("17 ft MSL", { exact: true })).toBeVisible();
   // The compact arrival row retains adopted altitude and airport elevation, not duplicate reference prose.
-  await expect(patternAltitude).toHaveValue("1000");
+  await expect(patternAltitude).toHaveValue("1,000 ft");
   await expect(page.getByRole("button", { name: "目的空港・場周高度を確定" })).toHaveCount(0);
   await patternAltitude.fill("");
   await expect(patternAltitude).toHaveAttribute("aria-invalid", "true");
@@ -548,7 +548,7 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   expect(patternPayload.selected_pattern_altitude_ft_msl).toBe(1300);
   await expect(patternAltitude).toHaveValue("1300");
   await expect(altitudeCandidates.first()).toHaveValue(firstAltitudeCandidate);
-  await expect(vrepAltitudeInput).toHaveValue("1800");
+  await expect(vrepAltitudeInput).toHaveValue("1,800 ft");
   await expect(cruiseAltitude).toHaveValue(cruiseCandidate);
   await expect(page.locator(".timeline-altitude .field-error")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "NAV LOGを作る", exact: true })).toBeEnabled();
@@ -975,16 +975,16 @@ test("valid planning drafts autosave before calculation and coalesce rapid edits
   await page.reload();
   await expect(page.getByLabel("FUEL gal")).toHaveValue("77.5");
   await expect(page.getByLabel("ETD JST")).toHaveValue("10:15");
-  await expect(routeAltitudes.first()).toHaveValue("5500");
-  await expect(routeAltitudes.nth(1)).toHaveValue("6500");
+  await expect(routeAltitudes.first()).toHaveValue("5,500 ft");
+  await expect(routeAltitudes.nth(1)).toHaveValue("6,500 ft");
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
 
   await context.clearCookies();
   await page.reload();
   await expect(page.getByLabel("FUEL gal")).toHaveValue("77.5");
   await expect(page.getByLabel("ETD JST")).toHaveValue("10:15");
-  await expect(routeAltitudes.first()).toHaveValue("5500");
-  await expect(routeAltitudes.nth(1)).toHaveValue("6500");
+  await expect(routeAltitudes.first()).toHaveValue("5,500 ft");
+  await expect(routeAltitudes.nth(1)).toHaveValue("6,500 ft");
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
 
   let checkpointRequested = false;
@@ -1121,7 +1121,7 @@ test("manual save flushes a pending destination pattern exactly once before chec
   expect(draftPayloads).toHaveLength(1);
   expect(draftPayloads[0]?.selected_pattern_altitude_ft_msl).toBe(1300);
   await page.reload();
-  await expect(patternAltitude).toHaveValue("1300");
+  await expect(patternAltitude).toHaveValue("1,300 ft");
 });
 
 test("tab-only drafts become shared projects only after explicit save", async ({
@@ -1355,7 +1355,7 @@ test("edited VREP altitude reaches the calculation request and NAV LOG", async (
     await routeAltitudes.nth(index).fill("3500");
   }
   const vrepAltitude = page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT] .table-number-input");
-  await expect(vrepAltitude).toHaveValue("1500");
+  await expect(vrepAltitude).toHaveValue("1,500 ft");
   await vrepAltitude.fill("2100");
   await expect(vrepAltitude).toHaveValue("2100");
 
@@ -1455,7 +1455,7 @@ test("destination altitude drafts validate locally and latest valid edit recalcu
   await expect.poll(() => recalculationPayloads.length).toBe(1);
   expect(recalculationPayloads[0]?.selected_pattern_altitude_ft_msl).toBe(1500);
   await expect(patternAltitude).toHaveValue("1500");
-  await expect(page.locator(".route-timeline .table-number-input").last()).toHaveValue("2000");
+  await expect(page.locator(".route-timeline .table-number-input").last()).toHaveValue("2,000 ft");
 });
 
 test("phase-specific TAS drafts on one RCA-split Physical Leg persist independently", async ({ page }) => {
@@ -1643,12 +1643,12 @@ test("stale destination pattern response cannot overwrite a loaded project or du
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(replacementProjectId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
-  await expect(patternAltitude).toHaveValue("1900");
+  await expect(patternAltitude).toHaveValue("1,900 ft");
   await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
 
   releaseFirstResponse();
   await page.waitForTimeout(900);
-  await expect(patternAltitude).toHaveValue("1900");
+  await expect(patternAltitude).toHaveValue("1,900 ft");
   await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
   expect(recalculationBodies).toHaveLength(1);
 });
@@ -2747,7 +2747,7 @@ test("changed departure ALT appears in the corresponding NAV LOG input", async (
 
   const calculate = page.getByRole("button", { name: "NAV LOGを再計算" });
   await page.locator(".altitude-candidate-select").first().selectOption("custom");
-  await page.getByRole("spinbutton", { name: /出発Legの計画高度$/ }).first().fill("5500");
+  await page.getByLabel(/出発Legの計画高度$/).first().fill("5500");
   await expect(calculate).toBeEnabled();
   await calculate.click();
 
@@ -3121,25 +3121,19 @@ test("climb and descent legs show magnetic-course altitude candidates", async ({
   }
   await climbCandidate.selectOption(climbAltitude);
   await descentCandidate.selectOption(descentAltitude);
-  const climbRow = climbCandidate.locator("xpath=ancestor::tr");
-  const descentRow = descentCandidate.locator("xpath=ancestor::tr");
+  await expect(climbCandidate).toHaveValue(climbAltitude);
+  await expect(descentCandidate).toHaveValue(descentAltitude);
+  const descentRow = page.locator(".timeline-leg").filter({ has: descentCandidate });
+  await descentCandidate.selectOption("custom");
   const descentInput = descentRow.getByLabel(/出発Legの計画高度/);
-  await expect(climbRow.getByLabel(/出発Legの計画高度/)).toHaveValue(climbAltitude);
-  await expect(descentInput).toHaveValue(descentAltitude);
-
-  await descentInput.fill("3000");
-  await expect(descentCandidate).toHaveValue("custom");
-  await expect(descentRow).not.toHaveClass(/altitude-warning-row/);
-  await expect(descentRow).not.toContainText("候補外（警告）");
-
-  await descentInput.fill("3100");
-  await expect(descentCandidate).toHaveValue("custom");
-  await expect(descentRow).toHaveClass(/altitude-warning-row/);
-  await expect(descentRow).toContainText("候補外（警告）");
-  await expect(descentInput).toHaveCSS("border-top-color", "rgb(168, 102, 13)");
-
+  for (const altitude of ["3000", "3100"]) {
+    await descentInput.fill(altitude);
+    await expect(descentCandidate).toHaveValue("custom");
+    await expect(descentRow).toHaveCSS("background-color", "rgb(254, 242, 214)");
+    await expect(descentRow).not.toContainText("候補外（警告）");
+  }
   await descentCandidate.selectOption(descentAltitude);
-  await expect(descentRow).not.toHaveClass(/altitude-warning-row/);
+  await expect(descentInput).toHaveCount(0);
 });
 
 test("NAV LOG safe inputs validate and recalculate automatically", async ({ page }) => {
@@ -3721,9 +3715,11 @@ test("500 and 1000 fpm descent rates recalculate, render, and persist", async ({
   await page.getByLabel("気象モード").selectOption("FTD");
 
   await page.locator(".status-actions .primary-button").click();
-  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
+  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toHaveCount(0);
   await standardRate.check();
-  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
+  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toHaveCount(0);
   await expect(page.getByText("計算結果 500 fpm", { exact: true })).toHaveCount(0);
   await fastRate.check();
   const calculatedState = await page.evaluate(async () => {
@@ -3749,7 +3745,8 @@ test("500 and 1000 fpm descent rates recalculate, render, and persist", async ({
   await expect(page.getByText("プロジェクトを保存しました。", { exact: true })).toBeVisible();
   await page.reload();
   await expect(fastRate).toBeChecked();
-  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
+  await expect(page.getByText("計算結果 1000 fpm", { exact: true })).toHaveCount(0);
   expect(pageErrors).toEqual([]);
   expect(
     consoleErrors.filter((message) => !message.includes("401 (Unauthorized)")),
