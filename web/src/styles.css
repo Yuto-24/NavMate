@@ -1225,8 +1225,6 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-log-table col.nav-log-fuel-column { width: 90px; }
 .nav-log-table col.nav-log-cut-column { width: 65px; }
 .nav-log-table th, .nav-log-table td { padding: 4px; vertical-align: middle; }
-/* Table-cell height is a minimum: wrapped names and annotations can grow. */
-.nav-leg-heading-row td, .nav-leg-detail-row td { height: 36px; }
 .nav-log-table th { text-align: center; line-height: 1.25; }
 .nav-log-table th small { font-size: 8px; font-weight: 650; }
 .nav-log-table td { color: #172d42; font-size: 11px; text-align: center; white-space: nowrap; }
@@ -1732,7 +1730,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-log-section { margin-top: 16px; }
 .nav-log-section .nav-log-table { --nav-log-grid: var(--slate-200); }
 .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { background: var(--band); color: var(--brand-950); }
-.nav-log-section .nav-log-table :is(.nav-leg-heading-row, .nav-leg-detail-row) td { height: 29px; padding-block: 3px; }
+/* Wrapped names and validation messages can still expand a row. */
+.nav-log-section .nav-log-table tr:not(.nav-leg-spacer-row) > :is(th, td) {
+  height: 36px;
+  padding-block: 3px;
+}
 .nav-log-section .nav-log-table td {
   font-size: 12px;
   border-right-color: var(--slate-100);
@@ -1741,7 +1743,7 @@ tbody tr:last-child td { border-bottom: 0; }
   background: white;
 }
 .nav-log-section .nav-log-table .nav-leg-heading-row td:not(.nav-log-invalid-cell, .unavailable-value) {
-  background: var(--slate-100);
+  background: #e6f2ee;
   font-weight: 700;
 }
 .nav-log-section .nav-log-table td.route-name-cell { font-weight: 650; }

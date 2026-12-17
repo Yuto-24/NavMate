@@ -946,8 +946,9 @@ export function NavLogTable({
             {displayRows.length === 0 && (
               <tr><td colSpan={navLogColumnCount} className="unavailable-value">表示行を再計算してください</td></tr>
             )}
-            {displayRows.map((row) => {
+            {displayRows.map((row, index) => {
               if (row.row_type === "LEG_SEPARATOR") {
+                if (index === displayRows.length - 1) return null;
                 return (
                   <tr
                     className="nav-leg-spacer-row"

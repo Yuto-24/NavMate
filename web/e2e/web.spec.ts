@@ -413,7 +413,8 @@ async function expectDisplayProjectionToMatchWebTable(page: Page): Promise<void>
     if (!response.ok) throw new Error(`state request failed: ${response.status}`);
     return await response.json() as WebState;
   });
-  const expectedRows = state.outcome?.display_rows;
+  const expectedRows = state.outcome?.display_rows.filter((row, index, rows) =>
+    row.row_type !== "LEG_SEPARATOR" || index < rows.length - 1);
   if (expectedRows === undefined) throw new Error("calculated display rows are missing");
   const actualRows = await page.locator(".nav-log-table tbody tr[data-row-type]").evaluateAll(
     (rows) => rows.map((row) => ({

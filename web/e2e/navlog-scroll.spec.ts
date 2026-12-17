@@ -201,7 +201,8 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   const numericValues = () => table.locator("td[data-display-text]:not(.route-name-cell):not(.nav-log-sea-cell)")
     .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
   const before = await numericValues();
-  const ordinaryRows = table.locator(".nav-leg-heading-row, .nav-leg-detail-row");
+  await expect(table.locator("tbody tr:last-child")).toHaveAttribute("data-row-type", "DESTINATION_INFO");
+  const ordinaryRows = table.locator("tbody tr:not(.nav-leg-spacer-row)");
   const heights = await ordinaryRows.evaluateAll(rows => rows
     .filter(row => !Array.from(row.querySelectorAll("small")).some(el => el.textContent?.trim()))
     .map(row => row.getBoundingClientRect().height));
