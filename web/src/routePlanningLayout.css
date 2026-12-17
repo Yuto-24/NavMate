@@ -339,7 +339,7 @@
  .planning-pane { height:auto; overflow:visible; border:0; }
  .planning-pane-scroll { overflow:visible; }
  .is-route-building .planning-pane { width:100%; }
- .app-workspace > .route-workspace:not(.is-route-building) { padding-bottom:env(safe-area-inset-bottom, 0px); }
+ .app-workspace > .route-workspace:not(.is-route-building) { padding-top:0; padding-bottom:env(safe-area-inset-bottom, 0px); }
  .nav-log-focus-target .nav-log-section { margin-top:8px; }
  .app-shell:has(.planning-pane-footer:not(:empty)) {
    --bar-space: calc(60px + env(safe-area-inset-bottom, 0px));
