@@ -86,8 +86,9 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
             controls: paper.querySelectorAll("input, select, button").length,
             rows: Array.from(paper.querySelectorAll(".nav-log-table tr:not(.nav-leg-spacer-row)"), row =>
               Array.from(row.querySelectorAll("th, td"), cell => cell.textContent)),
+            rowHeights: Array.from(paper.querySelectorAll(".nav-log-table tbody tr"), row => row.getBoundingClientRect().height),
             spacers: Array.from(paper.querySelectorAll(".nav-leg-spacer-row"), row => ({
-              height: row.getBoundingClientRect().height, next: row.nextElementSibling?.className,
+              next: row.nextElementSibling?.className,
             })),
             parents: paper.querySelectorAll(".nav-leg-heading-row").length,
             emptyActuals: Array.from(paper.querySelectorAll(".manual-entry-cell"), cell => cell.textContent),
@@ -241,7 +242,8 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
   expect(snapshot.snapshot.rows[0]).toContain("SEAft MSL");
   expect(snapshot.snapshot.rows[0]).toHaveLength(25); // 21 base columns, two optional and two airport stations.
   expect(snapshot.snapshot.spacers).toHaveLength(snapshot.snapshot.parents - 1);
-  expect(snapshot.snapshot.spacers.every((row: any) => row.height >= 20 && row.next.includes("nav-leg-heading-row"))).toBe(true);
+  expect(snapshot.snapshot.spacers.every((row: any) => row.next.includes("nav-leg-heading-row"))).toBe(true);
+  expect([...new Set(snapshot.snapshot.rowHeights)]).toEqual([25]);
   expect(snapshot.snapshot.emptyActuals.every((value: string) => value === "")).toBe(true);
   expect(snapshot.text).toContain(expectedRoute);
   for (const value of expectedTotals) expect(snapshot.text).toContain(value);

@@ -1729,18 +1729,22 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .nav-log-png-paper .nav-log-table {
   --nav-log-grid: #7990a5;
+  --nav-log-png-row-height: 25px;
   table-layout: auto; width: max-content !important; min-width: 0 !important;
 }
 .nav-log-png-paper .nav-log-table col { width: auto; }
 .nav-log-png-paper .nav-log-table :is(th, td) { padding: 4px 6px; background: white !important; }
-.nav-log-png-paper .nav-log-table td { font-size: 11px; }
+/* A shared line box keeps the larger climb/descent arrows within one row. */
+.nav-log-png-paper .nav-log-table td {
+  height: var(--nav-log-png-row-height);
+  font-size: 11px;
+  line-height: 15px;
+}
 .nav-log-png-paper .nav-leg-heading-row td,
 .nav-log-png-paper .nav-destination-info-row .route-to-cell { font-weight: 800; }
 .nav-log-png-paper .fuel-plan-table { width: var(--fuel-plan-width); }
 .nav-log-png-paper .fuel-plan-table :is(th, td) { height: var(--fuel-plan-row-height); }
 .nav-log-png-paper .vor-reference-header { width: auto; min-width: 0; font-size: 11px; }
-
-.nav-log-png-paper .nav-leg-spacer-row td { height: 20px; padding: 0; }
 
 .sea-panel { margin: 0; }
 .sea-panel > a { margin-left: 12px; font-size: 12px; }
