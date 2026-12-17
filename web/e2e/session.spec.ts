@@ -238,7 +238,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await expect(page.locator(".readiness-changes")).toContainText("FUEL・場周高度");
   await expect(page.locator("#readiness-details")).not.toContainText("RECALCULATION_REQUIRED");
   await readinessToggle.click();
-  await expect(page.locator(".status-rail").getByText("FLIGHT_PHASE_SEQUENCE_INVALID", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".issue-item[data-issue-code=FLIGHT_PHASE_SEQUENCE_INVALID]")).toHaveCount(0);
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
 
@@ -764,4 +764,25 @@ test("calculation bar shows changed FTD inputs until recalculation", { tag: "@lo
   await calculate.click();
   await expect(calculate).toHaveClass(/orange-outline/);
   await expect(bar).not.toContainText("FTD風を変更");
+});
+
+test("descent blocker shows both legs once and preserves the diagnostics", { tag: "@local-main" }, async ({ page }) => {
+  await confirmed(page);
+  const bar = page.locator(".status-rail");
+  const altitude = (name: string) => page.getByLabel(name + "出発Legの計画高度", { exact: true });
+  for (const [name, value] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "12500"]]) {
+    await altitude(name).fill(value);
+  }
+  await bar.getByRole("button", { name: "NAV LOGを作る" }).click();
+  await expect(bar).toContainText("計算不可 1件");
+  await expect(bar.locator(".issue-blocker")).toHaveCount(1);
+  await expect(bar.locator(".descent-legs dt")).toHaveText(["米ノ津 → 玉名", "玉名 → 大牟田"]);
+  await expect(bar.locator(".descent-legs dd")).toHaveText(["7,500 ft", "12,500 ft"]);
+  await expect(bar).not.toContainText(/DESCENT_|関連するエラー|次の操作/);
+  await expect(bar.locator(".status-actions button")).toBeDisabled();
+  await expect(page.locator(".timeline-altitude [aria-invalid=true]")).toHaveCount(2);
+  await expect.poll(async () => (await snapshot(page)).working.outcome?.issues.length).toBe(5);
+  await altitude("玉名").fill("6500");
+  await expect(page.locator(".timeline-altitude [aria-invalid=true]")).toHaveCount(0);
+  await expect(bar.locator(".status-actions button")).toBeEnabled();
 });

@@ -741,7 +741,7 @@ test("desktop workflow renders without the removed A4 output", async ({ page }, 
   await expect(page.getByLabel("A/C ON (巡航速度 -2 kt)")).toBeChecked();
 
   await expect(
-    page.getByText("PATTERN_ALTITUDE_REQUIRED", { exact: true }),
+    page.locator(".issue-item[data-issue-code=PATTERN_ALTITUDE_REQUIRED]"),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "A4転記補助HTMLを出力" })).toHaveCount(0);
   await page.screenshot({
@@ -1953,7 +1953,7 @@ test("cruise boundary cards separate calculation conditions from interpolation c
   await page.reload();
 
   await page.locator(".readiness-toggle").click();
-  const cards = page.locator(".issue-item", { hasText: "CRUISE_PRESSURE_ALTITUDE_TABLE_BOUNDARY_USED" });
+  const cards = page.locator(".issue-item[data-issue-code=CRUISE_PRESSURE_ALTITUDE_TABLE_BOUNDARY_USED]");
   await expect(cards).toHaveCount(3);
   await expect(page.locator(".boundary-provenance")).toHaveCount(3);
   for (const zoneOrdinal of [1, 2, 3]) {

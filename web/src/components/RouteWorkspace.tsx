@@ -130,6 +130,7 @@ interface RouteWorkspaceProps {
   showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
+  invalidAltitudes: ReadonlyMap<string, number>;
   altitudeInputs: Record<string, string>;
   destinationAirport: AirportOption | null;
   destinationPatternAltitudeFtMsl: string;
@@ -288,6 +289,7 @@ export function RouteWorkspace({
   showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
+  invalidAltitudes,
   altitudeInputs,
   destinationAirport,
   destinationPatternAltitudeFtMsl,
@@ -1148,6 +1150,7 @@ export function RouteWorkspace({
                     ? null
                     : Number(enteredAltitude)
                 : null;
+              const invalidAltitude = section && invalidAltitudes.get(section.id) === effectiveAltitude;
               const isCandidateAltitude = Boolean(
                 effectiveAltitude !== null &&
                 Number.isFinite(effectiveAltitude) &&
@@ -1242,6 +1245,7 @@ export function RouteWorkspace({
                             {guidance?.appliesToCruisingAltitudeInput && (
                               <Select
                                 className="table-select altitude-candidate-select"
+                                aria-invalid={(!useCustomAltitude && invalidAltitude) || undefined}
                                 aria-label={
                                   section.phase === "CRUISE"
                                     ? displayName + "出発Legの巡航高度候補"
@@ -1271,6 +1275,7 @@ export function RouteWorkspace({
                             {(!guidance?.appliesToCruisingAltitudeInput || useCustomAltitude) && (
                               <AltitudeInput
                                 className="table-number-input"
+                                aria-invalid={invalidAltitude || undefined}
                                 aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
                                 value={altitudeInputs[section.id] ?? String(section.planned_altitude_ft_msl)}
                                 placeholder="入力"

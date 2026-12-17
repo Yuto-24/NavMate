@@ -68,6 +68,7 @@ import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
 import { calculationChanges } from "./calculationChanges";
+import { readinessDisplay } from "./readinessDisplay";
 import { StatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
@@ -2178,6 +2179,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       state.project.departure_airport_id === form.departureAirportId &&
       validDestinationPatternAltitude !== null,
   );
+  const display = readinessDisplay(state);
   const hasCalculationBlocker = state.readiness.issues.some(
     (issue) => issue.severity === "BLOCKER" && issue.code !== "RECALCULATION_REQUIRED",
   );
@@ -2363,7 +2365,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             state={state} form={form} altitudeInputs={altitudeInputs}
             calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
           readinessPanel={!buildingRoute && <StatusPanel
-          readiness={state.readiness}
+          issues={display.issues}
+          nextAction={state.readiness.nextAction}
           developmentWeather={state.runtime.developmentWeather && form.weatherMode !== "FTD"}
           current={calculationIsCurrent}
           changes={state.outcome && !calculationIsCurrent
@@ -2419,6 +2422,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
           altitudeInputs={altitudeInputs}
+          invalidAltitudes={display.invalidAltitudes}
           destinationAirport={selectedDestinationAirport}
           destinationPatternAltitudeFtMsl={form.destinationPatternAltitudeFtMsl}
           checkPointPlanning={state.checkPointPlanning}

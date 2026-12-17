@@ -1,3 +1,4 @@
+import type { DisplayIssue } from "../readinessDisplay";
 import { Button, Checkbox } from "./ui";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -14,7 +15,8 @@ import type {
 } from "../types";
 
 interface StatusPanelProps {
-  readiness: ReadinessState;
+  issues: DisplayIssue[];
+  nextAction: ReadinessState["nextAction"];
   developmentWeather: boolean;
   current: boolean;
   changes: string[];
@@ -28,7 +30,8 @@ interface StatusPanelProps {
 }
 
 export function StatusPanel({
-  readiness,
+  issues,
+  nextAction,
   developmentWeather,
   current,
   changes,
@@ -40,10 +43,9 @@ export function StatusPanel({
   onCalculate,
   onAcknowledge,
 }: StatusPanelProps) {
-  const issues = readiness.issues.filter(issue => issue.code !== "RECALCULATION_REQUIRED");
   const blockers = issues.filter(issue => issue.severity === "BLOCKER");
   const warnings = issues.filter(issue => issue.severity === "WARNING");
-  const blockerKey = blockers.map(issue => issue.code ?? issue.message).join("|");
+  const blockerKey = blockers.map(issue => issue.ackKey).join("|");
   const latest = outcomeExists && current && canCalculate;
   const stale = outcomeExists && !current;
   const changeSummary = changes.length
@@ -83,7 +85,7 @@ export function StatusPanel({
   };
 
   const status = !canCalculate ? (
-    <span className="readiness-blocked"><XCircle size={15} aria-hidden="true" />計算不可{blockers.length > 0 && ` ${blockers.length}`}</span>
+    <span className="readiness-blocked"><XCircle size={15} aria-hidden="true" />計算不可{blockers.length > 0 && ` ${blockers.length}件`}</span>
   ) : warnings.length || developmentWeather ? (
     <span className="readiness-warning"><AlertTriangle size={15} aria-hidden="true" />
       {warnings.length ? `確認事項 ${warnings.length}` : "開発用気象モード"}
@@ -108,7 +110,7 @@ export function StatusPanel({
         </Button>
       ) : status && <span className="readiness-status" role="status">{status}</span>}
       <div ref={detailsRef} id="readiness-details" className="readiness-expanded" hidden={!detailsOpen}>
-        {!canCalculate && !blockers.length && <p>{readiness.nextAction}</p>}
+        {!canCalculate && !blockers.length && <p>{nextAction}</p>}
         {developmentWeather && (
           <div className="demo-weather-warning">
             <AlertTriangle aria-hidden="true" size={18} />
@@ -130,6 +132,7 @@ export function StatusPanel({
               <article
                 className={`issue-item ${issue.code === "FORECAST_STALE_RUN" ? "issue-advisory"
                   : issue.severity === "BLOCKER" ? "issue-blocker" : "issue-warning"}`}
+                data-issue-code={issue.code}
                 key={issue.ackKey}
               >
                 {issue.severity === "BLOCKER" ? (
@@ -138,8 +141,21 @@ export function StatusPanel({
                   <AlertTriangle aria-hidden="true" size={18} />
                 )}
                 <div>
-                  <strong>{issue.code === "FORECAST_STALE_RUN" ? "Advisory" : issue.code}</strong>
-                  <p>{issue.message}</p>
+                  {issue.code === "FORECAST_STALE_RUN" && <strong>Advisory</strong>}
+                  {issue.descentLegs ? (
+                    <>
+                      <strong>連続降下を計算できません</strong>
+                      <dl className="descent-legs">
+                        {issue.descentLegs.map(leg => (
+                          <div key={leg.id}>
+                            <dt>{leg.name}</dt>
+                            <dd>{leg.altitude.toLocaleString("ja-JP")} ft</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </>
+                  ) : <p>{issue.code === "CALCULATION_OUTPUT_INCOMPLETE"
+                    ? "清書に必要な計算値が不足しています" : issue.message}</p>}
                   {(boundaryProvenance.length > 0 || issue.calculationCondition || issue.selectedCondition) && (
                     <div className="boundary-provenance" aria-label="巡航性能の境界詳細">
                       {issue.location && (
@@ -186,7 +202,8 @@ export function StatusPanel({
                       ))}
                     </div>
                   )}
-                  {issue.code !== "FORECAST_STALE_RUN" && <small>次の操作: {issue.action}</small>}
+                  {issue.code !== "FORECAST_STALE_RUN" && issue.action &&
+                    issue.action !== "入力・原資料・表示値を確認してから再計算してください。" && <small>次の操作: {issue.action}</small>}
                   {issue.acknowledgementRequired && (
                     <label className="checkbox-row issue-acknowledgement">
                       <Checkbox
