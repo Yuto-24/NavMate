@@ -65,6 +65,7 @@
 
 
 :root {
+  --field-height: 32px;
   --inset: 14px;
   --section-gap: 8px;
 }

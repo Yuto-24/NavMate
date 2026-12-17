@@ -1,6 +1,15 @@
-.planning-pane .candidate-control select {
-  min-height: var(--field-height);
+/* The same control height applies to planning fields, route edits and actions. */
+.planning-pane :is(.ui-input, .ui-select):not(:where(.time24-dialog *)),
+.planning-pane .route-name-editor .primary-button,
+.planning-pane .route-name-editor .secondary-button,
+.planning-pane .checkpoint-form-actions button,
+.planning-pane .route-timeline-actions .checkpoint-add-button,
+.planning-pane .descent-rate-segments label > span {
   height: var(--field-height);
+  min-height: var(--field-height);
+}
+
+.planning-pane .candidate-control select {
   font-size: 13px;
 }
 
@@ -31,8 +40,6 @@
 }
 
 .route-timeline-actions .secondary-button.checkpoint-add-button {
-  min-height: var(--field-height);
-  height: var(--field-height);
   padding: 0 10px;
   gap: 5px;
   border: 1px solid #ad4d13;
@@ -139,8 +146,6 @@
 }
 
 .planning-pane .form-grid :is(input:not([type="checkbox"]):not([type="radio"]), select) {
-  min-height: var(--field-height);
-  height: var(--field-height);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   font-size: 13px;
@@ -394,8 +399,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--field-height);
-  height: var(--field-height);
   padding: 2px 2px;
   border: 1px solid #aebbc7;
   background: #ffffff;
@@ -509,22 +512,7 @@
   .planning-pane .form-grid .tracking .departure-vor-option {
     padding-top: 4px;
   }
-  .planning-pane .descent-rate-control legend {
-    line-height: var(--field-height);
-  }
   .planning-pane .descent-rate-segments label > span {
-    min-height: var(--field-height);
-    height: var(--field-height);
     padding: 4px 2px;
-  }
-  .planning-pane .timeline-node .route-name-edit,
-  .planning-pane .timeline-cps .checkpoint-item-actions .icon-button {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .planning-pane .timeline-node .route-name-edit {
-    margin-block: -6px;
   }
 }

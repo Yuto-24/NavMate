@@ -1,6 +1,9 @@
 /* Route timeline: continuous rail, boundary hairlines on WP rows, unified right-edge altitude column */
 .planning-pane .route-timeline {
+  --point-height: 32px;
   --kind-column: 38px;
+  --altitude-width: 90px;
+  --field-center: calc(var(--field-height) / 2);
   padding: 0;
 }
 
@@ -36,7 +39,7 @@
   align-items: flex-start;
   justify-content: flex-start;
   gap: 0 6px;
-  min-height: 32px;
+  min-height: var(--point-height);
   padding: 0;
   color: #162420;
 }
@@ -47,7 +50,7 @@
   flex: 1 1 0;
   min-width: 0;
   height: 1px;
-  margin-top: 16px;
+  margin-top: calc(var(--point-height) / 2);
   background: var(--line);
   pointer-events: none;
 }
@@ -61,7 +64,7 @@
   position: absolute;
   left: -17px;
   top: 0;
-  height: 16px;
+  height: calc(var(--point-height) / 2);
   width: 2px;
   background: var(--brand-900);
   z-index: 1;
@@ -73,7 +76,7 @@
   position: absolute;
   left: -20px;
   top: -2px;
-  height: 18px;
+  height: calc(var(--point-height) / 2 + 2px);
   width: 10px;
   background: #ffffff;
   z-index: 1;
@@ -84,7 +87,7 @@
   display: block;
   position: absolute;
   left: -20px;
-  top: 16px;
+  top: calc(var(--point-height) / 2);
   transform: translateY(-50%);
   width: 8px;
   height: 8px;
@@ -103,7 +106,7 @@
   flex: 0 0 var(--kind-column);
   display: flex;
   align-items: center;
-  min-height: 32px;
+  min-height: var(--point-height);
   margin: 0;
   padding: 0;
   background: transparent;
@@ -117,7 +120,7 @@
   order: 0;
   flex: 0 1 auto;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--point-height);
   display: flex;
   align-items: center;
   gap: 0;
@@ -132,6 +135,12 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+@container (min-width: 480px) {
+  .planning-pane .timeline-node.has-node-altitude {
+    --point-height: var(--field-height);
+  }
 }
 
 .planning-pane .timeline-node.has-node-altitude {
@@ -215,7 +224,7 @@
   display: block;
   position: absolute;
   left: -19px;
-  top: 14px;
+  top: calc(var(--field-center) - 2px);
   width: 6px;
   height: 6px;
   transform: rotate(45deg);
@@ -240,7 +249,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 8px;
-  min-height: 32px;
+  min-height: var(--field-height);
 }
 
 .planning-pane .timeline-leg.has-checkpoints .timeline-leg-row {
@@ -268,7 +277,7 @@
 
 .planning-pane .timeline-leg-row .timeline-cps-lead .checkpoint-item {
   padding: 0 !important;
-  min-height: 32px !important;
+  min-height: var(--field-height) !important;
 }
 
 .planning-pane .timeline-leg:not(.is-visual-arrival) .timeline-leg-controls {
@@ -300,10 +309,8 @@
   .table-number-input,
   .arrival-pattern-input
 ) {
-  width: 90px;
-  max-width: 90px;
-  height: 32px;
-  min-height: 32px;
+  width: var(--altitude-width);
+  max-width: var(--altitude-width);
   flex: none;
   border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
@@ -389,15 +396,19 @@
 .planning-pane .timeline-cps .checkpoint-item-actions .icon-button {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: var(--field-height);
+  height: var(--field-height);
+  min-width: var(--field-height);
+  min-height: var(--field-height);
   padding: 0;
   margin: 0;
   border-radius: var(--radius-sm);
   opacity: 1;
   flex: 0 0 auto;
+}
+
+.planning-pane .timeline-node .route-name-edit {
+  margin-block: min(0px, calc((var(--point-height) - var(--field-height)) / 2));
 }
 
 .planning-pane .timeline-node .route-name-edit,

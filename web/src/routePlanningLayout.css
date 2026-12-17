@@ -22,7 +22,7 @@
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-column:auto; }
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-template-columns:minmax(0,1fr); }
 .planning-pane .flight-date-field input[type=date] { box-sizing:border-box; max-width:100%; }
-.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { min-height:34px; padding:5px 8px; font-size:13px; width:100%; min-width:0; }
+.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { padding:5px 8px; font-size:13px; width:100%; min-width:0; }
 .planning-pane .form-grid label { gap:3px; min-width:0; }
 .planning-pane-footer:empty { display:none; }
 .planning-pane-footer { flex:none; border-top:1px solid #ccd7dc; background:#f5f8fa; }
@@ -99,9 +99,9 @@
 .timeline-leg-controls{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
 .timeline-altitude{min-width:0;flex:1}
 .timeline-altitude .altitude-input-row{display:flex;gap:6px;align-items:center}
-.timeline-altitude .altitude-candidate-select{width:130px;min-width:0}
-.timeline-altitude .table-number-input{width:100px;min-width:0}
-.timeline-altitude input,.timeline-altitude select{min-height:32px;padding:5px 7px;font-size:12px}
+.timeline-altitude .altitude-candidate-select{min-width:0}
+.timeline-altitude .table-number-input{min-width:0}
+.timeline-altitude input,.timeline-altitude select{padding:5px 7px;font-size:12px}
 .timeline-altitude .altitude-course{display:block;font-size:10px;line-height:1.5;margin-top:4px}
 .timeline-phase{min-width:75px;font-size:11px}
 .timeline-cps:empty{display:none}
@@ -113,7 +113,7 @@
 .timeline-arrival .arrival-airport-reference{display:flex;flex-wrap:wrap;gap:5px 10px;padding:4px 0;border:0;background:transparent}
 .timeline-arrival .arrival-pattern-input{width:140px}
 .timeline-arrival .arrival-altitude-help{font-size:10px;line-height:1.5}
-@media(max-width:600px){.route-timeline{padding:12px}.timeline-leg{padding:8px}.timeline-leg-controls{flex-wrap:wrap}.timeline-altitude .altitude-candidate-select{width:120px}.timeline-altitude .table-number-input{width:85px}.timeline-phase{width:100%}.timeline-node .route-name-editor{max-width:240px}}
+@media(max-width:600px){.route-timeline{padding:12px}.timeline-leg{padding:8px}.timeline-leg-controls{flex-wrap:wrap}.timeline-phase{width:100%}.timeline-node .route-name-editor{max-width:240px}}
 
 /* Explicit section ownership, compact nested CP rhythm. */
 .route-timeline{padding:8px 12px}
@@ -133,18 +133,14 @@
 .timeline-leg-controls{flex-wrap:nowrap;gap:5px}
 .timeline-phase{width:auto;min-width:67px;max-width:82px}
 .timeline-altitude .altitude-input-row{flex-wrap:wrap;gap:3px}
-.timeline-altitude .altitude-candidate-select{width:100px}
-.timeline-altitude .table-number-input{width:74px}
 .timeline-cps .checkpoint-item{flex-direction:row;align-items:center;text-align:left;gap:4px}
 .timeline-cps .checkpoint-item-actions{flex-direction:row}
-.timeline-cps .checkpoint-item-actions .icon-button{min-width:44px;min-height:44px;width:44px;height:44px}
 }
 
 .timeline-vrep-height{padding:2px 7px 7px 0}.timeline-vrep-height .table-number-input{max-width:180px}
 
 .timeline-node .point-index{font-size:0;width:8px;height:8px;left:-5px;background:#a8b9c3;border:1px solid #f8fafb}
 
-.timeline-node .route-name-edit{display:inline-grid;place-items:center;min-width:32px;min-height:32px}@media(max-width:600px){.timeline-node .route-name-edit{min-width:44px;min-height:44px}}
 
 .timeline-altitude .altitude-course{margin:0 0 3px}.timeline-arrival .arrival-altitude-control{display:grid;grid-template-columns:minmax(120px,180px) minmax(120px,1fr);gap:6px 14px;align-items:end}.timeline-arrival .arrival-airport-reference{align-self:end;padding:6px 0;gap:4px 8px}.timeline-arrival .arrival-altitude-help{grid-column:1/-1}.timeline-arrival .arrival-altitude-help:empty{display:none}@media(max-width:420px){.timeline-arrival .arrival-altitude-control{grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);gap:6px}.timeline-arrival .arrival-pattern-input{width:100%}}
 
@@ -221,8 +217,6 @@
 .timeline-altitude .altitude-controls { grid-template-rows:auto; }
 .timeline-altitude .altitude-candidate-select,
 .timeline-altitude .altitude-unit-input input {
-  width:90px;
-  height:32px;
   flex:none;
   text-align:left;
   font-weight:400;
@@ -367,7 +361,6 @@
 
 .planning-pane .form-grid > .span-two { grid-column:1/-1; }
 .timeline-node.has-node-altitude .route-point-content { flex:0 1 auto; }
-.timeline-node.has-node-altitude .route-name-edit { min-height:32px; padding:0; }
 .timeline-node-altitude .arrival-altitude-control {
   flex-wrap:wrap;
   gap:4px 8px;
@@ -390,7 +383,7 @@
 .route-workspace.is-route-building > .map-frame.is-fullscreen { width:100vw; height:100dvh; min-height:0; margin:0; overflow:hidden; }
 
 
-.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { min-height:30px; height:30px; padding:4px 9px; font-size:12px; white-space:nowrap; }
+.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { padding:4px 9px; font-size:12px; white-space:nowrap; }
 .planning-pane .imported-file:first-child { margin-top:0; }
 .checkpoint-name-status { min-height:14px; line-height:14px; color:#52616a; font-size:10px; }
 .checkpoint-leg-status { grid-column:1/-1; height:42px; overflow:auto; margin:0; line-height:14px; color:#52616a; font-size:11px; }
