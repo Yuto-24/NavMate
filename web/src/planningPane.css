@@ -270,9 +270,13 @@
 .planning-pane .form-grid :is(.plan-fuel-group, .plan-nav-group) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--row-gap);
+  gap: 0;
   align-content: start;
   min-width: 0;
+}
+
+.planning-pane .form-grid :is(.plan-fuel-group, .plan-nav-group) > :first-child {
+  margin-bottom: var(--row-gap);
 }
 
 .planning-pane .form-grid .plan-nav-group {
@@ -295,23 +299,12 @@
   min-width: 0;
 }
 
-.planning-pane .form-grid .checkbox-row {
+.planning-pane .form-grid .control-offset-row .checkbox-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 6px;
-  min-height: 26px;
-  padding-top: 4px;
-  cursor: pointer;
-}
-
-.planning-pane .form-grid .plan-nav-group > .control-offset-row:nth-of-type(1) .checkbox-row {
+  align-items: center;
+  gap: var(--field-gap);
   min-height: var(--field-height);
-  padding-top: 6px;
-}
-
-.planning-pane .form-grid .checkbox-row input[type="checkbox"] {
-  margin-top: 1px;
+  cursor: pointer;
 }
 
 .form-grid .checkbox-row > span {
@@ -473,10 +466,6 @@
     border-top: 1px solid var(--line);
     padding-top: 8px;
   }
-  .planning-pane .form-grid .plan-nav-group > .control-offset-row:nth-of-type(1) .checkbox-row {
-    min-height: 26px;
-    padding-top: 4px;
-  }
   .planning-pane .form-grid .ftd-weather-fields {
     grid-template-columns: var(--label) repeat(2, minmax(0, 1fr));
   }
@@ -494,10 +483,6 @@
   .map-toolbar .map-background-picker select,
   .planning-pane .form-grid :is(input:not([type="checkbox"]):not([type="radio"]), select) {
     font-size: 16px;
-  }
-  .planning-pane .form-grid .checkbox-row {
-    min-height: 38px;
-    padding-top: 8px;
   }
   .planning-pane .form-grid .tracking .departure-vor-option {
     padding-top: 4px;
