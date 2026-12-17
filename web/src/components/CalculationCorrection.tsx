@@ -29,7 +29,7 @@ export function revealCalculationDetails() {
   details.open = true;
   details.querySelector("summary")?.focus({ preventScroll: true });
   const pane = details.closest<HTMLElement>(".planning-pane-scroll");
-  if (pane && window.matchMedia("(min-width: 701px)").matches) {
+  if (pane && !window.matchMedia("(max-width: 700px)").matches) {
     pane.scrollTop += details.getBoundingClientRect().top - pane.getBoundingClientRect().top;
   } else {
     details.scrollIntoView({ block: "start" });
@@ -40,7 +40,7 @@ function revealField(control: HTMLElement, focus: boolean) {
   // Touch keyboards and native pickers should only open on a direct tap.
   if (focus && !window.matchMedia("(pointer: coarse)").matches) control.focus({ preventScroll: true });
   const pane = control.closest<HTMLElement>(".planning-pane-scroll");
-  if (pane && window.matchMedia("(min-width: 701px)").matches) {
+  if (pane && !window.matchMedia("(max-width: 700px)").matches) {
     const frame = pane.getBoundingClientRect();
     if (frame.top < 0 || frame.bottom > window.innerHeight) pane.scrollIntoView({ block: "nearest" });
     pane.scrollTop += control.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;

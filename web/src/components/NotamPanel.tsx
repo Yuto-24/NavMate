@@ -67,7 +67,7 @@ const noEntries: readonly Entry[] = [];
 // On desktop leave the page and the map where they are, even when the list is tall.
 export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
   const pane = target.closest<HTMLElement>(".planning-pane-scroll");
-  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
+  if (!pane || window.matchMedia("(max-width: 700px)").matches) {
     target.scrollIntoView({ block: "start" });
     return;
   }
