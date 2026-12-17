@@ -400,9 +400,15 @@
 }
 
 /* Responsive & touch adaptations */
-@media (min-width: 1000px) {
+/* Keep the plot above its 410px drawing width and let the controls use both rows. */
+@media (min-width: 840px) {
+  .route-workspace.has-wx-profile > .wx-profile { grid-column: 1; }
+  .route-workspace.has-wx-profile > .planning-pane { grid-row: 1 / -1; }
+}
+
+@media (min-width: 960px) {
   .app-workspace > .route-workspace:not(.is-route-building) {
-    grid-template-columns: minmax(0, 1fr) clamp(440px, 40vw, 620px);
+    grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 620px);
     column-gap: 10px;
   }
 }
