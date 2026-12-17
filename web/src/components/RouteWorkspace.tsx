@@ -72,6 +72,15 @@ const routeNotamEndpoint = airportReview ? null : routeNotamSource === "fixture"
   : routeNotamSource === "archive" ? notamFeedPath("/review/notam.json")
   : deliveryPreview || liveFir ? notamFirPath : null;
 
+function destinationAirportLabel(airport: AirportOption): string {
+  if (airport.patternAltitudeFtMsl === null) return `${airport.icao} ${airport.name}`;
+  const roundedPatternAltitude =
+    Math.floor(airport.patternAltitudeFtMsl / 100 + 0.5) * 100;
+  const verification =
+    airport.patternAltitudeValidationStatus === "VERIFIED" ? "" : "・未検証";
+  return `${airport.icao} ${airport.name}（場周 ${roundedPatternAltitude.toLocaleString("ja-JP")} ft${verification}）`;
+}
+
 function airportNotamPath(airport: AirportOption | null) {
   return notamAirportPath(airport?.icao);
 }
@@ -1149,6 +1158,11 @@ export function RouteWorkspace({
                 effectiveAltitude === null ||
                 effectiveAltitude > maxSelectableCruiseAltitudeFtMsl ||
                 Boolean(section && customAltitudeSections[section.id]);
+              const airport = index === 0 ? notamAirports?.from
+                : node.role === "DESTINATION" ? destinationAirport : null;
+              const airportLabel = airport && (index === 0
+                ? `${airport.icao} ${airport.name}`
+                : destinationAirportLabel(airport));
               const pointContent = (
                 <div className="route-point-content" id={`route-point-${node.id}`}>
                   <span className="point-index" aria-hidden="true" />
@@ -1189,7 +1203,7 @@ export function RouteWorkspace({
                     </div>
                   ) : (
                     <div className="route-name-display">
-                      <strong>{displayName}</strong>
+                      <strong title={airportLabel ?? undefined}>{displayName}</strong>
                       {node.role !== "AIRPORT" && node.role !== "DESTINATION" && (
                         <IconButton
                           className="route-name-edit"
@@ -1297,7 +1311,10 @@ export function RouteWorkspace({
                               ? patternAltitudeBelowAirport
                                 ? "採用場周経路高度は飛行場標高より高くしてください。"
                                 : "100～25,000 ftの範囲で100 ft単位の整数を入力してください。"
-                              : ""}
+                              : destinationAirport?.patternAltitudeFtMsl != null &&
+                                destinationAirport.patternAltitudeValidationStatus !== "VERIFIED"
+                                ? destinationAirportLabel(destinationAirport)
+                                : ""}
                           </small>
                         </div>
                       ) : (

@@ -468,7 +468,6 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .endpoint-row label { min-width: 0; display: grid; gap: 5px; }
 .endpoint-row input { width: 100%; min-width: 0; }
 .form-grid label { min-width: 0; display: grid; gap: 5px; }
-.departure-field { min-width: 0; display: grid; gap: 5px; }
 .form-grid .departure-vor-option { display: flex; align-items: center; gap: 8px; }
 .departure-vor-option input { width: 17px; }
 .form-grid-field { min-width: 0; display: grid; gap: 5px; }

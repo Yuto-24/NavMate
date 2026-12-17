@@ -1,3 +1,4 @@
+import { routeEndpoint } from "./helpers/routeEndpoint";
 import { expectMobileMapBeforePane, expectPlanningLayout } from "./helpers/planningLayout";
 import { zoomMapTo } from "./helpers/mapCandidates";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
@@ -496,7 +497,7 @@ test("Planning altitude candidates persist when arrival pattern altitude changes
   await page.goto("/");
   await importKmlCandidate(page);
   await confirmImportedDraft(page);
-  await expect(page.getByLabel("TO")).toHaveValue(/RJFO/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/RJFO/);
 
   await expect(page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT]")).toHaveCount(1);
   const altitudeInputs = page.locator(".timeline-stop:not([data-node-role=VISUAL_REPORTING_POINT]) .table-number-input");
@@ -734,7 +735,7 @@ test("desktop workflow renders without the removed A4 output", async ({ page }, 
   });
 
   await calculateNavLog(page);
-  await expect(page.getByLabel("TO", { exact: true })).toHaveValue(/^RJFO\b/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFO\b/);
   await expect(page.getByLabel("RUN UP あり")).toBeChecked();
   await expect(page.getByLabel("ノーズフェアリングあり (OFF: -10 kt)")).not.toBeChecked();
   await expect(page.getByLabel("A/C ON (巡航速度 -2 kt)")).toBeChecked();
@@ -1644,12 +1645,12 @@ test("stale destination pattern response cannot overwrite a loaded project or du
   await page.getByLabel("保存済み", { exact: true }).selectOption(replacementProjectId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
   await expect(patternAltitude).toHaveValue("1,900 ft");
-  await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/RJFK/);
 
   releaseFirstResponse();
   await page.waitForTimeout(900);
   await expect(patternAltitude).toHaveValue("1,900 ft");
-  await expect(page.getByLabel("TO")).toHaveValue(/RJFK/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/RJFK/);
   expect(recalculationBodies).toHaveLength(1);
 });
 
@@ -2028,8 +2029,7 @@ test("responsive workflow keeps a one-way order at intermediate width", async ({
   expect(Math.abs(intermediate[0]!.y - intermediate[1]!.y)).toBeLessThanOrEqual(1);
   expect(intermediate[3]!.y).toBeGreaterThanOrEqual(Math.max(intermediate[0]!.y + intermediate[0]!.height, intermediate[1]!.y + intermediate[1]!.height) - 1);
   expect(intermediate[4]!.y).toBeGreaterThanOrEqual(intermediate[3]!.y + intermediate[3]!.height - 1);
-  const from = page.getByLabel("FROM");
-  const to = page.getByLabel("TO");
+  await expect(page.locator('.flight-plan-section input:is([aria-label="FROM"], [aria-label="TO"])')).toHaveCount(0);
   const date = page.locator('.flight-plan-section input[type="date"]');
   const time = page.getByLabel("ETD JST", { exact: true });
   const intermediateSchedule = await Promise.all([date.boundingBox(), time.boundingBox()]);
@@ -2040,15 +2040,6 @@ test("responsive workflow keeps a one-way order at intermediate width", async ({
     intermediateSchedule[0]!.x + intermediateSchedule[0]!.width - 1,
   );
   expect(Math.abs(intermediateSchedule[0]!.y - intermediateSchedule[1]!.y)).toBeLessThanOrEqual(1);
-  const intermediateEndpoints = await Promise.all([from.boundingBox(), to.boundingBox()]);
-  if (intermediateEndpoints.some((box) => box === null)) {
-    throw new Error("Intermediate FROM/TO fields are missing");
-  }
-  expect(intermediateEndpoints[1]!.x).toBeGreaterThanOrEqual(
-    intermediateEndpoints[0]!.x + intermediateEndpoints[0]!.width - 1,
-  );
-  expect(Math.abs(intermediateEndpoints[0]!.y - intermediateEndpoints[1]!.y)).toBeLessThanOrEqual(1);
-
   await page.setViewportSize({ width: 1440, height: 900 });
   const wide = await Promise.all([
     input.boundingBox(),
@@ -2071,18 +2062,6 @@ test("responsive workflow keeps a one-way order at intermediate width", async ({
   expect(wideSchedule[1]!.x + wideSchedule[1]!.width).toBeLessThanOrEqual(
     wide[0]!.x + wide[0]!.width,
   );
-  const wideEndpoints = await Promise.all([from.boundingBox(), to.boundingBox()]);
-  if (wideEndpoints.some((box) => box === null)) {
-    throw new Error("Wide FROM/TO fields are missing");
-  }
-  expect(wideEndpoints[1]!.x).toBeGreaterThanOrEqual(wideEndpoints[0]!.x + wideEndpoints[0]!.width - 1);
-  expect(wideEndpoints[0]!.x + wideEndpoints[0]!.width).toBeLessThanOrEqual(
-    wide[0]!.x + wide[0]!.width,
-  );
-  expect(wideEndpoints[1]!.x + wideEndpoints[1]!.width).toBeLessThanOrEqual(
-    wide[0]!.x + wide[0]!.width,
-  );
-
   await page.setViewportSize({ width: 390, height: 844 });
   const mobile = await Promise.all([
     input.boundingBox(),
@@ -3498,8 +3477,8 @@ test("grouped LineStrings require an explicit route candidate selection", async 
   const payload = (await confirmed).postDataJSON();
   expect(payload).toMatchObject({ candidate_kind: "map", route_use_confirmed: true });
   expect(payload.map_points).toHaveLength(3);
-  await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(/^RJFO\b/);
-  await expect(page.getByLabel("TO", { exact: true })).toHaveValue(/RJFM/);
+  await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFO\b/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/RJFM/);
 });
 
 test("same-named grouped routes remain distinguishable in the selector", async ({ page }) => {
@@ -3566,8 +3545,8 @@ test("file picker, drop, and KMZ use the same grouped-route candidate flow", asy
     expectedDraft = draft;
   }
   await confirmImportedDraft(page);
-  await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(/^RJFM\b/);
-  await expect(page.getByLabel("TO", { exact: true })).toHaveValue(/RJFO/);
+  await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFM\b/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/RJFO/);
 });
 
 test("KML endpoints automatically determine read-only FROM and TO", async ({ page }) => {
@@ -3582,11 +3561,9 @@ test("KML endpoints automatically determine read-only FROM and TO", async ({ pag
   await expect(dialog).toBeHidden();
 
   await confirmImportedDraft(page);
-  const departure = page.getByLabel("FROM");
-  await expect(departure).toHaveValue(/^RJFK\b/);
-  await expect(page.getByLabel("TO")).toHaveValue(/RJFO/);
-  await expect(departure).toHaveAttribute("readonly", "");
-  await expect(page.getByLabel("TO")).toHaveAttribute("readonly", "");
+  await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFK\b/);
+  await expect(routeEndpoint(page, "TO")).toHaveText("RJFO");
+  await expect(page.locator(".timeline-node").filter({ has: page.locator(".timeline-node-kind", { hasText: /^(FROM|TO)$/ }) }).locator(".route-name-edit")).toHaveCount(0);
 });
 
 test("RUN UP, nose fairing, and A/C choices persist after save and reload", async ({ page }) => {

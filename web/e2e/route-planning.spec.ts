@@ -1,3 +1,4 @@
+import { routeEndpoint } from "./helpers/routeEndpoint";
 import { fileURLToPath } from "node:url";
 import { openProjectMenu } from "./helpers/header";
 import { artifactSessionKey } from "./helpers/localArtifact";
@@ -68,8 +69,8 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
     await expect(page.locator(".point-index").first()).toHaveCSS("width","8px");
     await expect(page.locator(".route-name-edit").first()).toHaveCSS("border-width","0px");
     await expect(page.getByText("再計算後に表示",{exact:true})).toHaveCount(0);
-    await expect(page.getByLabel("FROM",{exact:true})).toHaveValue(/RJFM/);
-    await expect(page.getByLabel("TO",{exact:true})).toHaveValue(/RJFO/);
+    await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /RJFM/);
+    await expect(routeEndpoint(page, "TO")).toHaveText(/RJFO/);
     await page.getByLabel("気象モード").selectOption("FTD");
     await page.getByLabel("DATE",{exact:true}).fill("2026-11-17");
     await page.getByLabel("ETD JST",{exact:true}).fill("09:00");

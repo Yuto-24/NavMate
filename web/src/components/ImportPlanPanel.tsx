@@ -19,15 +19,6 @@ interface ImportPlanPanelProps {
   onResumePaste?: () => void;
 }
 
-function destinationAirportLabel(airport: AirportOption): string {
-  if (airport.patternAltitudeFtMsl === null) return `${airport.icao} ${airport.name}`;
-  const roundedPatternAltitude =
-    Math.floor(airport.patternAltitudeFtMsl / 100 + 0.5) * 100;
-  const verification =
-    airport.patternAltitudeValidationStatus === "VERIFIED" ? "" : "・未検証";
-  return `${airport.icao} ${airport.name}（場周 ${roundedPatternAltitude.toLocaleString("ja-JP")} ft${verification}）`;
-}
-
 function routeCandidateLabel(
   candidate: ImportState["candidates"][number],
   duplicateName: boolean,
@@ -211,7 +202,7 @@ export function ImportPlanPanel({
 
             <div className="plan-upper-body">
               <div className="plan-flight-info-block">
-                <h3 className="plan-category">日時・空港・航法</h3>
+                <h3 className="plan-category">日時</h3>
                 <label className="flight-date-field">
                   <span>DATE</span>
                   <Input
@@ -225,28 +216,6 @@ export function ImportPlanPanel({
                   onChange={(value) => update("departureTimeJst", value)}
                   disabled={busy}
                 />
-                <label className="departure-field">
-                  <span>FROM</span>
-                  <Input
-                    aria-label="FROM"
-                    type="text"
-                    readOnly
-                    value={selectedDeparture ? `${selectedDeparture.icao} ${selectedDeparture.name}` : ""}
-                    placeholder="経路を選択すると自動設定"
-                    aria-invalid={Boolean(form.candidateKey && !selectedDeparture)}
-                  />
-                </label>
-                <label className="destination-field">
-                  <span>TO</span>
-                  <Input
-                    aria-label="TO"
-                    type="text"
-                    readOnly
-                    value={selectedDestination ? destinationAirportLabel(selectedDestination) : ""}
-                    placeholder="経路を選択すると自動設定"
-                    aria-invalid={Boolean(form.candidateKey && !selectedDestination)}
-                  />
-                </label>
                 {form.candidateKey && (!selectedDeparture || !selectedDestination) && (
                   <small className="field-help field-error span-two">
                     KML端点から5 NM以内に空港が見つかりません。
