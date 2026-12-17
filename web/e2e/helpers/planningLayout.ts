@@ -42,7 +42,9 @@ export async function expectPlanningLayout(page: Page, width: number) {
     expect(p.x).toBeGreaterThanOrEqual(m.x + m.width - 1);
     expect(Math.abs(p.y - m.y)).toBeLessThanOrEqual(1);
   }
-  if (r) {
+  if (r && width <= 700) {
+    expect(r.y + r.height).toBeCloseTo(await page.evaluate(() => window.innerHeight), 0);
+  } else if (r) {
     expect(r.y).toBeGreaterThanOrEqual(p.y - 1);
     expect(r.y + r.height).toBeLessThanOrEqual(p.y + p.height + 1);
   }

@@ -1,4 +1,4 @@
-import { Checkbox } from "./ui";
+import { Checkbox, Disclosure } from "./ui";
 import type { CSSProperties } from "react";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
@@ -50,8 +50,7 @@ export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaCh
   const visibleLayers = aipCategories.filter(([id]) => !hidden.includes(id));
   const failed = visibleLayers.some(([id]) => data[id] === null);
   const loading = visibleLayers.some(([id]) => data[id] === undefined);
-  return <details className="aip-layer-control">
-    <summary>空域表示</summary>
+  return <Disclosure className="aip-layer-control" title="空域表示">
     <div className={`aip-layer-options${imagery ? " is-imagery" : ""}`}>
       <label style={{ "--airspace-color": pcaColor } as CSSProperties}>
         <Checkbox checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）
@@ -61,5 +60,5 @@ export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaCh
       </label>)}
       {(failed || loading) && <p role="status">{failed ? "AIP空域を読み込めませんでした。再読み込みしてください。" : "AIP空域を読み込み中…"}</p>}
     </div>
-  </details>;
+  </Disclosure>;
 }

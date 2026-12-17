@@ -105,3 +105,5 @@
     --inset: 12px;
   }
 }
+.ui-disclosure { font-family: inherit; font-size: 13px; line-height: 1.4; color: var(--navy-950); border-top: 1px solid var(--slate-200); margin-top: 8px; }
+.ui-disclosure > summary { cursor: pointer; padding: 10px 0; font-weight: 700; }

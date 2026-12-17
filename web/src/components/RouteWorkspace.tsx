@@ -111,7 +111,7 @@ interface RouteWorkspaceProps {
   notamVorUse?: readonly string[];
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
-  readinessPanel?: ReactNode;
+  readinessPanel?: { details: ReactNode; bar: ReactNode };
   weatherProfile?: ReactNode;
   mapBuilder?: MapRouteBuilderProps;
   onEditRoute?: () => void;
@@ -1410,7 +1410,8 @@ export function RouteWorkspace({
         onMapReport={reportMapNotams}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
-      </div><div className="planning-pane-footer">{readinessPanel}</div></div>
+      {readinessPanel?.details}
+      </div><div className="planning-pane-footer">{readinessPanel?.bar}</div></div>
       {weatherProfile}
     </section>
   );

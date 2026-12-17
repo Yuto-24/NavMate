@@ -69,7 +69,7 @@ import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
 import { calculationChanges } from "./calculationChanges";
 import { readinessDisplay } from "./readinessDisplay";
-import { StatusPanel } from "./components/StatusPanel";
+import { createStatusPanel, revealCalculationDetails } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
 import { createInformationState } from "./releaseNotes";
@@ -90,6 +90,10 @@ interface DraftSaveRequest {
 
 const ROUTE_EDITOR_VREP_REASON = "経路画面で指定したVREP計画高度";
 const DRAFT_AUTOSAVE_FAILURE = "プロジェクトを自動保存できませんでした。入力内容は画面に保持されています。";
+
+function calculationBlocked(state: WebState) {
+  return state.readiness.issues.some(issue => issue.severity === "BLOCKER" && issue.code !== "RECALCULATION_REQUIRED");
+}
 
 function inboundMetric(value: number | null, digits = 1): string {
   return value === null ? "—" : value.toFixed(digits);
@@ -628,6 +632,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     scrollToCalculatedNavLogRef.current = null;
     let stopReviewFocus: (() => void) | undefined;
     const frame = window.requestAnimationFrame(() => {
+      if (calculationBlocked(state)) {
+        revealCalculationDetails();
+        return;
+      }
       const review = document.getElementById("calculation-notam");
       if (review) stopReviewFocus = focusCalculatedNotam(review);
       else {
@@ -1815,6 +1823,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const generation = calculationInputGenerationRef.current;
     invalidateDestinationPatternRequests();
     scrollToCalculatedNavLogRef.current = null;
+    setCalculationNotice(null);
     setCalculationProgress({ percent: 0, message: "入力内容を保存しています。" });
     const calculated = await run(async () => {
       const saved = await flushDraftAutosave(true);
@@ -1869,7 +1878,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         recordOperationError("destination-pattern", null);
         setError(current => current === resolvedError ? null : current);
       }
-      setCalculationNotice({ message: "NAV LOGを更新しました" });
+      if (!calculationBlocked(calculated)) {
+        setCalculationNotice({ message: "NAV LOGを更新しました" });
+      }
     } else {
       scrollToCalculatedNavLogRef.current = null;
     }
@@ -2180,9 +2191,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       validDestinationPatternAltitude !== null,
   );
   const display = readinessDisplay(state);
-  const hasCalculationBlocker = state.readiness.issues.some(
-    (issue) => issue.severity === "BLOCKER" && issue.code !== "RECALCULATION_REQUIRED",
-  );
+  const hasCalculationBlocker = calculationBlocked(state);
   // handleCalculate strictly saves/validates the displayed altitude before calculating.
   // A restored, unapplied altitude must not deadlock the manual retry.
   const canCalculate = calculationDestinationIsValid && !hasCalculationBlocker;
@@ -2364,21 +2373,21 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
             state={state} form={form} altitudeInputs={altitudeInputs}
             calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
-          readinessPanel={!buildingRoute && <StatusPanel
-          issues={display.issues}
-          nextAction={state.readiness.nextAction}
-          developmentWeather={state.runtime.developmentWeather && form.weatherMode !== "FTD"}
-          current={calculationIsCurrent}
-          changes={state.outcome && !calculationIsCurrent
-            ? calculationChanges(state, form, altitudeInputs, navLogDrafts) : []}
-          resetsWind={calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind))}
-          canCalculate={canCalculate}
-          outcomeExists={Boolean(state.outcome)}
-          busy={busy}
-          activeOperation={activeOperation}
-          onCalculate={() => void handleCalculate()}
-          onAcknowledge={handleAcknowledge}
-        />}
+          readinessPanel={buildingRoute ? undefined : createStatusPanel({
+            issues: display.issues,
+            nextAction: state.readiness.nextAction,
+            developmentWeather: state.runtime.developmentWeather && form.weatherMode !== "FTD",
+            current: calculationIsCurrent,
+            changes: state.outcome && !calculationIsCurrent
+              ? calculationChanges(state, form, altitudeInputs, navLogDrafts) : [],
+            resetsWind: calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind)),
+            canCalculate,
+            outcomeExists: Boolean(state.outcome),
+            busy,
+            activeOperation,
+            onCalculate: () => void handleCalculate(),
+            onAcknowledge: handleAcknowledge,
+          })}
           onEditRoute={state.project && !buildingRoute ? () => {
             if (busy) return;
             const projectId = state.project!.id;

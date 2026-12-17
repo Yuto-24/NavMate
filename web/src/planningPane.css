@@ -408,8 +408,8 @@
 }
 
 @media (min-width: 701px) {
-  .planning-pane-footer:not(:has(.readiness-expanded:not([hidden]))),
-  .planning-pane-footer:not(:has(.readiness-expanded:not([hidden]))) .status-rail {
+  .planning-pane-footer,
+  .planning-pane-footer .status-rail {
     height: 50px;
     max-height: 50px;
   }
