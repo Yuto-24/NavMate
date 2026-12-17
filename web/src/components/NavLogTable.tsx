@@ -766,11 +766,8 @@ export function NavLogTable({
   );
   return (
     <section ref={sectionRef} className="nav-log-section" aria-labelledby="nav-log-title">
-      <header className="nav-log-heading nav-log-summary">
-        <div className="nav-log-overview">
-          <h2 id="nav-log-title">NAV LOG</h2>
-          <NavLogTotals summary={outcome.summary} />
-        </div>
+      <h2 id="nav-log-title" className="visually-hidden">NAV LOG</h2>
+      <header className="nav-log-heading">
         <div className="nav-log-toolbar">
           <div className="nav-log-column-actions">
             <Button
@@ -802,13 +799,16 @@ export function NavLogTable({
             </div>
           </div>
         </div>
-        <div className="nav-log-weather">
-          <span aria-label="使用Forecast">
-            {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
-              <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
-            )}
-          </span>
-          <DestinationWindSummary forecast={destinationWind} />
+        <div className="nav-log-summary">
+          <NavLogTotals summary={outcome.summary} />
+          <div className="nav-log-weather">
+            <span aria-label="使用Forecast">
+              {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
+                <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
+              )}
+            </span>
+            <DestinationWindSummary forecast={destinationWind} />
+          </div>
         </div>
       </header>
       {outcome.forecast_provenance?.fallback === true && (

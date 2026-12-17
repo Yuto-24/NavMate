@@ -208,7 +208,7 @@ test("#412 rows align, names size independently, and sticky columns follow edits
     .map(row => row.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(5);
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
-  expect(Math.min(...heights)).toBeGreaterThanOrEqual(36);
+  expect(Math.min(...heights)).toBeCloseTo(32, 0);
   // Exercise longer paired numbers in the retained 90px columns without changing calculation data.
   expect(await table.locator(".nav-leg-heading-row .nav-log-pair").evaluateAll(pairs => pairs.every(pair => {
     const values = [pair.firstElementChild!, pair.lastElementChild!];

@@ -596,7 +596,11 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "
     expect(addColumnBox!.height).toBe(fieldHeight);
     expect(controlBox!.height).toBe(fieldHeight);
     await expect(page.locator(".nav-log-rad-control")).toHaveCSS("height", fieldHeight + "px");
-    expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
+    if (width <= 760) {
+      expect(controlBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
+    } else {
+      expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(summaryBox!.x);
+    }
     expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
     expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);
     const rad = (await page.locator(".nav-log-rad-control").boundingBox())!;
