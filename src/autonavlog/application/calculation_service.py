@@ -1839,6 +1839,8 @@ class CalculationService:
         air_conditioning_enabled: bool,
         descent_rate_fpm: int,
         plan: RjfmInboundPlan,
+        *,
+        eoc_one_minute: bool,
     ) -> _DescentPlan | None:
         """Build the OMARU-return profile without extending the physical route."""
         try:
@@ -1928,7 +1930,7 @@ class CalculationService:
         direct_total = sum(direct_seconds.values())
         vertical_seconds = (4500.0 - target) / descent_rate_fpm * 60.0
         arita_return = is_arita_node(geometries[end_index].end)
-        deceleration_seconds = 0.0 if arita_return else 60.0
+        deceleration_seconds = 60.0 if eoc_one_minute and not arita_return else 0.0
         duration = vertical_seconds + deceleration_seconds
         offsets = self._route_leg_offsets(geometries)
         if cruise_cas is None:
@@ -1955,7 +1957,9 @@ class CalculationService:
                 "planned_duration_seconds": duration,
                 "phase_profile_rule": "DESCEND_TO_ARITA_V1"
                 if arita_return
-                else "DESCEND_LEVEL_OFF_DECELERATE_V1",
+                else (
+                    "DESCEND_LEVEL_OFF_DECELERATE_V1" if eoc_one_minute else "DESCEND_TO_VREP_V1"
+                ),
                 "eoc_source_section_id": str(geometries[start_index].section.id),
                 "descent_wind_source_section_id": str(source.id),
                 "fuel_flow_gph": 12.0,
@@ -1983,11 +1987,12 @@ class CalculationService:
         _cas_resolution_attempt: int = 0,
         *,
         omaru_index: int | None = None,
+        eoc_one_minute: bool = True,
     ) -> _DescentPlan | None:
         descent_index = (
             omaru_index if omaru_index is not None else self._descent_basis_index(geometries)
         )
-        deceleration_seconds = 0.0 if omaru_index is not None else 60.0
+        deceleration_seconds = 60.0 if eoc_one_minute and omaru_index is None else 0.0
         if descent_index is None:
             return None
         descent_environment = environments[descent_index]
@@ -2205,7 +2210,9 @@ class CalculationService:
                         "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE",
                         f"小丸までに{descent_rate_fpm} fpmの降下で4,500 ftに到達できません。"
                         if omaru_index is not None else (
-                            f"計画した経路と高度では、VREPまでの{descent_rate_fpm} fpmの降下と減速1分を満たすEOCを設定できません。"  # noqa: E501
+                            f"計画した経路と高度では、VREPまでの{descent_rate_fpm} fpmの降下"
+                            + ("と減速1分" if eoc_one_minute else "")
+                            + "を満たすEOCを設定できません。"
                             "計画高度、経路、VREP高度を見直してください。"
                         ),
                         section.id,
@@ -2349,6 +2356,7 @@ class CalculationService:
                 rca_distance_nm,
                 resolved_cruise_cas,
                 _cas_resolution_attempt + 1,
+                eoc_one_minute=eoc_one_minute,
                 omaru_index=omaru_index,
             )
         descent_path_section_ids = [
@@ -2408,8 +2416,9 @@ class CalculationService:
                 "vertical_descent_duration_seconds": vertical_descent_duration_seconds,
                 "deceleration_duration_seconds": deceleration_seconds,
                 "phase_profile_rule": (
-                    "DESCEND_LEVEL_OFF_DECELERATE_V1" if omaru_index is None
-                    else "DESCEND_TO_OMARU_AT_SELECTED_RATE"
+                    "DESCEND_TO_OMARU_AT_SELECTED_RATE" if omaru_index is not None
+                    else "DESCEND_LEVEL_OFF_DECELERATE_V1" if eoc_one_minute
+                    else "DESCEND_TO_VREP_V1"
                 ),
                 "eoc_source_section_id": str(geometries[eoc_leg_index].section.id),
                 "constraint_section_ids": descent_path_section_ids,
@@ -2755,6 +2764,7 @@ class CalculationService:
                 environments, geometries, cruise_policy, issues, arrival_altitude_ft_msl,
                 project.nose_fairing_enabled, project.air_conditioning_enabled,
                 project.descent_rate_fpm, rjfm_inbound_plan,
+                eoc_one_minute=project.eoc_one_minute,
             )
             if rjfm_inbound_plan is not None
             else self._build_descent_plan(
@@ -2762,6 +2772,7 @@ class CalculationService:
                 arrival_altitude_ft_msl, project.nose_fairing_enabled,
                 project.air_conditioning_enabled, project.descent_rate_fpm,
                 None if climb_plan is None else climb_plan.route_end_distance_nm,
+                eoc_one_minute=project.eoc_one_minute,
             )
         )
         omaru_descent = None
@@ -2771,6 +2782,7 @@ class CalculationService:
                 arrival_altitude_ft_msl, project.nose_fairing_enabled,
                 project.air_conditioning_enabled, project.descent_rate_fpm,
                 None if climb_plan is None else climb_plan.route_end_distance_nm,
+                eoc_one_minute=project.eoc_one_minute,
                 omaru_index=omaru_index,
             )
         segmentation = self._build_phase_segmentation(

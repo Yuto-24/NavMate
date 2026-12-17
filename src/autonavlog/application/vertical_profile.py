@@ -84,7 +84,7 @@ def _descent_for_drawing(
 
     NAV LOG keeps its selected rate and distance/GS clock. Drawing may use a
     slightly different rate for at most 30 seconds of attributable snap error,
-    retaining the one level-deceleration minute. Legacy results without this
+    retaining the planned deceleration duration. Legacy results without this
     provenance do not acquire a guessed correction.
     """
     snap = metadata.get("eoc_snap")
@@ -101,7 +101,9 @@ def _descent_for_drawing(
             or (original - snapped) * adjustment <= 0
             or abs(adjustment) > 30.0 + 1e-6
             or abs(duration - profile.planned_duration_seconds - adjustment) > 1e-6
-            or profile.deceleration_duration_seconds != 60.0
+            or profile.deceleration_duration_seconds != (
+                0.0 if metadata.get("phase_profile_rule") == "DESCEND_TO_VREP_V1" else 60.0
+            )
         ):
             raise ValueError("Unsupported saved EOC snap adjustment")
         vertical_seconds = duration - profile.deceleration_duration_seconds

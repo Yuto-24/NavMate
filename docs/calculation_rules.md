@@ -67,7 +67,7 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 `FROM → VREP → TO`（3地点・2 Physical Leg）経路では、
 第1 Legを上昇と降下の共通基準とし、その内部のRCA・EOCでCLIMB・CRUISE・DESCENTの実効区間に分割します。
 手動Phase編集や変針点の追加は不要です。VREPで到着計画高度に到達し、第2 LegをVISUAL ARRIVALとして計算します。
-選択降下率・level-off後60秒・実効CRUISE CASと既存の成立性検証を適用し、不成立ならBlockerにします。
+選択降下率・「EOC 1分前」の設定・実効CRUISE CASと既存の成立性検証を適用し、不成立ならBlockerにします。
 直行2地点経路とRJFM専用往復ポリシーは従来どおりです。
 
 - CLIMBの代表気象高度は、出発空港標高と巡航高度の中間です。
@@ -100,6 +100,7 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 ## DESCENT / EOC
 
 - 降下率は500 fpmを標準とし、利用者が1000 fpmを選択できます。
+- 降下率の直下に設ける共通チェックボックス「EOC 1分前」（初期値ON、旧データもONとして扱う）がONの場合は従来どおり降下所要時間にVREP直前の減速60秒を加算し、OFFの場合はその60秒のみを除外してEOCを算出します。もともと減速を含まない「小丸まで」および「有田帰投」では、本設定のON/OFFにかかわらず算出結果は変わりません。
 - 自動DESCENTではEOC直前の実効CRUISE Calculation ZoneのCASを共通CASとして使用します。
 - EOC以降のDESCENT燃料は12 GPHです。
 - EOCは降下に必要な時間をVREPから逆算して経路上へ配置します。まずDESCENT基準Leg自身の計画高度から候補を求め、前Legへの遡りが不要なら従来どおりそのLeg内で確定します。
@@ -108,8 +109,8 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 - 高度条件を保って経路始点まで遡っても降下を成立させられない場合はBlockerとし、矛盾した計算結果を正常完了として保存しません。
 - 前Legへ遡る際、そのLegの計画高度が次のLegより低ければBlockerにします。さらに手前から低い計画高度の区間を飛び越える扱いにはしません。
 - EOCとPhysical Turn Pointの経路上距離差が0.5 NM未満なら、内部計算上もTurn Pointへsnapします。ちょうど0.5 NMではsnapしません。
-- snap後も、選択降下率から求めた降下計画とlevel-off後の60秒は保持します。NAV LOGの各ZoneのETEはsnap後の距離とLeg別GSから求めるため、降下計画の時間との差が生じ得ます。これは四捨五入モードとは独立した規則です。
-- 共通Vertical Profile／3D KMLでは、保存されたsnap前後の位置から生じた時間差と確認でき、差の絶対値が30秒以内の場合に限り、描画用の降下率を調整します。EOC高度からVREP高度までを連続して描き、最後の減速60秒を確保します。NAV LOGの選択降下率・GS・ETE・燃料は変更しません。高度不連続、snapの根拠がない時間の過不足、30秒を超える差、減速時間を確保できないケースは描画補正しません。描画不能を理由に正常なNAV LOGをBlockerへ変えません。
+- snap後も、選択降下率から求めた降下計画と設定に応じた減速時間は保持します。NAV LOGの各ZoneのETEはsnap後の距離とLeg別GSから求めるため、降下計画の時間との差が生じ得ます。これは四捨五入モードとは独立した規則です。
+- 共通Vertical Profile／3D KMLでは、保存されたsnap前後の位置から生じた時間差と確認でき、差の絶対値が30秒以内の場合に限り、描画用の降下率を調整します。EOC高度からVREP高度までを連続して描き、「EOC 1分前」がONの場合は最後の減速60秒を確保します。NAV LOGの選択降下率・GS・ETE・燃料は変更しません。高度不連続、snapの根拠がない時間の過不足、30秒を超える差、減速時間を確保できないケースは描画補正しません。描画不能を理由に正常なNAV LOGをBlockerへ変えません。
 - EOC後のTOAT、風、WCA、MH、GSは継承境界として最初のDESCENT行へ明示します。TOATはそのCalculation ZoneのDESCENT phaseの実効値を使い、直前と同値でも省略しません。以後の通常区間は既存の継承表示を維持します。
 
 ## VISUAL ARRIVAL

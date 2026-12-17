@@ -249,7 +249,7 @@
   min-width: 0;
 }
 
-.planning-pane .form-grid :is(.plan-fuel-group, .plan-nav-group) > :first-child {
+.planning-pane .form-grid .plan-fuel-group > :first-child {
   margin-bottom: var(--row-gap);
 }
 
@@ -301,7 +301,7 @@
   display: block;
   border: 0;
   padding: 0;
-  margin: 0;
+  margin: var(--row-gap) 0 0;
   min-width: 0;
 }
 

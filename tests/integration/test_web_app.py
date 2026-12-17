@@ -1488,10 +1488,11 @@ async def test_descent_rate_api_validation_and_saved_project_persistence(
 
         confirmed = await client.post(
             "/api/route/confirm",
-            json=_route_payload() | {"descent_rate_fpm": 1000},
+            json=_route_payload() | {"descent_rate_fpm": 1000, "eoc_one_minute": False},
         )
         assert confirmed.status_code == 200, confirmed.text
         assert confirmed.json()["project"]["descent_rate_fpm"] == 1000
+        assert confirmed.json()["project"]["eoc_one_minute"] is False
 
         saved = await client.post("/api/projects/save", json={"name": "1000-fpm"})
         assert saved.status_code == 200, saved.text
@@ -1499,6 +1500,7 @@ async def test_descent_rate_api_validation_and_saved_project_persistence(
         loaded = await client.post("/api/projects/load", json={"project_id": project_id})
         assert loaded.status_code == 200, loaded.text
         assert loaded.json()["project"]["descent_rate_fpm"] == 1000
+        assert loaded.json()["project"]["eoc_one_minute"] is False
 
 
 @pytest.mark.anyio

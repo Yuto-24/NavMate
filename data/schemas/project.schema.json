@@ -722,6 +722,11 @@
       "title": "Destination Airport Id",
       "type": "string"
     },
+    "eoc_one_minute": {
+      "default": true,
+      "title": "Eoc One Minute",
+      "type": "boolean"
+    },
     "flight_date": {
       "format": "date",
       "title": "Flight Date",

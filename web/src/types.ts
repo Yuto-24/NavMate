@@ -138,6 +138,7 @@ export interface Project {
   nose_fairing_enabled: boolean;
   air_conditioning_enabled: boolean;
   descent_rate_fpm: 500 | 1000;
+  eoc_one_minute?: boolean;
   selected_forecast_model: "MSM" | "GSM" | null;
   selected_forecast_run_id: string | null;
   weather_mode: "FORECAST" | "FTD";

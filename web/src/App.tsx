@@ -1130,6 +1130,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           ),
           air_conditioning_enabled: form.airConditioningEnabled,
           descent_rate_fpm: form.descentRateFpm,
+          eoc_one_minute: form.eocOneMinute,
           tgl_count: tglCount,
           all_leg_altitude_ft_msl: form.allLegAltitudeFtMsl,
           use_penultimate_as_vrep: form.usePenultimateAsVrep,
@@ -1361,6 +1362,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       departure_origin: inputs.departureOrigin,
       air_conditioning_enabled: inputs.airConditioningEnabled,
       descent_rate_fpm: inputs.descentRateFpm,
+      eoc_one_minute: inputs.eocOneMinute,
       tgl_count: tglCount,
       sections: payloadSections.map((section) => {
         const canonicalSection = canonicalSections.get(section.id) ?? section;

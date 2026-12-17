@@ -30,6 +30,16 @@ def app():
     local.close()
 
 
+def test_eoc_minute_round_trip_and_legacy_default(app):
+    project = app.session.project
+    assert project.eoc_one_minute is True
+    legacy = json.loads(export_project(project))
+    del legacy["inputs"]["eoc_one_minute"]
+    assert import_project(json.dumps(legacy)).eoc_one_minute is True
+    project.eoc_one_minute = False
+    assert import_project(export_project(project)).eoc_one_minute is False
+
+
 def test_export_uses_selected_checkpoint_without_switching_active_project(app):
     active = app.session.project
     saved = active.model_copy(deep=True)

@@ -240,6 +240,7 @@ class Project(DomainModel):
     nose_fairing_enabled: bool = False
     air_conditioning_enabled: bool = True
     descent_rate_fpm: Literal[500, 1000] = 500
+    eoc_one_minute: bool = Field(default=True, strict=True)
     tgl_count: int = Field(default=0, ge=0)
     selected_forecast_run_id: str | None = None
     selected_forecast_model: ForecastModel | None = None

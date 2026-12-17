@@ -8,6 +8,7 @@ const fields = [
   ["totalUsableFuelGal", "FUEL"], ["tglCount", "TGL"],
   ["runUpIncluded", "RUN UP"], ["airConditioningEnabled", "A/C"],
   ["noseFairingEnabled", "フェアリング"], ["descentRateFpm", "降下率"],
+  ["eocOneMinute", "EOC 1分前"],
   ["departureOrigin", "VOR"], ["weatherMode", "気象"],
   ["destinationPatternAltitudeFtMsl", "場周高度"],
 ] as const;

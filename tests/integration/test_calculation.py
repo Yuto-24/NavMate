@@ -1202,6 +1202,30 @@ def test_selectable_descent_rate_recalculates_eoc_time_profile_and_fuel(
         ) == pytest.approx(12.0 * planned_seconds / 3600.0)
 
 
+@pytest.mark.parametrize(("rate", "seconds", "distance"), [(500, 324, 59.2), (1000, 162, 64.6)])
+def test_eoc_without_deceleration(
+    airports, performance_repository, project, rate, seconds, distance
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(20.0, 30.0, 20.0),
+        altitudes_ft_msl=(7_500, 6_500, 5_500),
+        manual_courses_deg=(0, 90, 180),
+    )
+    routed.descent_rate_fpm = rate
+    routed.eoc_one_minute = False
+    result = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert not result.blockers
+    eoc = next(point for point in result.derived_points if point.type.value == "EOC")
+    assert eoc.along_route_distance_nm == pytest.approx(distance)
+    descent = next(zone for zone in result.sections if zone.phase == FlightPhase.DESCENT)
+    assert descent.performance_metadata["deceleration_duration_seconds"] == 0
+    assert descent.performance_metadata["planned_duration_seconds"] == pytest.approx(seconds)
+    assert descent.section_fuel_gal.adopted() == pytest.approx(12 * seconds / 3600)
+
+
 def test_eoc_backtracks_with_common_descent_wind_and_leg_specific_ground_speeds(
     airports,
     performance_repository,

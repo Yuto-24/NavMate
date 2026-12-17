@@ -324,6 +324,24 @@ export function ImportPlanPanel({
               </div>
             </div>
             <div className="plan-nav-group">
+              <div className="control-offset-row">
+                <label className="checkbox-row">
+                  <Checkbox
+                    checked={form.airConditioningEnabled}
+                    onChange={(event) => update("airConditioningEnabled", event.target.checked)}
+                  />
+                  <span>A/C ON <small>(巡航速度 -2 kt)</small></span>
+                </label>
+              </div>
+              <div className="control-offset-row nose-fairing-row">
+                <label className="checkbox-row nose-fairing-option">
+                  <Checkbox
+                    checked={form.noseFairingEnabled}
+                    onChange={(event) => update("noseFairingEnabled", event.target.checked)}
+                  />
+                  <span>ノーズフェアリングあり <small>(OFF: -10 kt)</small></span>
+                </label>
+              </div>
               <fieldset className="descent-rate-control">
                 <legend>降下率</legend>
                 <div className="descent-rate-segments">
@@ -344,19 +362,10 @@ export function ImportPlanPanel({
               <div className="control-offset-row">
                 <label className="checkbox-row">
                   <Checkbox
-                    checked={form.airConditioningEnabled}
-                    onChange={(event) => update("airConditioningEnabled", event.target.checked)}
+                    checked={form.eocOneMinute}
+                    onChange={(event) => update("eocOneMinute", event.target.checked)}
                   />
-                  <span>A/C ON <small>(巡航速度 -2 kt)</small></span>
-                </label>
-              </div>
-              <div className="control-offset-row nose-fairing-row">
-                <label className="checkbox-row nose-fairing-option">
-                  <Checkbox
-                    checked={form.noseFairingEnabled}
-                    onChange={(event) => update("noseFairingEnabled", event.target.checked)}
-                  />
-                  <span>ノーズフェアリングあり <small>(OFF: -10 kt)</small></span>
+                  <span>EOC 1分前</span>
                 </label>
               </div>
             </div>

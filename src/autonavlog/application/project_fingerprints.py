@@ -64,6 +64,8 @@ def forecast_selection_fingerprint(project: Project, *, rounding_mode: bool = Fa
                 },
             ),
             "planning": planning,
+            # Historical calculations always included the minute.
+            **({} if project.eoc_one_minute else {"eoc_one_minute": False}),
             "rounding_mode": rounding_mode,
         },
     )
@@ -165,6 +167,7 @@ def current_calculation_input_fingerprint(
             "nose_fairing_enabled": project.nose_fairing_enabled,
             "air_conditioning_enabled": project.air_conditioning_enabled,
             "descent_rate_fpm": project.descent_rate_fpm,
+            **({} if project.eoc_one_minute else {"eoc_one_minute": False}),
             "tgl_count": project.tgl_count,
             "aircraft_profile_id": project.aircraft_profile_id,
             "selected_forecast_run_id": project.selected_forecast_run_id,
@@ -261,6 +264,7 @@ def defaults_review_fingerprint(
             ],
             "total_usable_fuel_gal": project.total_usable_fuel_gal,
             "descent_rate_fpm": project.descent_rate_fpm,
+            **({} if project.eoc_one_minute else {"eoc_one_minute": False}),
             "tgl_count": project.tgl_count,
             "aircraft_profile_id": project.aircraft_profile_id,
             "performance_table_version": performance_table_version,

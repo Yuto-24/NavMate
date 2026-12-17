@@ -22,7 +22,7 @@ PROJECT_FIELDS = (
     "planned_departure_time_jst", "departure_airport_id", "destination_airport_id",
     "aircraft_profile_id", "total_usable_fuel_gal", "default_variation_deg_east",
     "weather_mode", "ftd_weather", "run_up_included", "nose_fairing_enabled",
-    "air_conditioning_enabled", "descent_rate_fpm", "tgl_count",
+    "air_conditioning_enabled", "descent_rate_fpm", "eoc_one_minute", "tgl_count",
     "route_nodes", "visual_references", "sections",
 )
 UI_FIELDS = (
@@ -220,6 +220,8 @@ def import_project(text: str) -> Project:
     if type(payload["version"]) is not int or payload["version"] != 1:
         raise ValueError("unsupported Project JSON version")
     inputs, planning, manual = payload["inputs"], payload["planning"], payload["manual_sea"]
+    if isinstance(inputs, dict):
+        inputs.setdefault("eoc_one_minute", True)  # Original v1 files always included the minute.
     if not isinstance(inputs, dict) or set(inputs) != set(PROJECT_FIELDS):
         raise ValueError("missing or unknown Project input")
     if not isinstance(planning, dict) or set(planning) != set(UI_FIELDS):
