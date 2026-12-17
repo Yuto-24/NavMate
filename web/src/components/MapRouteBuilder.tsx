@@ -122,8 +122,8 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
         const name = draftPointName(point, originalNodes?.get(point.original_node_id ?? ""));
         return <li key={point.id}>
           <span>{index + 1}. {name}{index === 0 ? " (FROM)" : ""}</span>
-          {index > 0 && <button type="button" disabled={busy} onClick={() => onRemove(point.id)}
-            aria-label={`${index + 1}番目の${name}を削除`}>削除</button>}
+          {index > 0 && <Button variant="plain" disabled={busy} onClick={() => onRemove(point.id)}
+            aria-label={`${index + 1}番目の${name}を削除`}>削除</Button>}
         </li>;
       })}
     </ol>

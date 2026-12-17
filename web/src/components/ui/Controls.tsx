@@ -8,7 +8,7 @@ function classes(base: string, extra?: string) {
 }
 
 export function Button({ variant = "secondary", className, ...props }: ButtonProps & {
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "danger" | "plain";
 }) {
   return <button type="button" className={classes(variant + "-button", className)} {...props} />;
 }

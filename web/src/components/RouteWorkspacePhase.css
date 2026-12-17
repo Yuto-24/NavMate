@@ -30,7 +30,6 @@
 .route-name-edit,
 .route-name-save,
 .route-name-cancel {
-  min-height: 26px;
   padding: 0 6px;
   font-size: 10px;
   white-space: nowrap;

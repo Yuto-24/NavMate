@@ -67,6 +67,11 @@
   border-block-start: 0;
 }
 
+.notam-disclosure > summary,
+.notam-row-heading {
+  min-height: var(--field-height);
+  align-content: center;
+}
 .notam-disclosure > summary {
   cursor: pointer;
   padding: 4px 8px;
@@ -131,8 +136,6 @@
 }
 .notam-row-heading {
   cursor: pointer;
-  min-height: 28px;
-  align-content: center;
   padding: 2px 4px;
   border-radius: var(--radius-sm, 4px);
   color: #162420;
@@ -146,7 +149,7 @@
   font-weight: 700;
 }
 .notam-row:has(.notam-pin) .notam-row-heading {
-  padding-inline-end: 34px;
+  padding-inline-end: calc(var(--field-height) + 4px);
 }
 .notam-explanation {
   margin-inline-start: 6px;
@@ -188,8 +191,7 @@
   inset-inline-end: 0;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  padding: 0;
   flex: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm, 4px);
@@ -253,8 +255,6 @@
 
 @media (max-width: 700px) {
   #route-map-frame { scroll-margin-top: 4rem; }
-  .notam-row:has(.notam-pin) .notam-row-heading { min-height: 44px; padding-inline-end: 48px; }
-  .notam-pin { width: 44px; height: 44px; }
 }
 
 #route-map-frame.is-notam-click-through :is(.notam-map-area, .notam-map-point, .notam-map-line) { pointer-events: none; }

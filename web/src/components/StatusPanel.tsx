@@ -82,9 +82,9 @@ export function StatusPanel({
 
   return (
     <aside className="status-rail" aria-label="準備状況">
-      <button ref={toggleRef} className="readiness-toggle" type="button" aria-expanded={detailsOpen} aria-controls="readiness-details" onClick={() => { manuallyOpened.current = !detailsOpen; setDetailsOpen(!detailsOpen); }}>
+      <Button variant="plain" ref={toggleRef} className="readiness-toggle" aria-expanded={detailsOpen} aria-controls="readiness-details" onClick={() => { manuallyOpened.current = !detailsOpen; setDetailsOpen(!detailsOpen); }}>
         {blockers.length === 0 && warnings.length === 0 ? <span className="readiness-clear"><Check size={14} aria-hidden="true" />要対応・確認事項なし</span> : `要対応 ${blockers.length}・確認事項 ${warnings.length}`}<span>詳細</span>
-      </button>
+      </Button>
       <div ref={detailsRef} id="readiness-details" className="readiness-expanded" hidden={!detailsOpen}>
       <h2>準備状況</h2>
       <div className="next-action">

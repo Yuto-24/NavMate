@@ -14,6 +14,7 @@ function Catalog() {
       <Button variant="primary">保存</Button>
       <Button variant="secondary">キャンセル</Button>
       <Button variant="danger">削除</Button>
+      <Button variant="plain">詳細</Button>
       <Button disabled>保存</Button>
     </Section>
     <Section title="Input / Select / Checkbox / TextArea">

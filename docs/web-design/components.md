@@ -11,10 +11,14 @@ UIを変更するときは、画面間の見た目と操作を揃え、少ない
 ## 共通部品（`web/src/components/ui`）
 
 - **Section**　`title`・`actions`・`children` を受け取り、見出しと余白を飛行計画・経路・NOTAM で共通化する。
-- **Button**　`variant` は `primary`・`secondary`・`danger` を用途に応じて使い分ける。
+- **Button**　`variant` は `primary`・`secondary`・`danger`・`plain` を用途に応じて使い分ける。テキスト操作には `plain` を使う。
 - **IconButton**　視覚的なラベルを持たないため、`aria-label` の指定を必須とする。
 - **Input / Select / Checkbox / TextArea**　枠線・角丸 `4px`・フォーカス時の表現と入力操作を共通化する。
 - **Dialog**　閉鎖後のフォーカス復帰、`Esc` キーによる閉鎖、処理中の閉鎖制御を標準で備える。
+
+- 共通部品の標準の高さは `--field-height`（`32px`、画面幅 `700px` 以下または `pointer: coarse` では `44px`）とします。
+- 例外はヘッダー `40px`、MAP `44px`、2行の取り込み `48px`、NAV LOG 表内編集 `27px`、時計の文字盤の目盛 `34px` とし、各例外は用途別変数で定義します。
+- 個別画面での高さの再指定は避け、標準変数または用途別変数を使用します。
 
 ## 画面別の配置・表示規約
 

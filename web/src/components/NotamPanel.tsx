@@ -1,4 +1,4 @@
-import { Section } from "./ui";
+import { Button, IconButton, Section } from "./ui";
 import type { AipAirspace } from "../aipAirspace";
 import { isHighFlightLevelOnly, notamReviewCategory, distantQMarginNm, isDistantQNotice, isOutsidePublishedApproach, isUnusedAirportGca, isDistantNotamFacility } from "../notamFacility";
 import { useEffect, useMemo, useState, useId } from "react";
@@ -166,10 +166,10 @@ function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
         {!!after?.length && <div className="notam-item-line">{after.map(value => <span key={value}>{value}</span>)}</div>}
       </div>
     </details>
-    {hasLocation(item) && <button type="button" className="notam-pin" aria-label={pinLabel}
+    {hasLocation(item) && <IconButton className="notam-pin" aria-label={pinLabel}
       title={pinLabel} onClick={() => onShow(location)}>
       <MapPin aria-hidden="true" size={17} />
-    </button>}
+    </IconButton>}
   </li>;
 }
 
@@ -264,7 +264,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const coverage = showLocalPeriod && snapshot && <Coverage window={snapshot.coverage} />;
   const controls = <>
     {status && <span className="notam-status" role="status">{status}</span>}
-    {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
+    {canRetry && <Button variant="plain" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
   </>;
   const lists = <>
     <Notices label={copy.heading} items={flight ? active : grouped?.reference ?? noEntries}

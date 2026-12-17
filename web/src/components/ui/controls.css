@@ -1,6 +1,32 @@
+:root {
+  --field-height: 32px;
+  --header-control-size: 40px;
+  --map-control-size: 44px;
+  --import-control-height: 48px;
+  --nav-log-cell-height: 27px;
+  --clock-tick-size: 34px;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  :root { --field-height: 44px; }
+}
+
+.primary-button, .secondary-button, .danger-button, .plain-button,
+.ui-input, .ui-select {
+  min-height: var(--field-height);
+}
+
+.plain-button {
+  background: transparent;
+  border: 0;
+  padding: 0 6px;
+  color: inherit;
+  font: inherit;
+}
+
 .icon-button {
-  width: 36px;
-  height: 36px;
+  width: var(--field-height);
+  height: var(--field-height);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -13,7 +39,6 @@
 .icon-button:hover { background: rgba(80, 111, 140, 0.12); }
 
 .primary-button, .secondary-button, .danger-button {
-  min-height: 42px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -37,7 +62,7 @@ input, select, textarea {
   border-radius: var(--radius-sm);
 }
 
-input, select { min-height: 39px; padding: 0 10px; }
+.ui-input, .ui-select { padding: 0 10px; }
 textarea { width: 100%; padding: 12px; line-height: 1.55; resize: vertical; }
 input:disabled, select:disabled { color: #657789; background: #edf1f4; }
 

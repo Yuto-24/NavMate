@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AutoNavLogApplication } from "../application";
 import { wxForecastInput, type WxForecastInput, type WxForecastResult } from "../wxForecast";
@@ -333,11 +334,11 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
           </div>
         </details>
-        {moisture?.failed && <button type="button" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</button>}
+        {moisture?.failed && <Button variant="plain" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</Button>}
         {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
-        {result && "error" in result && <button type="button" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
+        {result && "error" in result && <Button variant="plain" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
           {copy.forecastRetry}
-        </button>}
+        </Button>}
       </figcaption>
       <div className="wx-profile-plot-area" ref={plotRef}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={titleId} aria-describedby={captionId}>

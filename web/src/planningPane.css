@@ -1,14 +1,3 @@
-/* The same control height applies to planning fields, route edits and actions. */
-.planning-pane :is(.ui-input, .ui-select):not(:where(.time24-dialog *)),
-.planning-pane .route-name-editor .primary-button,
-.planning-pane .route-name-editor .secondary-button,
-.planning-pane .checkpoint-form-actions button,
-.planning-pane .route-timeline-actions .checkpoint-add-button,
-.planning-pane .descent-rate-segments label > span {
-  height: var(--field-height);
-  min-height: var(--field-height);
-}
-
 .planning-pane .candidate-control select {
   font-size: 13px;
 }
@@ -396,6 +385,7 @@
 }
 
 .planning-pane .descent-rate-segments label > span {
+  min-height: var(--field-height);
   display: flex;
   align-items: center;
   justify-content: center;

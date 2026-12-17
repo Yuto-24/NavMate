@@ -58,14 +58,12 @@
 }
 
 .map-toolbar .map-background-picker select {
-  min-height: 44px;
   font-size: 13px;
   font-weight: 400;
 }
 
 
 :root {
-  --field-height: 32px;
   --inset: 14px;
   --section-gap: 8px;
 }
@@ -106,8 +104,4 @@
   .ui-section, .input-rail {
     --inset: 12px;
   }
-}
-
-@media (max-width: 700px), (pointer: coarse) {
-  :root { --field-height: 44px; }
 }
