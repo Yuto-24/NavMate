@@ -425,6 +425,8 @@
   grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
   row-gap: 0;
  }
+ .route-workspace.has-wx-profile > .wx-profile { grid-column: 1; }
+ .route-workspace.has-wx-profile > .planning-pane { grid-row: 1 / -1; }
 }
 @media (max-width: 700px) {
  .route-workspace.has-wx-profile > .planning-pane { order: 2; }

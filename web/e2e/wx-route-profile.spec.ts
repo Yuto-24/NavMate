@@ -21,7 +21,7 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(chart.getByRole("img", { name: "経路の距離と高度" })).toBeVisible();
   await expect(panel.getByText("表示条件", { exact: true })).toHaveCount(0);
   await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "dashed");
-  for (const width of [390, 1100, 1440]) {
+  for (const width of [390, 700, 701, 768, 839, 840, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await panel.evaluate(element => {
       const workspace = element.closest(".route-workspace")!;
