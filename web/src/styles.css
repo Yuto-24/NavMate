@@ -1303,7 +1303,7 @@ tbody tr:last-child td { border-bottom: 0; }
   overflow-x: hidden;
   scroll-margin-top: 14px;
 }
-.nav-log-focus-target:focus { outline: 3px solid var(--brand-accent); outline-offset: -3px; }
+.nav-log-focus-target:focus { outline: none; }
 .manual-value { color: var(--teal-700) !important; font-weight: 700; }
 .unavailable-value {
   color: var(--red-700) !important;
