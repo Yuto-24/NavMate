@@ -24,6 +24,7 @@
 .planning-pane .flight-date-field input[type=date] { box-sizing:border-box; max-width:100%; }
 .planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { padding:5px 8px; font-size:13px; width:100%; min-width:0; }
 .planning-pane .form-grid label { gap:3px; min-width:0; }
+.mobile-recalculate { display:none; }
 .planning-pane-footer:empty { display:none; }
 .planning-pane-footer { flex:none; border-top:1px solid #ccd7dc; background:#f5f8fa; }
 .map-toolbar { position:absolute; top:10px; right:10px; z-index:1000; display:flex; align-items:center; gap:6px; }
@@ -341,7 +342,9 @@
  .is-route-building .planning-pane { width:100%; }
  .app-workspace > .route-workspace:not(.is-route-building) { padding-top:0; padding-bottom:env(safe-area-inset-bottom, 0px); }
  .nav-log-focus-target .nav-log-section { margin-top:8px; }
- .app-shell:has(.planning-pane-footer:not(:empty)) {
+ .mobile-recalculate { display:block; }
+ .planning-pane-footer:has(.status-rail[data-latest]) { display:none; }
+ .app-shell:has(.planning-pane-footer .status-rail:not([data-latest])) {
    --bar-space: calc(60px + env(safe-area-inset-bottom, 0px));
    padding-bottom:var(--bar-space);
  }
@@ -350,7 +353,7 @@
    position:fixed; inset:auto 0 0; z-index:900;
    padding:0 6px env(safe-area-inset-bottom, 0px);
  }
- .app-shell:has(.planning-pane-footer:not(:empty)) :is(input, select, button, summary) { scroll-margin-bottom:var(--bar-space); }
+ .app-shell:has(.planning-pane-footer .status-rail:not([data-latest])) :is(input, select, button, summary) { scroll-margin-bottom:var(--bar-space); }
  .is-route-building .route-strip { max-height:260px; }
 
 }

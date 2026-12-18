@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, Select } from "./ui";
+import { Button, ModeCheckbox, SegmentedControl, Input, Select } from "./ui";
 import { type navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
 import type { ComponentPropsWithoutRef, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import type { VorColumn } from "../applicationSession";
@@ -53,6 +53,7 @@ function fixedQuantum(quantum: number, fractionDigits: number): NumberFormatter 
 }
 
 const integer = fixedQuantum(1, 0);
+const TIME_COLUMN_WIDTH = 36;
 const NAV_LOG_COLUMN_WIDTHS_PX = {
   vor: 90,
   from: 110,
@@ -71,9 +72,9 @@ const NAV_LOG_COLUMN_WIDTHS_PX = {
   distance: 90,
   gs: 45,
   ete: 90,
-  eto: 50,
-  ato: 50,
-  ate: 50,
+  eto: TIME_COLUMN_WIDTH,
+  ato: TIME_COLUMN_WIDTH,
+  ate: TIME_COLUMN_WIDTH,
   fuel: 90,
   cut: 65,
 } as const;
@@ -785,27 +786,15 @@ export function NavLogTable({
               <Plus aria-hidden="true" size={15} />
               <span>VOR/DME<span className="toolbar-long-label">列を追加</span></span>
             </Button>
-            <label className="nav-log-rad-control">
-              <Checkbox aria-label="RAD反方位" checked={radReciprocal} disabled={exporting}
-                onChange={event => onRadReciprocalChange?.(event.target.checked)} />
-              <span><span className="toolbar-long-label">RAD</span>反方位</span>
-            </label>
+            <ModeCheckbox className="nav-log-rad-control" aria-label="RAD反方位"
+              checked={radReciprocal} disabled={exporting}
+              onChange={event => onRadReciprocalChange?.(event.target.checked)}>
+              <span className="toolbar-long-label">RAD</span>反方位
+            </ModeCheckbox>
           </div>
-          <div className="nav-log-rounding-control">
-            <div className="nav-log-rounding-options" role="radiogroup"
-              aria-label="四捨五入モード">
-              <label>
-                <input type="radio" name="nav-log-rounding-mode" checked={!roundingMode}
-                  disabled={roundingDisabled} onChange={() => onRoundingChange?.(false)} />
-                通常
-              </label>
-              <label>
-                <input type="radio" name="nav-log-rounding-mode" checked={roundingMode}
-                  disabled={roundingDisabled} onChange={() => onRoundingChange?.(true)} />
-                四捨五入
-              </label>
-            </div>
-          </div>
+          <SegmentedControl className="nav-log-rounding-control nav-log-rounding-options" label="四捨五入モード" name="nav-log-rounding-mode"
+            options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]}
+            value={roundingMode} disabled={roundingDisabled} onChange={enabled => onRoundingChange?.(enabled)} />
         </div>
         <div className="nav-log-summary">
           <NavLogTotals summary={outcome.summary} />
@@ -847,6 +836,7 @@ export function NavLogTable({
             ref={tableRef}
             className="nav-log-table official-nav-log-table"
             style={{ width: navLogWidth, minWidth: navLogWidth,
+              "--nav-log-time-width": `${TIME_COLUMN_WIDTH}px`,
               "--nav-log-from-width": `${nameWidths.from}px`,
               "--nav-log-to-width": `${nameWidths.to}px`,
             } as CSSProperties}

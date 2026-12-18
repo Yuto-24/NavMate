@@ -3,10 +3,11 @@ import { createRoot } from "react-dom/client";
 import { Pencil } from "lucide-react";
 import "@fontsource-variable/noto-sans-jp";
 import "./app.css";
-import { Button, Checkbox, Dialog, IconButton, Input, Section, Select, TextArea } from "./components/ui";
+import { Button, Checkbox, ModeCheckbox, SegmentedControl, Dialog, IconButton, Input, Section, Select, TextArea } from "./components/ui";
 
 function Catalog() {
   const [open, setOpen] = useState(false);
+  const [rounding, setRounding] = useState(true);
   const [busy, setBusy] = useState(false);
   return <>
     <h1>NavMate 共通UIカタログ</h1>
@@ -23,6 +24,9 @@ function Catalog() {
       <label>気象モード <Select><option>FTD固定気象</option><option>予報気象</option></Select></label>
       <label><Checkbox defaultChecked /> RUN UP あり</label>
       <label><Checkbox disabled /> A/C ON</label>
+      <ModeCheckbox defaultChecked>RAD反方位</ModeCheckbox>
+      <SegmentedControl name="rounding" label="四捨五入モード" value={rounding} onChange={setRounding}
+        options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]} />
       <TextArea aria-label="KML/XML" placeholder="KML/XML" />
     </Section>
     <Section title="Dialog">

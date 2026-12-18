@@ -6,7 +6,8 @@ import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
 import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
-import { MapViewport } from "./MapViewport";
+import { formatOperationalMagneticCourse } from "../displayRounding";
+import { MapViewport, routeFitPadding } from "./MapViewport";
 import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
@@ -254,7 +255,7 @@ function FitBounds({
     const frame = window.requestAnimationFrame(() => {
       map.invalidateSize({ animate: false });
       if (coordinates.length >= 2) {
-        map.fitBounds(coordinates as LatLngBoundsExpression, { padding: [28, 28] });
+        map.fitBounds(coordinates as LatLngBoundsExpression, routeFitPadding(map));
       } else if (coordinates.length === 1 && coordinates[0]) {
         map.setView(coordinates[0], 10);
       }
@@ -635,16 +636,9 @@ export function RouteWorkspace({
     if (!map || !frame) return;
     const bounds = latLngBounds(planningPaths.flat());
     if (!bounds.isValid()) return;
-    const view = map.getContainer().getBoundingClientRect();
-    const toolbar = frame.querySelector(".map-toolbar")!.getBoundingClientRect();
-    const legend = frame.querySelector(".rjfm-map-legend")?.getBoundingClientRect();
-    const credit = map.attributionControl?.getContainer()?.getBoundingClientRect();
-    const zoom = map.zoomControl?.getContainer()?.getBoundingClientRect();
-    const bottom = Math.min(legend?.top ?? view.bottom, credit?.top ?? view.bottom);
     map.fitBounds(bounds, {
       animate: false,
-      paddingTopLeft: [Math.max(28, (zoom?.right ?? view.left) - view.left + 8), toolbar.bottom - view.top + 12],
-      paddingBottomRight: [28, Math.max(28, view.bottom - bottom + 12)],
+      ...routeFitPadding(map),
       maxZoom: bounds.getSouthWest().equals(bounds.getNorthEast(), 0) ? 10 : map.getMaxZoom(),
     });
   }
@@ -1348,8 +1342,8 @@ export function RouteWorkspace({
                 <div className="timeline-leg-metrics">
                   {currentLeg && (
                     <>
-                      <span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span>
-                      <span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span>
+                      <span>TC {currentLeg.true_course_deg.automatic_value == null ? "—" : formatOperationalMagneticCourse(currentLeg.true_course_deg.automatic_value)}</span>
+                      <span>MC {currentLeg.magnetic_course_deg.automatic_value == null ? "—" : formatOperationalMagneticCourse(currentLeg.magnetic_course_deg.automatic_value)}</span>
                     </>
                   )}
                   {currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}

@@ -1389,6 +1389,23 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
   updatePayloadRef.current = updatePayload;
 
+  // A reverted edit can match the calculated project even when autosave skipped
+  // the write. Compare validated inputs, never the autosave fallback payload.
+  useEffect(() => {
+    if (calculationInputsAreLocallyCurrent || !state?.readiness.calculationIsCurrent ||
+        !state.outcome || draftAutosaveVersion || navLogEditPendingRef.current ||
+        navLogEditStatus.kind === "error" || loadingProject) return;
+    const committed = canonicalProjectRef.current;
+    if (!committed || committed.id !== state.project?.id) return;
+    try {
+      const live = updatePayloadRef.current();
+      const saved = updatePayloadRef.current(undefined, undefined, committed, committed);
+      if (sameProjectContent(live, saved)) setCalculationInputsAreLocallyCurrent(true);
+    } catch {
+      // Incomplete or invalid input must keep the calculation action visible.
+    }
+  }, [calculationInputsAreLocallyCurrent, state, draftAutosaveVersion, navLogEditStatus.kind, loadingProject]);
+
   const showDraftAutosaveFailure = () => {
     recordOperationError("autosave", DRAFT_AUTOSAVE_FAILURE);
     setError(DRAFT_AUTOSAVE_FAILURE);
@@ -2202,6 +2219,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2262,6 +2280,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
+        onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
+        canCalculate={canCalculate}
+        resetsWind={resetsWind}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
@@ -2369,7 +2390,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             current: calculationIsCurrent,
             changes: state.outcome && !calculationIsCurrent
               ? calculationChanges(state, form, altitudeInputs, navLogDrafts) : [],
-            resetsWind: calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind)),
+            resetsWind,
+            calculationFailed: Boolean(operationErrors.calculate) || navLogEditStatus.kind === "error",
             canCalculate,
             outcomeExists: Boolean(state.outcome),
             busy,
@@ -2494,16 +2516,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
-              {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
-                || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
-                {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
-                  ? "NOTAM位置データは含まれません。経路は出力できます。"
-                  : `NOTAM位置データ ${notamReport.length}件を含めます。`}
-              </p>}
-              {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
-                <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
-                  {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}
-                </div>}
+              <div className="kml-notices">
+                {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
+                  || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
+                  {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
+                    ? "NOTAM位置データは含まれません。経路は出力できます。"
+                    : `NOTAM位置データ ${notamReport.length}件を含めます。`}
+                </p>}
+                {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
+                  <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
+                    {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}
+                  </div>}
+              </div>
             </>}
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}

@@ -764,6 +764,18 @@ test("calculation bar shows changed FTD inputs until recalculation", { tag: "@lo
   await calculate.click();
   await expect(calculate).toHaveClass(/orange-outline/);
   await expect(bar).not.toContainText("FTD風を変更");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toBeHidden();
+  const eoc = page.getByRole("checkbox", { name: "EOC 1分前" });
+  await expect(eoc).toBeChecked();
+  await eoc.uncheck();
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText("EOC 1分前を変更");
+  await eoc.check();
+  await expect(bar).toBeHidden();
+  await page.getByRole("button", { name: /^その他/ }).click();
+  await expect(page.getByRole("button", { name: "NAV LOGを再計算" })).toBeEnabled();
 });
 
 test("descent blocker shows both legs once and preserves the diagnostics", { tag: "@local-main" }, async ({ page }) => {

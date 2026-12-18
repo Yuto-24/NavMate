@@ -4,7 +4,6 @@
 
 :is(
   .header-button,
-  .descent-rate-segments,
   .map-toolbar button,
   .map-toolbar select,
   .map-route-edit button
@@ -109,3 +108,73 @@
 }
 .ui-disclosure { font-family: inherit; font-size: 13px; line-height: 1.4; color: var(--navy-950); border-top: 1px solid var(--slate-200); margin-top: 8px; }
 .ui-disclosure > summary { cursor: pointer; padding: 10px 0; font-weight: 700; }
+
+.ui-segments {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  vertical-align: top;
+}
+
+.ui-segments label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.ui-segments input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+label.ui-mode-checkbox, .ui-segments label > span {
+  display: flex;
+  align-items: center;
+  min-height: var(--field-height);
+  border: 1px solid #aebbc7;
+  background: #fff;
+  color: #364c45;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+label.ui-mode-checkbox {
+  gap: var(--toolbar-control-gap, 7px);
+  padding: 0 var(--toolbar-control-padding, 8px);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+label.ui-mode-checkbox > span { font: inherit; color: inherit; }
+.ui-segments label > span {
+  justify-content: center;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.ui-segments label:first-child > span { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.ui-segments label:last-child > span { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+
+.ui-mode-checkbox:has(input:checked), .ui-segments input:checked + span {
+  background: #e6f2ee;
+  border-color: var(--brand-900);
+  color: var(--brand-950);
+  font-weight: 700;
+}
+
+.ui-mode-checkbox:has(input:disabled), .ui-segments label:has(input:disabled) {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.ui-segments label:has(input:focus-visible) {
+  z-index: 1;
+  outline: 2px solid var(--brand-900);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}

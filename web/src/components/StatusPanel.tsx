@@ -20,6 +20,7 @@ interface StatusPanelProps {
   nextAction: ReadinessState["nextAction"];
   developmentWeather: boolean;
   current: boolean;
+  calculationFailed: boolean;
   changes: string[];
   resetsWind: boolean;
   canCalculate: boolean;
@@ -37,6 +38,7 @@ export function createStatusPanel({
   nextAction,
   developmentWeather,
   current,
+  calculationFailed,
   changes,
   resetsWind,
   canCalculate,
@@ -209,7 +211,8 @@ export function createStatusPanel({
   );
 
   const bar = (
-    <aside className="status-rail" aria-label="準備状況">
+    <aside className="status-rail" aria-label="準備状況"
+      data-latest={latest && !title && !calculationFailed && activeOperation !== "calculate" ? true : undefined}>
       {!canCalculate ? (
         <CorrectionButton hasOtherErrors={Boolean(errorTitle)}>{status}</CorrectionButton>
       ) : title ? (

@@ -1,5 +1,5 @@
 import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
-import { Button, Checkbox, Input, Section, Select } from "./ui";
+import { Button, Checkbox, ModeCheckbox, SegmentedControl, Input, Section, Select } from "./ui";
 import { Time24Picker } from "./Time24Picker";
 import { ClipboardPaste, Route } from "lucide-react";
 import type { Dispatch, ReactNode, Ref, SetStateAction } from "react";
@@ -176,16 +176,13 @@ export function ImportPlanPanel({
           <div className="plan-upper-band span-two">
             <div className="plan-mode-row">
               <div className="tracking">
-                <label className="checkbox-row departure-vor-option">
-                  <Checkbox
-                    checked={form.departureOrigin === "VOR"}
-                    disabled={!selectedDeparture?.vorIdentifier}
-                    onChange={(event) =>
-                      update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
-                    }
-                  />
-                  <span>VOR Tracking Mode</span>
-                </label>
+                <ModeCheckbox className="departure-vor-option"
+                  checked={form.departureOrigin === "VOR"}
+                  disabled={!selectedDeparture?.vorIdentifier}
+                  onChange={(event) =>
+                    update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
+                  }
+                >VOR Tracking Mode</ModeCheckbox>
               </div>
               <label className="weather-mode-field">
                 <span>気象モード</span>
@@ -353,20 +350,9 @@ export function ImportPlanPanel({
               </div>
               <fieldset className="descent-rate-control">
                 <legend>降下率</legend>
-                <div className="descent-rate-segments">
-                  {([500, 1000] as const).map((rate) => (
-                    <label key={rate}>
-                      <input
-                        type="radio"
-                        name="descent-rate-fpm"
-                        value={rate}
-                        checked={form.descentRateFpm === rate}
-                        onChange={() => update("descentRateFpm", rate)}
-                      />
-                      <span>{rate} fpm</span>
-                    </label>
-                  ))}
-                </div>
+                <SegmentedControl className="descent-rate-segments" label="降下率" name="descent-rate-fpm"
+                  options={[{ value: 500, label: "500 fpm" }, { value: 1000, label: "1000 fpm" }]}
+                  value={form.descentRateFpm} onChange={rate => update("descentRateFpm", rate)} />
               </fieldset>
             </div>
           </div>

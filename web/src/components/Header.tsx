@@ -5,7 +5,7 @@ import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -35,6 +35,9 @@ interface HeaderProps {
   onProjectImport?: (file: File) => void;
   onProjectExport?: () => void;
   onInformation: () => void;
+  onRecalculate?: () => void;
+  resetsWind?: boolean;
+  canCalculate?: boolean;
   onProjectNameChange: (value: string) => void;
   onSelectedProjectIdChange: (value: string) => void;
   onLoad: () => void;
@@ -62,7 +65,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onProjectImport, onProjectExport,
+    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -192,6 +195,14 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
             <span className="information-icon-wrap">{operationMessages.length ? <AlertCircle aria-hidden="true" size={20} /> : <MoreHorizontal aria-hidden="true" size={20} />}{informationUnread && <span className="information-unread-dot" />}</span>
           </button>
           <div id="header-more-panel" className="header-panel more-panel" hidden={panel !== "more"}>
+            {onRecalculate && <div className="mobile-recalculate">
+              <button className="more-item" type="button" disabled={busy || !canCalculate}
+                aria-describedby={resetsWind ? "menu-wind-reset" : undefined}
+                onClick={() => { closePanel(); onRecalculate(); }}>
+                <Calculator aria-hidden="true" size={18} />NAV LOGを再計算
+              </button>
+              {resetsWind && <small id="menu-wind-reset">再計算すると手入力の風は自動に戻ります</small>}
+            </div>}
             {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
               onClick={() => { closePanel(); onProjectExport(); }}>
               <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>

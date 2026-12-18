@@ -427,7 +427,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             </text>}
           </g>;
         })}
-        <text className="wx-profile-unit" x={plot.right + 11} y={plot.bottom + 14}>{copy.distanceUnit}</text>
+        <text className="wx-profile-unit" x="8" y={plot.bottom + 14}>{copy.distanceUnit}</text>
         {departure !== null && <text className="wx-profile-unit" x="8" y={plot.bottom + 27}>{copy.timeZone}</text>}
         {displayedWind.map(cell => {
           if (!forecast || windDistances[cell.station] === undefined) return null;

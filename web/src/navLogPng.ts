@@ -32,6 +32,13 @@ export async function exportNavLogPng(
     }
     const table = original.cloneNode(true) as HTMLTableElement;
     if (selector === ".nav-log-table") {
+      // Keep the original writing space on paper regardless of screen density.
+      const timeWidth = parseFloat(table.style.getPropertyValue("--nav-log-time-width"));
+      if (Number.isFinite(timeWidth)) {
+        const width = parseFloat(table.style.width) + 3 * (50 - timeWidth);
+        table.style.width = table.style.minWidth = String(width) + "px";
+        table.style.removeProperty("--nav-log-time-width");
+      }
       // Selection controls remain on screen; blank VOR columns have no paper value.
       const emptyColumns = Array.from(table.tHead!.rows[0]!.cells)
         .flatMap((cell, index) => cell.dataset.pngText === "" ? [index] : [])
