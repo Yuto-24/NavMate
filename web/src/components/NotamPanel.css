@@ -180,43 +180,10 @@
 
 .notam-status[data-warning] { color: var(--amber-700); }
 
-.notam-pin,
-.notam-retry {
-  color: var(--brand-900, #225c4d);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
 .notam-pin {
   position: absolute;
   inset-block-start: 4px;
   inset-inline-end: 0;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  flex: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 4px);
-}
-.notam-pin:hover,
-.notam-pin:focus-visible {
-  background: #edf5f2;
-  border-color: #b9ccc6;
-  color: var(--brand-950, #194638);
-}
-.notam-retry {
-  padding: 2px 8px;
-  border: 1px solid var(--brand-900, #225c4d);
-  border-radius: var(--radius-sm, 4px);
-  background: #ffffff;
-  color: var(--brand-950, #194638);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-  text-decoration: none;
-}
-.notam-retry:hover {
-  background: #edf5f2;
 }
 
 .notam-original {

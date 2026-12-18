@@ -13,6 +13,8 @@ function Catalog() {
     <h1>NavMate 共通UIカタログ</h1>
     <Section title="Button" actions={<IconButton aria-label="編集"><Pencil size={16} /></IconButton>}>
       <Button variant="primary">保存</Button>
+      <Button variant="action" size="large">NAV LOGを作る</Button>
+      <Button size="map">経路を編集</Button>
       <Button variant="secondary">キャンセル</Button>
       <Button variant="outline">NAV LOGを再計算</Button>
       <Button variant="danger">削除</Button>
@@ -22,8 +24,9 @@ function Catalog() {
     <Section title="Input / Select / Checkbox / TextArea">
       <label>FUEL gal <Input type="number" defaultValue={90} /></label>
       <label>気象モード <Select><option>FTD固定気象</option><option>予報気象</option></Select></label>
-      <label><Checkbox defaultChecked /> RUN UP あり</label>
-      <label><Checkbox disabled /> A/C ON</label>
+      <label className="checkbox-row"><Checkbox defaultChecked /><span>RUN UP あり</span></label>
+      <label className="checkbox-row"><Checkbox disabled /><span>A/C ON</span></label>
+      <label><Checkbox swatch="#225c4d" defaultChecked /> 特別管制区（PCA）</label>
       <ModeCheckbox defaultChecked>RAD反方位</ModeCheckbox>
       <SegmentedControl name="rounding" label="四捨五入モード" value={rounding} onChange={setRounding}
         options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]} />

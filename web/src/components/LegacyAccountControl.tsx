@@ -23,7 +23,7 @@ export function LegacyAccountControl({ busy }: { busy: boolean }) {
     finally { setPending(false); }
   };
   return <>
-    <IconButton className="header-icon-button" aria-label="アカウント" title="アカウント" onClick={() => {
+    <IconButton size="header" className="header-icon-button" aria-label="アカウント" title="アカウント" onClick={() => {
       setOpen(true); setError(undefined); void prepare();
       void legacyLinkStatus().then(setStatus).catch(() => setError("この環境ではアカウント紐付けが設定されていません。"));
     }}><UserRound aria-hidden="true" size={18} /></IconButton>

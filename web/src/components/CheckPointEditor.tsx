@@ -258,7 +258,7 @@ export function CheckPointEditor({
                   {messages.map((message) => <em key={message}>{message}</em>)}
                 </div>
                 <div className="checkpoint-item-actions">
-                  <IconButton
+                  <IconButton tone="muted"
                     data-correction={messages.length ? "cp-" + item.id : undefined}
                     aria-label={`${item.name}を編集`}
                     disabled={busy}
@@ -278,7 +278,7 @@ export function CheckPointEditor({
                     <Pencil aria-hidden="true" size={15} />
                   </IconButton>
                   <IconButton
-                    className="danger-icon-button"
+                    tone="danger" className="danger-icon-button"
                     aria-label={`${item.name}を削除`}
                     onClick={() => {
                       if (!window.confirm(`チェックポイント「${item.name}」を削除しますか？`)) return;

@@ -104,7 +104,7 @@ function BufferedNumberInput({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const initial = useRef("");
-  return <Input
+  return <Input density="table"
     {...props}
     type="number"
     value={draft ?? committed}
@@ -874,7 +874,7 @@ export function NavLogTable({
                       <Trash2 aria-hidden="true" size={12} />
                     </button>
                   </div>
-                  <Select
+                  <Select density="table"
                     id={`nav-log-vor-station-${column.id}`}
                     aria-label={index === 0 ? "VOR基準局" : `VOR基準局 ${index + 1}`}
                     title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"}・距離`}

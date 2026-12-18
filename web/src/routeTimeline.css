@@ -2,7 +2,7 @@
 .planning-pane .route-timeline {
   --point-height: 32px;
   --kind-column: 38px;
-  --altitude-width: 90px;
+  --altitude-width: calc(4em + 38px);
   --field-center: calc(var(--field-height) / 2);
   padding: 0;
 }
@@ -316,13 +316,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.planning-pane .timeline-altitude .altitude-candidate-select {
-  padding: 4px 22px 4px 6px;
-  background-position: right 5px center;
-  background-size: 12px 12px;
-  font-size: 12px;
-}
-
 .planning-pane .timeline-altitude .altitude-candidate-select:has(+ .altitude-unit-input) {
   background-color: var(--amber-100);
   border-color: #b9b9b9;
@@ -394,34 +387,12 @@
 
 .planning-pane .timeline-node .route-name-edit,
 .planning-pane .timeline-cps .checkpoint-item-actions .icon-button {
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  margin: 0;
-  border-radius: var(--radius-sm);
-  opacity: 1;
   flex: 0 0 auto;
 }
 
 .planning-pane .timeline-node .route-name-edit {
   margin-block: min(0px, calc((var(--point-height) - var(--field-height)) / 2));
 }
-
-.planning-pane .timeline-node .route-name-edit,
-.planning-pane .timeline-cps .checkpoint-item-actions .icon-button:not(.danger-icon-button) {
-  color: var(--muted);
-}
-
-.planning-pane .timeline-node .route-name-edit:hover,
-.planning-pane .timeline-cps .checkpoint-item-actions .icon-button:not(.danger-icon-button):hover {
-  background: #edf5f2;
-  color: var(--brand-900);
-}
-
-.planning-pane .timeline-cps .checkpoint-item-actions .danger-icon-button:hover {
-  background: var(--red-50);
-}
-
 .planning-pane-footer {
   border-color: var(--line);
 }

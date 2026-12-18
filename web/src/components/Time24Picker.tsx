@@ -91,9 +91,9 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
       onToggle={event => { if (event.newState === "closed") setDragging(false); }}>
       <h2 id={`${id}-title`}>ETD JST の時刻選択</h2>
       <div className="time24-values">
-        <Button variant="plain" aria-label="時を選択" aria-pressed={mode === "hour"} onClick={() => setMode("hour")}>{two(hour)}</Button>
+        <Button variant="plain" size="clock" aria-label="時を選択" aria-pressed={mode === "hour"} onClick={() => setMode("hour")}>{two(hour)}</Button>
         <span aria-hidden="true">:</span>
-        <Button variant="plain" aria-label="分を選択" aria-pressed={mode === "minute"} onClick={() => setMode("minute")}>{two(minute)}</Button>
+        <Button variant="plain" size="clock" aria-label="分を選択" aria-pressed={mode === "minute"} onClick={() => setMode("minute")}>{two(minute)}</Button>
       </div>
       <div className="time24-dial" role="group" aria-label={mode === "hour" ? "時（24時間）" : "分"}
         onPointerDown={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); pick(event); }}

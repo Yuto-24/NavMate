@@ -781,7 +781,7 @@ export function RouteWorkspace({
         <div className="map-toolbar">
       {localMode && <label className="map-background-picker">
         <span>背景地図</span>
-        <Select value={mapBackground} onChange={(event) => {
+        <Select density="map" value={mapBackground} onChange={(event) => {
           const value = event.target.value;
           setMapBackground(value);
           try { viewportStorage.setItem("autonavlog.map-background.v1", value); }
@@ -791,19 +791,19 @@ export function RouteWorkspace({
           <option value="imagery">衛星・空中写真</option>
         </Select>
       </label>}
-        {project && showPlanningRoute && <Button variant="secondary" className="map-fit-route"
+        {project && showPlanningRoute && <IconButton size="map" className="map-fit-route"
           aria-label="経路全体を表示" title="経路全体を表示" onClick={fitPlanningRoute}>
           <Scan aria-hidden="true" size={22}>
             <path d="m7 15 4-5 6 2" />
             <circle cx="7" cy="15" r="1.5" fill="currentColor" />
             <circle cx="17" cy="12" r="1.5" fill="currentColor" />
           </Scan>
-        </Button>}
-        {mapBuilder && <button ref={fullscreenButtonRef} type="button" className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
+        </IconButton>}
+        {mapBuilder && <IconButton size="map" ref={fullscreenButtonRef} className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
           {fullscreen ? <Minimize aria-hidden="true" size={18} /> : <Maximize aria-hidden="true" size={18} />}
-        </button>}
+        </IconButton>}
         </div>
-        {!mapBuilder && onEditRoute && <div className="map-route-edit"><Button variant="secondary" disabled={busy} onClick={onEditRoute}>経路を編集</Button></div>}
+        {!mapBuilder && onEditRoute && <div className="map-route-edit"><Button variant="secondary" size="map" disabled={busy} onClick={onEditRoute}>経路を編集</Button></div>}
         <MapContainer
           ref={mapRef}
           trackResize={false}
@@ -1216,7 +1216,7 @@ export function RouteWorkspace({
                       <strong title={airportLabel ?? undefined}>{displayName}</strong>
                       {node.role !== "AIRPORT" && node.role !== "DESTINATION" && (
                         <IconButton
-                          className="route-name-edit"
+                          tone="muted" className="route-name-edit"
                           aria-label={`${displayName}を編集`} title="名称を編集"
                           disabled={busy}
                           onClick={() => {

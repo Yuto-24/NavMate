@@ -37,7 +37,7 @@ export function AccountControl({ auth, busy, onBeforeChange, networkAvailability
   };
   const notificationRegion = document.getElementById("app-notification-region");
   return <>
-    <IconButton className="header-icon-button" aria-label={state.account ? `アカウント（${state.account.displayName}でログイン中）` : "アカウント（未ログイン）"} title={state.account ? `アカウント（${state.account.displayName}）` : "アカウント（未ログイン）"} onClick={() => setOpen(true)}>
+    <IconButton size="header" className="header-icon-button" aria-label={state.account ? `アカウント（${state.account.displayName}でログイン中）` : "アカウント（未ログイン）"} title={state.account ? `アカウント（${state.account.displayName}）` : "アカウント（未ログイン）"} onClick={() => setOpen(true)}>
       {state.account ? <CircleUserRound aria-hidden="true" size={18} /> : <UserRound aria-hidden="true" size={18} />}
     </IconButton>
     {error && error !== state.notice && !syncMessages.includes(error) && notificationRegion && createPortal(

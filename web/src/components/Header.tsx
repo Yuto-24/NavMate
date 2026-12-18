@@ -141,7 +141,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
         <div id="header-project-panel" className="header-panel project-panel" hidden={panel !== "project"}>
           <p className="header-project-full-name">{projectName || "プロジェクト"}</p>
           <label className="header-project-label" htmlFor="project-name">プロジェクト</label>
-          <Input id="project-name" className="header-project-name" type="text" value={projectName}
+          <Input density="header" id="project-name" className="header-project-name" type="text" value={projectName}
             maxLength={60} disabled={revision === null || busy}
             aria-invalid={revision !== null && normalizedProjectName.length === 0}
             onChange={(event) => onProjectNameChange?.(event.target.value)} />
@@ -149,18 +149,18 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           <div className="saved-project-control">
             <label htmlFor="saved-project">保存済み</label>
             {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
-            <Select id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
+            <Select density="header" id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
               onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
               <option value="">選択</option>
               {savedProjects.map((project) => (
                 <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
               ))}
             </Select>
-            <IconButton className="header-icon-button" onClick={onLoad}
+            <IconButton size="header" className="header-icon-button" onClick={onLoad}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを開く" title="保存済みプロジェクトを開く">
               <FolderOpen aria-hidden="true" size={18} />
             </IconButton>
-            <IconButton className="header-icon-button" onClick={onDelete}
+            <IconButton size="header" className="header-icon-button" onClick={onDelete}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを削除" title="保存済みプロジェクトを削除">
               <Trash2 aria-hidden="true" size={18} />
             </IconButton>

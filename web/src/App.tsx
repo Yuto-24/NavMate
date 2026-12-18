@@ -2362,7 +2362,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               : "KML終点から5 NM以内に目的空港が見つかりません。経路終点を確認してください。"
           }</p>}
           <div className="draft-import-controls"><FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />
-          <Button variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
+          <Button size="import" variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
           corrections={corrections.fields}

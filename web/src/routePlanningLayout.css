@@ -22,22 +22,15 @@
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-column:auto; }
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-template-columns:minmax(0,1fr); }
 .planning-pane .flight-date-field input[type=date] { box-sizing:border-box; max-width:100%; }
-.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { padding:5px 8px; font-size:13px; width:100%; min-width:0; }
-.planning-pane .form-grid label { gap:3px; min-width:0; }
+.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { width:100%; min-width:0; }
+.planning-pane .form-grid label:where(:not(.checkbox-row, .ui-mode-checkbox, .ui-segments label)) { gap:3px; min-width:0; }
 .mobile-recalculate { display:none; }
 .planning-pane-footer:empty { display:none; }
 .planning-pane-footer { flex:none; border-top:1px solid #ccd7dc; background:#f5f8fa; }
 .map-toolbar { position:absolute; top:10px; right:10px; z-index:1000; display:flex; align-items:center; gap:6px; }
 .map-toolbar .map-background-picker { margin:0; padding:0; }
 .map-toolbar .map-background-picker>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.map-toolbar :is(select, button), .map-route-edit button {
-  box-sizing:border-box; height:var(--map-control-size); min-height:var(--map-control-size); margin:0;
-  background:white; border:1px solid #aab8bd; border-radius:5px;
-}
-.map-toolbar select { padding:4px 8px; font-size:12px; }
-.map-toolbar button { display:grid; place-items:center; width:var(--map-control-size); padding:0; }
 .map-route-edit { position:absolute; top:10px; left:10px; z-index:1000; }
-.map-route-edit button { padding:0 10px; }
 .route-map .leaflet-top.leaflet-left { top:50px; }
 .route-workspace .map-frame.is-fullscreen { position:fixed; inset:0; width:100vw; height:100dvh; z-index:10000; }
 .map-source-details { overflow-wrap:anywhere; }
@@ -50,12 +43,10 @@
 .planning-pane .route-table th{background:#eef2f4;color:#52616a;font-size:11px;font-weight:600}
 .planning-pane .route-table td{border-color:#e1e7ea}
 .planning-pane .route-point-row td{border-bottom:0;padding-top:12px}
-.planning-pane .route-table .route-name-edit{border:0;background:transparent;color:#435966;padding:4px 6px}
 .planning-pane .checkpoint-editor{border:0;border-top:1px solid #d9e1e5;border-radius:0}
 .planning-pane .checkpoint-item{border:0;border-left:2px solid #a8bac3;background:#f0f4f6;padding:6px 9px}
 .planning-pane .checkpoint-item strong{font-size:12px}
 .planning-pane .leg-checkpoint-row:has(div:empty){display:none}
-.readiness-toggle{border:0;background:transparent;font-size:12px;color:#344b58;text-align:left;cursor:pointer;padding:0 8px;white-space:nowrap}
 #readiness-details.has-errors > summary { color:var(--red-700); }
 #readiness-details.has-warnings > summary { color:var(--amber-700); }
 .readiness-status, .readiness-changes { font-size:12px; color:var(--brand-950); }
@@ -70,16 +61,12 @@
 #readiness-details .issue-list{overflow:visible;max-height:none}
 @media(max-width:700px){
 .planning-pane-footer .status-rail{gap:6px;padding:6px 8px;flex-wrap:wrap}
-.planning-pane-footer .status-actions button{padding:0 6px}
-.readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
 .planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }
 .planning-pane-footer .status-actions button { white-space:nowrap; }
 .planning-pane .checkpoint-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;background:transparent;border-left:2px solid #b8c6cd;min-height:30px}
 .planning-pane .checkpoint-item>div:first-child{min-width:0}
-.planning-pane .checkpoint-item-actions .icon-button{opacity:.75}
 .planning-pane .checkpoint-item em{display:block;color:var(--red-700)}
-.planning-pane .status-actions .primary-button:disabled{opacity:.5;cursor:not-allowed}
 .planning-pane .checkpoint-editor > .checkpoint-list:empty { margin:0; }
 .route-timeline-actions .checkpoint-add-button { display:inline-flex; align-items:center; }
 .route-timeline-actions { display:flex; align-items:center; gap:8px; }
@@ -92,7 +79,6 @@
 .timeline-node .point-index{position:absolute;left:-11px;width:22px;height:22px;display:grid;place-items:center;background:#e4ebef;color:#344b58;border:2px solid #f8fafb;font-size:10px;border-radius:50%}
 .timeline-node .route-name-display{display:flex;gap:8px;align-items:center;min-width:0}
 .timeline-node .route-name-display strong{font-size:13px}
-.timeline-node .route-name-edit{border:0;background:none;color:#617682;padding:4px;font-size:11px}
 .timeline-node-kind{color:#627783;background:#e9eff2;border-radius:4px;padding:2px 5px;font-size:10px}
 .timeline-leg{margin:0 0 16px;padding:8px 10px;background:#f0f4f6;border-radius:5px}
 .timeline-leg-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:#5b6e78;margin-bottom:8px}
@@ -101,7 +87,6 @@
 .timeline-altitude .altitude-input-row{display:flex;gap:6px;align-items:center}
 .timeline-altitude .altitude-candidate-select{min-width:0}
 .timeline-altitude .table-number-input{min-width:0}
-.timeline-altitude input,.timeline-altitude select{padding:5px 7px;font-size:12px}
 .timeline-altitude .altitude-course{display:block;font-size:10px;line-height:1.5;margin-top:4px}
 .timeline-phase{min-width:75px;font-size:11px}
 .timeline-cps:empty{display:none}
@@ -184,14 +169,6 @@
 /* Keep the accepted compact spacing with the current semantic component tree. */
 .timeline-node .route-point-content { flex:1; }
 .timeline-node .route-name-display strong { overflow-wrap:anywhere; }
-.timeline-node:not(.has-node-altitude) .route-name-edit {
-  padding:0;
-  margin-block:-2px;
-}
-@media(max-width:600px) {
-  /* Keep the 44px target within the adjoining leg padding. */
-  .timeline-node:not(.has-node-altitude) .route-name-edit { margin-block:-5px; }
-}
 .timeline-phase { flex:0 0 75px; }
 .timeline-leg-row {
   display:flex;
@@ -222,9 +199,8 @@
   font-weight:400;
   font-variant-numeric:tabular-nums;
 }
-.timeline-altitude .altitude-candidate-select { padding-inline:5px; }
 .altitude-unit-input { position:relative; display:inline-flex; flex:none; }
-.timeline-altitude .altitude-unit-input input { padding-inline:9px; appearance:textfield; }
+.timeline-altitude .altitude-unit-input input { appearance:textfield; }
 .timeline-altitude .altitude-unit-input input[type=number] { padding-right:24px; }
 .altitude-unit-input input::-webkit-inner-spin-button { appearance:none; }
 .altitude-unit-input > span {
@@ -248,7 +224,6 @@
 }
 .timeline-altitude .altitude-input-row { flex-wrap:wrap; gap:4px; }
 .timeline-node-altitude .arrival-pattern-input { min-width:0; }
-.timeline-node .route-name-edit,.timeline-cps .icon-button { border:0; box-shadow:none; background:transparent; }
 .timeline-cps .checkpoint-form { margin:6px 0; padding:8px; }
 .timeline-cps .checkpoint-form-actions { justify-content:flex-end; }
 .planning-pane-footer .status-rail { border:0; }
@@ -267,16 +242,12 @@
 .route-workspace.is-route-building .draft-import-controls{order:4;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .draft-import-controls .drop-zone{padding:0;min-height:0;border:0;background:transparent;display:flex;align-items:stretch;justify-content:stretch;position:relative}
 .draft-import-controls .drop-zone>svg,.draft-import-controls .drop-zone>strong,.draft-import-controls .drop-zone>span{display:none}
-.draft-import-controls .file-picker,.draft-import-controls>button{box-sizing:border-box;width:100%;min-height:var(--import-control-height);padding:0 5px;font-size:11px;line-height:1.4;text-align:center;display:flex;align-items:center;justify-content:center;border:1px solid #aab8bd;border-radius:var(--radius-sm);background:#fff;color:#294c44;margin:0}
 .route-workspace.is-route-building .map-route-actions{order:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid #dce4e8}
-.route-workspace.is-route-building .map-route-actions button{padding:0 5px;font-size:12px}
-.draft-import-controls .file-picker,.draft-import-controls>button{flex-direction:column;gap:2px;white-space:nowrap}
+.draft-import-controls .button-import { width:100%; margin:0; }
 .file-picker .file-picker-label{color:inherit;font-size:inherit}
 .file-picker .file-picker-drop-description{display:none}
 .draft-import-controls .file-picker .file-picker-drop-description{display:block;color:inherit;font-size:10px;font-weight:400;white-space:nowrap}
 .draft-import-controls>button>span{display:block;white-space:nowrap}
-.draft-import-controls .file-picker{border-color:#4f6f64}
-.draft-import-controls>button{border-color:#ced9d5}
 /* Draft's horizontal import row must not inherit legacy stacked spacing. */
 .draft-import-controls .drop-zone,
 .draft-import-controls .drop-zone + .secondary-button{margin:0}
@@ -291,10 +262,6 @@
 .is-route-building .route-strip li>span { overflow-wrap:anywhere; }
 .is-route-building .draft-import-controls { order:3; }
 .is-route-building .map-route-actions { order:4; margin:0; }
-.planning-pane .status-actions .primary-button:not(:disabled),
-.is-route-building .map-route-actions .primary-button:not(:disabled) { background:#c2410c; border-color:#c2410c; }
-.planning-pane .status-actions .primary-button:hover:not(:disabled),
-.is-route-building .map-route-actions .primary-button:hover:not(:disabled) { background:#9a3412; }
 @media(max-width:700px) {
  .app-workspace > .route-workspace { display:flex; flex-direction:column; height:auto; padding:14px; gap:0; }
  .route-workspace {
@@ -395,7 +362,7 @@
 .route-workspace.is-route-building > .map-frame.is-fullscreen { width:100vw; height:100dvh; min-height:0; margin:0; overflow:hidden; }
 
 
-.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { padding:4px 9px; font-size:12px; white-space:nowrap; }
+.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { white-space:nowrap; }
 .planning-pane .imported-file:first-child { margin-top:0; }
 .checkpoint-name-status { min-height:14px; line-height:14px; color:#52616a; font-size:10px; }
 .checkpoint-leg-status { grid-column:1/-1; height:42px; overflow:auto; margin:0; line-height:14px; color:#52616a; font-size:11px; }

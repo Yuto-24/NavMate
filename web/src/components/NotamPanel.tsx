@@ -137,7 +137,7 @@ function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
         {!!after?.length && <div className="notam-item-line">{after.map(value => <span key={value}>{value}</span>)}</div>}
       </div>
     </details>
-    {hasLocation(item) && <IconButton className="notam-pin" aria-label={pinLabel}
+    {hasLocation(item) && <IconButton tone="accent" className="notam-pin" aria-label={pinLabel}
       title={pinLabel} onClick={() => onShow(location)}>
       <MapPin aria-hidden="true" size={17} />
     </IconButton>}
@@ -239,7 +239,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const coverage = showLocalPeriod && snapshot && <Coverage window={snapshot.coverage} />;
   const controls = <>
     {status && <span className="notam-status" data-warning={(!snapshot?.refreshing && (stale || grouped?.uncovered)) || undefined} role="status">{status}</span>}
-    {canRetry && <Button variant="plain" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
+    {canRetry && <Button variant="secondary" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
   </>;
   const lists = <>
     <Notices label={copy.heading} items={flight ? active : grouped?.reference ?? noEntries}
