@@ -1110,8 +1110,8 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 @media (max-width: 500px) {
   .nav-log-toolbar {
-    --toolbar-column-gap: 6px;
-    --toolbar-control-padding: 6px;
+    --toolbar-column-gap: 4px;
+    --toolbar-control-padding: 5px;
     --toolbar-control-gap: 4px;
   }
   .nav-log-toolbar .nav-log-add-column-button { font-size: 12px; }
