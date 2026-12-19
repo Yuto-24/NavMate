@@ -1,5 +1,5 @@
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
-import { openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { openInformation } from "./helpers/header";
 import { expectNavLogPaperGrid } from "./helpers/navLogGrid";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -188,7 +188,7 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
 test("#412 rows align, names size independently, and sticky columns follow edits", async ({ page }, info) => {
   // Keep numeric snapshots independent of live DEM responses.
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await openCalculatedProject(page);
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
   const table = page.locator(".nav-log-table");
   await expect(table).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

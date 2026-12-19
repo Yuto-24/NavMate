@@ -525,14 +525,21 @@ class Operator:
         self.confirm_workflow(enabled, "Workflow state change could not be confirmed")
 
     def target(self, variables: dict) -> dict:
-        try:
-            return self._target(variables)
-        except probe_providers.ProbeError as error:
-            # Only this locally defined classification may reach Actions logs.
-            # Never forward provider exceptions, paths, headers or response bodies.
-            if str(error) == "request_budget_exhausted":
-                raise Blocked("Pages inventory request budget exhausted") from None
-            raise Blocked("Pages target observation failed") from None
+        # A new client restarts the full observation; never reuse partial inventory.
+        for attempt in range(2):
+            try:
+                return self._target(variables)
+            except probe_providers.RequestDeadlineExceeded:
+                if attempt:
+                    raise Blocked("Pages inventory request budget exhausted") from None
+                time.sleep(CONTROL_READ_DELAYS[1])
+            except probe_providers.ProbeError as error:
+                # Only this locally defined classification may reach Actions logs.
+                # Never forward provider exceptions, paths, headers or response bodies.
+                if str(error) == "request_budget_exhausted":
+                    raise Blocked("Pages inventory request budget exhausted") from None
+                raise Blocked("Pages target observation failed") from None
+        raise AssertionError("unreachable Pages read retry")
 
     def _target(self, variables: dict) -> dict:
         env = {**self.env, "STATIC_CLOUDFLARE_READ_TOKEN": self.env["CLOUDFLARE_API_TOKEN"]}

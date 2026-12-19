@@ -1,4 +1,6 @@
-import { openCalculatedProject } from "./helpers/calculatedProject";
+import { seaNeedsEvaluation, type SeaTerrain } from "../src/sea";
+import { observeProjectEdits } from "./helpers/projectEdits";
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { readFileSync } from "node:fs";
@@ -215,7 +217,8 @@ test("#355 startup reload replaces a failed Worker", { tag: "@local-main" }, asy
 });
 
 test("#351 stale recovery permits recalculation with historical blockers and an unapplied pattern altitude", { tag: "@local-main" }, async ({ page }) => {
-  await calculated(page);
+  if (isLocal()) await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  else await calculated(page);
   const before = await snapshot(page);
   await page.evaluate(k => {
     const saved = JSON.parse(sessionStorage.getItem(k)!);
@@ -228,9 +231,10 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
     sessionStorage.setItem(k, JSON.stringify(saved));
   }, key);
   await page.reload();
+  await enterImportWorkflow(page);
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
-  await expect(pattern).toHaveValue("1,100 ft");
+  await expect(pattern).toHaveValue("1100");
   const readinessToggle = page.locator(".readiness-toggle");
   await expect(readinessToggle).toContainText("未反映の変更があります");
   await expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
@@ -248,7 +252,8 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await expect(recalculate).toBeDisabled();
   await expect(page.getByText("100～25,000 ftの範囲で100 ft単位の整数を入力してください。")).toBeVisible();
   await page.reload();
-  await expect(pattern).toHaveValue(`${Number(before.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl).toLocaleString("ja-JP")} ft`);
+  await enterImportWorkflow(page);
+  await expect(pattern).toHaveValue(String(before.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl));
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
 
@@ -259,7 +264,8 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
     sessionStorage.setItem(k, JSON.stringify(saved));
   }, key);
   await page.reload();
-  await expect(pattern).toHaveValue("1,100 ft");
+  await enterImportWorkflow(page);
+  await expect(pattern).toHaveValue("1100");
   await expect(recalculate).toBeEnabled();
   await recalculate.click();
   await expect(readinessToggle).not.toContainText("未反映の変更があります");
@@ -269,7 +275,8 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   expect(after.working.project.total_usable_fuel_gal).toBe(75);
   expect(after.working.last_calculation).not.toEqual(before.working.last_calculation);
   await page.reload();
-  await expect(pattern).toHaveValue("1,100 ft");
+  await enterImportWorkflow(page);
+  await expect(pattern).toHaveValue("1100");
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(after.working.last_calculation);
 });
@@ -526,30 +533,25 @@ test("restored Check Point and VOR input remains editable; workflow positions ar
 });
 
 test("#540 late autosave after restore updates weather status and preserves newer invalid input", { tag: "@local-main" }, async ({ page }) => {
+  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   await imported(page);
   await confirmImportedDraft(page);
+  if (isLocal()) await expect.poll(async () => {
+    const { project } = (await snapshot(page)).working;
+    const records = Object.values(project.metadata.sea?.records ?? {}) as { terrain: SeaTerrain }[];
+    return records.length === project.sections.length && records.every(record => !seaNeedsEvaluation(record.terrain));
+  }).toBe(true);
   await page.reload();
+  await enterImportWorkflow(page);
   await expect(page.getByLabel("TGL", { exact: true })).toBeVisible();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   const vrep = page.getByLabel(/のVREP通過高度$/);
-  await vrep.focus();
   const initialVrep = Number(await vrep.inputValue());
-  await pattern.focus();
   const initialPattern = Number(await pattern.inputValue());
   let release!: () => void;
   let held = false;
   if (isLocal()) {
-    await page.evaluate(() => {
-      const original = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
-        if (message.type === "APPLY" && message.argumentList?.[0]?.value === "updateProject") {
-          Worker.prototype.postMessage = original;
-          (window as any).releaseAutosave = () => (original as any).call(this, message, ...rest);
-          return;
-        }
-        return (original as any).call(this, message, ...rest);
-      };
-    });
+    await observeProjectEdits(page, "updateProject", true);
   } else {
     const gate = new Promise<void>(resolve => { release = resolve; });
     await page.route("**/api/project", async route => {
@@ -562,15 +564,25 @@ test("#540 late autosave after restore updates weather status and preserves newe
   }
   await pattern.fill(String(initialPattern + 200));
   await page.getByLabel("気象モード").selectOption("FTD");
-  if (isLocal()) await page.waitForFunction(() => Boolean((window as any).releaseAutosave));
-  else await expect.poll(() => held).toBe(true);
+  if (isLocal()) {
+    await page.waitForFunction(() => (window as any).projectEdits.pending.size > 0);
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    await page.waitForFunction(() => Boolean((window as any).projectEdits.release));
+  } else await expect.poll(() => held).toBe(true);
   await page.getByLabel("TGL", { exact: true }).fill("99");
-  if (isLocal()) await page.evaluate(() => (window as any).releaseAutosave());
-  else release();
+  if (isLocal()) {
+    await page.waitForFunction(() => (window as any).projectEdits.pending.size > 0);
+    await page.evaluate(() => {
+      (window as any).projectEdits.runTimers();
+      (window as any).projectEdits.release();
+    });
+  } else release();
   await expect(page.locator("#readiness-details .provenance-list dd").first()).toHaveText("FTD固定気象");
-  await expect(vrep).toHaveValue(`${(initialVrep + 200).toLocaleString("ja-JP")} ft`);
+  await expect(vrep).toHaveValue(String(initialVrep + 200));
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("99");
+  if (isLocal()) expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
   await page.reload();
+  await enterImportWorkflow(page);
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("0");
   await expect(page.getByLabel("気象モード")).toHaveValue("FTD");
   await page.getByLabel("TGL", { exact: true }).fill("3");

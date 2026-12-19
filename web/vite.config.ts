@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv } from "vite";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import react from "@vitejs/plugin-react";
 // @ts-expect-error Build-only JavaScript module, never part of the browser bundle.
@@ -24,6 +24,7 @@ export default defineConfig(async ({ mode }) => {
         ? await localUnreleased("..") : null),
       __LOCAL_MANIFEST_SHA256__: JSON.stringify(manifest ? createHash("sha256").update(manifest).digest("hex") : ""),
       __MAP_AIRPORTS__: JSON.stringify(metadata?.mapAirports ?? []),
+      "import.meta.env.TEST_PYODIDE": local && existsSync("public-local/test-pyodide/pyodide-lock.json"),
       __PYODIDE_VERSION__: JSON.stringify(metadata?.pyodideVersion ?? ""),
     },
     plugins: [react(), ...(mode === "notam-delivery-preview" ? [notamDeliveryPreview()] : []),

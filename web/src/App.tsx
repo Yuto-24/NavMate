@@ -1417,6 +1417,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 undefined,
                 next.project,
               );
+              if (JSON.stringify(queued.payload) === JSON.stringify(request.payload)) {
+                draftAutosaveQueuedRef.current = null;
+                request.generation = queued.generation;
+                request.arrivalInputToSync = queued.arrivalInputToSync;
+                request.waiters.push(...queued.waiters);
+              }
             }
           }
           if (

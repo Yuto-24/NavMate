@@ -41,11 +41,10 @@ export function verify(full, shards) {
   assert.deepEqual(shards.flat().sort(), full, 'project partition omitted or duplicated tests');
 }
 
-function collect(config, project, shard) {
+function collect(config, ...options) {
   const args = [resolve(web, 'node_modules/@playwright/test/cli.js'), 'test',
     '--config', `playwright.${config}.config.ts`, '--list', '--reporter=json'];
-  if (project) args.push('--project', project);
-  if (shard) args.push('--fully-parallel', '--workers=1', `--shard=${shard}/2`);
+  args.push(...options);
   return identities(JSON.parse(execFileSync(process.execPath, args,
     { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })));
 }
@@ -60,27 +59,32 @@ export function check() {
   const workflow = readFileSync(resolve(web, '../.github/workflows/test.yml'), 'utf8');
   const block = workflow.split('  account-sync-tests:\n')[1]?.split('\n  account-sync:\n')[0];
   verifyMatrix(block, [
-    'suite: [chromium]', 'shard: [1, 2]', 'include:',
-    '- {suite: webkit, shard: 1}', '- {suite: contracts, shard: 1}', '- {suite: dev-shared, shard: 1}',
+    'suite: [chromium]', 'shard: [1, 2, 3]', 'include:',
+    '- {suite: webkit, shard: 1}', '- {suite: contracts, shard: 1}',
+    '- {suite: migration-chromium, shard: 1}', '- {suite: migration-ipad-webkit, shard: 1}',
+    '- {suite: dev-shared, shard: 1}', '- {suite: dev-shared, shard: 2}',
   ]);
+  verify(collect('dev-shared'), ['--grep-invert', '--grep'].map(flag =>
+    collect('dev-shared', flag, '@dev-account-switch')));
   const full = collect('sync');
-  const webkit = collect('sync', 'webkit');
+  const webkit = collect('sync', '--project', 'webkit');
   assert.equal(webkit.length, 1, 'WebKit runs the representative sync flow');
-  verify(full, [...[1, 2].map(shard => collect('sync', 'chromium', shard)), webkit]);
+  const parallel = shard => ['--fully-parallel', '--workers=1', `--shard=${shard}/3`];
+  verify(full, [...[1, 2, 3].map(shard => collect('sync', '--project', 'chromium', ...parallel(shard))), webkit]);
   const components = collect('sync-component');
-  verify(components, [collect('sync-component', 'chromium')]);
+  verify(components, [collect('sync-component', '--project', 'chromium')]);
   const notifications = collect('notification');
   const localBlock = workflow.split('  local-browser-tests:\n')[1]?.split('\n  local-browser:\n')[0];
   verifyMatrix(localBlock, [
-    'suite: >-',
+    "suite: >-",
+    "${{ fromJSON(github.event_name == 'pull_request' && '[\"smoke\"]'",
+    `|| '["local","acceptance","clipboard","notification"]') }}`,
+    "shard: [1]",
+    "include: >-",
     "${{ fromJSON(github.event_name == 'pull_request'",
     "&& (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'",
-    `&& '["smoke"]' || '["smoke","auth"]')`,
-    `|| '["local","acceptance","clipboard","auth"]') }}`,
-    'shard: [1]',
-    'include: >-',
-    "${{ fromJSON(github.event_name == 'pull_request' && '[]'",
-    `|| '[{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4}]') }}`,
+    "&& '[]' || '[{\"suite\":\"auth\",\"shard\":1},{\"suite\":\"auth\",\"shard\":2},{\"suite\":\"auth\",\"shard\":3}]')",
+    `|| '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5}]') }}`,
   ]);
   const regression = readFileSync(resolve(web, '../.github/workflows/browser-regression.yml'), 'utf8');
   verifyMatrix(regression, ['suite: [focused-ux, sea-detail, navlog, map-detail]']);
@@ -97,6 +101,8 @@ export function check() {
   const listLocal = (script, args = []) => JSON.parse(execFileSync('npm', [
     '--silent', 'run', script, '--', '--list', '--reporter=json', ...args,
   ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+  const auth = args => identities(listLocal('test:auth', args));
+  verify(auth(), [1, 2, 3].map(shard => auth(parallel(shard))));
   const groups = localAssignments(listLocal('test:local:full'));
   const smoke = identities(listLocal('test:local:full', ['--grep', '@local-smoke']));
   verify(smoke, [groups['local-smoke']]);
@@ -112,7 +118,7 @@ export function check() {
   assert.equal(staticLocal.length, 2);
   verify(identities(listLocal('test:static', ['--grep', '@local-static'])), [staticLocal]);
   const local = shard => listLocal('test:local', [
-    '--grep-invert', '@sea-detail|@map-detail', ...(shard ? [`--shard=${shard}/4`] : []),
+    '--grep-invert', '@sea-detail|@map-detail', ...(shard ? [`--shard=${shard}/5`] : []),
   ]);
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
@@ -120,7 +126,7 @@ export function check() {
   });
   assert.equal(savedRunRefresh, 2);
   verify(localFull, [groups['local-main'], smoke]);
-  verify(localFull, [1, 2, 3, 4].map(shard => identities(local(shard))));
+  verify(localFull, [1, 2, 3, 4, 5].map(shard => identities(local(shard))));
   const seaDetail = identities(listLocal('test:local:full', ['--grep', '@sea-detail']));
   verify(seaDetail, [groups['sea-detail']]);
   assert.equal(seaDetail.length, 4, 'all four SEA detail cases must run in regression');
@@ -130,8 +136,10 @@ export function check() {
   verify(mapDetail, [groups['map-detail']]);
   assert.ok(regression.includes("npm --prefix web run test:local:full -- --grep '@map-detail' --workers=2"));
   verify(identities(listLocal('test:local')), [localFull, seaDetail, mapDetail]);
-  const contracts = Object.fromEntries(['firestore', 'storage-upgrade', 'migration']
-    .map(config => [config, collect(config).length]));
+  const migration = collect('migration');
+  verify(migration, ['chromium', 'ipad-webkit'].map(project => collect('migration', '--project', project)));
+  const contracts = { firestore: collect('firestore').length,
+    'storage-upgrade': collect('storage-upgrade').length, migration: migration.length };
   console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, contracts }));
 }
 

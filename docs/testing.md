@@ -101,6 +101,23 @@ GitHub Actions の実行一覧は最新の attempt の結果を表示します�
 - 同じ run の宮崎帰路テストでは、復元時に旧規則 V3 の保存入力が V4 に正規化され、保存した計算結果が古いと正しく判定されました。現行結果を表示するテストの記録は、変更前の入力から現行の計算器で再計算して更新し、再読み込み後も案内が表示されることを確認します。[帰路テスト](https://github.com/Yuto-24/NavMate/actions/runs/48349085307/job/148464909904)
 - アカウントを切り替えると端末の計算環境も起動し直します。切替直後には元の画面がまだ見えるため、移行先の保存方式を起動時の待機時間内に確認します。[共有保存ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/48348587960/job/148462799512)
 
+点検時の観測値（2026-11-17 02:38〜12-17 02:38 JST）では、`test.yml` で作成された 669 Run の初回結果が成功 339、失敗 121、キャンセル 209 でした。
+再実行で成功した 35 Run のうち 30 Run は初回が `failure`、5 Run は初回が `cancelled` で、後者のうち 2 Run では個別ジョブの失敗も起きていました。
+同一 Run 内でコード変更がなくても、再実行の成功だけでは原因も修正効果も判断できません。
+
+週次運用では、`browser-regression.yml` の `schedule` 実行時に `ci-reliability` が直前に完了した日曜〜土曜（UTC）の `test.yml` Run を作成日基準で集計します。
+Actions のジョブ概要には初回成功率（初回成功/(初回成功+初回失敗)）、初回失敗→成功、初回キャンセル→成功に加え、再実行で成功した各 Run の初回、途中で失敗またはキャンセルした個別 job、成功回へのリンクを出力し、job ログの JSON には step も記録します。
+週次集計は参考情報であり、通常の必須判定は変わりません。
+ローカルでは対象リポジトリで認証済みの `gh` と Python 3.12 を使い、`python3 scripts/ci_reliability.py` を実行できます。
+集計では原因を自動確定しないため、まず初回ログと trace を保存し、変更前後を同条件で比較します。
+
+具体的な失敗例として、[#2079](https://github.com/Yuto-24/NavMate/actions/runs/49277334494/attempts/1) と [#2081](https://github.com/Yuto-24/NavMate/actions/runs/49280744922/attempts/2) では、`Project storage save/conflict` のログが記録され、`TGL=3` を入力した後にタブの保存値が `0` になる事象が観測されました。
+ローカル検証では、自動保存中に無効入力が後続の同内容保存を誘発し、IndexedDB 反映後から `sessionStorage` 更新前までの間に再読み込みが重なると版がずれる機序を再現できました。
+ただし、当時の Run における保存発生源がすべて同じ機序だったとは断定できません。
+
+現在のテストでは地形の評価完了を分離して debounce 発火を制御し、同内容の保存が 1 回に収まること、無効入力が保持されること、再読み込み後に有効な入力を保存できることまで確認しています。
+現在の実装は同一 Project で先行成功後の補完後 payload が完全一致する保存だけをまとめており、別の変更や他タブとの競合判定は維持しています。
+
 ## Python CI の依存バージョン（#654）
 
 runtime、pytest、アカウント同期の各ジョブは、Python 3.12 で
@@ -253,7 +270,7 @@ Local E2E を追加する際は `playwright.local.config.ts` の `testMatch` 対
 
 | タグ | 実行対象・用途 |
 | --- | --- |
-| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で4分割して実行 |
+| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で5分割して実行 |
 | `@local-smoke` | 上記のうち PR でも実行 |
 | `@sea-detail` | 週次・手動 `browser-regression` |
 | `@map-detail` | 週次・手動 `browser-regression` |
@@ -569,18 +586,28 @@ Playwrightの依存導入が急に変わらないようにする。`local-browse
 キャンセル時はcheck annotationと失敗stepを確認する。imageや依存の取得でtimeoutした場合、
 後続のテストは未実行であり、テスト失敗やconcurrencyによる中止とは区別する。
 
+過去の CI では、[#2043](https://github.com/Yuto-24/NavMate/actions/runs/49004999723/job/150730547850) で端末移行テストの WebKit 実行時に外部 CDN の名前解決が失敗し、#2081 の初回実行では `pydantic_core` の取得に 27 秒かかりました。
+現在は `AUTONAVLOG_TEST_FIXTURES=1` を付けて `prepare:local` を実行すると、npm に固定した Pyodide 本体、ロック済みの依存、SHA-256 照合済みの wheel（`defusedxml` と `geographiclib` を含む）が `public-local/test-pyodide` に用意されます。
+この仕組みは通常ビルドと Static ビルドでは無効であり、テストブラウザ起動時の CDN 依存を準備段階へ移しています。
+準備段階にはネットワークが必要なため、依存を更新した際は `web/scripts/prepare-test-pyodide.mjs` と `web/src/local.worker.ts` の整合に加え、外部通信を遮断した状態での起動も確認します。
+
+また、[#2108](https://github.com/Yuto-24/NavMate/actions/runs/49851555817/job/153612081235) で観測された Ubuntu ミラーの不整合を受け、現在のテスト用 Java は `test.yml` に固定した Temurin JRE 21 のアーカイブを検証してから展開しています。
+更新時は URL と SHA-256 を併せて更新します。
+なお、#2090 で発生したイメージ取得遅延（16 分 55 秒）はこれらとは別の事象です。
+
+WebKit での旧端末初期準備については、[#2045](https://github.com/Yuto-24/NavMate/actions/runs/49043247104/job/150854476805)、#1824、#1632 で旧端末の初回送信後に 2 回目の書き込みが失敗しました。
+現在は初期書き込みで実 SDK の commit と acknowledge、および送信待ちが空になることを検証し、同じ版を再取得する不要な Listen を分離しています。
+WebKit 内部エラーの根本原因は未確定のため、再発時は trace で IndexedDB の操作モードや例外名と通信状況を照合します。
+
 ### Browser worker count
 
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
-Local regression、NAV LOG scroll、browser acceptance、focused UX、ClipboardはCI引数で
-`--workers=2`を指定し、ファイル内順序を保つ。認証・同期component・通知は同じauth runner、acceptanceは
-browser acceptance→TAFの順序で実行する。NAV LOG scroll と focused UX は browser-regression で実行する。
-認証、TAF、Firestore Rules、storage-upgrade、migrationは従来のworker設定を保つ。
+Local回帰、`NAV LOG scroll`、`browser acceptance`、`focused UX`、`clipboard` は2ワーカーで実行し、各ファイル内の順序を保つ。
+`NAV LOG scroll` と `focused UX` は週次の `browser-regression` で実行し、`acceptance` はTAF確認へ進む。
+AuthとChromium同期は各3ランナーで1ワーカーずつ動かし、`--fully-parallel` でケース単位に分割する。
+WebKit同期の代表ケース、`Firestore Rules`、`storage-upgrade`、移行は各1ワーカーとし、エミュレータ・ランダムなsubject・ブラウザコンテキストを分離する。
+共有開発環境テストではサーバー起動前にリリースノートを生成する。
 
-同期の Chromium は2分割し、CIでは`--fully-parallel --workers=1 --shard=N/2`を使用する。
-WebKit の代表フローは分割しない。各runnerのemulatorは独立し、ランダムsubjectとcontextによる分離も維持する。
-Firestore Rules→storage-upgrade→migrationはcontracts runnerで全対象を順番に実行する。
-共有開発は別runnerで、起動前にrelease notesを生成する。
 同期と移行には、経路全体と巡航部分の地形評価済み記録を持つ固定の計算結果を使います。保存・競合解決・別端末からの読込は実際の SDK とストレージを通します。
 [PR #493のCI](https://github.com/Yuto-24/NavMate/actions/runs/45040943412/job/137265089639)では、保存後のSEA更新と別端末の読込が重なり、同期の競合保護によって読込が拒否された。
 2026-11-24、[PR #517のiPhone同期CI](https://github.com/Yuto-24/NavMate/actions/runs/45228943720/job/137883294565)でも、
@@ -601,8 +628,8 @@ FUEL編集で再計算前のSEA評価が始まると、最初の同期完了後�
 旧構成の比較は[同期worker計測](evidence/ci/account-sync-workers-20261101.md)と
 [project分割](evidence/ci/account-sync-project-shards-20261101.md)に残す。
 
-`#350` ARITA回帰の初回NAV LOG表示待ちは、[Issue #408のtrace調査](evidence/ci/arita-calculation-wait-20261109.md)
-に基づき60秒とする。共通expectの30秒、テスト全体の120秒、retryなしは維持する。
+ARITA テスト #350 では、以前の[Issue #408のtrace調査](evidence/ci/arita-calculation-wait-20261109.md)における 60 秒待ちを現在は適用していません。
+PR #586 以降は、専用降下区間の固定高度と保存後の再読み込みに加え、幅 1440px で記録済み計算結果による RJFM 帰路案内が表示されることを確認しています。
 
 同期テストの初回ログインは、テスト用`authTest`の存在だけでなく、初期画面の
 「アカウント」ボタン表示を待つ。この表示は匿名Applicationのworker bootstrap完了後で、
@@ -683,12 +710,15 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 詳細ケースでしか見つからない不具合は、mainへのマージ後に検知します。
 公開用の検証と `ci-required` の必須登録は変更しません。
 
-On main pushes and manual runs, `local-browser-tests` runs the existing Local regression selection on four runners using
-Playwright's file-level `--shard=N/4`. Tests within a file remain ordered, and each runner
-keeps `--workers=2`. Selected tests except `@sea-detail` and `@map-detail` are assigned by Playwright, without a file allowlist.
-Terrain, static storage notice and manifest mismatch/reload tests run once, on Local shard 1.
-The auth runner also runs sync component and notification suites; `acceptance` runs the desktop lifecycle flows and the narrow scroll case
-and TAF. `clipboard` keeps its existing configuration and two workers.
+### Independent CI shards
+
+`main` とリリースブランチへの `push` および手動実行では、Local回帰を `--shard=N/5` と2ワーカーで実行する。
+`@sea-detail` と `@map-detail` を除外し、新規テストもファイル単位で自動収集する。
+terrain・Staticの保存注意・manifest不一致・再読込の確認は `shard 1` のみで実施し、PRのLocal検証は従来のsmoke実行を維持する。
+認証スイートは対象時に `test:auth` のgrep条件を保ったまま3分割し、同期コンポーネント検証は `shard 1` のみで行う。
+通知確認は `test:notification`、未公開変更の確認は `test:unreleased` として、`push` と手動実行のときだけ専用ランナーで実行する。
+Authと通知はViteで動かすためLocal準備とリリースノート生成だけを行い、他のランナーは各自でビルドする。
+`clipboard`、`acceptance`、TAFの確認範囲は従来どおりとする。
 
 [#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
 `@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移しました。
@@ -701,51 +731,28 @@ VOR Tracking Mode のラベル操作と配置は390 px・1440 pxを `map-detail`
 クリップボードの実際のユーザー操作権限、失敗後の入力保護、二重操作の防止、経路確定後の上書き防止は必須に残します。
 main 系の新アプリ公開では同一 SHA の `test.yml` の main push と最新 attempt の必須成功を照合します。保守リリースは既存の信頼済み push 条件を使います。
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
-Each runner owns its build directory, including the TAF-specific rebuild. The auth runner uses
-its suite-owned Vite harnesses and does not start the unused port 4174 static server.
-Local asset preparation remains necessary for notification tests using the real Worker.
 
-Account Sync runs the full Chromium suite on two isolated runners with
-`--fully-parallel --workers=1 --shard=N/2`. One unsharded WebKit runner
-executes the representative cross-device flow tagged `@webkit-sync`.
-Each runner has its own Firestore emulator.
-Only `contracts` starts the migration HTTP harness. Device sync uses Local/Pyodide and Firestore,
-so it does not start that server. Rules, storage upgrade and migration stay together in `contracts`; shared development runs
-once in its own Auth/Firestore emulator runner. Sync helper/dialog assertions run separately in
-`test:sync-component` on Chromium, without an emulator.
-Local developer commands without a shard keep their previous behavior.
+Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shard=N/3` で3分割し、WebKit側は `@webkit-sync` を1ランナーで実行する。
+`contracts` ジョブでは `Firestore Rules`、`storage-upgrade`、Firestore移行の証跡検査を順に実施する。
+移行テストは `migration-chromium` と `migration-ipad-webkit` に分離し、それぞれのジョブでのみHTTPハーネスを起動する。
+公開時の証跡チェックでは同一attemptにおけるこれら3ジョブと対応ステップの成功を必須とする。
+ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。
+`dev-shared` では各テストの前にテスト用エミュレータのFirestoreのみを初期化する。
+そのため `@dev-account-switch` と残りのテストを別々のAuth・Firestoreエミュレータへ分け、各1ワーカーで動かす。
+`web` ジョブ側でPlaywrightの実際の収集結果を照合して分割前後の不足や重複を拒否しつつ、既存の集約条件を維持する。
 
-The `web` job compares real Playwright collection before and after sharding: Local's existing
-npm grep selection and all sync projects must each occur exactly once. It also checks the
-workflow matrices. The `local-browser` and `account-sync` aggregate names are unchanged and
-fail unless every matrix entry succeeds. `ci-required` still requires every selected suite,
-including `web`; moving collection checks there avoids an npm install after sync finishes.
+`pytest` は独立した4つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
+`Ruff`、`mypy`、`release`、`data`、`schema`、配布物ビルドの共通検査は `shard 1` のみが担当し、引数なしのローカル実行では全件を検証する。
+Docker内はNode 22だが、`release-sources` と `release-build` ではPR契約とNode 24環境での配布物を別途検証する。
 
-`pytest-tests` uses two independent Docker test-stage runners. Lint, typing,
-release/data/schema validation and package build run once in `run_ci_checks.sh` on shard 1.
-Shard 2 uses its `pytest` argument; the aggregate requires both runners, so a shared-check failure
-cannot pass the Python gate. The default invocation still runs every shared check and all tests.
-Both runners keep their own Docker build, Python 3.12, installed package, generated `static`
-and source `public` assets. Image transfer is not introduced: its transfer/storage cost is not
-measured, and both environments must test the current installed package.
-Release-source validation and release-build remain independent: they cover PR body/base contracts
-and the Node 24 release package, whereas Docker builds use their existing Node 22 environment.
-The pytest plugin partitions the complete collected test list by file, using measured file
-durations and longest-first balancing. New files are included automatically; tests within each
-file retain collection order. Local runs without `CI_PYTEST_SHARD` still run the complete suite.
-The timing file controls balance, not membership: no allowlist can silently omit new tests.
+分割時は実測秒の長いものから割当合計秒が最小のランナーへ順に割り当て、通常はファイル単位で実行順を維持する。
+`tests/unit/test_rjfm_inbound_guidance.py` だけは独立ケースを `pytest` のnode IDごとに配分し、未計測の新規ファイルも中央値を用いて全件を対象に含める。
+重み付けデータは非分割Docker全件実行のJUnit XMLから `python scripts/pytest_timing_weights.py report.xml > scripts/pytest_file_durations.json` で更新する。
 
-The `pytest` aggregate checks that both shards collected the same complete test list and that
-their selected lists cover it exactly once. Both coverage files are mandatory and are combined
-before the complete report is produced. Coverage combines map installed-package paths inside Docker back to `src/autonavlog` in
-the checkout; the Docker tests still exercise the installed package. A failing, missing, or cancelled shard cannot
-make either aggregate green. PR selection is applied to complete suites as described above; branch pushes run all suites.
-
-This reduces elapsed time by using more simultaneous standard runners, not by reducing test
-coverage. Queue time, cold dependency downloads, and runner variation can still exceed ten
-minutes. Account Sync runs in separate project and contracts runners as described above.
-The complete workflow combines all three partitions; use hosted timings to assess Issue #421’s five-minute performance goal. Timing evidence
-and the refresh procedure are in [the shard evidence](evidence/ci/independent-shards-20261101.md).
+集約時は収集一覧の一致、スキップを含めた全収集ケースの割当が必ず1回であること、4つのカバレッジが揃っていることを必須とし、合成時にパスを補正する。
+所要時間はRun作成から `ci-required` 成功までの経過時間と合計ランナー秒を区別する。
+初回成功やPRと `push` を分けて比較し、準備時間・待ち時間・分散コストの増加に注意する。
+旧ベースラインの計測履歴は [evidence](evidence/ci/independent-shards-20261101.md) に記録している。
 
 ### Playwright の準備
 
@@ -779,6 +786,12 @@ Playwright 1.62.1では、明示的な親stepがないassertionを記録する�
 この知見は当該traceとPlaywright 1.62.1の実装に基づく観測です。
 別のtimeoutへ適用する前に、起動・操作待ちとassertionの記録時間を切り分けてください。
 修正後のHosted CI成功を示すものではありません。
+
+2026-12-14 の[週次 Run 4](https://github.com/Yuto-24/NavMate/actions/runs/49251163882/job/151521305979) では、親 step を導入済みであっても、#412 を含むテストで Chromium と iPad WebKit が各 97,381 回の `expect` を伴う実行中に 180 秒でタイムアウトしました。
+ただし、`expect` の記録負荷が時間切れの唯一の原因とは断定できません。
+なお、iPhone 側の事象は起動段階の問題であり、この記録負荷とは別です。
+現在は格子内の反復検査を `node:assert` に移して不一致位置を残し、Playwright は構造や操作の確認に利用しています。
+全セル対象、1px 許容、180 秒上限の条件はそのまま維持しています。
 
 #### スクロール中の位置測定と時計の停止
 
