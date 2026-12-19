@@ -444,7 +444,10 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
     await page.setViewportSize({ width, height: 1000 });
     const advisory = page.locator(".forecast-advisory");
     await expect(advisory).toContainText(issue.message);
-    await expect(page.locator(".issue-advisory")).toContainText(issue.message);
+    const warning = page.locator(".issue-advisory");
+    if (!await warning.isVisible()) await page.locator('[aria-controls="readiness-details"]').click();
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText(issue.message);
     const positions = await page.evaluate(() => {
       const box = (selector: string) => {
         const element = document.querySelector(selector)!;
@@ -453,13 +456,20 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
           color: getComputedStyle(element).color };
       };
       return { fuel: box(".fuel-plan-table"), advisory: box(".forecast-advisory"),
-        warning: box(".issue-advisory"), normal: getComputedStyle(document.body).color,
-        input: box(".input-rail"), route: box(".route-workspace"), readiness: box(".status-rail"),
+        warning: box(".issue-advisory"), footer: box(".nav-log-footer-details").color,
+        details: box("#readiness-details").color, heading: box(".issue-advisory strong").color,
+        message: box(".issue-advisory p").color, readiness: box(".status-rail"),
         navlog: box(".nav-log-section") };
     });
     expect(positions.advisory.x).toBeGreaterThanOrEqual(positions.fuel.right);
-    expect(positions.advisory.color).toBe(positions.normal);
-    expect(positions.warning.color).toBe(positions.normal);
+    const { footer, details, heading, message } = positions;
+    await test.info().attach(`advisory-${width}.json`, {
+      contentType: "application/json",
+      body: JSON.stringify({ width, footer, details, heading, message,
+        warning: positions.warning.color, advisory: positions.advisory.color }),
+    });
+    expect.soft(positions.advisory.color, `.forecast-advisory @ ${width}px`).toBe(footer);
+    expect.soft(positions.warning.color, `.issue-advisory @ ${width}px`).toBe(details);
     await expectPlanningLayout(page, width);
     expect(positions.navlog.y).toBeGreaterThanOrEqual(positions.readiness.bottom);
   }
