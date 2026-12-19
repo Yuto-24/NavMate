@@ -19,16 +19,17 @@ Static Web（Local 実行）では、地図上の「背景地図」切替によ�
 
 ## 出典表示
 
-OSM は下層として使用するため、その出典（`© OpenStreetMap contributors`）を地図上に常時表示します。画像モードでは表示倍率に応じて地理院タイル一覧へのリンクと、配信元指定の以下の表記を追加します。
+地図下端には [© OpenStreetMap](https://www.openstreetmap.org/copyright) のリンクを表示し、衛星・空中写真の表示時は[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)のリンクを併記します。
 
-- **ランドサット**：`データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）`
-- **写真**：`GRUS画像（© Axelspace）`（沖ノ鳥島の対象画像を漏らさないよう写真レイヤー全体に付記）
+三点メニュー → お知らせ内の「地図の出典」に以下の出典を集約します。
 
-部分欠損・障害時も一部画像が表示される可能性があるため、有効なレイヤーの出典は保持します。また、現行設計では z14 以上でも写真の取得失敗時に備え下地として `lndst` を保持するため、Landsat のクレジットも外しません。
+- [地理院タイル一覧](https://maps.gsi.go.jp/development/ichiran.html)
+- Landsat8画像（GSI,TSIC,GEO Grid/AIST）
+- Landsat8画像（courtesy of the U.S. Geological Survey）
+- 海底地形（GEBCO）
+- GRUS画像（© Axelspace）
+- 特別管制区（国土交通省航空局、地理院地図配信）
 
-## 表示配置
-
-- 背景切替は地図上に配置し、追加の出典説明は三点メニュー（「その他」）内の「お知らせ」の下にある「地図の出典」に置きます。メニューは必須クレジットの代替にしません。
-- [OSM tile policy](https://operations.osmfoundation.org/policies/tiles/) および地理院の[出典の記載方法](https://www.gsi.go.jp/LAW/2930-meizi.html)に従い、地図表示中に必要な出典を隠さず、狭い画面や全画面 MAP でも折り返して表示します。空域データの出典は独立して維持します。
+ズーム 14 以上でも Landsat8 画像は写真の下に配置します。
 
 > **参考（実タイル確認と自動検証）**：採用前の札幌・宮崎・与那国島・沖ノ鳥島（`lndst` z13 / `seamlessphoto` z14・z18 計 12 応答）の HTTP 200 確認（全国・将来の品質保証ではない）および自動検証境界は [testing.md](testing.md) を参照してください。

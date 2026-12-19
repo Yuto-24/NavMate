@@ -29,7 +29,7 @@ export async function expectPlanningLayout(page: Page, width: number) {
       const element = document.querySelector(selector);
       if (!element) return null;
       const { x, y, width, height } = element.getBoundingClientRect();
-      return { x, y, width, height };
+      return { x, y, width, height, latest: element.hasAttribute("data-latest") };
     }),
   );
   if (!m || !p) throw new Error("Planning workspace is missing");
@@ -42,7 +42,13 @@ export async function expectPlanningLayout(page: Page, width: number) {
     expect(p.x).toBeGreaterThanOrEqual(m.x + m.width - 1);
     expect(Math.abs(p.y - m.y)).toBeLessThanOrEqual(1);
   }
-  if (r) {
+  if (r?.latest && width <= 700) {
+    expect(r.height).toBe(0);
+    await expect(pane.locator(".planning-pane-footer")).toBeHidden();
+  } else if (r && width <= 700) {
+    expect(r.height).toBeGreaterThan(0);
+    expect(r.y + r.height).toBeCloseTo(await page.evaluate(() => window.innerHeight), 0);
+  } else if (r) {
     expect(r.y).toBeGreaterThanOrEqual(p.y - 1);
     expect(r.y + r.height).toBeLessThanOrEqual(p.y + p.height + 1);
   }

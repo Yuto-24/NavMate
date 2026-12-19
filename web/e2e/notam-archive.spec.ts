@@ -61,15 +61,8 @@ test("private NOTAM source review renders an expired archive without making a ne
     await expect(page.getByRole("note", { name: "試用情報" })).toHaveText("保存データ・運航使用不可");
     await expect(page.locator(".notam-panel .ui-section-heading").getByText("保存データ・運航使用不可")).toHaveCount(0);
     const region = page.getByRole("region", { name: "経路沿い", exact: true });
-    await expect(region.getByRole("list", { name: "NOTAM", exact: true })).toHaveCount(0);
-    const summary = region.locator(".notam-reference > h5, :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary > h4").first();
-    if (expected.length || geographyMayAddRows) {
-      await expect(summary.or(region.getByText("確認不可", { exact: true }))).toBeVisible();
-      if (expected.length) await expect(summary).toBeVisible();
-    } else {
-      await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
-      await expect(summary).toHaveCount(0);
-    }
+    await expect(region.getByText("取得データの更新期限切れです。", { exact: true })).toBeVisible();
+    await expect(region.getByText("該当なし", { exact: true })).toHaveCount(0);
     const visibleEntries = region.locator("li");
     const occurrence = (notice: NotamCandidate) => ({
       id: notice.id, text: notice.source ? `E) ${notice.text}` : notice.text,
@@ -145,7 +138,7 @@ for (const withOverlappingDuplicate of [false, true]) {
       await expect(row.getByText(`C) ${iso(8)}`, { exact: true })).toBeVisible();
       await expect(region.getByText(`C) ${iso(-1)}`, { exact: true })).toHaveCount(0);
     } else {
-      await expect(region.getByText("確認不可", { exact: true })).toBeVisible();
+      await expect(region.getByText("取得データの更新期限切れです。", { exact: true })).toBeVisible();
       await expect(region.locator(".notam-reference, li")).toHaveCount(0);
     }
   });

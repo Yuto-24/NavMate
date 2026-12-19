@@ -382,7 +382,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(cautionPanel).toHaveCount(0);
   // This short route has no valid RCA/EOC at 3,500 ft. A stale reference
   // must not produce a caution until valid cruise bounds are restored.
-  await expect(page.getByText("RCA_BEYOND_FIRST_TURN", { exact: true })).toBeVisible();
+  await expect(page.locator(".issue-item[data-issue-code=RCA_BEYOND_FIRST_TURN]")).toBeVisible();
   await expect(cautionPanel).toHaveCount(0);
   await altitude.fill("2500");
   await altitude.blur();

@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
+  "summary",
   "button:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
@@ -11,7 +12,9 @@ const FOCUSABLE_SELECTOR = [
 
 function focusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => element.tabIndex >= 0 && !element.hidden && element.getAttribute("aria-hidden") !== "true",
+    (element) => element.tabIndex >= 0 && element.getAttribute("aria-hidden") !== "true"
+      && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible"
+      && !element.matches("details:not([open]) > :not(summary), details:not([open]) > :not(summary) *"),
   );
 }
 

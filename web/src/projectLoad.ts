@@ -19,7 +19,7 @@ export function sameProjectDraft(left: Project, right: Project): boolean {
   if (left === right) return true;
   const content = ({ updated_at, status, revision, selected_forecast_model, selected_forecast_run_id, metadata, ...project }: Project) => {
     const { sea, ui_state, ...inputs } = metadata;
-    return { ...project, metadata: { ...inputs, ui_state: ui_state && {
+    return { ...project, eoc_one_minute: project.eoc_one_minute ?? true, metadata: { ...inputs, ui_state: ui_state && {
       ...ui_state, calculated_against_fingerprint: undefined, defaults_review_fingerprint: undefined,
     } } };
   };
@@ -54,6 +54,7 @@ export function hasProjectInputChanges(
     weather_mode: project.weather_mode, ftd_weather: project.ftd_weather,
     run_up_included: project.run_up_included, nose_fairing_enabled: project.nose_fairing_enabled,
     air_conditioning_enabled: project.air_conditioning_enabled, descent_rate_fpm: project.descent_rate_fpm,
+    eoc_one_minute: project.eoc_one_minute ?? true,
     tgl_count: project.tgl_count, sections: editedSections(current),
   }, { ...project, sections: editedSections(project) });
 }

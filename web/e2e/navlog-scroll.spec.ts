@@ -100,7 +100,7 @@ test("first Local NAV LOG calculation and recalculation scroll to the result", a
   // deadline: jumping an hour can kill a worker request from pending autosave.
   await page.clock.pauseAt(new Date("2026-09-11T00:05:00Z"));
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();
-  await expect(toast).toHaveText("NAV LOGを計算しました。準備状況と各値を確認してください。");
+  await expect(toast).toHaveText("NAV LOGを更新しました");
   await page.clock.runFor(500); // Run the existing scroll-to-result frame.
   await expectNavLogAtViewportTop(page);
   expect(await page.evaluate(() => (window as any).navLogScrollsAtCalculationStart)).toBe(0);
@@ -201,14 +201,14 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   const numericValues = () => table.locator("td[data-display-text]:not(.route-name-cell):not(.nav-log-sea-cell)")
     .evaluateAll(cells => cells.map(cell => cell.getAttribute("data-display-text")));
   const before = await numericValues();
-  const ordinaryRows = table.locator(".nav-leg-heading-row, .nav-leg-detail-row");
+  await expect(table.locator("tbody tr:last-child")).toHaveAttribute("data-row-type", "DESTINATION_INFO");
+  const ordinaryRows = table.locator("tbody tr");
   const heights = await ordinaryRows.evaluateAll(rows => rows
     .filter(row => !Array.from(row.querySelectorAll("small")).some(el => el.textContent?.trim()))
     .map(row => row.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(5);
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
-  expect(Math.min(...heights)).toBeGreaterThanOrEqual(36);
-  expect(await table.locator(".nav-leg-spacer-row").first().evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(10);
+  expect(Math.min(...heights)).toBeCloseTo(32, 0);
   // Exercise longer paired numbers in the retained 90px columns without changing calculation data.
   expect(await table.locator(".nav-leg-heading-row .nav-log-pair").evaluateAll(pairs => pairs.every(pair => {
     const values = [pair.firstElementChild!, pair.lastElementChild!];

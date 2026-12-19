@@ -1,14 +1,27 @@
 import type { PlatformFile } from "./platform";
 
 // Use the browser's table layout and Canvas text, without SVG foreignObject or
-// remote image/font fetching. Only the result tables enter this clean copy.
-export async function exportNavLogPng(section: HTMLElement, modeText: string): Promise<PlatformFile> {
+// remote image/font fetching. Only the result summary and tables enter this copy.
+export async function exportNavLogPng(
+  section: HTMLElement,
+  flight: { route: readonly string[]; flightDate: string; departure: string; destination: string },
+): Promise<PlatformFile> {
   const paper = document.createElement("div");
   paper.className = "nav-log-png-paper";
   paper.setAttribute("aria-hidden", "true");
+  const totals = section.querySelector(".nav-log-summary-totals");
+  if (!totals) throw new Error("Missing NAV LOG totals");
+  const header = document.createElement("header");
   const title = document.createElement("h2");
-  title.textContent = `NAV LOG — ${modeText}`;
-  paper.append(title);
+  title.textContent = flight.route.join(" → ") || "DCT";
+  const date = document.createElement("time");
+  date.textContent = flight.flightDate;
+  const airports = document.createElement("strong");
+  airports.textContent = `${flight.departure} → ${flight.destination}`;
+  const summary = totals.cloneNode(true) as HTMLElement;
+  summary.className = "nav-log-png-totals";
+  header.append(title, date, airports, summary);
+  paper.append(header);
   for (const selector of [".nav-log-table", ".fuel-plan-table"]) {
     const original = section.querySelector<HTMLTableElement>(selector);
     if (!original) throw new Error("Missing NAV LOG table");
@@ -19,6 +32,13 @@ export async function exportNavLogPng(section: HTMLElement, modeText: string): P
     }
     const table = original.cloneNode(true) as HTMLTableElement;
     if (selector === ".nav-log-table") {
+      // Keep the original writing space on paper regardless of screen density.
+      const timeWidth = parseFloat(table.style.getPropertyValue("--nav-log-time-width"));
+      if (Number.isFinite(timeWidth)) {
+        const width = parseFloat(table.style.width) + 3 * (50 - timeWidth);
+        table.style.width = table.style.minWidth = String(width) + "px";
+        table.style.removeProperty("--nav-log-time-width");
+      }
       // Selection controls remain on screen; blank VOR columns have no paper value.
       const emptyColumns = Array.from(table.tHead!.rows[0]!.cells)
         .flatMap((cell, index) => cell.dataset.pngText === "" ? [index] : [])

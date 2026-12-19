@@ -33,7 +33,7 @@ export function BrowserFileInput({ busy, onFile, inputRef }: FileInputProps) {
       <FileUp aria-hidden="true" size={26} />
       <strong>{dropDescription}</strong>
       <span>10 MiB以下</span>
-      <label className="file-picker" htmlFor="route-file">
+      <label className="file-picker button-import" htmlFor="route-file">
         <span className="file-picker-label">ファイルを選択</span>
         <span className="file-picker-drop-description">{dropDescription}</span>
       </label>

@@ -606,6 +606,7 @@ class AutoNavLogWebApplication:
                     "nose_fairing_enabled": request.nose_fairing_enabled,
                     "air_conditioning_enabled": request.air_conditioning_enabled,
                     "descent_rate_fpm": request.descent_rate_fpm,
+                    "eoc_one_minute": request.eoc_one_minute,
                 }
             )
             project.tgl_count = request.tgl_count
@@ -1127,6 +1128,8 @@ class AutoNavLogWebApplication:
         working.nose_fairing_enabled = request.nose_fairing_enabled
         working.air_conditioning_enabled = request.air_conditioning_enabled
         working.descent_rate_fpm = request.descent_rate_fpm
+        if "eoc_one_minute" in request.model_fields_set:
+            working.eoc_one_minute = request.eoc_one_minute
         working = working.model_copy(
             update={
                 "weather_mode": request.weather_mode,

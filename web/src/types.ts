@@ -138,6 +138,7 @@ export interface Project {
   nose_fairing_enabled: boolean;
   air_conditioning_enabled: boolean;
   descent_rate_fpm: 500 | 1000;
+  eoc_one_minute?: boolean;
   selected_forecast_model: "MSM" | "GSM" | null;
   selected_forecast_run_id: string | null;
   weather_mode: "FORECAST" | "FTD";
@@ -478,7 +479,7 @@ export interface NavLogSummary {
 }
 
 export interface CalculationOutcome {
-  issues: { code: string; message: string; metadata: Record<string, unknown> }[];
+  issues: { code: string; message: string; section_id?: string | null; segment_sequence?: number | null; metadata: Record<string, unknown> }[];
   selected_forecast_model: "MSM" | "GSM" | null;
   forecast_provenance: Record<string, unknown>;
   selected_forecast_run_id: string | null;

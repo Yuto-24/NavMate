@@ -413,7 +413,8 @@ async function expectDisplayProjectionToMatchWebTable(page: Page): Promise<void>
     if (!response.ok) throw new Error(`state request failed: ${response.status}`);
     return await response.json() as WebState;
   });
-  const expectedRows = state.outcome?.display_rows;
+  const expectedRows = state.outcome?.display_rows.filter((row, index, rows) =>
+    row.row_type !== "LEG_SEPARATOR" || index < rows.length - 1);
   if (expectedRows === undefined) throw new Error("calculated display rows are missing");
   const actualRows = await page.locator(".nav-log-table tbody tr[data-row-type]").evaluateAll(
     (rows) => rows.map((row) => ({
@@ -737,11 +738,11 @@ test("desktop workflow renders without the removed A4 output", async ({ page }, 
   await calculateNavLog(page);
   await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFO\b/);
   await expect(page.getByLabel("RUN UP あり")).toBeChecked();
-  await expect(page.getByLabel("ノーズフェアリングあり (OFF: -10 kt)")).not.toBeChecked();
+  await expect(page.getByLabel("ノーズフェアリング (OFF -10 kt)")).not.toBeChecked();
   await expect(page.getByLabel("A/C ON (巡航速度 -2 kt)")).toBeChecked();
 
   await expect(
-    page.getByText("PATTERN_ALTITUDE_REQUIRED", { exact: true }),
+    page.locator(".issue-item[data-issue-code=PATTERN_ALTITUDE_REQUIRED]"),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "A4転記補助HTMLを出力" })).toHaveCount(0);
   await page.screenshot({
@@ -871,13 +872,8 @@ test("tab last-good calculation survives reload and cookie loss until explicit d
   expect(stale.readiness.calculationIsCurrent).toBe(false);
 
   await page.reload();
-  const readinessToggle = page.locator(".readiness-toggle");
-  await expect(readinessToggle).toContainText("未反映の変更があります");
-  await expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
-  await readinessToggle.click();
-  await expect(page.locator("#readiness-details")).toContainText("入力変更を反映するには再計算してください。");
-  await expect(page.locator("#readiness-details")).not.toContainText("RECALCULATION_REQUIRED");
-  await readinessToggle.click();
+  await expect(page.locator(".status-rail")).toContainText("FUELを変更");
+  await expect(page.locator(".status-actions .primary-button")).toBeEnabled();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("issue94-stale-last-good.png"),
@@ -1959,7 +1955,7 @@ test("cruise boundary cards separate calculation conditions from interpolation c
   await page.reload();
 
   await page.locator(".readiness-toggle").click();
-  const cards = page.locator(".issue-item", { hasText: "CRUISE_PRESSURE_ALTITUDE_TABLE_BOUNDARY_USED" });
+  const cards = page.locator(".issue-item[data-issue-code=CRUISE_PRESSURE_ALTITUDE_TABLE_BOUNDARY_USED]");
   await expect(cards).toHaveCount(3);
   await expect(page.locator(".boundary-provenance")).toHaveCount(3);
   for (const zoneOrdinal of [1, 2, 3]) {
@@ -2090,7 +2086,7 @@ test("responsive workflow keeps a one-way order at intermediate width", async ({
   expect(pageErrors).toEqual([]);
 });
 
-test("provenance Details preserve saved inputs, fingerprint and FTD run ID", async ({ page }) => {
+test("compact calculation bar preserves saved inputs, fingerprint and FTD run ID", async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);
   const readState = () => page.evaluate(async () => {
@@ -2099,10 +2095,6 @@ test("provenance Details preserve saved inputs, fingerprint and FTD run ID", asy
     return await response.json() as WebState;
   });
   const runtime = (await readState()).runtime;
-  await expect(page.locator(".status-rail > .provenance-list")).toContainText(runtime.weatherLabel);
-  if (runtime.developmentWeather) {
-    await expect(page.getByText("開発用気象モード", { exact: true })).toBeVisible();
-  }
   await calculateNavLog(page, { ftd: true });
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
@@ -2117,26 +2109,16 @@ test("provenance Details preserve saved inputs, fingerprint and FTD run ID", asy
       writes.push(request.url());
     }
   });
-  const details = page.locator(".status-rail .provenance-details");
-  const summary = details.locator("summary");
+  const bar = page.locator(".status-rail");
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await expect(details).toHaveJSProperty("open", false);
-    await expect(page.locator(".status-rail > .provenance-list")).toContainText("FTD固定気象");
-    await expect(page.getByText(runtime.referenceRevision, { exact: true })).toBeHidden();
-    await expect(page.getByText(runtime.performanceRevision!, { exact: true })).toBeHidden();
-    await expect(page.getByText("ftd-fixed-v1", { exact: true })).toBeHidden();
+    await expect(bar.locator(".orange-outline")).toBeEnabled();
+    await expect(bar).not.toContainText("FTD固定気象");
+    await expect(bar).not.toContainText(runtime.referenceRevision);
+    if (runtime.performanceRevision) await expect(bar).not.toContainText(runtime.performanceRevision);
+    await expect(bar).not.toContainText("ftd-fixed-v1");
     await expect(page.locator(".nav-log-heading")).not.toContainText("ftd-fixed-v1");
-    await summary.focus();
-    await page.keyboard.press("Enter");
-    await expect(details).toHaveJSProperty("open", true);
-    await expect(details.getByText(runtime.referenceRevision, { exact: true })).toBeVisible();
-    await expect(details.getByText(runtime.performanceRevision!, { exact: true })).toBeVisible();
-    await expect(details.getByText("ftd-fixed-v1", { exact: true })).toBeVisible();
-    await expect(page.locator(".status-rail > .provenance-list")).toBeVisible();
     await expect(page.getByText("到着区間の計算はCALMです。", { exact: true })).toHaveCount(0);
-    await page.keyboard.press("Space");
-    await expect(details).toHaveJSProperty("open", false);
     const after = await readState();
     expect(after.project).toEqual(before.project);
     expect(after.outcome).toEqual(before.outcome);
@@ -2147,7 +2129,7 @@ test("provenance Details preserve saved inputs, fingerprint and FTD run ID", asy
   expect(writes).toEqual([]);
   await page.reload();
   await expect(page.locator(".nav-log-table")).toBeVisible();
-  await expect(details).toHaveJSProperty("open", false);
+  await expect(bar.locator(".orange-outline")).toBeEnabled();
   const restored = await readState();
   expect(restored.project).toEqual(before.project);
   expect(restored.outcome).toEqual(before.outcome);
@@ -2390,7 +2372,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
   for (const width of [390, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect(attribution).toHaveCSS("font-size", "9px");
-    await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true }))
+    await expect(attribution.getByRole("link", { name: "OpenStreetMap", exact: true }))
       .toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
     const bounds = await attribution.evaluate(element => {
       const credit = element.getBoundingClientRect();
@@ -2532,7 +2514,7 @@ test("RJFM departure guidance renders route overlays and runway diagnostics", as
     await expect(page.locator(".rjfm-training-airspace")).toHaveCount(0);
     await expect(page.locator(".rjfm-training-airspace-boundary")).toHaveCount(0);
     await expect(airspaceCredit).toHaveCount(0);
-    await expect(attribution.getByRole("link", { name: "OpenStreetMap contributors", exact: true })).toBeVisible();
+    await expect(attribution.getByRole("link", { name: "OpenStreetMap", exact: true })).toBeVisible();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
   }
@@ -3149,7 +3131,7 @@ test("NAV LOG safe inputs validate and recalculate automatically", async ({ page
   );
   await page.getByRole("button", { name: "NAV LOGを再計算" }).click();
   await manualRecalculation;
-  await expect(page.getByText("NAV LOGを計算しました。準備状況と各値を確認してください。", { exact: true })).toBeVisible();
+  await expect(page.getByText("NAV LOGを更新しました", { exact: true })).toBeVisible();
   await expect(altitude).toHaveValue("5500");
 
   const windDirection = page.locator(".nav-log-table").getByLabel(/手動風向$/).first();
@@ -3406,7 +3388,7 @@ test("calculated mobile layout has no body overflow", async ({ page }, testInfo)
 
   await calculateNavLog(page);
 
-  await expect(page.getByRole("heading", { name: "準備状況" })).toBeVisible();
+  await expect(page.locator(".status-rail")).toBeVisible();
   await expect(page.getByRole("heading", { name: "NAV LOG", exact: true })).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -3579,7 +3561,7 @@ test("RUN UP, nose fairing, and A/C choices persist after save and reload", asyn
   await confirmImportedDraft(page);
 
   const runUp = page.getByLabel("RUN UP あり");
-  const noseFairing = page.getByLabel("ノーズフェアリングあり (OFF: -10 kt)");
+  const noseFairing = page.getByLabel("ノーズフェアリング (OFF -10 kt)");
   const airConditioning = page.getByLabel("A/C ON (巡航速度 -2 kt)");
   await expect(runUp).toBeChecked();
   await expect(noseFairing).not.toBeChecked();

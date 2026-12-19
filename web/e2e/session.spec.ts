@@ -236,13 +236,13 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   const recalculate = page.getByRole("button", { name: "NAV LOGを再計算", exact: true });
   await expect(pattern).toHaveValue("1100");
   const readinessToggle = page.locator(".readiness-toggle");
-  await expect(readinessToggle).toContainText("未反映の変更があります");
-  await expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(readinessToggle).toContainText("FUELほか1項目を変更");
+  await expect(page.locator("#readiness-details")).toHaveJSProperty("open", false);
   await readinessToggle.click();
-  await expect(page.locator("#readiness-details")).toContainText("入力変更を反映するには再計算してください。");
+  await expect(page.locator(".readiness-changes")).toContainText("FUEL・場周高度");
   await expect(page.locator("#readiness-details")).not.toContainText("RECALCULATION_REQUIRED");
-  await readinessToggle.click();
-  await expect(page.locator(".status-rail").getByText("FLIGHT_PHASE_SEQUENCE_INVALID", { exact: true })).toHaveCount(0);
+  await page.locator("#readiness-details summary").click();
+  await expect(page.locator(".issue-item[data-issue-code=FLIGHT_PHASE_SEQUENCE_INVALID]")).toHaveCount(0);
   await expect(recalculate).toBeEnabled();
   expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
 
@@ -268,7 +268,7 @@ test("#351 stale recovery permits recalculation with historical blockers and an 
   await expect(pattern).toHaveValue("1100");
   await expect(recalculate).toBeEnabled();
   await recalculate.click();
-  await expect(readinessToggle).not.toContainText("未反映の変更があります");
+  await expect(recalculate).toHaveClass(/orange-outline/);
   await expect(recalculate).toBeEnabled();
   const after = await snapshot(page);
   expect(after.working.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl).toBe(1100);
@@ -577,7 +577,7 @@ test("#540 late autosave after restore updates weather status and preserves newe
       (window as any).projectEdits.release();
     });
   } else release();
-  await expect(page.locator("#readiness-details .provenance-list dd").first()).toHaveText("FTD固定気象");
+  await expect.poll(async () => (await snapshot(page)).working.project.weather_mode).toBe("FTD");
   await expect(vrep).toHaveValue(String(initialVrep + 200));
   await expect(page.getByLabel("TGL", { exact: true })).toHaveValue("99");
   if (isLocal()) expect(await page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
@@ -752,3 +752,69 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
     }
   });
 }
+
+test("calculation bar shows changed FTD inputs until recalculation", { tag: "@local-main" }, async ({ page }) => {
+  await confirmed(page);
+  const bar = page.locator(".status-rail");
+  for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
+    await page.getByLabel(name + "出発Legの計画高度", { exact: true }).fill(altitude);
+  }
+  const first = bar.getByRole("button", { name: "NAV LOGを作る" });
+  await expect(first).toHaveClass(/primary-button/);
+  await first.click();
+  const calculate = bar.getByRole("button", { name: "NAV LOGを再計算" });
+  await expect(calculate).toHaveClass(/orange-outline/);
+  await expect(calculate).toBeEnabled();
+  const wind = page.getByLabel("地上風速 kt");
+  await wind.fill(String(Number(await wind.inputValue()) + 1));
+  await expect(bar).toContainText("FTD風を変更");
+  await expect(calculate).toHaveClass(/primary-button/);
+  for (const width of [320, 390, 1100]) {
+    await page.setViewportSize({width, height: 844});
+    expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await calculate.click();
+  await expect(calculate).toHaveClass(/orange-outline/);
+  await expect(bar).not.toContainText("FTD風を変更");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toBeHidden();
+  const eoc = page.getByRole("checkbox", { name: "EOC 1分前" });
+  await expect(eoc).toBeChecked();
+  await eoc.uncheck();
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText("EOC 1分前を変更");
+  await eoc.check();
+  await expect(bar).toBeHidden();
+  await page.getByRole("button", { name: /^その他/ }).click();
+  await expect(page.getByRole("button", { name: "NAV LOGを再計算" })).toBeEnabled();
+});
+
+test("descent blocker shows both legs once and preserves the diagnostics", { tag: "@local-main" }, async ({ page }) => {
+  await confirmed(page);
+  const bar = page.locator(".status-rail");
+  const altitude = (name: string) => page.getByLabel(name + "出発Legの計画高度", { exact: true });
+  for (const [name, value] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "12500"]]) {
+    await altitude(name).fill(value);
+  }
+  await bar.getByRole("button", { name: "NAV LOGを作る" }).click();
+  await expect(bar).toContainText("計算不可 1件");
+  await expect(page.locator("#readiness-details.has-errors")).toHaveCount(0);
+  const before = await bar.boundingBox();
+  await expect(page.locator(".timeline-leg .calculation-correction")).toHaveCount(1);
+  const jump = bar.getByRole("button", { name: "計算不可 1件" });
+  for (const name of ["米ノ津", "玉名", "米ノ津"]) {
+    await jump.click();
+    await expect(altitude(name)).toBeFocused();
+    await expect(altitude(name)).toBeInViewport();
+    await expect(altitude(name)).toHaveAccessibleDescription("連続降下を計算できません");
+    await expect.poll(() => bar.boundingBox()).toEqual(before);
+  }
+  await expect(bar.locator(".status-actions button")).toBeDisabled();
+  await expect(page.locator(".timeline-altitude [aria-invalid=true]")).toHaveCount(2);
+  await expect.poll(async () => (await snapshot(page)).working.outcome?.issues.length).toBe(5);
+  await altitude("玉名").fill("6500");
+  await expect(page.locator(".timeline-altitude [aria-invalid=true]")).toHaveCount(0);
+  await expect(bar.locator(".status-actions button")).toBeEnabled();
+  await expect(page.locator("#readiness-details.has-errors")).toHaveCount(0);
+});

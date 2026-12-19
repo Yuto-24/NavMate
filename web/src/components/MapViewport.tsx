@@ -1,3 +1,4 @@
+import type { FitBoundsOptions, Map as LeafletMap } from "leaflet";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
 import type { KeyValueStorage } from "../platform";
@@ -14,6 +15,29 @@ function readViewport(storage: KeyValueStorage, key: string): Viewport | null {
       Number.isFinite(value.zoom) && value.zoom >= 0 && value.zoom <= 19 ? value : null;
   } catch { return null; }
 }
+export function routeFitPadding(map: LeafletMap): FitBoundsOptions {
+  const container = map.getContainer();
+  const frame = container.closest(".map-frame");
+  const view = container.getBoundingClientRect();
+  const toolbar = frame?.querySelector(".map-toolbar")?.getBoundingClientRect();
+  const legend = frame?.querySelector(".rjfm-map-legend")?.getBoundingClientRect();
+  const credit = map.attributionControl?.getContainer()?.getBoundingClientRect();
+  const zoom = map.zoomControl?.getContainer()?.getBoundingClientRect();
+  const bottom = Math.min(legend?.top ?? view.bottom, credit?.top ?? view.bottom);
+  // Keep at least a third of a short map available to Leaflet even when
+  // the expanded legend and toolbar would occupy the entire viewport.
+  const topPadding = Math.max(28, (toolbar?.bottom ?? view.top) - view.top + 28);
+  const bottomPadding = Math.max(28, view.bottom - bottom + 12);
+  const scale = Math.min(1, view.height * 2 / 3 / (topPadding + bottomPadding));
+  return {
+    paddingTopLeft: [
+      Math.max(28, (zoom?.right ?? view.left) - view.left + 8),
+      Math.floor(topPadding * scale),
+    ],
+    paddingBottomRight: [28, Math.floor(bottomPadding * scale)],
+  };
+}
+
 export function MapViewport({ storage, scope, projectId, coordinates, preserveViewport, importFitCoordinates }: {
   storage: KeyValueStorage; scope: string; projectId: string | null;
   coordinates: [number, number][]; preserveViewport: boolean;
@@ -48,7 +72,7 @@ export function MapViewport({ storage, scope, projectId, coordinates, preserveVi
     // Decide before save() creates a Project preference; draft confirmation keeps its view.
     if (projectId && !projectView && !preserveViewport && coordinates.length >= 2) {
       map.invalidateSize({ animate: false });
-      map.fitBounds(coordinates, { padding: [28, 28], animate: false });
+      map.fitBounds(coordinates, { ...routeFitPadding(map), animate: false });
     }
     initializedKey.current = projectKey;
     initialized.current = true;
@@ -60,7 +84,7 @@ export function MapViewport({ storage, scope, projectId, coordinates, preserveVi
   useEffect(() => {
     if (!importFitCoordinates || importFitCoordinates.length < 2) return;
     map.invalidateSize({ animate: false });
-    map.fitBounds(importFitCoordinates, { padding: [28, 28], animate: false });
+    map.fitBounds(importFitCoordinates, { ...routeFitPadding(map), animate: false });
   }, [map, importFitCoordinates]);
   useLayoutEffect(() => {
     const container = map.getContainer();

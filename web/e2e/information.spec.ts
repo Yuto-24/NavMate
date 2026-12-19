@@ -104,6 +104,29 @@ test("Information exposes bundle-generated latest and historical release section
   await expect(dialog.getByRole("heading", { name: `v${latestRelease.version}` })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "追加", exact: true }).first()).toBeVisible();
   await expect(dialog.getByText("NavMateのお知らせ", { exact: true })).toBeVisible();
+  const sources = dialog.locator(".map-source-details");
+  const closeButton = dialog.getByRole("button", { name: "お知らせを閉じる" });
+  await closeButton.focus();
+  await dialog.evaluate(panel => {
+    const summary = panel.querySelector("summary")!;
+    panel.scrollTop = summary.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientTop;
+  });
+  await page.keyboard.press("Tab");
+  await expect(sources.locator("summary")).toBeFocused();
+  const ring = await sources.locator("summary").evaluate(summary => {
+    const style = getComputedStyle(summary);
+    return { width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+  });
+  expect(ring.width).toBeGreaterThan(0);
+  expect(ring.width + ring.offset).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Tab");
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(sources.locator("summary")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(sources.getByRole("link").first()).toBeFocused();
+  await sources.locator("summary").click();
   await expect(dialog.locator(".information-known-issues")).toHaveCount(0);
   const releases = dialog.locator(".information-release");
   await expect(releases).toHaveCount(informationData.information.releases.length);

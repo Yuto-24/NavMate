@@ -16,3 +16,12 @@ export function Section({ title, actions, children, className = "", ...props }: 
     </section>
   );
 }
+
+export function Disclosure({ title, children, className = "", ...props }: ComponentProps<"details">) {
+  return (
+    <details className={("ui-disclosure " + className).trim()} {...props}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}

@@ -18,7 +18,9 @@ const copy = {
   referenceAreaMap: "の参考区域を地図で表示",
   airport: "空港不明",
   route: "経路沿い",
-  reference: "飛行時間との重なり未確認",
+  reference: "有効期間要確認",
+  uncovered: "飛行予定時間の一部が取得範囲外です。",
+  stale: "取得データの更新期限切れです。",
   broad: "広域等",
   training: "臨時訓練空域",
   routes: "経路・交通流制御",
@@ -65,7 +67,7 @@ const noEntries: readonly Entry[] = [];
 // On desktop leave the page and the map where they are, even when the list is tall.
 export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
   const pane = target.closest<HTMLElement>(".planning-pane-scroll");
-  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
+  if (!pane || window.matchMedia("(max-width: 700px)").matches) {
     target.scrollIntoView({ block: "start" });
     return;
   }
@@ -76,37 +78,6 @@ export function scrollToNotam(target: HTMLElement, block: "start" | "nearest") {
   } else if (row.bottom > frame.bottom) {
     pane.scrollTop += row.bottom - frame.bottom;
   }
-}
-
-export function focusCalculatedNotam(target: HTMLElement): (() => void) | undefined {
-  target.focus({ preventScroll: true });
-  const pane = target.closest<HTMLElement>(".planning-pane-scroll");
-  if (!pane || !window.matchMedia("(min-width: 701px)").matches) {
-    scrollToNotam(target, "start");
-    return;
-  }
-  const preceding = target.previousElementSibling;
-  const heading = preceding instanceof HTMLElement && preceding.classList.contains("aip-layer-control")
-    ? preceding : target;
-  scrollToNotam(heading, "start");
-  // A loading panel can be too short to reach the top of the scrollport. Retry
-  // as its entries arrive, unless the reader has already taken control.
-  if (heading.getBoundingClientRect().top <= pane.getBoundingClientRect().top + 1) return;
-  const events = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
-  const observer = new ResizeObserver(() => {
-    if (document.activeElement === target && window.matchMedia("(min-width: 701px)").matches) {
-      scrollToNotam(heading, "start");
-      if (heading.getBoundingClientRect().top > pane.getBoundingClientRect().top + 1) return;
-    }
-    stop();
-  });
-  const stop = () => {
-    observer.disconnect();
-    for (const event of events) pane.removeEventListener(event, stop);
-  };
-  for (const event of events) pane.addEventListener(event, stop, { passive: true });
-  observer.observe(target);
-  return stop;
 }
 
 function useSnapshotClock(expiry: string | undefined) {
@@ -166,7 +137,7 @@ function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
         {!!after?.length && <div className="notam-item-line">{after.map(value => <span key={value}>{value}</span>)}</div>}
       </div>
     </details>
-    {hasLocation(item) && <IconButton className="notam-pin" aria-label={pinLabel}
+    {hasLocation(item) && <IconButton tone="accent" className="notam-pin" aria-label={pinLabel}
       title={pinLabel} onClick={() => onShow(location)}>
       <MapPin aria-hidden="true" size={17} />
     </IconButton>}
@@ -185,7 +156,7 @@ function Notices({ label, items, sectionId, opened, onShow, onToggle }: {
 
 type NotamGroups = {
   exportable: readonly Entry[]; active: readonly Entry[]; reference: readonly Entry[]; broad: readonly Entry[];
-  uncovered: boolean; stale: boolean;
+  uncovered: boolean;
 };
 
 function groupNotams(items: readonly Entry[], snapshot: FeedSnapshot, flight: NotamFlightWindow | undefined,
@@ -200,13 +171,15 @@ function groupNotams(items: readonly Entry[], snapshot: FeedSnapshot, flight: No
     const reversed = !!startUtc && "utc" in end && Date.parse(end.utc) < Date.parse(startUtc);
     if (!reversed && outsideTime(item.notice.validity, flight)) continue;
     if (item.reviewGroup) broad.push(item);
-    else if (reversed || uncovered || stale || snapshot.refreshing || !flight || !startUtc || end.kind === "unknown") reference.push(item);
+    else if (reversed || !flight || !startUtc || end.kind === "unknown") reference.push(item);
     else active.push(item);
   }
   // Altitude is a display preference; it does not alter the export contract.
   const visible = (item: Entry) => !isHighFlightLevelOnly(item.notice);
-  return { exportable: active.filter(item => !item.outsideAirportEvents),
-    active: active.filter(visible), reference: reference.filter(visible), broad: broad.filter(visible), uncovered, stale };
+  // Keep the existing export gate independent of the on-screen time grouping.
+  const exportable = uncovered || stale || snapshot.refreshing ? [] : active.filter(item => !item.outsideAirportEvents);
+  return { exportable,
+    active: active.filter(visible), reference: reference.filter(visible), broad: broad.filter(visible), uncovered };
 }
 
 function NotamSection({ title, label, acquired, items, flight, retry, savedPreview, showLocalPeriod, onShow, onSelect, onReport }: {
@@ -257,14 +230,16 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
     : snapshot.refreshing ? copy.loading
     : snapshot.refreshFailure ? copy.failed
     : noMatches ? copy.zero
-    : (!flight || grouped?.uncovered || stale || (acquired.kind === "partial" && !hasEntries))
+    : stale ? copy.stale
+    : grouped?.uncovered ? copy.uncovered
+    : (!flight || (acquired.kind === "partial" && !hasEntries))
       ? (grouped?.reference.length || grouped?.broad.length ? null : copy.unconfirmed)
       : acquired.kind === "partial" ? copy.partial : null;
-  const canRetry = retry && (!snapshot ? acquired.kind !== "loading" : stale && !snapshot.refreshing);
+  const canRetry = retry && (!snapshot ? acquired.kind !== "loading" : (stale || grouped?.uncovered) && !snapshot.refreshing);
   const coverage = showLocalPeriod && snapshot && <Coverage window={snapshot.coverage} />;
   const controls = <>
-    {status && <span className="notam-status" role="status">{status}</span>}
-    {canRetry && <Button variant="plain" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
+    {status && <span className="notam-status" data-warning={(!snapshot?.refreshing && (stale || grouped?.uncovered)) || undefined} role="status">{status}</span>}
+    {canRetry && <Button variant="secondary" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
   </>;
   const lists = <>
     <Notices label={copy.heading} items={flight ? active : grouped?.reference ?? noEntries}

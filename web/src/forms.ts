@@ -19,6 +19,7 @@ export interface PlanningForm {
   noseFairingEnabled: boolean;
   airConditioningEnabled: boolean;
   descentRateFpm: 500 | 1000;
+  eocOneMinute: boolean;
   tglCount: string;
   allLegAltitudeFtMsl: number;
   candidateKey: string;
@@ -187,6 +188,7 @@ export function initialPlanningForm(airports: AirportOption[] = []): PlanningFor
     noseFairingEnabled: false,
     airConditioningEnabled: true,
     descentRateFpm: 500,
+    eocOneMinute: true,
     tglCount: "0",
     allLegAltitudeFtMsl: 3000,
     candidateKey: "",
@@ -231,6 +233,7 @@ export function formFromProject(
     noseFairingEnabled: project.nose_fairing_enabled,
     airConditioningEnabled: project.air_conditioning_enabled,
     descentRateFpm: project.descent_rate_fpm,
+    eocOneMinute: project.eoc_one_minute ?? true,
     tglCount: String(project.tgl_count),
     weatherMode: project.weather_mode,
     ftdSurfaceWindDirection: String(

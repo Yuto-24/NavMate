@@ -561,7 +561,7 @@ test("#243 changing the background map preserves the calculated NAV LOG", { tag:
 test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "@local-main" }, async ({ page }) => {
   await openCalculatedProject(page);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
-  for (const width of [390, 1100, 1440]) {
+  for (const width of [320, 390, 510, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const scrollFrame = page.locator(".nav-log-scroll");
     for (const edge of ["top", "right", "bottom", "left"]) {
@@ -596,15 +596,17 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "
     expect(addColumnBox!.height).toBe(fieldHeight);
     expect(controlBox!.height).toBe(fieldHeight);
     await expect(page.locator(".nav-log-rad-control")).toHaveCSS("height", fieldHeight + "px");
-    expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
+    if (width <= 760) {
+      expect(controlBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
+    } else {
+      expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(summaryBox!.x);
+    }
     expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
     expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);
-    if (width >= 1100) {
-      expect(Math.abs(controlBox!.y + controlBox!.height / 2 - addColumnBox!.y - addColumnBox!.height / 2)).toBeLessThan(1);
-      expect(controlBox!.x).toBeGreaterThanOrEqual(addColumnBox!.x + addColumnBox!.width);
-    } else {
-      expect(controlBox!.y).toBeGreaterThanOrEqual(addColumnBox!.y + addColumnBox!.height);
-    }
+    const rad = (await page.locator(".nav-log-rad-control").boundingBox())!;
+    expect(rad.y).toBeCloseTo(addColumnBox!.y, 0);
+    expect(controlBox!.y).toBeCloseTo(addColumnBox!.y, 0);
+    expect(controlBox!.x).toBeGreaterThanOrEqual(rad.x + rad.width);
   }
 });
 
@@ -752,8 +754,10 @@ test("WIND commits on Enter, keeps the automatic component on reload, and resets
   await expect(table).toBeVisible();
   await expect.poll(overrides).toEqual([{ direction_deg_from: 142, speed_kt: null }]);
   await expect(speed).toHaveValue("");
+  await expect(page.locator("#wind-reset-notice")).toBeVisible();
   await calculate.click();
   await expect.poll(overrides).toEqual([]);
+  await expect(page.locator("#wind-reset-notice")).toHaveCount(0);
   await expect(direction).toHaveValue("");
 
   await speed.focus();

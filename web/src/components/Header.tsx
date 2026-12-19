@@ -5,7 +5,7 @@ import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, Map as MapIcon, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -35,7 +35,9 @@ interface HeaderProps {
   onProjectImport?: (file: File) => void;
   onProjectExport?: () => void;
   onInformation: () => void;
-  onOpenExternalUrl?: (url: string) => void;
+  onRecalculate?: () => void;
+  resetsWind?: boolean;
+  canCalculate?: boolean;
   onProjectNameChange: (value: string) => void;
   onSelectedProjectIdChange: (value: string) => void;
   onLoad: () => void;
@@ -63,7 +65,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onOpenExternalUrl, onProjectImport, onProjectExport,
+    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -139,7 +141,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
         <div id="header-project-panel" className="header-panel project-panel" hidden={panel !== "project"}>
           <p className="header-project-full-name">{projectName || "プロジェクト"}</p>
           <label className="header-project-label" htmlFor="project-name">プロジェクト</label>
-          <Input id="project-name" className="header-project-name" type="text" value={projectName}
+          <Input density="header" id="project-name" className="header-project-name" type="text" value={projectName}
             maxLength={60} disabled={revision === null || busy}
             aria-invalid={revision !== null && normalizedProjectName.length === 0}
             onChange={(event) => onProjectNameChange?.(event.target.value)} />
@@ -147,18 +149,18 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           <div className="saved-project-control">
             <label htmlFor="saved-project">保存済み</label>
             {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
-            <Select id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
+            <Select density="header" id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
               onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
               <option value="">選択</option>
               {savedProjects.map((project) => (
                 <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
               ))}
             </Select>
-            <IconButton className="header-icon-button" onClick={onLoad}
+            <IconButton size="header" className="header-icon-button" onClick={onLoad}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを開く" title="保存済みプロジェクトを開く">
               <FolderOpen aria-hidden="true" size={18} />
             </IconButton>
-            <IconButton className="header-icon-button" onClick={onDelete}
+            <IconButton size="header" className="header-icon-button" onClick={onDelete}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを削除" title="保存済みプロジェクトを削除">
               <Trash2 aria-hidden="true" size={18} />
             </IconButton>
@@ -193,6 +195,14 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
             <span className="information-icon-wrap">{operationMessages.length ? <AlertCircle aria-hidden="true" size={20} /> : <MoreHorizontal aria-hidden="true" size={20} />}{informationUnread && <span className="information-unread-dot" />}</span>
           </button>
           <div id="header-more-panel" className="header-panel more-panel" hidden={panel !== "more"}>
+            {onRecalculate && <div className="mobile-recalculate">
+              <button className="more-item" type="button" disabled={busy || !canCalculate}
+                aria-describedby={resetsWind ? "menu-wind-reset" : undefined}
+                onClick={() => { closePanel(); onRecalculate(); }}>
+                <Calculator aria-hidden="true" size={18} />NAV LOGを再計算
+              </button>
+              {resetsWind && <small id="menu-wind-reset">再計算すると手入力の風は自動に戻ります</small>}
+            </div>}
             {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
               onClick={() => { closePanel(); onProjectExport(); }}>
               <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>
@@ -207,20 +217,6 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               <Info aria-hidden="true" size={18} /><span>お知らせ</span>
             </button>
             <div id="operation-messages">{operationMessages.map(message => <p key={message}>{message}</p>)}</div>
-            <details className="map-source-details" onClick={event => {
-              const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-              if (link && onOpenExternalUrl && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onOpenExternalUrl(link.href); }
-            }}>
-              <summary className="more-item">
-                <MapIcon aria-hidden="true" size={18} />地図の出典<ChevronDown aria-hidden="true" size={16} />
-              </summary>
-              <p>標準地図・写真背景の下地：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>
-              <p>衛星・空中写真：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>。表示倍率に応じて全国最新写真と衛星画像を重ねています。</p>
-              <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
-              <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
-              {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
-              <p>必要な出典表示は地図上にも常時表示します。</p>
-            </details>
             <div className="more-footer">
               <p className="brand-subtitle">NAV2 地上準備 / v{appVersion}</p>
               <div className="storage-state" aria-label={devSharedMode ? (personal ? "Googleアカウントでログイン中の個人プロジェクト保存領域" : "端末内に保存し、開発用の共通スペースへ同期する方式") : localMode ? "保存先はこの端末のブラウザです" : "保存先はサーバーです"}>

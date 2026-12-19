@@ -1,5 +1,4 @@
 import { Button, Dialog, IconButton, Select } from "./components/ui";
-import { focusCalculatedNotam } from "./components/NotamPanel";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
 import { routeEndpointName } from "./routePointDisplay";
@@ -67,7 +66,10 @@ import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
-import { StatusPanel } from "./components/StatusPanel";
+import { calculationChanges } from "./calculationChanges";
+import { correctionFields, readinessDisplay } from "./readinessDisplay";
+import { showFirstCorrection } from "./components/CalculationCorrection";
+import { createStatusPanel } from "./components/StatusPanel";
 import { CalculationProgressOverlay } from "./components/CalculationProgressOverlay";
 import type { CheckPointInput, FlightPhase, NavSection, Project, WebState } from "./types";
 import { createInformationState } from "./releaseNotes";
@@ -88,6 +90,10 @@ interface DraftSaveRequest {
 
 const ROUTE_EDITOR_VREP_REASON = "経路画面で指定したVREP計画高度";
 const DRAFT_AUTOSAVE_FAILURE = "プロジェクトを自動保存できませんでした。入力内容は画面に保持されています。";
+
+function calculationBlocked(state: WebState) {
+  return state.readiness.issues.some(issue => issue.severity === "BLOCKER" && issue.code !== "RECALCULATION_REQUIRED");
+}
 
 function inboundMetric(value: number | null, digits = 1): string {
   return value === null ? "—" : value.toFixed(digits);
@@ -624,19 +630,15 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   useLayoutEffect(() => {
     if (!state?.outcome || state.outcome !== scrollToCalculatedNavLogRef.current) return;
     scrollToCalculatedNavLogRef.current = null;
-    let stopReviewFocus: (() => void) | undefined;
     const frame = window.requestAnimationFrame(() => {
-      const review = document.getElementById("calculation-notam");
-      if (review) stopReviewFocus = focusCalculatedNotam(review);
-      else {
-        navLogRef.current?.focus({ preventScroll: true });
-        navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (calculationBlocked(state)) {
+        showFirstCorrection();
+        return;
       }
+      navLogRef.current?.focus({ preventScroll: true });
+      navLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      stopReviewFocus?.();
-    };
+    return () => window.cancelAnimationFrame(frame);
   }, [state?.outcome]);
 
   useLayoutEffect(() => {
@@ -1128,6 +1130,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           ),
           air_conditioning_enabled: form.airConditioningEnabled,
           descent_rate_fpm: form.descentRateFpm,
+          eoc_one_minute: form.eocOneMinute,
           tgl_count: tglCount,
           all_leg_altitude_ft_msl: form.allLegAltitudeFtMsl,
           use_penultimate_as_vrep: form.usePenultimateAsVrep,
@@ -1359,6 +1362,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       departure_origin: inputs.departureOrigin,
       air_conditioning_enabled: inputs.airConditioningEnabled,
       descent_rate_fpm: inputs.descentRateFpm,
+      eoc_one_minute: inputs.eocOneMinute,
       tgl_count: tglCount,
       sections: payloadSections.map((section) => {
         const canonicalSection = canonicalSections.get(section.id) ?? section;
@@ -1384,6 +1388,23 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   updatePayloadRef.current = updatePayload;
+
+  // A reverted edit can match the calculated project even when autosave skipped
+  // the write. Compare validated inputs, never the autosave fallback payload.
+  useEffect(() => {
+    if (calculationInputsAreLocallyCurrent || !state?.readiness.calculationIsCurrent ||
+        !state.outcome || draftAutosaveVersion || navLogEditPendingRef.current ||
+        navLogEditStatus.kind === "error" || loadingProject) return;
+    const committed = canonicalProjectRef.current;
+    if (!committed || committed.id !== state.project?.id) return;
+    try {
+      const live = updatePayloadRef.current();
+      const saved = updatePayloadRef.current(undefined, undefined, committed, committed);
+      if (sameProjectContent(live, saved)) setCalculationInputsAreLocallyCurrent(true);
+    } catch {
+      // Incomplete or invalid input must keep the calculation action visible.
+    }
+  }, [calculationInputsAreLocallyCurrent, state, draftAutosaveVersion, navLogEditStatus.kind, loadingProject]);
 
   const showDraftAutosaveFailure = () => {
     recordOperationError("autosave", DRAFT_AUTOSAVE_FAILURE);
@@ -1795,6 +1816,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     return () => window.clearTimeout(timeout);
   }, [loadingProject, altitudeInputs, application, form, navLogDrafts, navLogEditVersion, state?.outcome, state?.project]);
 
+  const hasManualWind = (section: NavSection) =>
+    section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
+    Object.keys(section.manual_wind_by_phase ?? {}).length > 0;
+
   const handleCalculate = async (roundingMode?: boolean) => {
     if (busy || calculationInFlight.current) return;
     const requestedPattern = patternAltitudeFtMsl(form.destinationPatternAltitudeFtMsl);
@@ -1815,6 +1840,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const generation = calculationInputGenerationRef.current;
     invalidateDestinationPatternRequests();
     scrollToCalculatedNavLogRef.current = null;
+    setCalculationNotice(null);
     setCalculationProgress({ percent: 0, message: "入力内容を保存しています。" });
     const calculated = await run(async () => {
       const saved = await flushDraftAutosave(true);
@@ -1828,10 +1854,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         if (epoch === lifecycle.current && generation === calculationInputGenerationRef.current) {
           applyState(edited, { syncCalculationInputs: true });
         }
-      } else if (project && resetWind && project.sections.some(section =>
-        section.manual_wind_direction_deg !== null || section.manual_wind_speed_kt !== null ||
-        Object.keys(section.manual_wind_by_phase ?? {}).length > 0,
-      )) {
+      } else if (project && resetWind && project.sections.some(hasManualWind)) {
         windReset = updatePayload(project.sections.map(section => ({
           ...section,
           manual_wind_direction_deg: null,
@@ -1872,7 +1895,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         recordOperationError("destination-pattern", null);
         setError(current => current === resolvedError ? null : current);
       }
-      setCalculationNotice({ message: "NAV LOGを計算しました。準備状況と各値を確認してください。" });
+      if (!calculationBlocked(calculated)) {
+        setCalculationNotice({ message: "NAV LOGを更新しました" });
+      }
     } else {
       scrollToCalculatedNavLogRef.current = null;
     }
@@ -1953,7 +1978,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const updated = await run(
       () =>
         application.replaceCheckPoints(checkPoints),
-      "チェックポイントを更新しました。NAV LOGを再計算してください。",
+      "チェックポイントを更新しました。",
     );
     return updated !== undefined;
   };
@@ -2182,9 +2207,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       state.project.departure_airport_id === form.departureAirportId &&
       validDestinationPatternAltitude !== null,
   );
-  const hasCalculationBlocker = state.readiness.issues.some(
-    (issue) => issue.severity === "BLOCKER" && issue.code !== "RECALCULATION_REQUIRED",
-  );
+  const display = readinessDisplay(state);
+  const corrections = correctionFields(state, display.issues, form.weatherMode === "FTD");
+  const hasCalculationBlocker = calculationBlocked(state);
   // handleCalculate strictly saves/validates the displayed altitude before calculating.
   // A restored, unapplied altitude must not deadlock the manual retry.
   const canCalculate = calculationDestinationIsValid && !hasCalculationBlocker;
@@ -2200,6 +2225,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
+  const kmlStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
+  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : kmlStale ? kmlCopy.staleNotice : null;
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2260,17 +2288,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
+        onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
+        canCalculate={canCalculate}
+        resetsWind={resetsWind}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
-        onOpenExternalUrl={(url) => {
-          try {
-            platform.openExternalUrl(url);
-            const resolvedError = operationErrorsRef.current["external-link"];
-            recordOperationError("external-link", null);
-            setError(current => current === resolvedError ? null : current);
-          }
-          catch (reason) { const message = reason instanceof Error ? reason.message : "外部リンクを開けません。"; recordOperationError("external-link", message); setError(message); }
-        }}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
         syncMessages={[...new Set([syncNotice, ...syncErrors])].filter((message): message is string => Boolean(message))}
         networkAvailability={platform.networkAvailability}
@@ -2348,9 +2370,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               : "KML終点から5 NM以内に目的空港が見つかりません。経路終点を確認してください。"
           }</p>}
           <div className="draft-import-controls"><FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />
-          <Button variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
+          <Button size="import" variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
+          corrections={corrections.fields}
           panelRef={planningPanelRef}
           importState={state.import}
           airports={state.airports}
@@ -2366,19 +2389,24 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
             state={state} form={form} altitudeInputs={altitudeInputs}
             calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
-          readinessPanel={!buildingRoute && <StatusPanel
-          runtime={state.runtime}
-          readiness={state.readiness}
-          projectExists={Boolean(state.project)}
-          weatherMode={state.project?.weather_mode ?? form.weatherMode}
-          forecastRunId={state.outcome?.selected_forecast_run_id ?? null}
-          canCalculate={canCalculate}
-          outcomeExists={Boolean(state.outcome)}
-          busy={busy}
-          activeOperation={activeOperation}
-          onCalculate={() => void handleCalculate()}
-          onAcknowledge={handleAcknowledge}
-        />}
+          readinessPanel={buildingRoute ? undefined : createStatusPanel({
+            issues: corrections.remaining,
+            blockerCount: display.issues.filter(i => i.severity === "BLOCKER").length,
+            invalidPattern: validDestinationPatternAltitude === null,
+            nextAction: state.readiness.nextAction,
+            developmentWeather: state.runtime.developmentWeather && form.weatherMode !== "FTD",
+            current: calculationIsCurrent,
+            changes: state.outcome && !calculationIsCurrent
+              ? calculationChanges(state, form, altitudeInputs, navLogDrafts) : [],
+            resetsWind,
+            calculationFailed: Boolean(operationErrors.calculate) || navLogEditStatus.kind === "error",
+            canCalculate,
+            outcomeExists: Boolean(state.outcome),
+            busy,
+            activeOperation,
+            onCalculate: () => void handleCalculate(),
+            onAcknowledge: handleAcknowledge,
+          })}
           onEditRoute={state.project && !buildingRoute ? () => {
             if (busy) return;
             const projectId = state.project!.id;
@@ -2422,6 +2450,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
           altitudeInputs={altitudeInputs}
+          corrections={corrections.fields}
+          invalidAltitudes={display.invalidAltitudes}
           destinationAirport={selectedDestinationAirport}
           destinationPatternAltitudeFtMsl={form.destinationPatternAltitudeFtMsl}
           checkPointPlanning={state.checkPointPlanning}
@@ -2463,6 +2493,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           aria-label="計算済みNAV LOG"
         >
           <NavLogTable
+            airports={state.airports}
             endpointName={endpointName}
             sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
@@ -2485,24 +2516,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               }
             }}
             kmlExport={<>
-              <Button variant="primary" disabled={busy || !state.verticalProfile}
-                aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
+              <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
+                aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
-                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
-                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
+                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, kmlStale,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
-                )}>Google Earth <ExternalLink aria-hidden="true" size={17} /></Button>
-              {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
-                || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
-                {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
-                  ? "NOTAM位置データは含まれません。経路は出力できます。"
-                  : `NOTAM位置データ ${notamReport.length}件を含めます。`}
-              </p>}
-              {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
+                )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
+              {kmlNotice && <div className="kml-notices">
                 <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
-                  {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}
-                </div>}
+                  {kmlNotice}
+                </div>
+              </div>}
             </>}
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
@@ -2582,6 +2607,15 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       />
 
       <InformationDialog
+        onOpenExternalUrl={(url) => {
+          try {
+            platform.openExternalUrl(url);
+            const resolvedError = operationErrorsRef.current["external-link"];
+            recordOperationError("external-link", null);
+            setError(current => current === resolvedError ? null : current);
+          }
+          catch (reason) { const message = reason instanceof Error ? reason.message : "外部リンクを開けません。"; recordOperationError("external-link", message); setError(message); }
+        }}
         open={informationOpen}
         releases={informationData.information.releases}
         knownIssues={informationData.information.knownIssues ?? []}

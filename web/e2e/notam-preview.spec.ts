@@ -105,7 +105,7 @@ test("the calculated corridor lists confirmed matches and groups uncertainty sep
   await expect(source.getByText("UNTRUSTED TEXT", { exact: false })).toContainText("<strong>AS TEXT</strong>");
   await expect(source.getByText("F) SFC", { exact: true })).toBeVisible();
   await expect(source.getByText("G) 1000 FT", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "飛行時間との重なり未確認（1件）" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "有効期間要確認（1件）" })).toBeVisible();
   await expect(panel.getByText("TEST-B", { exact: true })).toBeVisible();
   await expect(panel.getByText("TEST-TIME", { exact: true })).toBeVisible();
   await expect(page.getByText("TEST-C", { exact: true })).toHaveCount(0);
