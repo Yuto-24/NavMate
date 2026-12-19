@@ -26,6 +26,8 @@
 
 ## Product constraints
 
+- When designing or reviewing changes to persistence or Project JSON formats, apply [Project compatibility](docs/platform_capabilities.md#project-の互換性) and verify that data saved or exported by older versions loads cleanly in the newer version.
+
 - For UI changes, follow `docs/web-design/components.md` by reusing shared components under `web/src/components/ui` first and extending them before introducing custom implementations. Document any exception (such as a dedicated popover or non-dismissible sync conflict) in the PR, update the dev-only `/ui-catalog.html` catalog as needed, and verify compliance in PR review without adding CI bans.
 
 - Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
