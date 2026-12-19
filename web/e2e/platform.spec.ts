@@ -294,7 +294,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(downloaded.suggestedFilename()).toBe(`${original.last_calculation.project.name}.kml`);
     return readFileSync((await downloaded.path())!, "utf8");
   };
-  await expect(page.locator("#kml-export-notice")).toHaveCount(0);
+  await expect(page.locator(".kml-export-notice")).toHaveCount(0);
   const initialKml = await downloadKml();
   const inspectKml = (text: string) => page.evaluate(text => {
     const doc = new DOMParser().parseFromString(text, "application/xml");
@@ -337,7 +337,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await expect(page.getByRole("button", { name: "プロジェクトJSONをコピー" })).toHaveCount(0);
   // Export saved Project inputs while preserving the displayed calculation.
   await page.getByLabel("TGL", { exact: true }).fill("2");
-  await expect(page.locator("#kml-export-notice")).toContainText("再計算前の結果を出力します。");
+  await expect(page.locator(".kml-export-notice")).toHaveText("再計算前のため、変更内容とNOTAMは含まれません。");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("position", "static");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("background-color", "rgb(254, 242, 214)");
   const noticeContrast = await page.locator("#kml-export-notice").evaluate(element => {
@@ -370,7 +370,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await context.setOffline(false);
   await page.reload();
   await expect(page.getByRole("button", { name: "Google Earth", exact: true })).toBeEnabled();
-  await expect(page.locator("#kml-export-notice")).toContainText("再計算前の結果を出力します。");
+  await expect(page.locator(".kml-export-notice")).toHaveText("再計算前のため、変更内容とNOTAMは含まれません。");
   expect(await inspectKml(await downloadKml())).toEqual(originalKml);
 });
 
@@ -569,7 +569,7 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   expect(before.groundModes.every(mode => mode === "clampToGround")).toBe(true);
   await page.getByLabel("TGL", { exact: true }).fill("2");
   await page.getByLabel("TGL", { exact: true }).blur();
-  await expect(page.locator("#kml-export-notice")).toContainText("再計算前の結果を出力します。");
+  await expect(page.locator(".kml-export-notice")).toHaveText("再計算前のため、変更内容とNOTAMは含まれません。");
   const stale = await download("stale.kml");
   expect(stale).toContain("再計算前の結果を出力します。");
   expect(await inspect(stale)).toEqual(before);

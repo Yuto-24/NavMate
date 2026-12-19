@@ -2220,6 +2220,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
   const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
+  const kmlStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
+  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : kmlStale ? kmlCopy.staleNotice : null;
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2509,25 +2511,17 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             }}
             kmlExport={<>
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
-                aria-describedby={(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) ? "kml-export-notice" : undefined}
+                aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
-                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!,
-                    Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent,
+                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, kmlStale,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
-              <div className="kml-notices">
-                {(import.meta.env.MODE === "notam-delivery-preview" || import.meta.env.VITE_NOTAM_AIRPORTS === "1"
-                  || import.meta.env.VITE_NOTAM_FIR === "1") && <p role="status" className="kml-export-notice">
-                  {state.verticalProfileStale || !calculationInputsAreLocallyCurrent || !notamReport.length
-                    ? "NOTAM位置データは含まれません。経路は出力できます。"
-                    : `NOTAM位置データ ${notamReport.length}件を含めます。`}
-                </p>}
-                {(!state.verticalProfile || state.verticalProfileStale || !calculationInputsAreLocallyCurrent) &&
-                  <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
-                    {!state.verticalProfile ? kmlCopy.unavailable : kmlCopy.stale}
-                  </div>}
-              </div>
+              {kmlNotice && <div className="kml-notices">
+                <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
+                  {kmlNotice}
+                </div>
+              </div>}
             </>}
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}

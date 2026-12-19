@@ -8,6 +8,7 @@ import { verticalProfileTour } from "./verticalProfileTour";
 export const kmlCopy = {
   download: "Google Earth 用にエクスポート",
   saved: "KMLファイルのダウンロードを開始しました。",
+  staleNotice: "再計算前のため、変更内容とNOTAMは含まれません。",
   stale: "再計算前の結果を出力します。編集した内容は含まれません。",
   unavailable: "Google Earth 用に出力するには、NAV LOGを再計算してください。",
   flightPath: "飛行経路",
