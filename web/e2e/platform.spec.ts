@@ -248,16 +248,15 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
       expect(sea.y).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height + 16);
-      expect(buttons[0]!.x).toBe(boxes[0]!.x);
-      expect(buttons[1]!.x).toBeGreaterThan(buttons[0]!.x);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
       expect(sea.y).toBeCloseTo(boxes[2]!.y, 0);
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
-      expect(buttons[1]!.y).toBe(buttons[0]!.y);
-      expect(buttons[1]!.x + buttons[1]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     }
+    expect(buttons[1]!.x).toBeGreaterThan(buttons[0]!.x + buttons[0]!.width);
+    expect(buttons[1]!.y).toBe(buttons[0]!.y);
+    expect(buttons[1]!.x + buttons[1]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     expect(buttons[1]!.x + buttons[1]!.width).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
