@@ -1600,14 +1600,16 @@ def test_eoc_accepts_equal_vrep_altitude_as_one_minute_level_deceleration(
     assert descent.section_fuel_gal.adopted() == pytest.approx(0.2)
 
 
+@pytest.mark.parametrize("descent_crosswind", [0, 150])
 def test_equal_vrep_altitude_without_deceleration_ends_cruise_at_vrep(
-    airports, performance_repository, project,
+    airports, performance_repository, project, descent_crosswind,
 ):
     routed, sections = _eoc_backtracking_project(
         project,
         leg_distances_nm=(2.0, 30.0, 3.0),
         altitudes_ft_msl=(7_000, 2_700, 2_800),
         manual_courses_deg=(0, 90, 180),
+        descent_winds={2: ManualWind(direction_deg_from=90, speed_kt=descent_crosswind)},
     )
     routed.eoc_one_minute = False
     outcome = CalculationService(airports, performance_repository).calculate(
@@ -1619,6 +1621,41 @@ def test_equal_vrep_altitude_without_deceleration_ends_cruise_at_vrep(
     assert eoc.section_id == sections[2].id
     assert all(section.phase != FlightPhase.DESCENT for section in outcome.sections)
     assert outcome.sections[-1].phase == FlightPhase.VISUAL_ARRIVAL
+
+
+def test_level_arrival_still_requires_cruise_to_reach_vrep_altitude(
+    airports, performance_repository, project,
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 0.1),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+        descent_winds={1: ManualWind(direction_deg_from=360, speed_kt=150)},
+    )
+    routed.eoc_one_minute = False
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    codes = {issue.code for issue in outcome.blockers}
+    assert "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE" in codes
+    assert "WIND_TRIANGLE_FAILED" not in codes
+
+
+def test_level_deceleration_still_requires_valid_descent_wind(
+    airports, performance_repository, project,
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+        descent_winds={2: ManualWind(direction_deg_from=90, speed_kt=150)},
+    )
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert "WIND_TRIANGLE_FAILED" in {issue.code for issue in outcome.blockers}
 
 
 def test_eoc_backtracks_when_descent_basis_altitude_is_below_vrep(

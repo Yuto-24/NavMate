@@ -2141,9 +2141,13 @@ class CalculationService:
                 (candidate_altitude - target_altitude) / descent_rate_fpm * 60.0
             )
             required_seconds = candidate_vertical_seconds + deceleration_seconds
+            # A level arrival without deceleration has no DESCENT wind or
+            # ground speed. Still check the actual cruise altitude at VREP.
+            level_arrival = candidate_vertical_seconds == 0 and deceleration_seconds == 0
+            descent_legs = range(0) if level_arrival else range(eoc_leg_index, descent_index + 1)
             available_seconds = 0.0
             reached_altitude: float | None = None
-            for index in range(eoc_leg_index, descent_index + 1):
+            for index in descent_legs:
                 ground_speed = descent_ground_speed(index)
                 if ground_speed is None:
                     return None
@@ -2156,8 +2160,10 @@ class CalculationService:
             # instantaneous changes to their planned altitudes (#470).
             if candidate_vertical_seconds >= 0 and required_seconds <= available_seconds + 1e-9:
                 remaining_seconds = required_seconds
-                route_start_distance = offsets[eoc_leg_index][0]
-                for index in range(descent_index, eoc_leg_index - 1, -1):
+                route_start_distance = (
+                    route_end_distance if level_arrival else offsets[eoc_leg_index][0]
+                )
+                for index in reversed(descent_legs):
                     ground_speed = ground_speeds[index]
                     leg_seconds = geometries[index].distance_nm / ground_speed * 3600.0
                     if remaining_seconds <= leg_seconds + 1e-9:
@@ -2167,8 +2173,9 @@ class CalculationService:
                         )
                         break
                     remaining_seconds -= leg_seconds
-                normalized_eoc = (route_end_distance if required_seconds == 0
-                                  else normalize_eoc(route_start_distance))
+                normalized_eoc = (
+                    route_end_distance if level_arrival else normalize_eoc(route_start_distance)
+                )
                 reached_altitude = self._cruise_altitude_at_eoc(
                     environments, cruise_policy,
                     eoc_distance_nm=normalized_eoc,
@@ -2230,7 +2237,7 @@ class CalculationService:
                             "descent_path_section_ids": descent_path_section_ids,
                             "ground_speeds": [
                                 ground_speed_details[index]
-                                for index in range(0, descent_index + 1)
+                                for index in descent_legs
                             ],
                         },
                     )
@@ -2244,16 +2251,18 @@ class CalculationService:
             following_altitude = float(following_section.planned_altitude_ft_msl)
             if previous_altitude < following_altitude:
                 previous_leg = geometries[previous_index]
-                previous_ground_speed = descent_ground_speed(previous_index)
-                if previous_ground_speed is None:
-                    return None
+                available_with_previous_seconds = available_seconds
+                if not level_arrival:
+                    previous_ground_speed = descent_ground_speed(previous_index)
+                    if previous_ground_speed is None:
+                        return None
+                    available_with_previous_seconds += (
+                        previous_leg.distance_nm / previous_ground_speed * 3600.0
+                    )
                 previous_vertical_seconds = (
                     (previous_altitude - target_altitude) / descent_rate_fpm * 60.0
                 )
                 required_with_previous_seconds = previous_vertical_seconds + deceleration_seconds
-                available_with_previous_seconds = available_seconds + (
-                    previous_leg.distance_nm / previous_ground_speed * 3600.0
-                )
                 descent_path_section_ids = [
                     str(geometries[index].section.id)
                     for index in range(previous_index, descent_index + 1)
@@ -2291,7 +2300,7 @@ class CalculationService:
                             "constraint_section_ids": descent_path_section_ids,
                             "constraint_transitions": [constraint_transition],
                             "descent_path_section_ids": descent_path_section_ids,
-                            "ground_speeds": [
+                            "ground_speeds": [] if level_arrival else [
                                 ground_speed_details[index]
                                 for index in range(previous_index, descent_index + 1)
                             ],
@@ -2425,10 +2434,7 @@ class CalculationService:
                 "constraint_section_ids": descent_path_section_ids,
                 "constraint_transitions": constraint_transitions,
                 "descent_path_section_ids": descent_path_section_ids,
-                "ground_speeds": [
-                    ground_speed_details[index]
-                    for index in range(eoc_leg_index, descent_index + 1)
-                ],
+                "ground_speeds": [ground_speed_details[index] for index in descent_legs],
                 "descent_wind_source_section_id": str(section.id),
                 "cruise_cas_kt": cruise_cas,
                 **(
