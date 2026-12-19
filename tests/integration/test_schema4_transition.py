@@ -48,7 +48,7 @@ def test_schema4_retains_work_and_historical_calculation(monkeypatch, mode, save
         assert after["selected_forecast_model"] == model
         # Existing automatic-name migration is independent of forecast schema.
         expected = copy.deepcopy(before)
-        expected.update(schema_version=5, selected_forecast_model=model)
+        expected.update(schema_version=5, selected_forecast_model=model, eoc_one_minute=True)
         if not custom_name:
             prefix = "FTD_RJFM-RJFS" if mode == "ftd" else before["name"]
             assert after["name"].startswith(prefix + "_")
