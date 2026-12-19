@@ -1623,6 +1623,55 @@ def test_equal_vrep_altitude_without_deceleration_ends_cruise_at_vrep(
     assert outcome.sections[-1].phase == FlightPhase.VISUAL_ARRIVAL
 
 
+@pytest.mark.parametrize(
+    ("altitude", "decelerate", "missing_phase"),
+    [
+        (2_800, False, FlightPhase.DESCENT),
+        (2_800, True, FlightPhase.DESCENT),
+        (3_000, False, FlightPhase.DESCENT),
+        (2_800, False, FlightPhase.CRUISE),
+    ],
+)
+def test_eoc_missing_phase_weather(
+    airports, performance_repository, project, altitude, decelerate, missing_phase,
+):
+    routed, sections = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, altitude),
+        manual_courses_deg=(0, 90, 180),
+    )
+    routed.eoc_one_minute = decelerate
+    sections[2].manual_wind_speed_kt = None
+    sections[2].manual_wind_direction_deg = None
+
+    def missing_weather(request):
+        return WeatherResult(
+            request_id=request.request_id,
+            availability=Availability.AVAILABLE,
+            kind=request.kind,
+            values=(
+                {} if request.metadata["phase"] == missing_phase.value
+                else {"temperature_c": 15.0, "wind_speed_kt": 0.0}
+            ),
+        )
+
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(result_factory=missing_weather),
+    )
+    if altitude == 2_800 and not decelerate and missing_phase == FlightPhase.DESCENT:
+        assert not outcome.blockers
+        assert all(section.phase != FlightPhase.DESCENT for section in outcome.sections)
+        eoc, = [point for point in outcome.derived_points if point.type.value == "EOC"]
+        assert eoc.along_route_distance_nm == pytest.approx(35.0)
+    else:
+        assert {"TEMPERATURE_UNAVAILABLE", "WIND_UNAVAILABLE"} <= {
+            issue.code for issue in outcome.blockers
+            if issue.metadata.get("phase") == missing_phase.value
+            and issue.section_id == sections[2].id
+        }
+
+
 def test_level_arrival_still_requires_cruise_to_reach_vrep_altitude(
     airports, performance_repository, project,
 ):

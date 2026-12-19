@@ -172,6 +172,13 @@ class _DescentPlan:
     cruise_cas_kt: float
     metadata: dict[str, Any]
 
+    @property
+    def is_level_arrival(self) -> bool:
+        return (
+            self.duration_seconds == 0
+            and self.route_start_distance_nm == self.route_end_distance_nm
+        )
+
 
 @dataclass(frozen=True)
 class _RouteTraversal:
@@ -1373,6 +1380,7 @@ class CalculationService:
         geometries: list[_Geometry],
         weather_by_id: dict[str, WeatherResult],
         issues: list[Issue],
+        descent_weather_issues: list[Issue],
         departure: Airport,
         destination: Airport,
         arrival_altitude_ft_msl: float | None,
@@ -1419,8 +1427,9 @@ class CalculationService:
                     pressure_altitude_exact_ft=exact_phase_pa,
                     pressure_altitude_planning_ft=exact_phase_pa,
                 )
+                phase_issues = descent_weather_issues if phase == FlightPhase.DESCENT else issues
                 if temperature is None:
-                    issues.append(
+                    phase_issues.append(
                         self._blocker(
                             "TEMPERATURE_UNAVAILABLE",
                             "気温を取得できません。手動入力が必要です。",
@@ -1434,7 +1443,7 @@ class CalculationService:
                     and wind_is_required
                     and (wind_speed is None or (wind_speed > 0 and wind_direction is None))
                 ):
-                    issues.append(
+                    phase_issues.append(
                         self._blocker(
                             "WIND_UNAVAILABLE",
                             "風を取得できません。手動入力が必要です。",
@@ -2519,10 +2528,7 @@ class CalculationService:
             return split_route_into_phase_segments(
                 physical_legs,
                 rca_distance_nm=(None if climb_plan is None else climb_plan.route_end_distance_nm),
-                level_arrival=(
-                    descent_plan is not None and descent_plan.duration_seconds == 0
-                    and descent_plan.route_start_distance_nm == descent_plan.route_end_distance_nm
-                ),
+                level_arrival=descent_plan is not None and descent_plan.is_level_arrival,
                 earlier_descent=(
                     (omaru_descent.route_start_distance_nm, omaru_descent.route_end_distance_nm)
                     if omaru_descent is not None else None
@@ -2731,10 +2737,12 @@ class CalculationService:
         unique_weights = sorted({row.weight_lb for row in self.performance.climb_rows})
         fixed_rca_distance = self._fixed_rca_distance(rjfm_departure_plan, geometries)
         omaru_index = self._omaru_approach_index(geometries, rjfm_inbound_plan)
+        descent_weather_issues: list[Issue] = []
         environments = self._build_leg_environments(
             geometries,
             weather_by_id,
             issues,
+            descent_weather_issues,
             departure,
             destination,
             arrival_altitude_ft_msl,
@@ -2796,6 +2804,12 @@ class CalculationService:
                 eoc_one_minute=project.eoc_one_minute,
             )
         )
+        if (
+            rjfm_inbound_plan is not None
+            or arrival_descent is None
+            or not arrival_descent.is_level_arrival
+        ):
+            issues.extend(descent_weather_issues)
         omaru_descent = None
         if omaru_index is not None:
             omaru_descent = self._build_descent_plan(
