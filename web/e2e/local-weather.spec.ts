@@ -456,20 +456,20 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
           color: getComputedStyle(element).color };
       };
       return { fuel: box(".fuel-plan-table"), advisory: box(".forecast-advisory"),
-        warning: box(".issue-advisory"), normal: getComputedStyle(document.body).color,
+        warning: box(".issue-advisory"), footer: box(".nav-log-footer-details").color,
         details: box("#readiness-details").color, heading: box(".issue-advisory strong").color,
         message: box(".issue-advisory p").color, readiness: box(".status-rail"),
         navlog: box(".nav-log-section") };
     });
     expect(positions.advisory.x).toBeGreaterThanOrEqual(positions.fuel.right);
-    const { normal, details, heading, message } = positions;
+    const { footer, details, heading, message } = positions;
     await test.info().attach(`advisory-${width}.json`, {
       contentType: "application/json",
-      body: JSON.stringify({ width, normal, details, heading, message,
+      body: JSON.stringify({ width, footer, details, heading, message,
         warning: positions.warning.color, advisory: positions.advisory.color }),
     });
-    expect.soft(positions.advisory.color, `.forecast-advisory @ ${width}px`).toBe(normal);
-    expect.soft(positions.warning.color, `.issue-advisory @ ${width}px`).toBe(normal);
+    expect.soft(positions.advisory.color, `.forecast-advisory @ ${width}px`).toBe(footer);
+    expect.soft(positions.warning.color, `.issue-advisory @ ${width}px`).toBe(details);
     await expectPlanningLayout(page, width);
     expect(positions.navlog.y).toBeGreaterThanOrEqual(positions.readiness.bottom);
   }
