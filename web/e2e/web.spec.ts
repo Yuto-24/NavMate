@@ -1646,10 +1646,11 @@ test("stale destination pattern response cannot overwrite a loaded project or du
   await openProjectMenu(page);
   await page.getByLabel("保存済み", { exact: true }).selectOption(replacementProjectId);
   await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  // Loading drains the in-flight recalculation before requesting the saved project.
+  await expect(patternAltitude).toHaveValue("1400");
+  releaseFirstResponse();
   await expect(patternAltitude).toHaveValue("1900");
   await expect(routeEndpoint(page, "TO")).toHaveText(/RJFK/);
-
-  releaseFirstResponse();
   await page.waitForTimeout(900);
   await expect(patternAltitude).toHaveValue("1900");
   await expect(routeEndpoint(page, "TO")).toHaveText(/RJFK/);
