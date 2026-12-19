@@ -80,6 +80,9 @@ const strings = (value: unknown) => record(value) && Object.values(value).every(
 // Validate representation, not input validity: empty, incomplete and out-of-range text is work.
 export function decodeSession(raw: string): ApplicationSession {
   const value: unknown = JSON.parse(raw);
+  if (record(value) && record(value.form) && !("eocOneMinute" in value.form)) {
+    value.form.eocOneMinute = true;
+  }
   // Pre-VOR working sessions remain AIRPORT mode; retain raw unfinished inputs.
   if (record(value) && record(value.form) && !("departureOrigin" in value.form)) {
     value.form.departureOrigin = "AIRPORT";

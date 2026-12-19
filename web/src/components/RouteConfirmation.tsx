@@ -46,7 +46,7 @@ export function RouteConfirmation({
         )}
       </div>
       <Button
-        variant="primary" className="full-width"
+        variant="action" className="full-width"
         onClick={onConfirm}
         disabled={!canConfirm || busy}
       >

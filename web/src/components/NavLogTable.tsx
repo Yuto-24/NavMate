@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, Select } from "./ui";
+import { Button, ModeCheckbox, SegmentedControl, Input, Select } from "./ui";
 import { type navLogVorSelection, resolveVorStations, retainVorStations, selectVorStation as updateVorSelection } from "../vorSelection";
 import type { ComponentPropsWithoutRef, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import type { VorColumn } from "../applicationSession";
@@ -14,6 +14,7 @@ import {
 import { draftFromSection } from "../navLogEditing";
 import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
+import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
 import { buildFuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
@@ -22,7 +23,7 @@ import type {
   NavLogEditableField,
 } from "../navLogEditing";
 import type {
-  AdoptedValue, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
+  AdoptedValue, AirportOption, AltitudeGuidance, CalculationOutcome, DestinationWindForecast,
   NavSection, Project, RjfmDepartureGuidance,
   FlightPhase,
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
@@ -52,6 +53,7 @@ function fixedQuantum(quantum: number, fractionDigits: number): NumberFormatter 
 }
 
 const integer = fixedQuantum(1, 0);
+const TIME_COLUMN_WIDTH = 36;
 const NAV_LOG_COLUMN_WIDTHS_PX = {
   vor: 90,
   from: 110,
@@ -70,9 +72,9 @@ const NAV_LOG_COLUMN_WIDTHS_PX = {
   distance: 90,
   gs: 45,
   ete: 90,
-  eto: 50,
-  ato: 50,
-  ate: 50,
+  eto: TIME_COLUMN_WIDTH,
+  ato: TIME_COLUMN_WIDTH,
+  ate: TIME_COLUMN_WIDTH,
   fuel: 90,
   cut: 65,
 } as const;
@@ -102,7 +104,7 @@ function BufferedNumberInput({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const initial = useRef("");
-  return <Input
+  return <Input density="table"
     {...props}
     type="number"
     value={draft ?? committed}
@@ -615,31 +617,18 @@ function DestinationWindSummary({
   );
 }
 
-function NavLogSummary({
-  outcome,
-  destinationWind,
-}: {
-  outcome: CalculationOutcome;
-  destinationWind: DestinationWindForecast | null;
-}) {
-  const summary = outcome.summary;
+function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   return (
-    <section className="nav-log-summary" aria-labelledby="nav-log-summary-title">
-      <div className="nav-log-summary-totals">
-        <h3 id="nav-log-summary-title">NAV LOG Summary</h3>
-        <dl>
-          <div>
-            <dt>TTL DIST</dt>
-            <dd>{summary?.distance.text ? `${summary.distance.text} NM` : "未取得"}</dd>
-          </div>
-          <div>
-            <dt>TTL TIME</dt>
-            <dd>{summary?.time.text ?? "未取得"}</dd>
-          </div>
-        </dl>
+    <dl className="nav-log-summary-totals">
+      <div>
+        <dt>TTL DIST</dt>
+        <dd>{summary?.distance.text ? `${summary.distance.text} NM` : "未取得"}</dd>
       </div>
-      <DestinationWindSummary forecast={destinationWind} />
-    </section>
+      <div>
+        <dt>TTL TIME</dt>
+        <dd>{summary?.time.text ?? "未取得"}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -647,7 +636,7 @@ export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
   radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport,
-  endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
+  airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
   altitudeGuidance,
@@ -658,6 +647,7 @@ export function NavLogTable({
   editStatus,
   onEdit,
 }: {
+  airports: readonly AirportOption[];
   endpointName: (id: string | null, label: string) => string;
   sea?: SeaPlan | null;
   seaDisabled?: boolean;
@@ -699,8 +689,14 @@ export function NavLogTable({
     if (!sectionRef.current || !savePng || exporting || exportDisabled) return;
     setExporting(true);
     try {
-      const modeText = `${roundingMode ? "四捨五入" : "通常"} / RAD ${radReciprocal ? "反方位" : "通常"}`;
-      await savePng(await exportNavLogPng(sectionRef.current, modeText));
+      const nodes = [...project.route_nodes].sort((a, b) => a.sequence - b.sequence);
+      const icao = (id: string) => airports.find(airport => airport.id === id)?.icao;
+      await savePng(await exportNavLogPng(sectionRef.current, {
+        route: nodes.slice(1, -1).map(routeNodeName),
+        flightDate: project.flight_date,
+        departure: icao(project.departure_airport_id) ?? nodes[0]!.name,
+        destination: icao(project.destination_airport_id) ?? nodes[nodes.length - 1]!.name,
+      }));
       onExportMessage?.("PNGのダウンロードを開始しました。", "success");
     } catch {
       onExportMessage?.("PNGを保存できませんでした。もう一度お試しください。", "error");
@@ -779,16 +775,39 @@ export function NavLogTable({
   );
   return (
     <section ref={sectionRef} className="nav-log-section" aria-labelledby="nav-log-title">
-      <div className="nav-log-heading">
-        <div>
-          <h2 id="nav-log-title">NAV LOG</h2>
+      <h2 id="nav-log-title" className="visually-hidden">NAV LOG</h2>
+      <header className="nav-log-heading">
+        <div className="nav-log-toolbar">
+          <div className="nav-log-column-actions">
+            <Button
+              variant="secondary" className="nav-log-add-column-button" aria-label="VOR/DME列を追加"
+              onClick={addVorColumn}
+            >
+              <Plus aria-hidden="true" size={15} />
+              <span>VOR/DME<span className="toolbar-long-label">列を追加</span></span>
+            </Button>
+            <ModeCheckbox className="nav-log-rad-control" aria-label="RAD反方位"
+              checked={radReciprocal} disabled={exporting}
+              onChange={event => onRadReciprocalChange?.(event.target.checked)}>
+              <span className="toolbar-long-label">RAD</span>反方位
+            </ModeCheckbox>
+          </div>
+          <SegmentedControl className="nav-log-rounding-control nav-log-rounding-options" label="四捨五入モード" name="nav-log-rounding-mode"
+            options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]}
+            value={roundingMode} disabled={roundingDisabled} onChange={enabled => onRoundingChange?.(enabled)} />
         </div>
-        <span aria-label="使用Forecast">
-          {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
-            <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
-          )}
-        </span>
-      </div>
+        <div className="nav-log-summary">
+          <NavLogTotals summary={outcome.summary} />
+          <div className="nav-log-weather">
+            <span aria-label="使用Forecast">
+              {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
+                <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
+              )}
+            </span>
+            <DestinationWindSummary forecast={destinationWind} />
+          </div>
+        </div>
+      </header>
       {outcome.forecast_provenance?.fallback === true && (
         <p className="forecast-fallback" role="note" aria-label="Forecast切替理由">
           GSM日本域を使用しています。MSMでは今回の経路・時刻・高度に必要な予報範囲を満たせないため、
@@ -806,42 +825,10 @@ export function NavLogTable({
           )}
         </p>
       )}
-      <NavLogSummary outcome={outcome} destinationWind={destinationWind} />
       <div className="nav-log-edit-guide" id="nav-log-edit-guide">
         <span className={`nav-log-edit-status nav-log-edit-status-${editStatus.kind}`} role="status" aria-live="polite">
           {editStatus.message}
         </span>
-      </div>
-      <div className="nav-log-toolbar">
-        <div className="nav-log-column-actions">
-          <Button
-            variant="secondary" className="nav-log-add-column-button"
-            onClick={addVorColumn}
-          >
-            <Plus aria-hidden="true" size={15} />
-            VOR/DME列を追加
-          </Button>
-          <label className="nav-log-rad-control">
-            <Checkbox checked={radReciprocal} disabled={exporting}
-              onChange={event => onRadReciprocalChange?.(event.target.checked)} />
-            RAD反方位
-          </label>
-        </div>
-        <div className="nav-log-rounding-control">
-          <div className="nav-log-rounding-options" role="radiogroup"
-            aria-label="四捨五入モード">
-            <label>
-              <input type="radio" name="nav-log-rounding-mode" checked={!roundingMode}
-                disabled={roundingDisabled} onChange={() => onRoundingChange?.(false)} />
-              通常
-            </label>
-            <label>
-              <input type="radio" name="nav-log-rounding-mode" checked={roundingMode}
-                disabled={roundingDisabled} onChange={() => onRoundingChange?.(true)} />
-              四捨五入
-            </label>
-          </div>
-        </div>
       </div>
       <div className="table-scroll nav-log-scroll">
         <div className="nav-log-tables">
@@ -849,6 +836,7 @@ export function NavLogTable({
             ref={tableRef}
             className="nav-log-table official-nav-log-table"
             style={{ width: navLogWidth, minWidth: navLogWidth,
+              "--nav-log-time-width": `${TIME_COLUMN_WIDTH}px`,
               "--nav-log-from-width": `${nameWidths.from}px`,
               "--nav-log-to-width": `${nameWidths.to}px`,
             } as CSSProperties}
@@ -886,7 +874,7 @@ export function NavLogTable({
                       <Trash2 aria-hidden="true" size={12} />
                     </button>
                   </div>
-                  <Select
+                  <Select density="table"
                     id={`nav-log-vor-station-${column.id}`}
                     aria-label={index === 0 ? "VOR基準局" : `VOR基準局 ${index + 1}`}
                     title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"}・距離`}
@@ -946,8 +934,9 @@ export function NavLogTable({
             {displayRows.length === 0 && (
               <tr><td colSpan={navLogColumnCount} className="unavailable-value">表示行を再計算してください</td></tr>
             )}
-            {displayRows.map((row) => {
+            {displayRows.map((row, index) => {
               if (row.row_type === "LEG_SEPARATOR") {
+                if (index === displayRows.length - 1) return null;
                 return (
                   <tr
                     className="nav-leg-spacer-row"
@@ -1092,8 +1081,8 @@ export function NavLogTable({
             </aside>
           ))}
           <div className="navlog-export-actions nav-log-download-actions">
-            <Button variant="primary" disabled={exportDisabled || exporting || !savePng}
-              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={17} /></Button>
+            <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
+              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
             {kmlExport}
           </div>
         </div>

@@ -95,6 +95,7 @@ def split_route_into_phase_segments(
     rca_distance_nm: float | None = None,
     eoc_distance_nm: float | None = None,
     descent_end_distance_nm: float | None = None,
+    level_arrival: bool = False,
     earlier_descent: tuple[float, float] | None = None,
     visual_leg_source_id: SourceId | None = None,
     additional_boundaries: Sequence[RouteBoundary] = (),
@@ -110,16 +111,21 @@ def split_route_into_phase_segments(
     ordered = tuple(legs)
     starts, physical_boundaries = _validate_and_measure_legs(ordered)
     total_distance_nm = physical_boundaries[-1]
-    eoc_distance_nm = _snap_eoc_to_physical_turn(
-        eoc_distance_nm,
-        physical_boundaries,
-        excluded_boundaries=(descent_end_distance_nm,),
-    )
+    if level_arrival:
+        if eoc_distance_nm is None or eoc_distance_nm != descent_end_distance_nm:
+            raise PhaseSegmentationError("Level arrival requires coincident EOC and descent end")
+    else:
+        eoc_distance_nm = _snap_eoc_to_physical_turn(
+            eoc_distance_nm,
+            physical_boundaries,
+            excluded_boundaries=(descent_end_distance_nm,),
+        )
     _validate_phase_boundaries(
         total_distance_nm,
         rca_distance_nm,
         eoc_distance_nm,
         descent_end_distance_nm,
+        level_arrival,
     )
     _validate_additional_boundaries(total_distance_nm, additional_boundaries)
     visual_leg_index = _validate_visual_leg(ordered, visual_leg_source_id)
@@ -295,6 +301,7 @@ def _validate_phase_boundaries(
     rca_distance_nm: float | None,
     eoc_distance_nm: float | None,
     descent_end_distance_nm: float | None,
+    level_arrival: bool = False,
 ) -> None:
     for label, value in (
         (RCA_LABEL, rca_distance_nm),
@@ -314,6 +321,7 @@ def _validate_phase_boundaries(
     if (
         eoc_distance_nm is not None
         and descent_end_distance_nm is not None
+        and not level_arrival
         and eoc_distance_nm >= descent_end_distance_nm
     ):
         raise PhaseSegmentationError("EOC distance must be less than descent end distance")

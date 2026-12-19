@@ -170,12 +170,13 @@ test('cancelled load retains its earlier failure until a successful load', async
 });
 
 
-test('successful Header source-link retry clears only the resolved failure', async ({page}) => {
+test('successful information source-link retry clears only the resolved failure', async ({page}) => {
  await page.goto('/e2e/notification-harness/index.html?fail-link=1&fail-new=1');
  await page.getByRole('button',{name:'Test: invalid route'}).waitFor();
  await page.getByRole('button',{name:'新規',exact:true}).click();
  await expect(page.locator('.app-notification')).toContainText('Test: new work failed');
  await page.getByRole('button',{name:/^その他/}).click();
+ await page.getByRole("button",{name:/^お知らせ/}).click();
  await page.locator('.map-source-details summary').click();
  const link=page.locator('.map-source-details').getByRole('link',{name:'OpenStreetMap contributors',exact:true});
  await link.click();
@@ -357,10 +358,11 @@ test("#526 reacquiring terrain and saving clear only the SEA save failure", asyn
         await page.evaluate(() => (window as any).seaReview.started.promise);
         if (recovery === "unrelated-error") {
           await page.getByRole("button", { name: /^その他/ }).click();
+          await page.getByRole("button", { name: /^お知らせ/ }).click();
           await page.locator(".map-source-details summary").click();
           await page.locator(".map-source-details").getByRole("link", { name: "OpenStreetMap contributors", exact: true }).click();
           await expect(errorToast).toContainText("Test: source link failed");
-          await page.getByRole("button", { name: /^その他/ }).click();
+          await page.keyboard.press("Escape");
         }
         const unrelated = recovery === "unrelated-error"
           ? await errorToast.innerText() : null;

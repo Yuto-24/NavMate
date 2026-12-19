@@ -1,27 +1,28 @@
-import { Button, Checkbox } from "./ui";
-import { useEffect, useRef, useState } from "react";
+import { CorrectionButton, revealCalculationDetails } from "./CalculationCorrection";
+import type { DisplayIssue } from "../readinessDisplay";
+import { Button, Checkbox, Disclosure } from "./ui";
 import {
   AlertTriangle,
   Calculator,
   Check,
-  ChevronDown,
-  CloudSun,
-  Database,
   XCircle,
 } from "lucide-react";
 import type {
   BoundaryCondition,
   BoundaryProvenance,
   ReadinessState,
-  RuntimeState,
 } from "../types";
 
 interface StatusPanelProps {
-  runtime: RuntimeState;
-  readiness: ReadinessState;
-  projectExists: boolean;
-  weatherMode: "FORECAST" | "FTD";
-  forecastRunId: string | null;
+  issues: DisplayIssue[];
+  blockerCount: number;
+  invalidPattern: boolean;
+  nextAction: ReadinessState["nextAction"];
+  developmentWeather: boolean;
+  current: boolean;
+  calculationFailed: boolean;
+  changes: string[];
+  resetsWind: boolean;
   canCalculate: boolean;
   outcomeExists: boolean;
   busy: boolean;
@@ -30,12 +31,16 @@ interface StatusPanelProps {
   onAcknowledge: (ackKey: string, checked: boolean) => void;
 }
 
-export function StatusPanel({
-  runtime,
-  readiness,
-  projectExists,
-  weatherMode,
-  forecastRunId,
+export function createStatusPanel({
+  issues,
+  blockerCount,
+  invalidPattern,
+  nextAction,
+  developmentWeather,
+  current,
+  calculationFailed,
+  changes,
+  resetsWind,
   canCalculate,
   outcomeExists,
   busy,
@@ -43,27 +48,18 @@ export function StatusPanel({
   onCalculate,
   onAcknowledge,
 }: StatusPanelProps) {
-  const blockers = readiness.issues.filter((issue) => issue.severity === "BLOCKER");
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const manuallyOpened = useRef(false);
-  const detailsRef = useRef<HTMLDivElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const needsRecalculation = blockers.some(issue => issue.code === "RECALCULATION_REQUIRED");
-  const blockerKey = blockers
-    .filter(issue => issue.code !== "RECALCULATION_REQUIRED")
-    .map(issue => issue.code ?? issue.message)
-    .join("|");
-  const recalculationOnly = needsRecalculation && !blockerKey;
-  useEffect(() => {
-    if (blockerKey) {
-      setDetailsOpen(true);
-    } else if (!manuallyOpened.current) {
-      // Do not leave keyboard focus inside the automatically hidden details.
-      if (detailsRef.current?.contains(document.activeElement)) toggleRef.current?.focus({ preventScroll: true });
-      setDetailsOpen(false);
-    }
-  }, [blockerKey]);
-  const warnings = readiness.issues.filter((issue) => issue.severity === "WARNING");
+  const blockers = issues.filter(issue => issue.severity === "BLOCKER");
+  const warnings = issues.filter(issue => issue.severity === "WARNING");
+  const blockerKey = blockers.map(issue => issue.ackKey).join("|");
+  const latest = outcomeExists && current && canCalculate;
+  const stale = outcomeExists && !current;
+  const changeSummary = changes.length
+    ? `${changes[0]}${changes.length > 1 ? `ほか${changes.length - 1}項目` : ""}を変更`
+    : "未反映の変更あり";
+  const errorTitle = blockers.length || (!canCalculate && !blockerCount && !invalidPattern) ? (blockers.length ? `計算エラー ${blockers.length}件` : "計算不可") : "";
+  const warningTitle = warnings.length ? `確認事項 ${warnings.length}件` : developmentWeather ? "確認事項" : "";
+  const issueTitle = [errorTitle, warningTitle].filter(Boolean).join("・");
+  const title = issueTitle || (stale && changes.length > 1 ? "未反映の変更" : "");
   const formatCondition = (condition: BoundaryCondition) => (
     <>PA {condition.pressureAltitudeFt?.toLocaleString()} ft / ISA {condition.isaDeviationC}°C</>
   );
@@ -86,179 +82,166 @@ export function StatusPanel({
     return "%";
   };
 
-  return (
-    <aside className="status-rail" aria-label="準備状況">
-      <Button
-        variant="plain"
-        ref={toggleRef}
-        className="readiness-toggle"
-        aria-expanded={detailsOpen}
-        aria-controls="readiness-details"
-        onClick={() => {
-          manuallyOpened.current = !detailsOpen;
-          setDetailsOpen(!detailsOpen);
-        }}
-      >
-        {recalculationOnly ? (
-          <>未反映の変更があります{warnings.length > 0 && `・確認事項 ${warnings.length}`}</>
-        ) : blockers.length === 0 && warnings.length === 0 ? (
-          <span className="readiness-clear"><Check size={14} aria-hidden="true" />要対応・確認事項なし</span>
-        ) : `要対応 ${blockers.length}・確認事項 ${warnings.length}`}
-        <span className="readiness-detail-label">詳細<ChevronDown size={13} aria-hidden="true" /></span>
-      </Button>
-      <div ref={detailsRef} id="readiness-details" className="readiness-expanded" hidden={!detailsOpen}>
-      <h2>準備状況</h2>
-      {!recalculationOnly && <div className="next-action">
-        <span>次の操作</span>
-        <strong>{readiness.nextAction}</strong>
-      </div>}
+  const status = !canCalculate ? (
+    <span className="readiness-blocked"><XCircle size={15} aria-hidden="true" />計算不可{blockerCount > 0 && ` ${blockerCount}件`}</span>
+  ) : warnings.length || developmentWeather ? (
+    <span className="readiness-warning"><AlertTriangle size={15} aria-hidden="true" />
+      {warnings.length ? `確認事項 ${warnings.length}件` : "開発用気象モード"}
+    </span>
+  ) : latest ? (
+    <span className="readiness-clear"><Check size={15} aria-hidden="true" />最新</span>
+  ) : stale ? changeSummary : null;
 
-      <dl className="provenance-list">
-        <div>
-          <dt><CloudSun aria-hidden="true" size={16} />気象</dt>
-          <dd>{weatherMode === "FTD" ? "FTD固定気象" : runtime.weatherLabel}</dd>
-        </div>
-      </dl>
-      <details className="provenance-details">
-        <summary>詳細</summary>
-        <dl className="provenance-list">
-          <div>
-            <dt><Database aria-hidden="true" size={16} />参照</dt>
-            <dd>{runtime.referenceRevision}</dd>
-          </div>
-          <div>
-            <dt><Database aria-hidden="true" size={16} />性能</dt>
-            <dd>{runtime.performanceRevision ?? "未確定"}</dd>
-          </div>
-          {forecastRunId === "ftd-fixed-v1" && (
-            <div>
-              <dt>予報実行ID</dt>
-              <dd>{forecastRunId}</dd>
-            </div>
-          )}
-        </dl>
-      </details>
-
-      {runtime.developmentWeather && weatherMode !== "FTD" && (
+  const details = title && (
+    <Disclosure key={blockerKey || title} id="readiness-details" title={title}
+      className={errorTitle ? "has-errors" : warningTitle ? "has-warnings" : ""}
+      open={Boolean(errorTitle)}>
+      {errorTitle && !blockers.length && <p>{nextAction}</p>}
+      {developmentWeather && (
         <div className="demo-weather-warning">
           <AlertTriangle aria-hidden="true" size={18} />
-          <p>
-            <strong>開発用気象モード</strong>
-          </p>
+          <strong>開発用気象モード</strong>
         </div>
       )}
-
-
+      {stale && (
+        <div className="readiness-changes">
+          {issueTitle && <strong>未反映の変更</strong>}
+          <span>{changes.length ? changes.join("・") : "未反映の変更あり"}</span>
+        </div>
+      )}
       <div className="issue-list">
-        {readiness.issues.length === 0 && projectExists && (
-          <p className="no-issues">対応が必要な項目や確認事項はありません。</p>
-        )}
-        {readiness.issues.map((issue) => (
-          (() => {
-            if (issue.code === "RECALCULATION_REQUIRED") {
-              return (
-                <article className="issue-item" key={issue.ackKey}>
-                  <Calculator aria-hidden="true" size={18} />
-                  <p>入力変更を反映するには再計算してください。</p>
-                </article>
-              );
-            }
-            const boundaryProvenance = issue.boundaryProvenance ?? [];
-            const axisBoundaries = boundaryProvenance.filter((item) => item.axis !== "POWER_PERCENT");
-            const powerBoundaries = boundaryProvenance.filter((item) => item.axis === "POWER_PERCENT");
-            return (
-              <article
-                className={`issue-item ${issue.code === "FORECAST_STALE_RUN" ? "issue-advisory"
-                  : issue.severity === "BLOCKER" ? "issue-blocker" : "issue-warning"}`}
-                key={issue.ackKey}
-              >
-                {issue.severity === "BLOCKER" ? (
-                  <XCircle aria-hidden="true" size={18} />
-                ) : (
-                  <AlertTriangle aria-hidden="true" size={18} />
+        {issues.map(issue => {
+          const boundaryProvenance = issue.boundaryProvenance ?? [];
+          const axisBoundaries = boundaryProvenance.filter((item) => item.axis !== "POWER_PERCENT");
+          const powerBoundaries = boundaryProvenance.filter((item) => item.axis === "POWER_PERCENT");
+          return (
+            <article
+              className={`issue-item ${issue.code === "FORECAST_STALE_RUN" ? "issue-advisory"
+                : issue.severity === "BLOCKER" ? "issue-blocker" : "issue-warning"}`}
+              data-issue-code={issue.code}
+              key={issue.ackKey}
+            >
+              {issue.severity === "BLOCKER" ? (
+                <XCircle aria-hidden="true" size={18} />
+              ) : (
+                <AlertTriangle aria-hidden="true" size={18} />
+              )}
+              <div>
+                {issue.code === "FORECAST_STALE_RUN" && <strong>Advisory</strong>}
+                {issue.descentLegs ? (
+                  <>
+                    <strong>連続降下を計算できません</strong>
+                    <dl className="descent-legs">
+                      {issue.descentLegs.map(leg => (
+                        <div key={leg.id}>
+                          <dt>{leg.name}</dt>
+                          <dd>{leg.altitude.toLocaleString("ja-JP")} ft</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                ) : <p>{issue.code === "CALCULATION_OUTPUT_INCOMPLETE"
+                  ? "清書に必要な計算値が不足しています" : issue.message}</p>}
+                {(boundaryProvenance.length > 0 || issue.calculationCondition || issue.selectedCondition) && (
+                  <div className="boundary-provenance" aria-label="巡航性能の境界詳細">
+                    {issue.location && (
+                      <p className="boundary-location">
+                        <strong>{issue.location.fromName} → {issue.location.toName}</strong>
+                        {issue.location.zoneCount > 1 && (
+                          <> · 巡航 Zone {issue.location.zoneOrdinal}/{issue.location.zoneCount}</>
+                        )}
+                        {(issue.location.zoneFromName !== issue.location.fromName ||
+                          issue.location.zoneToName !== issue.location.toName) && (
+                          <>（{issue.location.zoneFromName} → {issue.location.zoneToName}）</>
+                        )}
+                      </p>
+                    )}
+                    {issue.calculationCondition && (
+                      <dl>
+                        <div><dt>計算条件</dt><dd>{formatCondition(issue.calculationCondition)}</dd></div>
+                      </dl>
+                    )}
+                    {issue.selectedCondition && (
+                      <dl>
+                        <div><dt>採用した表の条件</dt><dd>{formatCondition(issue.selectedCondition)}</dd></div>
+                      </dl>
+                    )}
+                    {axisBoundaries.map((boundary) => (
+                      <dl key={boundary.axis}>
+                        <div><dt>{boundaryAxisLabel(boundary.axis)}</dt><dd>{boundary.requestedValue}{boundaryUnit(boundary.axis)} → {boundary.adoptedValue}{boundaryUnit(boundary.axis)}</dd></div>
+                        <div><dt>収録範囲</dt><dd>{boundary.availableMin}–{boundary.availableMax}{boundaryUnit(boundary.axis)}</dd></div>
+                      </dl>
+                    ))}
+                    {powerBoundaries.map((corner) => (
+                      <dl key={`${corner.pressureAltitudeFt}-${corner.isaDeviationC}`}>
+                        <div><dt>{boundaryAxisLabel(corner.axis)}</dt><dd>PA {corner.pressureAltitudeFt?.toLocaleString()} ft / ISA {corner.isaDeviationC}°C</dd></div>
+                        <div><dt>要求値</dt><dd>{corner.requestedValue}%</dd></div>
+                        <div><dt>収録範囲</dt><dd>{corner.availableMin}–{corner.availableMax}%</dd></div>
+                        {corner.extrapolated && (
+                          <>
+                            <div><dt>外挿根拠のPWR</dt><dd>{corner.supportingLowerValue}–{corner.supportingUpperValue}%</dd></div>
+                            <div><dt>計算方法</dt><dd>線形外挿 (比率: {corner.supportingFraction})</dd></div>
+                          </>
+                        )}
+                        <div><dt>採用値</dt><dd>{corner.adoptedValue}%</dd></div>
+                      </dl>
+                    ))}
+                  </div>
                 )}
-                <div>
-                  <strong>{issue.code === "FORECAST_STALE_RUN" ? "Advisory" : issue.code}</strong>
-                  <p>{issue.message}</p>
-                  {(boundaryProvenance.length > 0 || issue.calculationCondition || issue.selectedCondition) && (
-                    <div className="boundary-provenance" aria-label="巡航性能の境界詳細">
-                      {issue.location && (
-                        <p className="boundary-location">
-                          <strong>{issue.location.fromName} → {issue.location.toName}</strong>
-                          {issue.location.zoneCount > 1 && (
-                            <> · 巡航 Zone {issue.location.zoneOrdinal}/{issue.location.zoneCount}</>
-                          )}
-                          {(issue.location.zoneFromName !== issue.location.fromName ||
-                            issue.location.zoneToName !== issue.location.toName) && (
-                            <>（{issue.location.zoneFromName} → {issue.location.zoneToName}）</>
-                          )}
-                        </p>
-                      )}
-                      {issue.calculationCondition && (
-                        <dl>
-                          <div><dt>計算条件</dt><dd>{formatCondition(issue.calculationCondition)}</dd></div>
-                        </dl>
-                      )}
-                      {issue.selectedCondition && (
-                        <dl>
-                          <div><dt>採用した表の条件</dt><dd>{formatCondition(issue.selectedCondition)}</dd></div>
-                        </dl>
-                      )}
-                      {axisBoundaries.map((boundary) => (
-                        <dl key={boundary.axis}>
-                          <div><dt>{boundaryAxisLabel(boundary.axis)}</dt><dd>{boundary.requestedValue}{boundaryUnit(boundary.axis)} → {boundary.adoptedValue}{boundaryUnit(boundary.axis)}</dd></div>
-                          <div><dt>収録範囲</dt><dd>{boundary.availableMin}–{boundary.availableMax}{boundaryUnit(boundary.axis)}</dd></div>
-                        </dl>
-                      ))}
-                      {powerBoundaries.map((corner) => (
-                        <dl key={`${corner.pressureAltitudeFt}-${corner.isaDeviationC}`}>
-                          <div><dt>{boundaryAxisLabel(corner.axis)}</dt><dd>PA {corner.pressureAltitudeFt?.toLocaleString()} ft / ISA {corner.isaDeviationC}°C</dd></div>
-                          <div><dt>要求値</dt><dd>{corner.requestedValue}%</dd></div>
-                          <div><dt>収録範囲</dt><dd>{corner.availableMin}–{corner.availableMax}%</dd></div>
-                          {corner.extrapolated && (
-                            <>
-                              <div><dt>外挿根拠のPWR</dt><dd>{corner.supportingLowerValue}–{corner.supportingUpperValue}%</dd></div>
-                              <div><dt>計算方法</dt><dd>線形外挿 (比率: {corner.supportingFraction})</dd></div>
-                            </>
-                          )}
-                          <div><dt>採用値</dt><dd>{corner.adoptedValue}%</dd></div>
-                        </dl>
-                      ))}
-                    </div>
-                  )}
-                  {issue.code !== "FORECAST_STALE_RUN" && <small>次の操作: {issue.action}</small>}
-                  {issue.acknowledgementRequired && (
-                    <label className="checkbox-row issue-acknowledgement">
-                      <Checkbox
-                        checked={issue.acknowledged}
-                        onChange={(event) =>
-                          onAcknowledge(issue.ackKey, event.target.checked)
-                        }
-                        disabled={busy}
-                      />
-                      <span>確認済みにする</span>
-                    </label>
-                  )}
-                </div>
-              </article>
-            );
-          })()
-        ))}
+                {issue.code !== "FORECAST_STALE_RUN" && issue.action &&
+                  issue.action !== "入力・原資料・表示値を確認してから再計算してください。" && <small>次の操作: {issue.action}</small>}
+                {issue.acknowledgementRequired && (
+                  <label className="checkbox-row issue-acknowledgement">
+                    <Checkbox
+                      checked={issue.acknowledged}
+                      onChange={(event) =>
+                        onAcknowledge(issue.ackKey, event.target.checked)
+                      }
+                      disabled={busy}
+                    />
+                    <span>確認済みにする</span>
+                  </label>
+                )}
+              </div>
+            </article>
+          );
+        })}
       </div>
+    </Disclosure>
+  );
 
-      </div>
+  const bar = (
+    <aside className="status-rail" aria-label="準備状況"
+      data-latest={latest && !title && !calculationFailed && activeOperation !== "calculate" ? true : undefined}>
+      {!canCalculate ? (
+        <CorrectionButton hasOtherErrors={Boolean(errorTitle)}>{status}</CorrectionButton>
+      ) : title ? (
+        <Button
+          variant="plain"
+          className="readiness-toggle"
+          aria-controls="readiness-details"
+          onClick={revealCalculationDetails}
+        >
+          {status}
+        </Button>
+      ) : status && <span className="readiness-status" role="status">{status}</span>}
       <div className="status-actions">
         <Button
-          variant="primary" className="full-width"
+          variant={latest ? "outline" : "action"} size="large" className="full-width"
+          aria-describedby={latest && resetsWind ? "wind-reset-notice" : undefined}
           onClick={onCalculate}
           disabled={!canCalculate || busy}
         >
-          <Calculator aria-hidden="true" size={18} />
+          <Calculator aria-hidden="true" size={20} />
           {activeOperation === "calculate"
             ? "NAV LOGを計算中…"
             : outcomeExists ? "NAV LOGを再計算" : "NAV LOGを作る"}
         </Button>
       </div>
+      {latest && resetsWind && (
+        <small id="wind-reset-notice">再計算すると手入力の風は自動に戻ります</small>
+      )}
     </aside>
   );
+  return { details, bar };
 }

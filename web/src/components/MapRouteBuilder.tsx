@@ -131,7 +131,7 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
     {children}
     <div className="map-route-actions">
       <Button variant="secondary" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</Button>
-      <Button variant="primary" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
+      <Button variant="action" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
       {retry}
     </div>
   </div>;

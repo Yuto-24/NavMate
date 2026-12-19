@@ -21,7 +21,7 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   await expect(chart.getByRole("img", { name: "経路の距離と高度" })).toBeVisible();
   await expect(panel.getByText("表示条件", { exact: true })).toHaveCount(0);
   await expect(chart.locator(".wx-profile-altitude-key i")).toHaveCSS("border-top-style", "dashed");
-  for (const width of [390, 1100, 1440]) {
+  for (const width of [390, 700, 701, 768, 839, 840, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await panel.evaluate(element => {
       const workspace = element.closest(".route-workspace")!;
@@ -29,9 +29,10 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
       const pane = workspace.querySelector(".planning-pane")!.getBoundingClientRect();
       const graph = element.getBoundingClientRect();
       const plot = element.querySelector("svg")!.getBoundingClientRect();
-      return graph.width >= Math.max(map.width, pane.width) - 1 &&
-        (innerWidth <= 700 ? graph.bottom <= pane.top + 1 :
-          graph.top >= map.bottom - 1 && graph.top >= pane.bottom - 1 && Math.abs(graph.bottom + scrollY - innerHeight) <= 12 && plot.height >= 220);
+      if (innerWidth <= 700) return graph.width >= pane.width - 1 && graph.bottom <= pane.top + 1;
+      return graph.top >= map.bottom - 1 && Math.abs(graph.right - map.right) <= 1 &&
+        graph.right <= pane.left && Math.abs(graph.bottom - pane.bottom) <= 1 &&
+        Math.abs(graph.bottom + scrollY - innerHeight) <= 12 && plot.height >= 220;
     })).toBe(true);
   }
 

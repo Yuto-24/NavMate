@@ -1202,6 +1202,30 @@ def test_selectable_descent_rate_recalculates_eoc_time_profile_and_fuel(
         ) == pytest.approx(12.0 * planned_seconds / 3600.0)
 
 
+@pytest.mark.parametrize(("rate", "seconds", "distance"), [(500, 324, 59.2), (1000, 162, 64.6)])
+def test_eoc_without_deceleration(
+    airports, performance_repository, project, rate, seconds, distance
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(20.0, 30.0, 20.0),
+        altitudes_ft_msl=(7_500, 6_500, 5_500),
+        manual_courses_deg=(0, 90, 180),
+    )
+    routed.descent_rate_fpm = rate
+    routed.eoc_one_minute = False
+    result = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert not result.blockers
+    eoc = next(point for point in result.derived_points if point.type.value == "EOC")
+    assert eoc.along_route_distance_nm == pytest.approx(distance)
+    descent = next(zone for zone in result.sections if zone.phase == FlightPhase.DESCENT)
+    assert descent.performance_metadata["deceleration_duration_seconds"] == 0
+    assert descent.performance_metadata["planned_duration_seconds"] == pytest.approx(seconds)
+    assert descent.section_fuel_gal.adopted() == pytest.approx(12 * seconds / 3600)
+
+
 def test_eoc_backtracks_with_common_descent_wind_and_leg_specific_ground_speeds(
     airports,
     performance_repository,
@@ -1574,6 +1598,113 @@ def test_eoc_accepts_equal_vrep_altitude_as_one_minute_level_deceleration(
     assert metadata["planned_duration_seconds"] == pytest.approx(60.0)
     assert descent.zone_ete_seconds.adopted() == pytest.approx(60.0)
     assert descent.section_fuel_gal.adopted() == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("descent_crosswind", [0, 150])
+def test_equal_vrep_altitude_without_deceleration_ends_cruise_at_vrep(
+    airports, performance_repository, project, descent_crosswind,
+):
+    routed, sections = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+        descent_winds={2: ManualWind(direction_deg_from=90, speed_kt=descent_crosswind)},
+    )
+    routed.eoc_one_minute = False
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert not outcome.blockers
+    eoc, = [point for point in outcome.derived_points if point.type.value == "EOC"]
+    assert eoc.along_route_distance_nm == pytest.approx(35.0)
+    assert eoc.section_id == sections[2].id
+    assert all(section.phase != FlightPhase.DESCENT for section in outcome.sections)
+    assert outcome.sections[-1].phase == FlightPhase.VISUAL_ARRIVAL
+
+
+@pytest.mark.parametrize(
+    ("altitude", "decelerate", "missing_phase"),
+    [
+        (2_800, False, FlightPhase.DESCENT),
+        (2_800, True, FlightPhase.DESCENT),
+        (3_000, False, FlightPhase.DESCENT),
+        (2_800, False, FlightPhase.CRUISE),
+    ],
+)
+def test_eoc_missing_phase_weather(
+    airports, performance_repository, project, altitude, decelerate, missing_phase,
+):
+    routed, sections = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, altitude),
+        manual_courses_deg=(0, 90, 180),
+    )
+    routed.eoc_one_minute = decelerate
+    sections[2].manual_wind_speed_kt = None
+    sections[2].manual_wind_direction_deg = None
+
+    def missing_weather(request):
+        return WeatherResult(
+            request_id=request.request_id,
+            availability=Availability.AVAILABLE,
+            kind=request.kind,
+            values=(
+                {} if request.metadata["phase"] == missing_phase.value
+                else {"temperature_c": 15.0, "wind_speed_kt": 0.0}
+            ),
+        )
+
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(result_factory=missing_weather),
+    )
+    if altitude == 2_800 and not decelerate and missing_phase == FlightPhase.DESCENT:
+        assert not outcome.blockers
+        assert all(section.phase != FlightPhase.DESCENT for section in outcome.sections)
+        eoc, = [point for point in outcome.derived_points if point.type.value == "EOC"]
+        assert eoc.along_route_distance_nm == pytest.approx(35.0)
+    else:
+        assert {"TEMPERATURE_UNAVAILABLE", "WIND_UNAVAILABLE"} <= {
+            issue.code for issue in outcome.blockers
+            if issue.metadata.get("phase") == missing_phase.value
+            and issue.section_id == sections[2].id
+        }
+
+
+def test_level_arrival_still_requires_cruise_to_reach_vrep_altitude(
+    airports, performance_repository, project,
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 0.1),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+        descent_winds={1: ManualWind(direction_deg_from=360, speed_kt=150)},
+    )
+    routed.eoc_one_minute = False
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    codes = {issue.code for issue in outcome.blockers}
+    assert "DESCENT_ALTITUDE_CONSTRAINT_INFEASIBLE" in codes
+    assert "WIND_TRIANGLE_FAILED" not in codes
+
+
+def test_level_deceleration_still_requires_valid_descent_wind(
+    airports, performance_repository, project,
+):
+    routed, _ = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+        descent_winds={2: ManualWind(direction_deg_from=90, speed_kt=150)},
+    )
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert "WIND_TRIANGLE_FAILED" in {issue.code for issue in outcome.blockers}
 
 
 def test_eoc_backtracks_when_descent_basis_altitude_is_below_vrep(

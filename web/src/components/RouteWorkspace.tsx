@@ -1,3 +1,4 @@
+import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
 import { Button, IconButton, Input, Section, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
@@ -5,7 +6,8 @@ import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
 import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
-import { MapViewport } from "./MapViewport";
+import { formatOperationalMagneticCourse } from "../displayRounding";
+import { MapViewport, routeFitPadding } from "./MapViewport";
 import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
@@ -89,6 +91,7 @@ function airportNotamPath(airport: AirportOption | null) {
 function MapAttributionLayout() {
   const map = useMap();
   useEffect(() => {
+    map.attributionControl?.setPrefix(false);
     const attribution = map.attributionControl?.getContainer();
     const frame = map.getContainer().closest<HTMLElement>(".map-frame");
     if (!attribution || !frame) return;
@@ -111,7 +114,7 @@ interface RouteWorkspaceProps {
   notamVorUse?: readonly string[];
   notamAirports?: { from: AirportOption | null; to: AirportOption | null };
   onNotamExport?: (scope: string, items: readonly NotamExportEntry[]) => void;
-  readinessPanel?: ReactNode;
+  readinessPanel?: { details: ReactNode; bar: ReactNode };
   weatherProfile?: ReactNode;
   mapBuilder?: MapRouteBuilderProps;
   onEditRoute?: () => void;
@@ -130,6 +133,8 @@ interface RouteWorkspaceProps {
   showCalculatedRoutePoints: boolean;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
+  corrections: ReadonlyMap<string, string>;
+  invalidAltitudes: ReadonlyMap<string, number>;
   altitudeInputs: Record<string, string>;
   destinationAirport: AirportOption | null;
   destinationPatternAltitudeFtMsl: string;
@@ -244,7 +249,7 @@ function FitBounds({
     const frame = window.requestAnimationFrame(() => {
       map.invalidateSize({ animate: false });
       if (coordinates.length >= 2) {
-        map.fitBounds(coordinates as LatLngBoundsExpression, { padding: [28, 28] });
+        map.fitBounds(coordinates as LatLngBoundsExpression, routeFitPadding(map));
       } else if (coordinates.length === 1 && coordinates[0]) {
         map.setView(coordinates[0], 10);
       }
@@ -282,6 +287,8 @@ export function RouteWorkspace({
   showCalculatedRoutePoints,
   altitudeGuidance,
   rjfmMapReference,
+  corrections,
+  invalidAltitudes,
   altitudeInputs,
   destinationAirport,
   destinationPatternAltitudeFtMsl,
@@ -623,16 +630,9 @@ export function RouteWorkspace({
     if (!map || !frame) return;
     const bounds = latLngBounds(planningPaths.flat());
     if (!bounds.isValid()) return;
-    const view = map.getContainer().getBoundingClientRect();
-    const toolbar = frame.querySelector(".map-toolbar")!.getBoundingClientRect();
-    const legend = frame.querySelector(".rjfm-map-legend")?.getBoundingClientRect();
-    const credit = map.attributionControl?.getContainer()?.getBoundingClientRect();
-    const zoom = map.zoomControl?.getContainer()?.getBoundingClientRect();
-    const bottom = Math.min(legend?.top ?? view.bottom, credit?.top ?? view.bottom);
     map.fitBounds(bounds, {
       animate: false,
-      paddingTopLeft: [Math.max(28, (zoom?.right ?? view.left) - view.left + 8), toolbar.bottom - view.top + 12],
-      paddingBottomRight: [28, Math.max(28, view.bottom - bottom + 12)],
+      ...routeFitPadding(map),
       maxZoom: bounds.getSouthWest().equals(bounds.getNorthEast(), 0) ? 10 : map.getMaxZoom(),
     });
   }
@@ -775,7 +775,7 @@ export function RouteWorkspace({
         <div className="map-toolbar">
       {localMode && <label className="map-background-picker">
         <span>背景地図</span>
-        <Select value={mapBackground} onChange={(event) => {
+        <Select density="map" value={mapBackground} onChange={(event) => {
           const value = event.target.value;
           setMapBackground(value);
           try { viewportStorage.setItem("autonavlog.map-background.v1", value); }
@@ -785,19 +785,19 @@ export function RouteWorkspace({
           <option value="imagery">衛星・空中写真</option>
         </Select>
       </label>}
-        {project && showPlanningRoute && <Button variant="secondary" className="map-fit-route"
+        {project && showPlanningRoute && <IconButton size="map" className="map-fit-route"
           aria-label="経路全体を表示" title="経路全体を表示" onClick={fitPlanningRoute}>
           <Scan aria-hidden="true" size={22}>
             <path d="m7 15 4-5 6 2" />
             <circle cx="7" cy="15" r="1.5" fill="currentColor" />
             <circle cx="17" cy="12" r="1.5" fill="currentColor" />
           </Scan>
-        </Button>}
-        {mapBuilder && <button ref={fullscreenButtonRef} type="button" className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
+        </IconButton>}
+        {mapBuilder && <IconButton size="map" ref={fullscreenButtonRef} className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
           {fullscreen ? <Minimize aria-hidden="true" size={18} /> : <Maximize aria-hidden="true" size={18} />}
-        </button>}
+        </IconButton>}
         </div>
-        {!mapBuilder && onEditRoute && <div className="map-route-edit"><Button variant="secondary" disabled={busy} onClick={onEditRoute}>経路を編集</Button></div>}
+        {!mapBuilder && onEditRoute && <div className="map-route-edit"><Button variant="secondary" size="map" disabled={busy} onClick={onEditRoute}>経路を編集</Button></div>}
         <MapContainer
           ref={mapRef}
           trackResize={false}
@@ -1142,6 +1142,14 @@ export function RouteWorkspace({
                     ? null
                     : Number(enteredAltitude)
                 : null;
+              const correction = section && (!invalidAltitudes.has(section.id) || invalidAltitudes.get(section.id) === effectiveAltitude)
+                ? corrections.get(section.id) : undefined;
+              // Both conflicting heights share one explanation between the legs.
+              const firstConflict = invalidAltitudes.keys().next().value;
+              const descriptionKey = section && firstConflict && invalidAltitudes.has(section.id) &&
+                corrections.get(firstConflict) === correction &&
+                Number(altitudeInputs[firstConflict] ?? invalidAltitudes.get(firstConflict)) === invalidAltitudes.get(firstConflict)
+                ? firstConflict : section?.id;
               const isCandidateAltitude = Boolean(
                 effectiveAltitude !== null &&
                 Number.isFinite(effectiveAltitude) &&
@@ -1202,7 +1210,7 @@ export function RouteWorkspace({
                       <strong title={airportLabel ?? undefined}>{displayName}</strong>
                       {node.role !== "AIRPORT" && node.role !== "DESTINATION" && (
                         <IconButton
-                          className="route-name-edit"
+                          tone="muted" className="route-name-edit"
                           aria-label={`${displayName}を編集`} title="名称を編集"
                           disabled={busy}
                           onClick={() => {
@@ -1236,6 +1244,7 @@ export function RouteWorkspace({
                             {guidance?.appliesToCruisingAltitudeInput && (
                               <Select
                                 className="table-select altitude-candidate-select"
+                                {...correctionProps(section.id, useCustomAltitude ? undefined : correction, descriptionKey)}
                                 aria-label={
                                   section.phase === "CRUISE"
                                     ? displayName + "出発Legの巡航高度候補"
@@ -1265,6 +1274,7 @@ export function RouteWorkspace({
                             {(!guidance?.appliesToCruisingAltitudeInput || useCustomAltitude) && (
                               <AltitudeInput
                                 className="table-number-input"
+                                {...correctionProps(section.id, correction, descriptionKey)}
                                 aria-label={isVrepAltitude ? displayName + "のVREP通過高度" : displayName + "出発Legの計画高度"}
                                 value={altitudeInputs[section.id] ?? String(section.planned_altitude_ft_msl)}
                                 placeholder="入力"
@@ -1284,7 +1294,8 @@ export function RouteWorkspace({
                               className="arrival-pattern-input"
                               aria-label="今回採用する場周経路高度"
                               aria-describedby={`${node.id}-pattern-altitude-help`}
-                              aria-invalid={validPatternAltitude === null}
+                              data-correction={validPatternAltitude === null || corrections.has("pattern") ? "pattern" : undefined}
+                              aria-invalid={validPatternAltitude === null || corrections.has("pattern")}
                               value={destinationPatternAltitudeFtMsl}
                               onChange={(event) =>
                                 onDestinationPatternAltitudeChange(event.target.value)
@@ -1301,16 +1312,16 @@ export function RouteWorkspace({
 
                           <small
                             id={`${node.id}-pattern-altitude-help`}
-                            className={`arrival-altitude-help ${validPatternAltitude === null ? "field-error" : ""}`}
+                            className={`arrival-altitude-help ${validPatternAltitude === null || corrections.has("pattern") ? "field-error" : ""}`}
                           >
                             {validPatternAltitude === null
                               ? patternAltitudeBelowAirport
                                 ? "採用場周経路高度は飛行場標高より高くしてください。"
                                 : "100～25,000 ftの範囲で100 ft単位の整数を入力してください。"
-                              : destinationAirport?.patternAltitudeFtMsl != null &&
+                              : corrections.get("pattern") ?? (destinationAirport?.patternAltitudeFtMsl != null &&
                                 destinationAirport.patternAltitudeValidationStatus !== "VERIFIED"
                                 ? destinationAirportLabel(destinationAirport)
-                                : ""}
+                                : "")}
                           </small>
                         </div>
                       ) : (
@@ -1325,8 +1336,8 @@ export function RouteWorkspace({
                 <div className="timeline-leg-metrics">
                   {currentLeg && (
                     <>
-                      <span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span>
-                      <span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span>
+                      <span>TC {currentLeg.true_course_deg.automatic_value == null ? "—" : formatOperationalMagneticCourse(currentLeg.true_course_deg.automatic_value)}</span>
+                      <span>MC {currentLeg.magnetic_course_deg.automatic_value == null ? "—" : formatOperationalMagneticCourse(currentLeg.magnetic_course_deg.automatic_value)}</span>
                     </>
                   )}
                   {currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}
@@ -1367,6 +1378,7 @@ export function RouteWorkspace({
                         {(isVrepAltitude || !hasSectionCheckPoints) && legMetrics}
                       </div>
                     )}
+                    {section && descriptionKey === section.id && <CorrectionMessage field={section.id} message={correction} />}
                     {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
                   </section>
                 </li>
@@ -1399,7 +1411,8 @@ export function RouteWorkspace({
         onMapReport={reportMapNotams}
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
-      </div><div className="planning-pane-footer">{readinessPanel}</div></div>
+      {readinessPanel?.details}
+      </div><div className="planning-pane-footer">{readinessPanel?.bar}</div></div>
       {weatherProfile}
     </section>
   );

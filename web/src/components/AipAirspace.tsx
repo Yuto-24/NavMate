@@ -1,5 +1,4 @@
-import { Checkbox } from "./ui";
-import type { CSSProperties } from "react";
+import { Checkbox, Disclosure } from "./ui";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
 import { GeoJSON, Pane } from "react-leaflet";
@@ -50,16 +49,15 @@ export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaCh
   const visibleLayers = aipCategories.filter(([id]) => !hidden.includes(id));
   const failed = visibleLayers.some(([id]) => data[id] === null);
   const loading = visibleLayers.some(([id]) => data[id] === undefined);
-  return <details className="aip-layer-control">
-    <summary>空域表示</summary>
-    <div className={`aip-layer-options${imagery ? " is-imagery" : ""}`}>
-      <label style={{ "--airspace-color": pcaColor } as CSSProperties}>
-        <Checkbox checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）
+  return <Disclosure className="aip-layer-control" title="空域表示">
+    <div className="aip-layer-options">
+      <label>
+        <Checkbox swatch={pcaColor} contrast={imagery} checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）
       </label>
-      {aipCategories.map(([id, label, color, imageryColor]) => <label key={id} style={{ "--airspace-color": imagery ? imageryColor : color } as CSSProperties}>
-        <Checkbox checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}
+      {aipCategories.map(([id, label, color, imageryColor]) => <label key={id}>
+        <Checkbox swatch={imagery ? imageryColor : color} contrast={imagery} checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}
       </label>)}
       {(failed || loading) && <p role="status">{failed ? "AIP空域を読み込めませんでした。再読み込みしてください。" : "AIP空域を読み込み中…"}</p>}
     </div>
-  </details>;
+  </Disclosure>;
 }

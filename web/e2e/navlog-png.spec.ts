@@ -33,7 +33,7 @@ async function readPixels(bytes: Buffer, rows: number[]) {
   return (x: number, y: number) => Array.from(selected.get(y)!.subarray(x * 4, x * 4 + 3));
 }
 
-test("#477 clean PNG includes both tables, selected VORs and current modes without controls", async ({ page }, info) => {
+test("#477 clean PNG includes both tables, selected VORs and flight details without controls", async ({ page }, info) => {
   await page.addInitScript(() => {
     const root = window as any;
     root.pngText = [];
@@ -65,6 +65,10 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
           root.pngSnapshot = {
             width: bounds.width, height: bounds.height,
             tableWidth: box(".nav-log-table").width,
+            route: box("header h2"),
+            date: box("header time"),
+            airports: box("header strong"),
+            totals: box(".nav-log-png-totals"),
             windWidth: box(".nav-log-table thead th:nth-last-child(11)").width,
             fuelWidth: box(".fuel-plan-table").width,
             fuelRowHeight: box(".fuel-extra-row").height,
@@ -82,8 +86,9 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
             controls: paper.querySelectorAll("input, select, button").length,
             rows: Array.from(paper.querySelectorAll(".nav-log-table tr:not(.nav-leg-spacer-row)"), row =>
               Array.from(row.querySelectorAll("th, td"), cell => cell.textContent)),
+            rowHeights: Array.from(paper.querySelectorAll(".nav-log-table tbody tr"), row => row.getBoundingClientRect().height),
             spacers: Array.from(paper.querySelectorAll(".nav-leg-spacer-row"), row => ({
-              height: row.getBoundingClientRect().height, next: row.nextElementSibling?.className,
+              next: row.nextElementSibling?.className,
             })),
             parents: paper.querySelectorAll(".nav-leg-heading-row").length,
             emptyActuals: Array.from(paper.querySelectorAll(".manual-entry-cell"), cell => cell.textContent),
@@ -161,7 +166,7 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
     expect(rad.x).toBeGreaterThan(add.x + add.width);
     expect(Math.abs(rad.y - add.y)).toBeLessThan(3);
     await expect(page.getByText("四捨五入モード", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".status-actions .primary-button")).toHaveCSS("background-color", "rgb(194, 65, 12)");
+    await expect(page.locator(".status-actions .orange-outline")).toHaveCSS("border-top-color", "rgb(173, 77, 19)");
     await expect(output).toHaveCSS("background-color", "rgb(34, 92, 77)");
     await expect(page.getByRole("button", { name: "Google Earth" })).toHaveCSS("background-color", "rgb(34, 92, 77)");
   }
@@ -174,6 +179,12 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
         .filter((_, index) => !empty.includes(index))
         .map(cell => cell.dataset.displayText ?? cell.textContent));
   });
+  const points = await page.locator(
+    ".nav-leg-heading-row:first-child .route-from-cell, .nav-leg-heading-row .route-to-cell",
+  ).allTextContents();
+  const expectedRoute = points.slice(1, -1).join(" → ") || "DCT";
+  const expectedDate = await page.locator('.flight-plan-section input[type="date"]').inputValue();
+  const expectedTotals = await page.locator(".nav-log-summary-totals :is(dt, dd)").allTextContents();
   const downloadPromise = page.waitForEvent("download");
   await output.click();
   const download = await downloadPromise;
@@ -231,10 +242,21 @@ test("#477 clean PNG includes both tables, selected VORs and current modes witho
   expect(snapshot.snapshot.rows[0]).toContain("SEAft MSL");
   expect(snapshot.snapshot.rows[0]).toHaveLength(25); // 21 base columns, two optional and two airport stations.
   expect(snapshot.snapshot.spacers).toHaveLength(snapshot.snapshot.parents - 1);
-  expect(snapshot.snapshot.spacers.every((row: any) => row.height >= 20 && row.next.includes("nav-leg-heading-row"))).toBe(true);
+  expect(snapshot.snapshot.spacers.every((row: any) => row.next.includes("nav-leg-heading-row"))).toBe(true);
+  expect([...new Set(snapshot.snapshot.rowHeights)]).toEqual([25]);
   expect(snapshot.snapshot.emptyActuals.every((value: string) => value === "")).toBe(true);
+  expect(snapshot.text).toContain(expectedRoute);
+  for (const value of expectedTotals) expect(snapshot.text).toContain(value);
+  expect(snapshot.text).toContain(expectedDate);
+  expect(snapshot.text).toContain(`${points[0]} → ${points.at(-1)}`);
+  const { route, date, airports, totals, tableWidth } = snapshot.snapshot;
+  expect(date.y).toBeGreaterThanOrEqual(route.y + route.height);
+  expect(airports.y).toBeCloseTo(date.y, 0);
+  expect(airports.x + airports.width / 2).toBeCloseTo(route.x + tableWidth / 2, 0);
+  expect(route.x + route.width).toBeLessThan(totals.x);
+  expect(totals.x + totals.width).toBeCloseTo(route.x + tableWidth, 0);
   expect(snapshot.text.join(" ")).toContain("TIME / FUEL PLAN");
-  expect(snapshot.text.join(" ")).toContain("四捨五入 / RAD 反方位");
+  expect(snapshot.text.join(" ")).not.toContain("四捨五入 / RAD 反方位");
   expect(snapshot.snapshot.rows[0].join(" ")).toContain("AKE AMAKUSA");
   expect(snapshot.snapshot.rows[0].join(" ")).toContain("SUC SHIMIZU");
   await expect(page.locator(".nav-log-png-paper")).toHaveCount(0);

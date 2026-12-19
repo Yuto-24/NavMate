@@ -258,7 +258,8 @@ export function CheckPointEditor({
                   {messages.map((message) => <em key={message}>{message}</em>)}
                 </div>
                 <div className="checkpoint-item-actions">
-                  <IconButton
+                  <IconButton tone="muted"
+                    data-correction={messages.length ? "cp-" + item.id : undefined}
                     aria-label={`${item.name}を編集`}
                     disabled={busy}
                     onClick={() => {
@@ -277,7 +278,7 @@ export function CheckPointEditor({
                     <Pencil aria-hidden="true" size={15} />
                   </IconButton>
                   <IconButton
-                    className="danger-icon-button"
+                    tone="danger" className="danger-icon-button"
                     aria-label={`${item.name}を削除`}
                     onClick={() => {
                       if (!window.confirm(`チェックポイント「${item.name}」を削除しますか？`)) return;
@@ -294,7 +295,7 @@ export function CheckPointEditor({
   const sorted = [...checkPoints].sort((a, b) => (projectionById.get(a.id)?.along_section_distance_nm ?? Infinity) - (projectionById.get(b.id)?.along_section_distance_nm ?? Infinity));
   const addButton = (
     <Button
-      variant="secondary" className="checkpoint-add-button"
+      variant="outline" className="checkpoint-add-button"
       aria-label="チェックポイントを追加"
       onClick={() => {
         onPickedCoordinateClear();

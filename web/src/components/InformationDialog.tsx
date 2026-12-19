@@ -1,5 +1,5 @@
 import { Button, Dialog, IconButton } from "./ui";
-import { devSharedMode } from "../executionMode";
+import { devSharedMode, localMode } from "../executionMode";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { KnownIssue, ReleaseBlock, ReleaseNote } from "../releaseNotes";
@@ -22,10 +22,11 @@ interface InformationDialogProps {
   releases: ReleaseNote[];
   knownIssues: KnownIssue[];
   onClose: () => void;
+  onOpenExternalUrl?: (url: string) => void;
   onOpened: () => void;
 }
 
-export function InformationDialog({ open, releases, knownIssues, onClose, onOpened }: InformationDialogProps) {
+export function InformationDialog({ open, releases, knownIssues, onClose, onOpened, onOpenExternalUrl }: InformationDialogProps) {
   const unreleased = __LOCAL_UNRELEASED__;
   const [activeTab, setActiveTab] = useState("history");
   useEffect(() => {
@@ -36,6 +37,17 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
         <div><h2 id="information-dialog-title">お知らせ</h2><p>NavMateのお知らせ</p></div>
         <IconButton onClick={onClose} aria-label="お知らせを閉じる" data-modal-autofocus><X aria-hidden="true" size={20} /></IconButton>
       </div>
+      <details className="map-source-details" onClick={event => {
+        const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+        if (link && onOpenExternalUrl && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onOpenExternalUrl(link.href); }
+      }}>
+        <summary>地図の出典</summary>
+        <p>標準地図・写真背景の下地：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>
+        <p>衛星・空中写真：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>。表示倍率に応じて全国最新写真と衛星画像を重ねています。</p>
+        <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
+        <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
+        {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
+      </details>
       {unreleased && <div role="tablist" className="information-tabs">
         {([ ["history", "お知らせ"], ["unreleased", "未リリース"] ] as const).map(([id, label]) => <Button
           key={id} id={`information-tab-${id}`} variant="secondary" role="tab" aria-selected={activeTab === id}
