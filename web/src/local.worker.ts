@@ -19,7 +19,8 @@ function startup(stage: StartupStage, percent: number) {
 async function initialize() {
   startup("runtime", 5);
   const pyodide = await loadPyodide({
-    indexURL: `https://cdn.jsdelivr.net/pyodide/v${__PYODIDE_VERSION__}/full/`,
+    indexURL: import.meta.env.TEST_PYODIDE ? `${self.location.origin}/test-pyodide/`
+      : `https://cdn.jsdelivr.net/pyodide/v${__PYODIDE_VERSION__}/full/`,
     // Pyodide overlaps these downloads with its own WASM/bootstrap work.
     packages: ["pydantic", "micropip", "tzdata", "numpy"],
   });

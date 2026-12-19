@@ -76,6 +76,16 @@ async function snapshot() {
     const clean = schema5 ? (record: any, copy_id?: string) => domain("prepareSyncResolution", { record, copy_id }) : async (value: any) => value;
     repository = account ? new (preAip ? PreAipAccount : schema4 ? Schema4Account : old ? OldAccount : AccountProjectRepository)(validator, context, device, clean)
       : new (preAip ? PreAipLocal : schema4 ? Schema4Local : old ? OldLocal : IndexedDbProjectRepository)(validator);
+    if (account && (old || schema4)) {
+      const transaction = repository.transaction.bind(repository);
+      repository.transaction = (mode: IDBTransactionMode, ...args: unknown[]) => {
+        const result = transaction(mode, ...args);
+        void result.catch((error: unknown) => {
+          if (error instanceof DOMException) console.error("IndexedDB", mode, error.name);
+        });
+        return result;
+      };
+    }
     if (subject) {
       firebase = initializeApp({ projectId: "demo-autonavlog-sync", apiKey: "test" }, crypto.randomUUID());
       // Emulator-only finite long polling avoids open streaming requests during tab teardown.
@@ -93,6 +103,15 @@ async function snapshot() {
   async attempt(operation: string, input: any) {
     try { await (window as any).upgrade[operation](...input); return "accepted"; }
     catch (error) { return (error as any).code ?? (error as Error).message; }
+  },
+  async seed(record: any) {
+    await repository.write(record, null, false);
+    const groups = await repository.pending();
+    if (groups.length !== 1 || !await repository.markSending(groups[0])) throw Error("stale group");
+    const result = await remote.commit(groups[0]);
+    if (!result.committed) throw Error("seed conflict");
+    await repository.acknowledge(groups[0]);
+    return repository.pending();
   },
   async flush() {
     for (const group of await repository.pending()) {

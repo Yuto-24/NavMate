@@ -608,6 +608,38 @@ def test_pages_probe_failure_is_classified_without_exposing_native_error(
     assert "PRIVATE" not in str(error.value) + str(capsys.readouterr())
 
 
+@pytest.mark.parametrize("outcome", ["ok", "deadline", "project-change"])
+def test_target_retries_only_read_deadline_from_a_new_inventory(
+    pages_operator, monkeypatch, outcome
+):
+    operator, project, rows, requests = pages_operator
+    rows.extend(pages_deployment(i) for i in range(2, 27))
+    sleeps = []
+    monkeypatch.setattr(app.time, "sleep", sleeps.append)
+
+    def page_hook(response):
+        attempt = len(operator.pages_clients)
+        if response["result_info"]["page"] != 2:
+            return
+        if attempt == 1 or outcome == "deadline":
+            operator.pages_clock += 16
+        elif outcome == "project-change":
+            project["canonical_deployment"] = pages_deployment(1000)
+
+    operator.pages_response_hook = page_hook
+    if outcome == "ok":
+        assert operator.target(operator.variables())["commit"] == OLD
+        assert [client.requests for client in operator.pages_clients] == [4, 5]
+    else:
+        expected = ("Pages inventory request budget exhausted" if outcome == "deadline"
+                    else "Pages target unknown or changed")
+        with pytest.raises(app.Blocked, match=expected):
+            operator.target(operator.variables())
+    assert len(operator.pages_clients) == 2
+    assert sum("page=1&" in request for request in requests) == 2
+    assert sleeps == [app.CONTROL_READ_DELAYS[1]]
+
+
 @pytest.mark.parametrize("source", [None, disabled_github_source()])
 def test_real_target_allows_upload_method_with_git_builds_disabled(pages_operator, source):
     operator, project, rows, requests = pages_operator

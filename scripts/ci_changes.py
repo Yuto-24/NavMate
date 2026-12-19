@@ -109,7 +109,7 @@ APPLICATION_SPECS = frozenset({
     "terrain-unit",
 })
 LOCAL_SPECS = frozenset({
-    "auth", "map-checkpoint", "route-planning", "terrain-browser",
+    "map-checkpoint", "route-planning", "terrain-browser",
 })
 ACCOUNT_SPECS = frozenset({
     "dev-shared", "dev-shared-firestore",
@@ -134,14 +134,12 @@ def classify(change: Change) -> tuple[frozenset[str], str]:
         if name in APPLICATION_SPECS:
             return frozenset({"web"}), "Application tests"
         # web also collects the Local shards, sync components and emulator contracts.
-        if name in {"map-route", "persistence", "sea", "sync-component"}:
+        if name in {"auth", "map-route", "persistence", "sea", "sync-component"}:
             return DISPLAY_JOBS, "Local browser tests and Web collection"
-        if name in {"firestore-sync", "storage-upgrade", "sync"}:
+        if name in ACCOUNT_SPECS or name in {"firestore-sync", "storage-upgrade", "sync"}:
             return frozenset({"web", "account-sync"}), "Account tests and Web collection"
         if name in LOCAL_SPECS:
             return frozenset({"local-browser"}), "Local browser tests"
-        if name in ACCOUNT_SPECS:
-            return frozenset({"account-sync"}), "Account and storage tests"
     if path in DISPLAY_PATHS:
         return DISPLAY_JOBS, "Fuel Plan display only"
     if path.startswith("web/src/") and path.endswith((".ts", ".tsx", ".css")):

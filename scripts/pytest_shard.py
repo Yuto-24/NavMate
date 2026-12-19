@@ -1,4 +1,3 @@
-"""Partition all collected tests by measured file time without splitting file fixtures."""
 from __future__ import annotations
 
 import json
@@ -37,11 +36,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         message = "CI_PYTEST_SHARD must be index/count (1 <= index <= count)"
         raise pytest.UsageError(message) from exc
     durations = json.loads(TIMINGS.read_text())
-    files = [item.nodeid.split("::", 1)[0] for item in items]
-    selected = set(partition(files, durations, count)[index - 1])
+    groups = [
+        item.nodeid if item.nodeid in durations else item.nodeid.split("::", 1)[0]
+        for item in items
+    ]
+    selected = set(partition(groups, durations, count)[index - 1])
     kept, removed = [], []
-    for item, file in zip(items, files, strict=True):
-        (kept if file in selected else removed).append(item)
+    for item, group in zip(items, groups, strict=True):
+        (kept if group in selected else removed).append(item)
     manifest = os.environ.get("CI_PYTEST_MANIFEST")
     if manifest:
         Path(manifest).write_text(json.dumps({

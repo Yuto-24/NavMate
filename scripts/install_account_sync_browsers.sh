@@ -3,10 +3,10 @@
 set -eu
 
 case "${1:-}" in
-  chromium)
+  chromium|migration-chromium)
     npm --prefix web exec -- playwright install --with-deps chromium
     ;;
-  webkit)
+  webkit|migration-ipad-webkit)
     npm --prefix web exec -- playwright install --with-deps webkit
     ;;
   contracts)

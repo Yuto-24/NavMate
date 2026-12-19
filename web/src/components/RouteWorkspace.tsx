@@ -13,7 +13,7 @@ import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
 import type { ComponentPropsWithoutRef, Dispatch, SetStateAction, ReactNode } from "react";
 import type { CheckPointDraft, NodeNameDraft } from "../applicationSession";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CircleMarker,
   MapContainer,
@@ -153,29 +153,23 @@ interface RouteWorkspaceProps {
 }
 
 function AltitudeInput({ value, ...props }: ComponentPropsWithoutRef<"input"> & { value: string }) {
-  const [editing, setEditing] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  // Changing from formatted text to a number resets the browser selection.
-  useLayoutEffect(() => {
-    if (editing) input.current?.select();
-  }, [editing]);
-  const formatted = !editing && /^\d{1,5}$/.test(value);
+  const formatted = /^\d{1,5}$/.test(value);
   return (
     <span className="altitude-unit-input">
       <Input
         {...props}
-        ref={input}
-        type={formatted ? "text" : "number"}
+        type="number"
         inputMode="numeric"
         min="100"
         max="25000"
         step="100"
-        value={formatted ? `${Number(value).toLocaleString("ja-JP")} ft` : value}
+        value={value}
         aria-description="単位 ft"
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
       />
-      {!formatted && <span aria-hidden="true">ft</span>}
+      <span aria-hidden="true">ft</span>
+      {formatted && (
+        <span aria-hidden="true" className="altitude-readout">{Number(value).toLocaleString("ja-JP")} ft</span>
+      )}
     </span>
   );
 }

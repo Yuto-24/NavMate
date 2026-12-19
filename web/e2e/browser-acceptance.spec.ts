@@ -39,7 +39,15 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
   await page.getByLabel("5,000 ft風速 kt").fill("30");
   for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
-    await page.getByLabel(`${name}出発Legの計画高度`, { exact: true }).fill(altitude);
+    const input = page.getByLabel(`${name}出発Legの計画高度`, { exact: true });
+    const readout = input.locator("..").locator(".altitude-readout");
+    await input.fill(altitude);
+    await expect(input).toHaveValue(altitude);
+    await expect(readout).toBeHidden();
+    await input.blur();
+    await expect(readout).toBeVisible();
+    await expect(readout).toHaveText(`${Number(altitude).toLocaleString("ja-JP")} ft`);
+    await expect(input).toHaveValue(altitude);
   }
   await expect(page.locator(".status-rail")).toBeVisible();
   await page.getByRole("button", { name: "NAV LOGを作る", exact: true }).click();

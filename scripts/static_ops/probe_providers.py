@@ -71,6 +71,11 @@ class ProbeError(Exception):
     """Only locally selected, non-secret codes may be emitted."""
 
 
+class RequestDeadlineExceeded(ProbeError):
+    def __init__(self):
+        super().__init__("request_budget_exhausted")
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ProbeError("redirect_rejected")
@@ -143,15 +148,17 @@ class Client:
         ):
             raise ProbeError("invalid_path")
         self.requests += 1
-        if self.requests > self.request_limit or self.clock() >= self.deadline:
+        if self.requests > self.request_limit:
             raise ProbeError("request_budget_exhausted")
+        if self.clock() >= self.deadline:
+            raise RequestDeadlineExceeded()
         if self.next_request_at is not None:
             self.sleep(max(0, self.next_request_at - self.clock()))
             self.next_request_at = self.clock() + 0.5
         deadline = (min(self.deadline, self.clock() + 15)
                     if self.inventory_planned else self.deadline)
         if self.clock() >= deadline:
-            raise ProbeError("request_budget_exhausted")
+            raise RequestDeadlineExceeded()
         url = f"https://{HOSTS[service]}{path}"
         if query:
             url += "?" + urlencode(query)
@@ -183,10 +190,10 @@ class Client:
                 raw = bytearray()
                 while True:
                     if self.clock() >= deadline:
-                        raise ProbeError("request_budget_exhausted")
+                        raise RequestDeadlineExceeded()
                     chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(raw)))
                     if self.clock() >= deadline:
-                        raise ProbeError("request_budget_exhausted")
+                        raise RequestDeadlineExceeded()
                     if not chunk:
                         break
                     raw.extend(chunk)
@@ -194,7 +201,7 @@ class Client:
                         raise ProbeError("response_too_large")
             result = strict_json(raw)
             if self.clock() >= deadline:
-                raise ProbeError("request_budget_exhausted")
+                raise RequestDeadlineExceeded()
         except HTTPError as error:
             # Never print the URL, reason, body or headers; these can contain secrets.
             raise ProbeError(f"http_{error.code}") from None

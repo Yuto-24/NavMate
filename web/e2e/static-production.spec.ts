@@ -86,12 +86,15 @@ test("production artifact calculates with its served real MSM feed and retains N
   await page.reload();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
+  await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "outage" }));
   await page.evaluate(async () => {
     for (const key of await caches.keys()) if (key.startsWith("autonavlog.weather.")) await caches.delete(key);
   });
-  await context.route("**/weather/msm/catalog.json", route => route.fulfill({ status: 503, body: "outage" }));
+  await page.reload();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  expect(await readNavLogWithoutSea(page)).toEqual(navlog);
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("WEATHER_DISCOVERY_FAILED");
   expect(await readNavLogWithoutSea(page)).toEqual(navlog);
 });
 
