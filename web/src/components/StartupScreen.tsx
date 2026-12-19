@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { authenticationProgress, type StartupProgressSource, type StartupStage } from "../startupProgress";
 
@@ -25,6 +26,6 @@ export function StartupScreen({ source, children, showProgress = true, onSignOut
       <span id="startup-stage" className="startup-stage" role="status">{message ?? messages[progress.stage]}</span>
     </>}
     {children}
-    {onSignOut && <button type="button" className="secondary-button" onClick={onSignOut}>ログアウト</button>}
+    {onSignOut && <Button variant="secondary" onClick={onSignOut}>ログアウト</Button>}
   </main>;
 }

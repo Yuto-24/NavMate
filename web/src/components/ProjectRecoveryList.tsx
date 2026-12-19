@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { useState, useSyncExternalStore } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { AccountSyncControl } from "../accountSync";
@@ -35,8 +36,8 @@ function RecoveryItem({ item, label, sync }: {
   return <div className="project-recovery-item" role="group" aria-label={label}>
     <AlertTriangle aria-hidden="true" size={18} />
     <span role="alert"><strong>「{label}」</strong>をこの端末で読み込めません。端末のデータは保持されています。</span>
-    {item.canRetrieve && sync?.retrieve && <button className="secondary-button" type="button" disabled={pending}
-      onClick={retrieve}>このプロジェクトを再取得</button>}
+    {item.canRetrieve && sync?.retrieve && <Button variant="secondary" disabled={pending}
+      onClick={retrieve}>このプロジェクトを再取得</Button>}
     {failed && <span role="status">再取得できませんでした。端末のデータは保持されています。</span>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { IconButton } from "./ui";
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 
@@ -17,6 +18,6 @@ export function TransientMessage({ message, revision, kind = "error", className 
   return <div className={`message-bar app-notification message-${kind} ${className}`} role={kind === "error" ? "alert" : "status"}>
     {kind === "success" ? <CheckCircle2 aria-hidden="true" size={18} /> : <AlertCircle aria-hidden="true" size={18} />}
     <span>{message}</span>
-    <button type="button" className="icon-button" aria-label="メッセージを閉じる" onClick={() => setVisible(false)}><X aria-hidden="true" size={17} /></button>
+    <IconButton aria-label="メッセージを閉じる" onClick={() => setVisible(false)}><X aria-hidden="true" size={17} /></IconButton>
   </div>;
 }

@@ -1,3 +1,4 @@
+import { Button, Checkbox } from "./ui";
 interface RouteConfirmationProps {
   visible: boolean;
   polygon: boolean;
@@ -26,8 +27,7 @@ export function RouteConfirmation({
     <section className="route-confirmation" aria-label="経路確認">
       <div className="confirmation-box">
         <label className="checkbox-row">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={routeUseConfirmed}
             onChange={(event) => onRouteUseConfirmedChange(event.target.checked)}
           />
@@ -35,8 +35,7 @@ export function RouteConfirmation({
         </label>
         {polygon && (
           <label className="checkbox-row">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={polygonRouteConfirmed}
               onChange={(event) =>
                 onPolygonRouteConfirmedChange(event.target.checked)
@@ -46,14 +45,13 @@ export function RouteConfirmation({
           </label>
         )}
       </div>
-      <button
-        className="primary-button full-width"
-        type="button"
+      <Button
+        variant="primary" className="full-width"
         onClick={onConfirm}
         disabled={!canConfirm || busy}
       >
         経路を確定
-      </button>
+      </Button>
     </section>
   );
 }

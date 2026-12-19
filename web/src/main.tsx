@@ -1,11 +1,10 @@
+import { Button } from "./components/ui";
 import { flushSync } from "react-dom";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "leaflet/dist/leaflet.css";
+import "./app.css";
 import "@fontsource-variable/noto-sans-jp";
-import "./styles.css";
-import "./flightPlanLayout.css";
-import "./routePlanningLayout.css";
 import App from "./App";
 import { localMode } from "./executionMode";
 import { LegacyMigrationBoundary } from "./components/LegacyAccountControl";
@@ -38,11 +37,16 @@ startApplication(browserPlatform, ({ application, platform }) => {
   migrationStartup ??= new StartupProgressStore(authenticationProgress);
   migrationStartup.update({ stage: "migration", percent: Math.min(100, Math.max(0, progress.percent)) * 0.4 });
   flushSync(() => view.render(<StartupLayout>{progress.error
-    ? <main className="loading-screen"><p role="alert">{progress.error}</p><p>Legacyのデータは保持されています。</p><button onClick={progress.retry}>再試行</button><button onClick={progress.signOut}>ログアウト</button></main>
+    ? <main className="loading-screen">
+        <p role="alert">{progress.error}</p>
+        <p>Legacyのデータは保持されています。</p>
+        <Button variant="primary" onClick={progress.retry}>再試行</Button>
+        <Button onClick={progress.signOut}>ログアウト</Button>
+      </main>
     : <StartupScreen source={migrationStartup} message={progress.message} onSignOut={progress.signOut} />}</StartupLayout>));
 }).catch(() => view.render(
   <StartupLayout><main className="loading-screen">
     <p role="alert">起動できませんでした。画面を再読み込みしてください。</p>
-    <button className="secondary-button" onClick={() => window.location.reload()}>再読み込み</button>
+    <Button variant="secondary" onClick={() => window.location.reload()}>再読み込み</Button>
   </main></StartupLayout>,
 ));

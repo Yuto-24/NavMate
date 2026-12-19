@@ -1,3 +1,4 @@
+import { Button, Dialog, IconButton } from "./ui";
 import { TransientMessage } from "./TransientMessage";
 import { createPortal } from "react-dom";
 import { useState, useSyncExternalStore } from "react";
@@ -5,7 +6,6 @@ import { devSharedMode } from "../executionMode";
 import { CircleUserRound, UserRound, X } from "lucide-react";
 import type { AuthProvider, AuthState } from "../auth";
 import type { PlatformCapabilities } from "../platform";
-import { useModalFocusTrap } from "../useModalFocusTrap";
 
 const unavailable: AuthState = { account: null, available: false };
 const noSubscribe = () => () => {};
@@ -28,7 +28,6 @@ export function AccountControl({ auth, busy, onBeforeChange, networkAvailability
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeletion, setConfirmDeletion] = useState(false);
-  const dialog = useModalFocusTrap<HTMLElement>(open);
   const act = async (operation: () => Promise<void>) => {
     if (onBeforeChange && !onBeforeChange()) return;
     setPending(true); setError(null);
@@ -38,15 +37,15 @@ export function AccountControl({ auth, busy, onBeforeChange, networkAvailability
   };
   const notificationRegion = document.getElementById("app-notification-region");
   return <>
-    <button type="button" className="icon-button header-icon-button" aria-label={state.account ? `アカウント（${state.account.displayName}でログイン中）` : "アカウント（未ログイン）"} title={state.account ? `アカウント（${state.account.displayName}）` : "アカウント（未ログイン）"} onClick={() => setOpen(true)}>
+    <IconButton className="header-icon-button" aria-label={state.account ? `アカウント（${state.account.displayName}でログイン中）` : "アカウント（未ログイン）"} title={state.account ? `アカウント（${state.account.displayName}）` : "アカウント（未ログイン）"} onClick={() => setOpen(true)}>
       {state.account ? <CircleUserRound aria-hidden="true" size={18} /> : <UserRound aria-hidden="true" size={18} />}
-    </button>
+    </IconButton>
     {error && error !== state.notice && !syncMessages.includes(error) && notificationRegion && createPortal(
       <TransientMessage message={error} className="account-notification" />, notificationRegion)}
-    {open && createPortal(<div className="modal-backdrop">
-      <section className="modal-panel account-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="account-title" onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>
-        <div className="modal-heading"><h2 id="account-title">アカウント</h2>
-          <button type="button" className="icon-button" aria-label="アカウントを閉じる" onClick={() => setOpen(false)}><X size={20} /></button>
+    {open && createPortal(<Dialog open={open} className="account-dialog" dismissOnBackdrop={false}
+      onClose={() => setOpen(false)} labelledBy="account-title">
+      <div className="modal-heading"><h2 id="account-title">アカウント</h2>
+          <IconButton aria-label="アカウントを閉じる" onClick={() => setOpen(false)}><X size={20} /></IconButton>
         </div>
         <p>{state.account ? `${state.account.displayName} でログイン中` : devSharedMode ? "共有プロジェクト" : "未ログイン・この端末のみで利用中"}</p>
         <p>{devSharedMode ? "ログインすると、個人専用の領域に切り替わります。データはまず端末に保存され、開発環境内でのみ同期されるため、本番データとは分離されています。" : "プロジェクトと最後の計算結果はこの端末に保存され、ログインすると同じアカウントの端末間で同期されます。"}</p>
@@ -57,21 +56,20 @@ export function AccountControl({ auth, busy, onBeforeChange, networkAvailability
         {error && <p>{error}</p>}
         {state.notice && state.notice !== error && <p>{state.notice}</p>}
         {syncMessages.map(message => <p key={message}>{message}</p>)}
-        <button type="button" className="primary-button" disabled={!auth || !state.available || pending || (busy && !state.account && !state.signOutPending)}
+        <Button variant="primary" disabled={!auth || !state.available || pending || (busy && !state.account && !state.signOutPending)}
           onClick={() => auth && void act((state.account || state.signOutPending || state.deletionPending) ? () => auth.signOut() : () => auth.signIn())}>
           {state.signOutPending ? "ログアウトを再試行" : state.account || state.deletionPending ? "ログアウト" : "Googleでログイン"}
-        </button>
+        </Button>
         {auth?.deleteAccount && (state.account || state.deletionPending) && <>
           {offline && <p>オフラインのためアカウントを削除できません。</p>}
           {confirmDeletion && <p>{devSharedMode ? "NavMate開発環境の個人データのみが削除されます。共通プロジェクトのデータやGoogleアカウント自体が削除されることはありません。続行しますか？" : "このアカウントの同期データと、この端末の保存データを削除します。元に戻せません。Googleアカウントは削除されません。"}</p>}
-          <button type="button" className="danger-button" disabled={pending || busy || offline || state.signOutPending} onClick={() => {
+          <Button variant="danger" disabled={pending || busy || offline || state.signOutPending} onClick={() => {
             if (!confirmDeletion && !state.deletionPending) { setConfirmDeletion(true); return; }
             void act(() => auth.deleteAccount!()).then(success => { if (success) setConfirmDeletion(false); });
-          }}>{state.deletionPending ? "削除を再試行" : confirmDeletion ? "NavMateアカウントを削除する" : "アカウントを削除"}</button>
-          {confirmDeletion && <button type="button" className="secondary-button" disabled={pending} onClick={() => setConfirmDeletion(false)}>キャンセル</button>}
+          }}>{state.deletionPending ? "削除を再試行" : confirmDeletion ? "NavMateアカウントを削除する" : "アカウントを削除"}</Button>
+          {confirmDeletion && <Button variant="secondary" disabled={pending} onClick={() => setConfirmDeletion(false)}>キャンセル</Button>}
         </>}
-      </section>
-    </div>, document.body)}
+      </Dialog>, document.body)}
   </>;
 }
 

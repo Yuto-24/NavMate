@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import type { SeaPlan } from "../sea";
 
 
@@ -8,7 +9,7 @@ export function SeaPanel({ plan, disabled, pending, onAcquire }: {
   onAcquire: () => Promise<void>;
 }) {
   return <section className="sea-panel" aria-label="区間別SEA">
-    <button className="secondary-button" type="button" disabled={disabled} onClick={() => void onAcquire()}>地形を再取得</button>
+    <Button variant="secondary" disabled={disabled} onClick={() => void onAcquire()}>地形を再取得</Button>
     <a href="https://cyberjapandata.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地形標高データ出典：国土地理院 DEM10B</a>
     {plan.intervals.filter(interval => interval.automatic_ft === null && !pending.has(interval.key))
       .map(interval => <p className="sea-warning" key={interval.key}>

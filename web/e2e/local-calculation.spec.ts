@@ -592,6 +592,10 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "
       document.querySelector(".nav-log-scroll")!, document.querySelector(".nav-log-rounding-control")!,
       document.querySelector(".nav-log-add-column-button")!, document.querySelector(".nav-log-section")!,
     ].map(element => element.getBoundingClientRect().toJSON()));
+    const fieldHeight = await page.locator(".checkpoint-add-button").evaluate(el => el.getBoundingClientRect().height);
+    expect(addColumnBox!.height).toBe(fieldHeight);
+    expect(controlBox!.height).toBe(fieldHeight);
+    await expect(page.locator(".nav-log-rad-control")).toHaveCSS("height", fieldHeight + "px");
     expect(modeBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
     expect(modeBox!.y + modeBox!.height).toBeLessThanOrEqual(tableBox!.y);
     expect(controlBox!.x + controlBox!.width).toBeLessThanOrEqual(navLogBox!.x + navLogBox!.width);

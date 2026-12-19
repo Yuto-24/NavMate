@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { useSyncExternalStore } from 'react';
 import { AccountControl, AccountNotice } from '../../src/components/AccountControl';
 import type { AuthProvider, AuthState } from '../../src/auth';
-import '../../src/styles.css';
+import '../../src/app.css';
 let state: AuthState = {account:null,available:true};
 const listeners = new Set<()=>void>();
 function publish(next:AuthState) {state=next; listeners.forEach(fn=>fn());}

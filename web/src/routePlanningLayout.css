@@ -15,22 +15,15 @@
 .route-workspace > .map-frame { grid-column:1; grid-row:1; position:relative; top:0; width:100%; height:100%; min-height:0; border-radius:0; }
 .planning-pane { grid-column:2; grid-row:1; display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; overflow:hidden; }
 .planning-pane-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; }
-.planning-pane .input-rail { display:block; width:auto; min-width:0; border:0; padding:10px; }
+.planning-pane .input-rail { display:block; width:auto; min-width:0; border:0; padding:0; }
 .planning-pane .rail-section { padding:0; border:0; }
 .planning-pane .section-heading-row h2 { font-size:15px; }
 .planning-pane .form-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px 10px; }
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-column:auto; }
 .planning-pane .flight-date-field,.planning-pane .flight-time-field { grid-template-columns:minmax(0,1fr); }
 .planning-pane .flight-date-field input[type=date] { box-sizing:border-box; max-width:100%; }
-.planning-pane .endpoint-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
-.planning-pane .endpoint-row > small { grid-column:1/-1; }
-.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { min-height:34px; padding:5px 8px; font-size:13px; width:100%; min-width:0; }
+.planning-pane .form-grid input:not([type=checkbox]):not([type=radio]),.planning-pane .form-grid select { padding:5px 8px; font-size:13px; width:100%; min-width:0; }
 .planning-pane .form-grid label { gap:3px; min-width:0; }
-.planning-pane .fuel-option-row { gap:5px 12px; font-size:12px; }
-.planning-pane .descent-rate-control { margin:0; padding:6px 0; }
-.planning-pane .descent-rate-segments label>span { padding:7px 10px; min-height:34px; }
-.planning-pane .ftd-weather-fields { gap:6px 10px; padding:8px; }
-.planning-pane .ftd-weather-fields p { font-size:11px; margin:0 0 4px; }
 .planning-pane-footer:empty { display:none; }
 .planning-pane-footer { flex:none; border-top:1px solid #ccd7dc; background:#f5f8fa; }
 .readiness-expanded[hidden] { display:none; }
@@ -38,11 +31,11 @@
 .map-toolbar .map-background-picker { margin:0; padding:0; }
 .map-toolbar .map-background-picker>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .map-toolbar :is(select, button), .map-route-edit button {
-  box-sizing:border-box; height:44px; min-height:44px; margin:0;
+  box-sizing:border-box; height:var(--map-control-size); min-height:var(--map-control-size); margin:0;
   background:white; border:1px solid #aab8bd; border-radius:5px;
 }
 .map-toolbar select { padding:4px 8px; font-size:12px; }
-.map-toolbar button { display:grid; place-items:center; width:44px; padding:0; }
+.map-toolbar button { display:grid; place-items:center; width:var(--map-control-size); padding:0; }
 .map-route-edit { position:absolute; top:10px; left:10px; z-index:1000; }
 .map-route-edit button { padding:0 10px; }
 .route-map .leaflet-top.leaflet-left { top:50px; }
@@ -62,8 +55,9 @@
 .planning-pane .checkpoint-item{border:0;border-left:2px solid #a8bac3;background:#f0f4f6;padding:6px 9px}
 .planning-pane .checkpoint-item strong{font-size:12px}
 .planning-pane .leg-checkpoint-row:has(div:empty){display:none}
-.readiness-toggle{border:0;background:transparent;font-size:12px;color:#344b58;text-align:left;cursor:pointer;padding:8px;white-space:nowrap}
-.readiness-toggle span{text-decoration:underline;margin-left:6px}
+.readiness-toggle{border:0;background:transparent;font-size:12px;color:#344b58;text-align:left;cursor:pointer;padding:0 8px;white-space:nowrap}
+.readiness-detail-label { display:inline-flex; align-items:center; margin-left:4px; vertical-align:middle; }
+.readiness-toggle[aria-expanded="true"] .readiness-detail-label svg { transform:rotate(180deg); }
 .readiness-expanded{padding:12px;background:#f5f7f9;border-top:1px solid #ccd7dc}
 .readiness-expanded h2{font-size:14px;margin:0 0 8px}
 .readiness-expanded .issue-list{overflow:visible;max-height:none}
@@ -71,34 +65,25 @@
 .planning-pane-footer{height:56px;max-height:56px;overflow:visible}
 .planning-pane-footer .status-rail{height:56px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:6px 9px;gap:8px}
 .planning-pane-footer .status-actions{margin:0;flex:1;max-width:265px}
-.planning-pane-footer .status-actions button{height:40px}
 }
 @media(max-width:700px){
-.planning-pane .input-rail>.rail-section:first-child:has(.quiet-state),.planning-pane .input-rail .quiet-state{display:none}
 .planning-pane-footer .status-rail{display:flex;align-items:center;gap:6px;padding:8px}
 .planning-pane-footer .status-actions{flex:1;margin:0}
-.planning-pane-footer .status-actions button{min-height:44px;padding:6px;font-size:12px}
-.readiness-toggle{font-size:11px;white-space:normal;min-height:44px}
+.planning-pane-footer .status-actions button{padding:0 6px;font-size:12px}
+.readiness-toggle{font-size:11px;white-space:normal;padding-inline:0}
 }
 .planning-pane-footer .readiness-toggle { min-width:0; white-space:normal; }
 .planning-pane-footer .status-actions { min-width:max-content; }
 .planning-pane-footer .status-actions button { white-space:nowrap; }
-.planning-pane .plan-category{font-size:11px;font-weight:650;color:#52616a;letter-spacing:.03em;margin:7px 0 0;padding-top:7px;border-top:1px solid #dde4e8}
-.planning-pane .plan-category:first-child{border:0;padding-top:0;margin-top:0}
-.planning-pane .fuel-input-row,.planning-pane .endpoint-row{border-top:0;padding-top:0}
-.planning-pane .departure-vor-option{margin:0}
 .planning-pane .checkpoint-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;background:transparent;border-left:2px solid #b8c6cd;min-height:30px}
 .planning-pane .checkpoint-item>div:first-child{min-width:0}
-.planning-pane .checkpoint-item-actions .icon-button{width:28px;height:28px;min-height:28px;opacity:.75}
+.planning-pane .checkpoint-item-actions .icon-button{opacity:.75}
 .planning-pane .checkpoint-item em{display:block;color:var(--red-700)}
 .planning-pane .status-actions .primary-button:disabled{opacity:.5;cursor:not-allowed}
 .planning-pane .checkpoint-editor > .checkpoint-list:empty { margin:0; }
-.route-timeline-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;color:#425662;font-size:13px;border-bottom:1px solid #dce4e8}
+.route-timeline-actions .checkpoint-add-button { display:inline-flex; align-items:center; }
 .route-timeline-actions { display:flex; align-items:center; gap:8px; }
 .route-timeline-actions > span { display:flex; }
-.route-timeline-actions .checkpoint-add-button { display:inline-flex; align-items:center; gap:4px; color:var(--brand-900); background:#ffffff; border-color:var(--brand-900); }
-.route-timeline-actions .checkpoint-add-button:hover:not(:disabled) { color:var(--brand-900); background:#edf4f2; border-color:var(--brand-900); }
-.route-timeline-actions .checkpoint-add-button:disabled { color:#8e9aa5; background:#e8edf1; border-color:#c9d1d8; }
 .route-timeline{list-style:none;margin:0;padding:14px 12px}
 .timeline-stop{position:relative;margin:0;padding:0 0 0 26px;border-left:1px solid #c7d3da}
 .timeline-stop:last-child{border-left-color:transparent}
@@ -114,9 +99,9 @@
 .timeline-leg-controls{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
 .timeline-altitude{min-width:0;flex:1}
 .timeline-altitude .altitude-input-row{display:flex;gap:6px;align-items:center}
-.timeline-altitude .altitude-candidate-select{width:130px;min-width:0}
-.timeline-altitude .table-number-input{width:100px;min-width:0}
-.timeline-altitude input,.timeline-altitude select{min-height:32px;padding:5px 7px;font-size:12px}
+.timeline-altitude .altitude-candidate-select{min-width:0}
+.timeline-altitude .table-number-input{min-width:0}
+.timeline-altitude input,.timeline-altitude select{padding:5px 7px;font-size:12px}
 .timeline-altitude .altitude-course{display:block;font-size:10px;line-height:1.5;margin-top:4px}
 .timeline-phase{min-width:75px;font-size:11px}
 .timeline-cps:empty{display:none}
@@ -128,7 +113,7 @@
 .timeline-arrival .arrival-airport-reference{display:flex;flex-wrap:wrap;gap:5px 10px;padding:4px 0;border:0;background:transparent}
 .timeline-arrival .arrival-pattern-input{width:140px}
 .timeline-arrival .arrival-altitude-help{font-size:10px;line-height:1.5}
-@media(max-width:600px){.route-timeline{padding:12px}.timeline-leg{padding:8px}.timeline-leg-controls{flex-wrap:wrap}.timeline-altitude .altitude-candidate-select{width:120px}.timeline-altitude .table-number-input{width:85px}.timeline-phase{width:100%}.timeline-node .route-name-editor{max-width:240px}}
+@media(max-width:600px){.route-timeline{padding:12px}.timeline-leg{padding:8px}.timeline-leg-controls{flex-wrap:wrap}.timeline-phase{width:100%}.timeline-node .route-name-editor{max-width:240px}}
 
 /* Explicit section ownership, compact nested CP rhythm. */
 .route-timeline{padding:8px 12px}
@@ -148,18 +133,14 @@
 .timeline-leg-controls{flex-wrap:nowrap;gap:5px}
 .timeline-phase{width:auto;min-width:67px;max-width:82px}
 .timeline-altitude .altitude-input-row{flex-wrap:wrap;gap:3px}
-.timeline-altitude .altitude-candidate-select{width:100px}
-.timeline-altitude .table-number-input{width:74px}
 .timeline-cps .checkpoint-item{flex-direction:row;align-items:center;text-align:left;gap:4px}
 .timeline-cps .checkpoint-item-actions{flex-direction:row}
-.timeline-cps .checkpoint-item-actions .icon-button{min-width:44px;min-height:44px;width:44px;height:44px}
 }
 
 .timeline-vrep-height{padding:2px 7px 7px 0}.timeline-vrep-height .table-number-input{max-width:180px}
 
 .timeline-node .point-index{font-size:0;width:8px;height:8px;left:-5px;background:#a8b9c3;border:1px solid #f8fafb}
 
-.timeline-node .route-name-edit{display:inline-grid;place-items:center;min-width:32px;min-height:32px}@media(max-width:600px){.timeline-node .route-name-edit{min-width:44px;min-height:44px}}
 
 .timeline-altitude .altitude-course{margin:0 0 3px}.timeline-arrival .arrival-altitude-control{display:grid;grid-template-columns:minmax(120px,180px) minmax(120px,1fr);gap:6px 14px;align-items:end}.timeline-arrival .arrival-airport-reference{align-self:end;padding:6px 0;gap:4px 8px}.timeline-arrival .arrival-altitude-help{grid-column:1/-1}.timeline-arrival .arrival-altitude-help:empty{display:none}@media(max-width:420px){.timeline-arrival .arrival-altitude-control{grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);gap:6px}.timeline-arrival .arrival-pattern-input{width:100%}}
 
@@ -236,8 +217,6 @@
 .timeline-altitude .altitude-controls { grid-template-rows:auto; }
 .timeline-altitude .altitude-candidate-select,
 .timeline-altitude .altitude-unit-input input {
-  width:90px;
-  height:32px;
   flex:none;
   text-align:left;
   font-weight:400;
@@ -295,20 +274,19 @@
 .route-workspace.is-route-building .map-input-rail>button{order:1;align-self:flex-start}
 .route-workspace.is-route-building .map-route-controls>p{order:2;margin:0;font-size:12px;line-height:1.5}
 .route-workspace.is-route-building .route-strip{order:3;margin:0;gap:5px}
-.route-workspace.is-route-building .route-strip li{padding:7px 8px;font-size:13px;background:#fff;min-height:30px}
+.route-workspace.is-route-building .route-strip li{padding:0 8px;font-size:13px;background:#fff;min-height:var(--field-height)}
 .route-workspace.is-route-building .route-strip li:first-child{background:#edf4f2;border-color:#b9ccc6}
 .route-workspace.is-route-building .draft-import-controls{order:4;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .draft-import-controls .drop-zone{padding:0;min-height:0;border:0;background:transparent;display:flex;align-items:stretch;justify-content:stretch;position:relative}
 .draft-import-controls .drop-zone>svg,.draft-import-controls .drop-zone>strong,.draft-import-controls .drop-zone>span{display:none}
-.draft-import-controls .file-picker,.draft-import-controls>button{box-sizing:border-box;width:100%;min-height:40px;padding:7px 5px;font-size:11px;line-height:1.4;text-align:center;display:flex;align-items:center;justify-content:center;border:1px solid #aab8bd;border-radius:5px;background:#fff;color:#294c44;margin:0}
+.draft-import-controls .file-picker,.draft-import-controls>button{box-sizing:border-box;width:100%;min-height:var(--import-control-height);padding:0 5px;font-size:11px;line-height:1.4;text-align:center;display:flex;align-items:center;justify-content:center;border:1px solid #aab8bd;border-radius:var(--radius-sm);background:#fff;color:#294c44;margin:0}
 .route-workspace.is-route-building .map-route-actions{order:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid #dce4e8}
-.route-workspace.is-route-building .map-route-actions button{min-height:40px;padding:7px 5px;font-size:12px}
+.route-workspace.is-route-building .map-route-actions button{padding:0 5px;font-size:12px}
 .draft-import-controls .file-picker,.draft-import-controls>button{flex-direction:column;gap:2px;white-space:nowrap}
 .file-picker .file-picker-label{color:inherit;font-size:inherit}
 .file-picker .file-picker-drop-description{display:none}
 .draft-import-controls .file-picker .file-picker-drop-description{display:block;color:inherit;font-size:10px;font-weight:400;white-space:nowrap}
 .draft-import-controls>button>span{display:block;white-space:nowrap}
-.draft-import-controls .file-picker,.draft-import-controls>button{height:48px;min-height:48px}
 .draft-import-controls .file-picker{border-color:#4f6f64}
 .draft-import-controls>button{border-color:#ced9d5}
 /* Draft's horizontal import row must not inherit legacy stacked spacing. */
@@ -336,6 +314,7 @@
    --mobile-map-max: 65dvh;
    --mobile-map-height: clamp(var(--mobile-map-min), var(--requested-mobile-map-height, min(360px, 42dvh)), var(--mobile-map-max));
    --map-grip-height: 24px;
+   --map-bottom-gap: calc(var(--scroll-gap) + 4px);
    --mobile-toolbar-height: 0px;
  }
  .route-workspace > .map-frame:not(.is-fullscreen) {
@@ -347,6 +326,12 @@
    max-height: var(--mobile-map-max);
    padding-bottom: var(--map-grip-height);
    flex: none;
+ }
+ .route-workspace:not(.is-route-building) > .map-frame:not(.is-fullscreen, .is-picking-checkpoint) {
+   box-shadow: 0 var(--map-bottom-gap) 0 white;
+ }
+ .route-workspace:not(.is-route-building) > .wx-profile {
+   margin-top: var(--map-bottom-gap);
  }
  .map-frame:not(.is-fullscreen) > .map-resize-handle {
    display: flex;
@@ -360,14 +345,13 @@
  }
  .route-workspace :is(.planning-pane, .wx-profile),
  .route-workspace :is(.planning-pane, .wx-profile) * {
-   /* The root scroll padding already clears the app header. */
-   scroll-margin-top: calc(var(--mobile-toolbar-height) + var(--mobile-map-height));
+   /* Keep focused fields clear of the sticky map and its lower edge. */
+   scroll-margin-top: calc(var(--mobile-toolbar-height) + var(--mobile-map-height) + var(--scroll-gap));
  }
- .nav-log-focus-target { scroll-margin-top:0; }
+ .nav-log-focus-target { scroll-margin-top:calc(-1 * var(--scroll-gap)); }
  .planning-pane { height:auto; overflow:visible; border:0; }
  .planning-pane-scroll { overflow:visible; }
  .is-route-building .planning-pane { width:100%; }
- .planning-pane .input-rail { padding:10px; }
  .app-workspace > .route-workspace:not(.is-route-building) { padding-bottom:env(safe-area-inset-bottom, 0px); }
  .nav-log-focus-target .nav-log-section { margin-top:8px; }
  .planning-pane-footer .status-rail { flex-wrap:nowrap; }
@@ -391,7 +375,6 @@
 
 .planning-pane .form-grid > .span-two { grid-column:1/-1; }
 .timeline-node.has-node-altitude .route-point-content { flex:0 1 auto; }
-.timeline-node.has-node-altitude .route-name-edit { min-height:32px; padding:0; }
 .timeline-node-altitude .arrival-altitude-control {
   flex-wrap:wrap;
   gap:4px 8px;
@@ -413,12 +396,8 @@
 /* Fullscreen must win over compact Draft/mobile dimensions. */
 .route-workspace.is-route-building > .map-frame.is-fullscreen { width:100vw; height:100dvh; min-height:0; margin:0; overflow:hidden; }
 
-/* Follow-up: separate metadata from planning, without changing calculation rules. */
-.planning-pane .input-rail > .rail-section + .flight-plan-section { margin-top:14px; }
-.planning-pane .ftd-weather-fields { background:#f0f5f4; border-color:#d4e0dc; }
-.planning-pane .ftd-weather-fields > p,.planning-pane .ftd-weather-fields label > span { color:#4e625b; }
 
-.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { min-height:30px; height:30px; padding:4px 9px; font-size:12px; white-space:nowrap; }
+.route-name-editor .route-name-save,.route-name-editor .route-name-cancel { padding:4px 9px; font-size:12px; white-space:nowrap; }
 .planning-pane .imported-file:first-child { margin-top:0; }
 .checkpoint-name-status { min-height:14px; line-height:14px; color:#52616a; font-size:10px; }
 .checkpoint-leg-status { grid-column:1/-1; height:42px; overflow:auto; margin:0; line-height:14px; color:#52616a; font-size:11px; }
@@ -426,12 +405,9 @@
 /* Compact add-only form; editing retains its existing heading and spacing. */
 .checkpoint-form.is-adding { position:relative; gap:6px; }
 .checkpoint-form.is-adding .checkpoint-form-heading { position:absolute; right:4px; top:2px; }
-.checkpoint-form.is-adding .checkpoint-form-heading .icon-button { width:36px; height:36px; }
-.checkpoint-form.is-adding .checkpoint-name-field > span { min-height:26px; display:flex; align-items:center; padding-right:36px; }
+.checkpoint-form.is-adding .checkpoint-name-field > span { min-height:calc(var(--field-height) - 6px); display:flex; align-items:center; padding-right:var(--field-height); }
 .checkpoint-form.is-adding .checkpoint-leg-status { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-@media(max-width:700px) { .checkpoint-form.is-adding .checkpoint-form-heading .icon-button { width:44px; height:44px; top:-2px; position:relative; } }
 
-@media(max-width:700px) { .checkpoint-form.is-adding .checkpoint-name-field > span { min-height:32px; } }
 
 /* Desktop add-only CP action sits beside the name; mobile/edit layout stays intact. */
 @media(min-width:701px) {
@@ -463,4 +439,33 @@
  .app-workspace > .route-workspace.has-wx-profile:has(> .wx-profile--compact) {
   grid-template-rows: minmax(320px, 2.29fr) minmax(206px, 1fr);
  }
+}
+
+@media (max-width: 700px) {
+  .route-map .route-map-label {
+    padding: 2px 6px;
+    font-size: 11px;
+    width: max-content;
+    max-width: 50vw;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .route-map .route-map-label::before { display: none; }
+  .route-map .route-map-label::after {
+    content: "";
+    position: absolute;
+    left: var(--leader-x);
+    top: var(--leader-y);
+    width: var(--leader-length, 0);
+    height: 1px;
+    background: var(--muted);
+    transform-origin: left center;
+    transform: rotate(var(--leader-angle));
+  }
+}
+@media (max-width: 360px) {
+  .map-frame:has(.map-route-edit) .map-background-picker select {
+    width: calc(100vw - 202px);
+    padding-inline: 6px 20px;
+  }
 }

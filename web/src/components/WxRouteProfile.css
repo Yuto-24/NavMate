@@ -18,7 +18,7 @@
 .wx-profile-dew-legend b { width: 13px; border-top: 2px solid #505762; margin-left: 3px; }
 .wx-profile-retry { padding: 0 5px; font: inherit; cursor: pointer; }
 @media (max-width: 700px) {
-  .wx-profile { order: 1; margin: 6px 0 0; padding-inline: 0; }
+  .wx-profile { order: 1; margin: 0; padding: 0 0 2px; border-top: 0; }
 }
 
 .wx-profile-chart {
@@ -31,6 +31,7 @@
 .wx-profile-chart figcaption {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 2px 8px;
   margin: 0 0 4px;
   font-size: 12px;
@@ -81,8 +82,16 @@
 }
 
 .wx-profile-archive { color: #526977; }
-.wx-profile-legend { position: relative; margin-left: auto; }
-.wx-profile-legend summary { cursor: pointer; }
+.wx-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 8px;
+  margin-left: auto;
+}
+.wx-profile-legend { position: relative; }
+.wx-profile-legend summary { cursor: pointer; line-height: var(--field-height); }
 .wx-profile-legend-content {
   position: absolute;
   z-index: 2;

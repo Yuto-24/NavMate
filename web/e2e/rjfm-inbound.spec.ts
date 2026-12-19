@@ -1,3 +1,4 @@
+import { routeEndpoint } from "./helpers/routeEndpoint";
 import { confirmImportedDraft } from "./helpers/importWorkflow";
 import { observeLegacySession } from "./helpers/legacySession";
 import { expect, test, type Page } from "@playwright/test";
@@ -104,8 +105,8 @@ test("real RJFO inbound KML keeps physical route and places EOC at UMK", async (
   await dialog.getByRole("textbox").fill(inboundKml);
   await dialog.getByRole("button", { name: "貼付KMLを読み込む" }).click();
   await confirmImportedDraft(page);
-  await expect(page.getByLabel("FROM")).toHaveValue(/^RJFO\b/);
-  await expect(page.getByLabel("TO")).toHaveValue(/^RJFM\b/);
+  await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFO\b/);
+  await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFM\b/);
 
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("地上風向 ° FROM").fill("360");

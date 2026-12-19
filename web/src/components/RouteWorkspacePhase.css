@@ -30,7 +30,6 @@
 .route-name-edit,
 .route-name-save,
 .route-name-cancel {
-  min-height: 26px;
   padding: 0 6px;
   font-size: 10px;
   white-space: nowrap;
@@ -49,16 +48,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-}
-
-.route-timeline-actions .checkpoint-add-button {
-  min-height: 24px;
-  padding: 0 7px;
-  border: 1px solid;
-  border-radius: 5px;
-  font-size: 9px;
-  font-weight: 750;
-  line-height: 1;
 }
 
 .route-workspace .fixed-phase {

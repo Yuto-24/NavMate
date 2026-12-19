@@ -1,9 +1,10 @@
+import { Button, IconButton, Input, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { createPortal } from "react-dom";
 import type { Dispatch, SetStateAction } from "react";
 import { emptyCheckPointDraft as initialDraft } from "../applicationSession";
 import type { CheckPointDraft as Draft } from "../applicationSession";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import type {
   CheckPointInput,
@@ -24,6 +25,7 @@ interface PickedCoordinate {
 
 interface CheckPointEditorProps {
   slots?: Record<string, HTMLElement>;
+  firstSlots?: Record<string, HTMLElement>;
   addButtonSlot?: HTMLElement | null;
   draft: Draft;
   setDraft: Dispatch<SetStateAction<Draft>>;
@@ -41,6 +43,7 @@ interface CheckPointEditorProps {
 
 export function CheckPointEditor({
   slots,
+  firstSlots,
   addButtonSlot,
   draft, setDraft,
   nodes,
@@ -174,13 +177,13 @@ export function CheckPointEditor({
         <div className={`checkpoint-form${draft.id ? "" : " is-adding"}`} role="form" aria-label={draft.id ? "チェックポイントを編集" : "チェックポイントを追加"}>
           <div className="checkpoint-form-heading">
             {draft.id && <strong>チェックポイントを編集</strong>}
-            <button className="icon-button" type="button" onClick={reset} aria-label="編集を閉じる">
+            <IconButton onClick={reset} aria-label="編集を閉じる">
               <X aria-hidden="true" size={16} />
-            </button>
+            </IconButton>
           </div>
           <label className="checkpoint-name-field">
             <span>名称{!draft.id && "（必須）"}</span>
-            <input
+            <Input
               ref={nameInputRef}
               aria-label="名称"
               aria-required="true"
@@ -208,7 +211,7 @@ export function CheckPointEditor({
           {matchingSections.length > 1 && (
             <label>
               <span>関連Leg</span>
-              <select
+              <Select
                 value={effectiveLinkedSectionId}
                 onChange={(event) => {
                   restoreLegFocusRef.current = true;
@@ -226,7 +229,7 @@ export function CheckPointEditor({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </label>
           )}
           <p id={!draft.id ? "checkpoint-name-warning" : undefined} className="checkpoint-leg-status" role="status" aria-live="polite">
@@ -234,14 +237,13 @@ export function CheckPointEditor({
               ? "Leg線分内にabeam点があり、横ずれ10 NM以内となる関連Legがありません。" : ""}
           </p>
           <div className="checkpoint-form-actions">
-            <button
-              className="primary-button"
-              type="button"
+            <Button
+              variant="primary"
               disabled={!draftValid || saving || busy}
               onClick={() => void save()}
             >
               {submitLabel}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null;
@@ -256,9 +258,7 @@ export function CheckPointEditor({
                   {messages.map((message) => <em key={message}>{message}</em>)}
                 </div>
                 <div className="checkpoint-item-actions">
-                  <button
-                    className="icon-button"
-                    type="button"
+                  <IconButton
                     aria-label={`${item.name}を編集`}
                     disabled={busy}
                     onClick={() => {
@@ -275,10 +275,9 @@ export function CheckPointEditor({
                     }}
                   >
                     <Pencil aria-hidden="true" size={15} />
-                  </button>
-                  <button
-                    className="icon-button danger-icon-button"
-                    type="button"
+                  </IconButton>
+                  <IconButton
+                    className="danger-icon-button"
                     aria-label={`${item.name}を削除`}
                     onClick={() => {
                       if (!window.confirm(`チェックポイント「${item.name}」を削除しますか？`)) return;
@@ -287,16 +286,15 @@ export function CheckPointEditor({
                     disabled={busy}
                   >
                     <Trash2 aria-hidden="true" size={15} />
-                  </button>
+                  </IconButton>
                 </div>
               </article>
             );
   };
   const sorted = [...checkPoints].sort((a, b) => (projectionById.get(a.id)?.along_section_distance_nm ?? Infinity) - (projectionById.get(b.id)?.along_section_distance_nm ?? Infinity));
   const addButton = (
-    <button
-      className={slots ? "checkpoint-add-button" : "secondary-button checkpoint-add-button"}
-      type="button"
+    <Button
+      variant="secondary" className="checkpoint-add-button"
       aria-label="チェックポイントを追加"
       onClick={() => {
         onPickedCoordinateClear();
@@ -306,9 +304,9 @@ export function CheckPointEditor({
       }}
       disabled={busy || !sections.length}
     >
-      <Plus aria-hidden="true" size={13} />
+      <Plus aria-hidden="true" size={14} />
       CPを追加
-    </button>
+    </Button>
   );
   return (
     <section className="checkpoint-editor" aria-label="チェックポイント設定">
@@ -322,7 +320,7 @@ export function CheckPointEditor({
 
 
       {!editorOpen && (draft.name || draft.latitude || draft.longitude) && (
-        <button className="secondary-button" onClick={() => { setEditorOpen(true); if (!draft.id) onPickingFromMapChange(true); }}>チェックポイントの編集を続ける</button>
+        <Button variant="secondary" onClick={() => { setEditorOpen(true); if (!draft.id) onPickingFromMapChange(true); }}>チェックポイントの編集を続ける</Button>
       )}
       {form && !slots?.[draft.linkedSectionId] && form}
       <div className="checkpoint-list">
@@ -330,10 +328,19 @@ export function CheckPointEditor({
       </div>
       {slots && sections.map(section => {
         const target = slots[section.id];
-        return target ? createPortal(<>
-          {sorted.filter(item => item.linked_section_id === section.id).map(renderRow)}
-          {draft.linkedSectionId === section.id && form}
-        </>, target, section.id) : null;
+        const firstTarget = firstSlots?.[section.id];
+        const sectionItems = sorted.filter(item => item.linked_section_id === section.id);
+        const leadItem = firstTarget ? sectionItems[0] : undefined;
+        const remainingItems = leadItem ? sectionItems.slice(1) : sectionItems;
+        return (
+          <Fragment key={section.id}>
+            {firstTarget && leadItem && createPortal(renderRow(leadItem), firstTarget, `${section.id}:lead`)}
+            {target && createPortal(<>
+              {remainingItems.map(renderRow)}
+              {draft.linkedSectionId === section.id && form}
+            </>, target, section.id)}
+          </Fragment>
+        );
       })}
     </section>
   );

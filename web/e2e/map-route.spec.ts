@@ -1,3 +1,4 @@
+import { routeEndpoint } from "./helpers/routeEndpoint";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
@@ -71,7 +72,7 @@ for (const width of [390, 1100, 1440]) {
     expect(picker.x + picker.width).toBeLessThan(button.x);
 
     const legend = page.getByRole("group", { name: "RJFMガイダンス凡例" });
-    if (width === 390) await legend.getByRole("button").click();
+    await expect(legend).toHaveCount(0);
     await zoomMapTo(page, 6);
     const frame = (await map.boundingBox())!;
     await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
@@ -81,13 +82,12 @@ for (const width of [390, 1100, 1440]) {
     const activate = width === 390 ? () => fit.click() : () => fit.press("Enter");
     await activate();
     const line = (await page.locator(".planning-route-line").first().boundingBox())!;
-    const key = (await legend.boundingBox())!;
     const zoom = (await map.locator(".leaflet-control-zoom").boundingBox())!;
     const credit = (await map.locator(".leaflet-control-attribution").boundingBox())!;
     const availableLeft = zoom.x + zoom.width + 8;
     const availableTop = button.y + button.height + 12;
     const availableRight = frame.x + frame.width - 28;
-    const availableBottom = Math.min(key.y, credit.y) - 12;
+    const availableBottom = credit.y - 12;
     // Leaflet rounds projected coordinates to the nearest pixel.
     expect(line.x).toBeGreaterThanOrEqual(availableLeft - 1);
     expect(line.y).toBeGreaterThanOrEqual(availableTop - 1);
@@ -156,13 +156,8 @@ test("Leaflet zoom controls contain long-press styling without blocking map inte
   )).toBe(initialZoom - 1);
 
   await page.getByRole("button", { name: "経路を確定", exact: true }).click();
-  await expect(frame.getByRole("button", { name: "RJFM空域凡例を表示", exact: true })).toBeVisible();
-  const legend = frame.getByRole("group", { name: "RJFMガイダンス凡例" });
-  expect(await legend.locator("*").evaluateAll(elements => elements.every(element => {
-    const style = getComputedStyle(element);
-    return (style.userSelect || style.getPropertyValue("-webkit-user-select")) === "none"
-      && (!CSS.supports("-webkit-touch-callout", "none") || style.getPropertyValue("-webkit-touch-callout") === "none");
-  }))).toBe(true);
+  await expect(page.locator(".flight-plan-section")).toBeVisible();
+  await expect(frame.getByRole("group", { name: "RJFMガイダンス凡例" })).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "RJFM空域データ注記" })).toHaveCount(0);
   await expect(attribution).toBeVisible();
   await expect(osm).toBeVisible();
@@ -491,7 +486,7 @@ for (const manualVor of [false, true]) {
     await page.locator('#route-file').setInputFiles({ name: "departure.kml", mimeType: "application/vnd.google-earth.kml+xml", buffer: Buffer.from(kml) });
     await confirmImportedDraft(page);
     const vor = page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true });
-    await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(manualVor ? /^RJFM/ : /^RJFK/);
+    await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", manualVor ? /^RJFM/ : /^RJFK/);
     await expect(vor).toBeChecked({ checked: !manualVor });
     await vor.setChecked(manualVor);
     // Main's unified KML/MAP flow changes FROM through the confirmed-route draft.
@@ -503,7 +498,7 @@ for (const manualVor of [false, true]) {
       await selectAirport(page, from);
       await selectAirport(page, "RJFS");
       await page.getByRole("button", { name: "経路を確定", exact: true }).click();
-      await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(new RegExp(`^${from}`));
+      await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", new RegExp(`^${from}`));
       await expect(vor).toBeChecked({ checked: manualVor });
     }
     await page.reload();
@@ -525,7 +520,7 @@ for (const manualVor of [false, true]) {
     await page.getByLabel("保存済み", { exact: true }).selectOption(projectId);
     await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
     await expect(vor).toBeChecked({ checked: manualVor });
-    await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(/^RJFK/);
+    await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFK/);
   });
 }
 
@@ -536,7 +531,7 @@ test("MAP to Planning and NAV LOG: new map departures default to VOR except RJFM
     await selectAirport(page, from);
     await selectAirport(page, "RJFS");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
-    await expect(page.getByLabel("FROM", { exact: true })).toHaveValue(new RegExp(`^${from}`));
+    await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", new RegExp(`^${from}`));
     await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true }))
       .toBeChecked({ checked: from !== "RJFM" });
     page.once("dialog", dialog => dialog.accept());
@@ -568,9 +563,8 @@ for (const width of [390, 1100, 1440]) {
       const label = checkbox.closest("label")!;
       return {
         checkbox: bounds(checkbox), label: bounds(label), text: bounds(label.querySelector("span")!),
-        from: bounds(document.querySelector('input[aria-label="FROM"]')!),
-        to: bounds(document.querySelector('input[aria-label="TO"]')!),
-        category: bounds([...document.querySelectorAll(".plan-category")].find(e => e.textContent === "航法")!),
+        headings: [...document.querySelectorAll(".planning-pane .ui-section-heading")].map(bounds),
+        date: bounds(document.querySelector(".flight-date-field input")!),
         form: bounds(document.querySelector(".flight-plan-section .form-grid")!),
       };
     });
@@ -579,15 +573,15 @@ for (const width of [390, 1100, 1440]) {
     expect(layout.text.x).toBeGreaterThan(layout.checkbox.right);
     expect(Math.abs((layout.text.top + layout.text.bottom) / 2
       - (layout.checkbox.top + layout.checkbox.bottom) / 2)).toBeLessThanOrEqual(2);
-    expect(layout.label.x).toBeCloseTo(layout.from.x, 0);
-    expect(layout.label.top).toBeGreaterThanOrEqual(layout.from.bottom);
-    expect(layout.category.top).toBeGreaterThanOrEqual(Math.max(layout.from.bottom, layout.to.bottom));
-    expect(layout.label.top).toBeGreaterThanOrEqual(layout.category.bottom);
-    expect(layout.label.top - layout.category.bottom).toBeLessThanOrEqual(10);
+    expect(layout.label.x).toBeCloseTo(layout.date.x, 0);
+    expect(layout.label.bottom).toBeLessThanOrEqual(layout.date.top);
+    expect(layout.headings.length).toBeGreaterThanOrEqual(2);
+    for (const heading of layout.headings.slice(1)) {
+      expect(heading.x).toBeCloseTo(layout.headings[0]!.x, 0);
+      expect(heading.width).toBeCloseTo(layout.headings[0]!.width, 0);
+    }
+    expect(layout.headings[1]!.height).toBeCloseTo(layout.headings[0]!.height, 0);
     expect(layout.label.right).toBeLessThanOrEqual(layout.form.right + 1);
-    expect(layout.to.height).toBeCloseTo(layout.from.height, 0);
-    expect(layout.to.x).toBeGreaterThan(layout.from.right);
-    expect(layout.to.top).toBeCloseTo(layout.from.top, 0);
     // Clicking the visible text must activate the independent checkbox label.
     await page.getByText("VOR Tracking Mode", { exact: true }).click();
     await expect(vor).toBeChecked();
@@ -604,7 +598,7 @@ for (const width of [390, 1100, 1440]) {
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.locator(".nav-log-table")).toBeVisible();
     await expect(page.locator(".nav-log-table")).toContainText("MZE");
-    await expect(page.getByLabel("TO", { exact: true })).toHaveValue(/^RJFS/);
+    await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFS/);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
     const projectId = await page.getByLabel("保存済み", { exact: true }).inputValue();
@@ -661,7 +655,7 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
     buffer: Buffer.from(kml),
   });
   await confirmImportedDraft(page);
-  await expect(page.getByLabel("TO", { exact: true })).toHaveValue("RJCB 帯広");
+  await expect(routeEndpoint(page, "TO")).toHaveAttribute("title", "RJCB 帯広");
   await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode" })).toBeDisabled();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   await expect(pattern).toHaveValue("");

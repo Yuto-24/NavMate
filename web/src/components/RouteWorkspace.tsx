@@ -1,3 +1,4 @@
+import { Button, IconButton, Input, Section, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
@@ -5,6 +6,7 @@ import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPrefere
 import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
+import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
 import type { ComponentPropsWithoutRef, Dispatch, SetStateAction, ReactNode } from "react";
@@ -70,6 +72,15 @@ const routeNotamSource = import.meta.env.MODE === "notam-preview" ? "fixture"
 const routeNotamEndpoint = airportReview ? null : routeNotamSource === "fixture" ? notamFeedPath("/demo/notam.json")
   : routeNotamSource === "archive" ? notamFeedPath("/review/notam.json")
   : deliveryPreview || liveFir ? notamFirPath : null;
+
+function destinationAirportLabel(airport: AirportOption): string {
+  if (airport.patternAltitudeFtMsl === null) return `${airport.icao} ${airport.name}`;
+  const roundedPatternAltitude =
+    Math.floor(airport.patternAltitudeFtMsl / 100 + 0.5) * 100;
+  const verification =
+    airport.patternAltitudeValidationStatus === "VERIFIED" ? "" : "・未検証";
+  return `${airport.icao} ${airport.name}（場周 ${roundedPatternAltitude.toLocaleString("ja-JP")} ft${verification}）`;
+}
 
 function airportNotamPath(airport: AirportOption | null) {
   return notamAirportPath(airport?.icao);
@@ -140,7 +151,7 @@ function AltitudeInput({ value, ...props }: ComponentPropsWithoutRef<"input"> & 
   const formatted = /^\d{1,5}$/.test(value);
   return (
     <span className="altitude-unit-input">
-      <input
+      <Input
         {...props}
         type="number"
         inputMode="numeric"
@@ -359,16 +370,9 @@ export function RouteWorkspace({
   const mapRef = useRef<LeafletMap>(null);
   const mapFrameRef = useRef<HTMLDivElement>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
-  const [checkpointSlots, setCheckpointSlots] = useState<Record<string, HTMLElement>>({});
+  const [checkpointSlots, registerCheckpointSlot] = useCheckpointSlots();
+  const [firstCheckpointSlots, registerFirstCheckpointSlot] = useCheckpointSlots();
   const [checkpointAddSlot, setCheckpointAddSlot] = useState<HTMLSpanElement | null>(null);
-  const registerCheckpointSlot = useCallback((id: string, element: HTMLDivElement | null) => {
-    setCheckpointSlots(current => {
-      if (current[id] === element || (!element && !current[id])) return current;
-      const next = { ...current };
-      if (element) next[id] = element; else delete next[id];
-      return next;
-    });
-  }, []);
   useEffect(() => {
     if (!fullscreen) return;
     const previousOverflow = document.body.style.overflow;
@@ -771,7 +775,7 @@ export function RouteWorkspace({
         <div className="map-toolbar">
       {localMode && <label className="map-background-picker">
         <span>背景地図</span>
-        <select value={mapBackground} onChange={(event) => {
+        <Select value={mapBackground} onChange={(event) => {
           const value = event.target.value;
           setMapBackground(value);
           try { viewportStorage.setItem("autonavlog.map-background.v1", value); }
@@ -779,21 +783,21 @@ export function RouteWorkspace({
         }}>
           <option value="map">標準地図</option>
           <option value="imagery">衛星・空中写真</option>
-        </select>
+        </Select>
       </label>}
-        {project && showPlanningRoute && <button type="button" className="secondary-button map-fit-route"
+        {project && showPlanningRoute && <Button variant="secondary" className="map-fit-route"
           aria-label="経路全体を表示" title="経路全体を表示" onClick={fitPlanningRoute}>
           <Scan aria-hidden="true" size={22}>
             <path d="m7 15 4-5 6 2" />
             <circle cx="7" cy="15" r="1.5" fill="currentColor" />
             <circle cx="17" cy="12" r="1.5" fill="currentColor" />
           </Scan>
-        </button>}
+        </Button>}
         {mapBuilder && <button ref={fullscreenButtonRef} type="button" className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
           {fullscreen ? <Minimize aria-hidden="true" size={18} /> : <Maximize aria-hidden="true" size={18} />}
         </button>}
         </div>
-        {!mapBuilder && onEditRoute && <div className="map-route-edit"><button className="secondary-button" disabled={busy} onClick={onEditRoute}>経路を編集</button></div>}
+        {!mapBuilder && onEditRoute && <div className="map-route-edit"><Button variant="secondary" disabled={busy} onClick={onEditRoute}>経路を編集</Button></div>}
         <MapContainer
           ref={mapRef}
           trackResize={false}
@@ -809,6 +813,7 @@ export function RouteWorkspace({
         >
           <MapBackground imagery={imageryAirspace} />
           <MapAttributionLayout />
+          <RouteLabelLayout />
           {routeNotamSource && <>
             <NotamBandOutline imagery={imageryAirspace} />
             <Pane name="notam-visible" style={{ zIndex: 410 }}>
@@ -922,7 +927,7 @@ export function RouteWorkspace({
                   weight: 3,
                 }}
               >
-                <Tooltip permanent direction="top" offset={[0, -7]}>
+                <Tooltip className="route-map-label" permanent direction="top" offset={[0, -7]}>
                   {isVrep ? node.name + " (VREP)" : node.name}
                 </Tooltip>
               </CircleMarker>
@@ -940,7 +945,7 @@ export function RouteWorkspace({
                 weight: 3,
               }}
             >
-              <Tooltip permanent direction="bottom" offset={[0, 7]}>
+              <Tooltip className="route-map-label" permanent direction="bottom" offset={[0, 7]}>
                 {point.type}
               </Tooltip>
             </CircleMarker>
@@ -979,7 +984,7 @@ export function RouteWorkspace({
                     weight: 3,
                   }}
                 >
-                  <Tooltip permanent direction="right" offset={[8, 0]}>
+                  <Tooltip className="route-map-label" permanent direction="right" offset={[8, 0]}>
                     CP {checkPoint.name}
                   </Tooltip>
                 </CircleMarker>
@@ -1013,7 +1018,7 @@ export function RouteWorkspace({
                 weight: 3,
               }}
             >
-              <Tooltip permanent direction="right" offset={[10, 0]}>
+              <Tooltip className="route-map-label" permanent direction="right" offset={[10, 0]}>
                 仮CP（未保存）
               </Tooltip>
             </CircleMarker>
@@ -1026,7 +1031,7 @@ export function RouteWorkspace({
             signature={coordinateSignature}
           />}
         </MapContainer>
-        {(rjfmMapReference || rjfmGuidance) && (
+        {!localMode && (rjfmMapReference || rjfmGuidance) && (
           <div
             className="rjfm-map-legend"
             role="group"
@@ -1091,16 +1096,13 @@ export function RouteWorkspace({
 
       {!mapBuilder && planningPanel}
       {mapBuilder && <RouteStrip {...mapBuilder} originalNodes={nodeById}>{planningPanel}</RouteStrip>}
-      {!mapBuilder && <>
-      <div className="route-timeline-heading">
-        <strong>経路</strong>
-        {project && <div className="route-timeline-actions">
-          <span ref={setCheckpointAddSlot} />
-        </div>}
-      </div>
+      {!mapBuilder && <Section title="経路" actions={project && (
+        <div className="route-timeline-actions"><span ref={setCheckpointAddSlot} /></div>
+      )}>
       {project && (
         <CheckPointEditor
           slots={checkpointSlots}
+          firstSlots={firstCheckpointSlots}
           addButtonSlot={checkpointAddSlot}
           draft={checkPointDraft}
           setDraft={setCheckPointDraft}
@@ -1152,12 +1154,17 @@ export function RouteWorkspace({
                 effectiveAltitude === null ||
                 effectiveAltitude > maxSelectableCruiseAltitudeFtMsl ||
                 Boolean(section && customAltitudeSections[section.id]);
+              const airport = index === 0 ? notamAirports?.from
+                : node.role === "DESTINATION" ? destinationAirport : null;
+              const airportLabel = airport && (index === 0
+                ? `${airport.icao} ${airport.name}`
+                : destinationAirportLabel(airport));
               const pointContent = (
                 <div className="route-point-content" id={`route-point-${node.id}`}>
                   <span className="point-index" aria-hidden="true" />
                   {editingNodeId === node.id ? (
                     <div className="route-name-editor">
-                      <input
+                      <Input
                         aria-label={`${displayName}の名称`}
                         autoFocus
                         disabled={busy || nodeNameSaving}
@@ -1174,32 +1181,29 @@ export function RouteWorkspace({
                           }
                         }}
                       />
-                      <button
-                        className="route-name-save primary-button"
-                        type="button"
+                      <Button
+                        variant="primary" className="route-name-save"
                         disabled={busy || nodeNameSaving}
                         onClick={() => void saveNodeNameEdit()}
                       >
                         {nodeNameSaving ? "保存中" : "保存"}
-                      </button>
-                      <button
-                        className="route-name-cancel secondary-button"
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary" className="route-name-cancel"
                         disabled={busy || nodeNameSaving}
                         onClick={cancelNodeNameEdit}
                       >
                         取消
-                      </button>
+                      </Button>
                       {nodeNameError && <small className="field-error">{nodeNameError}</small>}
                     </div>
                   ) : (
                     <div className="route-name-display">
-                      <strong>{displayName}</strong>
+                      <strong title={airportLabel ?? undefined}>{displayName}</strong>
                       {node.role !== "AIRPORT" && node.role !== "DESTINATION" && (
-                        <button
+                        <IconButton
                           className="route-name-edit"
                           aria-label={`${displayName}を編集`} title="名称を編集"
-                          type="button"
                           disabled={busy}
                           onClick={() => {
                             setEditingNodeId(node.id);
@@ -1208,7 +1212,7 @@ export function RouteWorkspace({
                           }}
                         >
                           <Pencil aria-hidden="true" size={15} />
-                        </button>
+                        </IconButton>
                       )}
                     </div>
                   )}
@@ -1230,7 +1234,7 @@ export function RouteWorkspace({
                         <div className="altitude-controls">
                           <div className="altitude-input-row">
                             {guidance?.appliesToCruisingAltitudeInput && (
-                              <select
+                              <Select
                                 className="table-select altitude-candidate-select"
                                 aria-label={
                                   section.phase === "CRUISE"
@@ -1256,7 +1260,7 @@ export function RouteWorkspace({
                                     </option>
                                   ))}
                                 <option value="custom">任意値</option>
-                              </select>
+                              </Select>
                             )}
                             {(!guidance?.appliesToCruisingAltitudeInput || useCustomAltitude) && (
                               <AltitudeInput
@@ -1303,7 +1307,10 @@ export function RouteWorkspace({
                               ? patternAltitudeBelowAirport
                                 ? "採用場周経路高度は飛行場標高より高くしてください。"
                                 : "100～25,000 ftの範囲で100 ft単位の整数を入力してください。"
-                              : ""}
+                              : destinationAirport?.patternAltitudeFtMsl != null &&
+                                destinationAirport.patternAltitudeValidationStatus !== "VERIFIED"
+                                ? destinationAirportLabel(destinationAirport)
+                                : ""}
                           </small>
                         </div>
                       ) : (
@@ -1311,10 +1318,25 @@ export function RouteWorkspace({
                       )}
                     </div>
               );
+              const hasSectionCheckPoints = Boolean(
+                section && checkPoints.some((item) => item.linked_section_id === section.id),
+              );
+              const legMetrics = (currentLeg || currentDistance != null) ? (
+                <div className="timeline-leg-metrics">
+                  {currentLeg && (
+                    <>
+                      <span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span>
+                      <span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span>
+                    </>
+                  )}
+                  {currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}
+                </div>
+              ) : null;
               return (
                 <li key={node.id} className="timeline-stop" data-node-id={node.id} data-node-role={node.role}>
                   <div className={`timeline-node${isVrepAltitude || node.role === "DESTINATION" ? " has-node-altitude" : ""}`}>{pointContent}{(isVrepAltitude || node.role === "DESTINATION") && <div className="timeline-node-altitude">{altitudeControl}</div>}<small className="timeline-node-kind">{index === 0 ? "FROM" : node.role === "DESTINATION" ? "TO" : node.role === "VISUAL_REPORTING_POINT" ? "VREP" : "WP"}</small></div>
-                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}` : "timeline-arrival"} aria-label={section ? `${displayName}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
+                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}${hasSectionCheckPoints ? " has-checkpoints" : ""}` : "timeline-arrival"} aria-label={section ? `${displayName}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
+                    {section && !isVrepAltitude && hasSectionCheckPoints && legMetrics}
                     {section && (
                       <div className="timeline-leg-row">
                         {isVrepAltitude ? (
@@ -1322,28 +1344,27 @@ export function RouteWorkspace({
                             進入 <ArrowDownRight aria-hidden="true" size={14} />
                           </strong>
                         ) : (
-                          <div className="timeline-leg-controls">
-                            {altitudeControl}
-                            {fixedLabels && (
-                              <div className="timeline-phase">
-                                <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
-                                  {fixedLabels.phase}
-                                </span>
-                              </div>
+                          <>
+                            {hasSectionCheckPoints && (
+                              <CheckpointSlot
+                                className="timeline-cps timeline-cps-lead"
+                                sectionId={section.id}
+                                register={registerFirstCheckpointSlot}
+                              />
                             )}
-                          </div>
+                            <div className="timeline-leg-controls">
+                              {altitudeControl}
+                              {fixedLabels && (
+                                <div className="timeline-phase">
+                                  <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
+                                    {fixedLabels.phase}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </>
                         )}
-                        {(currentLeg || currentDistance != null) && (
-                          <div className="timeline-leg-metrics">
-                            {currentLeg && (
-                              <>
-                                <span>TC {currentLeg.true_course_deg.automatic_value?.toFixed(0)}°</span>
-                                <span>MC {currentLeg.magnetic_course_deg.automatic_value?.toFixed(0)}°</span>
-                              </>
-                            )}
-                            {currentDistance != null && <span>Dist {currentDistance.toFixed(1)} NM</span>}
-                          </div>
-                        )}
+                        {(isVrepAltitude || !hasSectionCheckPoints) && legMetrics}
                       </div>
                     )}
                     {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
@@ -1352,7 +1373,7 @@ export function RouteWorkspace({
               );
             })}
       </ol>
-      </>}
+      </Section>}
       {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
       {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
         key={notamKey}
@@ -1384,7 +1405,20 @@ export function RouteWorkspace({
   );
 }
 
-function CheckpointSlot({ sectionId, register }: { sectionId: string; register: (id: string, element: HTMLDivElement | null) => void }) {
+function useCheckpointSlots() {
+  const [slots, setSlots] = useState<Record<string, HTMLElement>>({});
+  const register = useCallback((id: string, element: HTMLDivElement | null) => {
+    setSlots(current => {
+      if (current[id] === element || (!element && !current[id])) return current;
+      const next = { ...current };
+      if (element) next[id] = element; else delete next[id];
+      return next;
+    });
+  }, []);
+  return [slots, register] as const;
+}
+
+function CheckpointSlot({ sectionId, register, className = "timeline-cps" }: { sectionId: string; register: (id: string, element: HTMLDivElement | null) => void; className?: string }) {
   const ref = useCallback((element: HTMLDivElement | null) => register(sectionId, element), [register, sectionId]);
-  return <div className="timeline-cps" ref={ref} />;
+  return <div className={className} ref={ref} />;
 }

@@ -1,3 +1,4 @@
+import { Button, Input } from "./ui";
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import "./Time24Picker.css";
 
@@ -68,8 +69,12 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
   }}>
     <label htmlFor={`${id}-input`}>ETD JST</label>
     <div className="time24-input-row">
-      <input ref={trigger} id={`${id}-input`} type="text" inputMode="numeric" placeholder="HH:mm" maxLength={5}
+      <Input ref={trigger} id={`${id}-input`} type="text" inputMode="numeric" placeholder="HH:mm" maxLength={5}
         pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" value={value} disabled={disabled}
+        onPointerDown={event => {
+          const phoneTouch = event.pointerType === "touch" && window.matchMedia("(max-width: 700px)").matches;
+          event.currentTarget.inputMode = phoneTouch ? "none" : "numeric";
+        }}
         aria-haspopup="dialog" aria-controls={`${id}-clock`} onFocus={open} onClick={open}
         onKeyDown={event => { if (event.key === "Escape") close(); }}
         onChange={event => {
@@ -86,9 +91,9 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
       onToggle={event => { if (event.newState === "closed") setDragging(false); }}>
       <h2 id={`${id}-title`}>ETD JST の時刻選択</h2>
       <div className="time24-values">
-        <button type="button" aria-label="時を選択" aria-pressed={mode === "hour"} onClick={() => setMode("hour")}>{two(hour)}</button>
+        <Button variant="plain" aria-label="時を選択" aria-pressed={mode === "hour"} onClick={() => setMode("hour")}>{two(hour)}</Button>
         <span aria-hidden="true">:</span>
-        <button type="button" aria-label="分を選択" aria-pressed={mode === "minute"} onClick={() => setMode("minute")}>{two(minute)}</button>
+        <Button variant="plain" aria-label="分を選択" aria-pressed={mode === "minute"} onClick={() => setMode("minute")}>{two(minute)}</Button>
       </div>
       <div className="time24-dial" role="group" aria-label={mode === "hour" ? "時（24時間）" : "分"}
         onPointerDown={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); pick(event); }}
@@ -119,14 +124,14 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
         })}
       </div>
       <div className="time24-exact-inputs">
-        <label>時<input aria-label="ETD の時" type="number" inputMode="numeric" min={0} max={23} value={hour}
+        <label>時<Input aria-label="ETD の時" type="number" inputMode="numeric" min={0} max={23} value={hour}
           onChange={event => { const n = event.target.valueAsNumber; if (Number.isInteger(n) && n >= 0 && n <= 23) setHour(n); }} /></label>
-        <label>分<input aria-label="ETD の分" type="number" inputMode="numeric" min={0} max={59} value={minute}
+        <label>分<Input aria-label="ETD の分" type="number" inputMode="numeric" min={0} max={59} value={minute}
           onChange={event => { const n = event.target.valueAsNumber; if (Number.isInteger(n) && n >= 0 && n <= 59) setMinute(n); }} /></label>
       </div>
       <div className="time24-actions">
-        <button type="button" className="secondary-button" onClick={close}>キャンセル</button>
-        <button type="button" className="primary-button" disabled={disabled} onClick={() => { onChange(`${two(hour)}:${two(minute)}`); close(); }}>確定</button>
+        <Button variant="secondary" onClick={close}>キャンセル</Button>
+        <Button variant="primary" disabled={disabled} onClick={() => { onChange(`${two(hour)}:${two(minute)}`); close(); }}>確定</Button>
       </div>
     </div>
   </div>;

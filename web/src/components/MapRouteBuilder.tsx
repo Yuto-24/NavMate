@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
@@ -94,7 +95,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {points.filter(point => !point.airport_id && !point.reference_snapshot).map(point => <CircleMarker key={point.id}
       center={[point.latitude_deg, point.longitude_deg]} radius={6} interactive={false}
       pathOptions={{ color: "#173b5e", fillColor: "white", fillOpacity: 1 }}>
-      <Tooltip permanent>{point.name}</Tooltip>
+      <Tooltip className="route-map-label" permanent>{point.name}</Tooltip>
     </CircleMarker>)}
     {groups.map(group => group.length === 1 ? renderPoint(group[0]!) : <Marker key={group.map(point => point.id).join("|")}
       position={[group.reduce((sum, point) => sum + point.latitude, 0) / group.length, group.reduce((sum, point) => sum + point.longitude, 0) / group.length]}
@@ -121,16 +122,16 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
         const name = draftPointName(point, originalNodes?.get(point.original_node_id ?? ""));
         return <li key={point.id}>
           <span>{index + 1}. {name}{index === 0 ? " (FROM)" : ""}</span>
-          {index > 0 && <button type="button" disabled={busy} onClick={() => onRemove(point.id)}
-            aria-label={`${index + 1}番目の${name}を削除`}>削除</button>}
+          {index > 0 && <Button variant="plain" disabled={busy} onClick={() => onRemove(point.id)}
+            aria-label={`${index + 1}番目の${name}を削除`}>削除</Button>}
         </li>;
       })}
     </ol>
     {points.length >= 500 && <p role="status">経路は500地点までです。</p>}
     {children}
     <div className="map-route-actions">
-      <button className="secondary-button" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</button>
-      <button className="primary-button" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</button>
+      <Button variant="secondary" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</Button>
+      <Button variant="primary" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
       {retry}
     </div>
   </div>;

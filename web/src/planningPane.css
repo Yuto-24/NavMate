@@ -1,0 +1,487 @@
+.planning-pane .candidate-control select {
+  font-size: 13px;
+}
+
+.planning-pane .candidate-control.is-required select {
+  color: var(--red-700);
+  border-color: var(--red-700);
+}
+
+/* Planning pane shared geometry */
+.planning-pane {
+  --label: 62px;
+  --field-gap: 6px;
+  --control-offset: calc(var(--label) + var(--field-gap));
+  --col-gap: 14px;
+  --row-gap: 7px;
+  background: #ffffff;
+  color: #162420;
+  container-type: inline-size;
+}
+
+.planning-pane :is(.input-rail, .rail-section, .checkpoint-editor, .status-rail, .planning-pane-footer) {
+  background: #ffffff;
+}
+
+
+.planning-pane .input-rail > .rail-section:not(:empty) {
+  padding: var(--section-gap) var(--inset);
+}
+
+.route-timeline-actions .secondary-button.checkpoint-add-button {
+  padding: 0 10px;
+  gap: 5px;
+  border: 1px solid #ad4d13;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #ad4d13;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.route-timeline-actions .secondary-button.checkpoint-add-button:hover:not(:disabled) {
+  background: #fff4ec;
+  border-color: #ad4d13;
+  color: #ad4d13;
+}
+
+.route-timeline-actions .secondary-button.checkpoint-add-button:disabled {
+  color: #8e9aa5;
+  background: #e8edf1;
+  border-color: #c9d1d8;
+}
+
+/* Flight plan form: consistent label-axis and control-column alignment */
+.planning-pane .form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--row-gap);
+  align-items: start;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.planning-pane .form-grid .span-two {
+  grid-column: 1 / -1;
+}
+
+.planning-pane .form-grid .plan-category {
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* Upper band: shared 2-column baseline across both weather modes */
+.planning-pane .form-grid .plan-upper-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--row-gap);
+  align-items: start;
+}
+
+.planning-pane .form-grid .plan-mode-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--row-gap) var(--col-gap);
+  align-items: center;
+  min-width: 0;
+}
+
+.planning-pane .form-grid .plan-upper-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--row-gap) var(--col-gap);
+  align-items: start;
+  min-width: 0;
+}
+
+.planning-pane .form-grid.is-ftd-weather .plan-upper-body {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.planning-pane .form-grid .plan-flight-info-block {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--row-gap) var(--col-gap);
+  align-items: start;
+  min-width: 0;
+}
+
+.planning-pane .form-grid.is-ftd-weather .plan-flight-info-block {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.planning-pane .form-grid :is(
+  .weather-mode-field,
+  .flight-date-field,
+  .time24-field,
+  .fuel-field,
+  .tgl-field
+) {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  gap: var(--field-gap);
+  align-items: center;
+  min-width: 0;
+}
+
+.planning-pane .form-grid :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.planning-pane .form-grid select {
+  padding-right: 28px;
+}
+
+.planning-pane .form-grid input[readonly] {
+  background: var(--band);
+  color: #243b35;
+  border-color: transparent;
+}
+
+.planning-pane .form-grid :is(input:not([aria-invalid="true"]), select):focus-visible {
+  outline: 2px solid var(--brand-900);
+  outline-offset: 1px;
+}
+
+.form-grid label:not(.checkbox-row) > span:first-child,
+.time24-field > label,
+.descent-rate-control legend {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* FTD fixed weather compact matrix (5,000 ft top, surface bottom) */
+.planning-pane .form-grid .ftd-weather-fields {
+  display: grid;
+  grid-template-columns: var(--label) repeat(2, minmax(0, 1fr));
+  gap: 5px var(--field-gap);
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.planning-pane .form-grid .ftd-weather-fields > span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+.planning-pane .form-grid .ftd-weather-fields > strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #162420;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.planning-pane .form-grid .ftd-weather-fields > label {
+  display: block;
+  min-width: 0;
+}
+
+/* VOR Tracking Mode: top-left of upper band, aligned flush with other inputs */
+.planning-pane .form-grid .plan-mode-row .tracking {
+  border: 0;
+  margin: 0;
+  padding: 0 0 0 var(--control-offset);
+  min-width: 0;
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 0;
+  width: 100%;
+  min-height: var(--field-height);
+  padding: 4px 10px 4px 8px;
+  border: 1px solid #aebbc7;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option input {
+  margin-top: 0;
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option:has(:checked) {
+  background: #e6f2ee;
+  border-color: var(--brand-900);
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option:has(:disabled) {
+  background: var(--band);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #364c45;
+  line-height: 1.3;
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option:has(:checked) span {
+  font-weight: 700;
+  color: var(--brand-950);
+}
+
+.planning-pane .form-grid .tracking .departure-vor-option:has(:disabled) span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Lower band: Fuel (left) + NAV (right) on the exact same 2-column baseline */
+.planning-pane .form-grid .plan-aircraft-band {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--row-gap) var(--col-gap);
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  margin-top: 2px;
+}
+
+.planning-pane .form-grid :is(.plan-fuel-group, .plan-nav-group) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  align-content: start;
+  min-width: 0;
+}
+
+.planning-pane .form-grid :is(.plan-fuel-group, .plan-nav-group) > :first-child {
+  margin-bottom: var(--row-gap);
+}
+
+.planning-pane .form-grid .plan-nav-group {
+  position: relative;
+}
+
+.planning-pane .form-grid .plan-nav-group::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--col-gap) / 2);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.planning-pane .form-grid .control-offset-row {
+  padding-left: var(--control-offset);
+  min-width: 0;
+}
+
+.planning-pane .form-grid .control-offset-row .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: var(--field-gap);
+  min-height: var(--field-height);
+  cursor: pointer;
+}
+
+.form-grid .checkbox-row > span {
+  font-size: 12px;
+  color: #1e332d;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.form-grid .checkbox-row small {
+  display: inline;
+  margin-left: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Descent rate: compact equal-width selector with unclipped active border */
+.planning-pane .form-grid .descent-rate-control {
+  display: block;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.planning-pane .descent-rate-control legend {
+  float: left;
+  width: var(--label);
+  margin: 0 var(--field-gap) 0 0;
+  padding: 0;
+  line-height: var(--field-height);
+}
+
+.planning-pane .descent-rate-segments {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  vertical-align: top;
+  width: calc(100% - var(--control-offset));
+}
+
+.planning-pane .descent-rate-segments label {
+  display: block;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+}
+
+.planning-pane .descent-rate-segments label + label {
+  border-left: 0;
+  margin-left: 0;
+}
+
+.planning-pane .descent-rate-segments input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+}
+
+.planning-pane .descent-rate-segments label > span {
+  min-height: var(--field-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 2px;
+  border: 1px solid #aebbc7;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #364c45;
+}
+
+.planning-pane .descent-rate-segments label:first-child > span {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.planning-pane .descent-rate-segments label:last-child > span {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.planning-pane .descent-rate-segments input:checked + span {
+  position: relative;
+  z-index: 1;
+  background: #e6f2ee;
+  border-color: var(--brand-900);
+  color: var(--brand-950);
+  box-shadow: none;
+  text-decoration: none;
+}
+
+.planning-pane .descent-rate-segments label:has(input:focus) {
+  outline: none;
+}
+
+.planning-pane .descent-rate-segments label:has(input:focus-visible) {
+  z-index: 2;
+  outline: 2px solid var(--brand-900);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+
+.planning-pane .descent-rate-segments input:checked:focus + span {
+  box-shadow: none;
+}
+
+/* Responsive & touch adaptations */
+@media (min-width: 1000px) {
+  .app-workspace > .route-workspace:not(.is-route-building) {
+    grid-template-columns: minmax(0, 1fr) clamp(440px, 40vw, 620px);
+    gap: 10px;
+  }
+}
+
+@media (min-width: 701px) {
+  .planning-pane-footer:not(:has(.readiness-expanded:not([hidden]))),
+  .planning-pane-footer:not(:has(.readiness-expanded:not([hidden]))) .status-rail {
+    height: 50px;
+    max-height: 50px;
+  }
+}
+
+@container (max-width: 479px) {
+  .planning-pane .form-grid .plan-mode-row,
+  .planning-pane .form-grid.is-ftd-weather .plan-upper-body,
+  .planning-pane .form-grid.is-forecast-weather .plan-flight-info-block,
+  .planning-pane .form-grid .plan-aircraft-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planning-pane .form-grid .plan-fuel-group {
+    grid-template-columns: var(--label) minmax(0, 1fr) max-content minmax(0, 1fr);
+    gap: 0 var(--field-gap);
+  }
+  .planning-pane .form-grid .plan-fuel-group > :is(.fuel-field, .tgl-field) {
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+    margin: 0;
+  }
+  .planning-pane .form-grid .plan-fuel-group .control-offset-row {
+    grid-column: 1 / -1;
+  }
+  .planning-pane .form-grid .plan-nav-group::before {
+    display: none;
+  }
+  .planning-pane .form-grid .plan-nav-group {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .planning-pane .form-grid .ftd-weather-fields {
+    grid-template-columns: var(--label) repeat(2, minmax(0, 1fr));
+  }
+  .planning-pane .timeline-leg {
+    padding-left: 4px;
+  }
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .map-toolbar .map-background-picker select,
+  .planning-pane .form-grid :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    font-size: 16px;
+  }
+  .planning-pane .form-grid .tracking .departure-vor-option {
+    padding-top: 4px;
+  }
+  .planning-pane .descent-rate-segments label > span {
+    padding: 4px 2px;
+  }
+}

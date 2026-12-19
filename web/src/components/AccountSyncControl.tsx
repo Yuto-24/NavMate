@@ -1,3 +1,4 @@
+import { Button, Input } from "./ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { AccountSyncControl as Control, ConflictChoice, SyncStatus } from "../accountSync";
@@ -51,7 +52,7 @@ export function AccountSyncControl({ sync, onChange, onResolved, onBeforeResolve
     {!notificationsManaged && !blocked && error && <div className="message-bar message-error" role="alert">{error}</div>}
     {state.undo.length > 0 && <div className="sync-undo" role="status">
       {state.undo.map(item => <div key={item.id}><span>「{item.name}」を削除しました。</span>
-        <button type="button" disabled={pending} onClick={() => sync && void act(() => sync.undo(item.id), `undo:${item.id}`)}>元に戻す</button></div>)}
+        <Button disabled={pending} onClick={() => sync && void act(() => sync.undo(item.id), `undo:${item.id}`)}>元に戻す</Button></div>)}
     </div>}
     {createPortal(<dialog ref={dialog} className="modal-panel account-sync-dialog" aria-labelledby="sync-title"
       onCancel={event => event.preventDefault()}>
@@ -60,17 +61,17 @@ export function AccountSyncControl({ sync, onChange, onResolved, onBeforeResolve
         <p>「{conflict.name}」で再開するデータを選んでください。この端末での編集内容は保存されています。</p>
         <p>「両方残す」は同期先のプロジェクトを維持し、この端末の内容を別プロジェクトとして保存します。</p>
         <div className="modal-actions">
-          <button type="button" disabled={pending} onClick={() => resolve("local")}>この端末の内容を採用</button>
-          <button type="button" disabled={pending} onClick={() => resolve("remote")}>同期先の内容を採用</button>
-          <button type="button" disabled={pending} onClick={() => resolve("both")}>両方残す</button>
+          <Button disabled={pending} onClick={() => resolve("local")}>この端末の内容を採用</Button>
+          <Button disabled={pending} onClick={() => resolve("remote")}>同期先の内容を採用</Button>
+          <Button disabled={pending} onClick={() => resolve("both")}>両方残す</Button>
         </div>
       </> : imported ? <>
         <h2 id="sync-title">端末内の作業に名前を付けて保存しますか？</h2>
         <p>アカウントの自動保存を引き継ぎます。未ログイン時の自動保存は、名前を付けて保存しない場合は破棄されます。</p>
-        <label>プロジェクト名<input maxLength={60} value={name} onChange={event => setName(event.target.value)} autoFocus /></label>
+        <label>プロジェクト名<Input maxLength={60} value={name} onChange={event => setName(event.target.value)} autoFocus /></label>
         <div className="modal-actions">
-          <button type="button" disabled={pending || !name.trim()} onClick={() => sync && void act(async () => { if (onBeforeResolve && !onBeforeResolve()) return false; await sync.importLatest(imported.id, name); await onResolved(imported.id); }, `import:${imported.id}`)}>名前を付けて保存</button>
-          <button type="button" disabled={pending} onClick={() => sync && void act(async () => { if (onBeforeResolve && !onBeforeResolve()) return false; await sync.importLatest(imported.id, null); await onResolved(imported.id); }, `import:${imported.id}`)}>破棄</button>
+          <Button disabled={pending || !name.trim()} onClick={() => sync && void act(async () => { if (onBeforeResolve && !onBeforeResolve()) return false; await sync.importLatest(imported.id, name); await onResolved(imported.id); }, `import:${imported.id}`)}>名前を付けて保存</Button>
+          <Button disabled={pending} onClick={() => sync && void act(async () => { if (onBeforeResolve && !onBeforeResolve()) return false; await sync.importLatest(imported.id, null); await onResolved(imported.id); }, `import:${imported.id}`)}>破棄</Button>
         </div>
       </> : null}
       {error && <p role="alert">{error}</p>}

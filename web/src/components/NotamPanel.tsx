@@ -1,3 +1,4 @@
+import { Button, IconButton, Section } from "./ui";
 import type { AipAirspace } from "../aipAirspace";
 import { isHighFlightLevelOnly, notamReviewCategory, distantQMarginNm, isDistantQNotice, isOutsidePublishedApproach, isUnusedAirportGca, isDistantNotamFacility } from "../notamFacility";
 import { useEffect, useMemo, useState, useId } from "react";
@@ -165,10 +166,10 @@ function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
         {!!after?.length && <div className="notam-item-line">{after.map(value => <span key={value}>{value}</span>)}</div>}
       </div>
     </details>
-    {hasLocation(item) && <button type="button" className="notam-pin" aria-label={pinLabel}
+    {hasLocation(item) && <IconButton className="notam-pin" aria-label={pinLabel}
       title={pinLabel} onClick={() => onShow(location)}>
       <MapPin aria-hidden="true" size={17} />
-    </button>}
+    </IconButton>}
   </li>;
 }
 
@@ -263,7 +264,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const coverage = showLocalPeriod && snapshot && <Coverage window={snapshot.coverage} />;
   const controls = <>
     {status && <span className="notam-status" role="status">{status}</span>}
-    {canRetry && <button type="button" className="notam-retry" onClick={retry}>{copy.retry}</button>}
+    {canRetry && <Button variant="plain" className="notam-retry" onClick={retry}>{copy.retry}</Button>}
   </>;
   const lists = <>
     <Notices label={copy.heading} items={flight ? active : grouped?.reference ?? noEntries}
@@ -276,7 +277,7 @@ function NotamSection({ title, label, acquired, items, flight, retry, savedPrevi
   const reviewLists = (["broad", "training", "routes", "distant"] as const).map(group => {
     const rows = grouped?.broad.filter(item => item.reviewGroup === group);
     if (!rows?.length) return null;
-    return <details key={group} className={`notam-disclosure notam-${group}`} open={group === "broad"}>
+    return <details key={group} className={`notam-disclosure notam-${group}`}>
       <summary><h4>{copy[group]}（{rows.length}件）</h4></summary>
       <Notices label={copy[group]} items={rows} sectionId={sectionId} opened={opened} onShow={onShow} onToggle={toggle} />
     </details>;
@@ -395,15 +396,14 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
   useEffect(() => { onReport?.(exportItems); }, [exportItems, onReport]);
   useEffect(() => () => onReport?.(noEntries), [onReport]);
 
-  return <section id="calculation-notam" className="notam-panel" aria-label={copy.heading} tabIndex={-1}>
-    <header className="notam-header">
-      <h3>{copy.heading}</h3>
+  return <Section title={copy.heading} id="calculation-notam" className="notam-panel" aria-label={copy.heading} tabIndex={-1}
+    actions={<>
       {loading && <LoaderCircle className="notam-spinner" size={15} aria-label={copy.loading} role="img" />}
       <span role="status" className="notam-completion">{completion}</span>
       {period && <Coverage window={period} />}
       {source !== "live" && !archive && <span className="notam-meta">{copy.demo}</span>}
       <ExternalLink href={notamSourceUrl} onOpen={onOpenExternalUrl}>{copy.source}<LinkIcon size={13} aria-hidden="true" /></ExternalLink>
-    </header>
+    </>}>
     {archive && <p className="notam-trial notam-meta" role="note" aria-label="試用情報">{copy.archive}</p>}
     {airports && airportPath && <>
       <AirportNotams key={`from:${airports.from?.icao}`} label={sameAirport ? "出発・目的地空港" : "出発空港"}
@@ -416,5 +416,5 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
     </>}
     {endpoint && <NotamSection title={copy.route} label={copy.route} {...firFeed} items={fir} flight={flight} showLocalPeriod={!period}
       onShow={onShow} onSelect={onSelect} onReport={setFirItems} />}
-  </section>;
+  </Section>;
 }

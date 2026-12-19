@@ -1,3 +1,4 @@
+import { Button, Checkbox } from "./ui";
 import { useEffect, useRef, useState } from "react";
 import type { SavedProject } from "../types";
 
@@ -21,7 +22,7 @@ export function ProjectExportDialog({ projects, onClose, onExport }: {
     <div>
       {!saved.length && <p>保存済みのProjectがありません。</p>}
       {saved.map(row => <label key={row.id}>
-        <input type="checkbox" checked={selected.includes(row.id)}
+        <Checkbox checked={selected.includes(row.id)}
           onChange={event => setSelected(event.target.checked
             ? [...selected, row.id] : selected.filter(id => id !== row.id))} />
         <span>{row.name}</span>
@@ -30,9 +31,9 @@ export function ProjectExportDialog({ projects, onClose, onExport }: {
     </div>
     {ids.length > 50 && <p role="alert">一度にエクスポートできるのは最大50件までです。選択を減らしてもう一度お試しください。</p>}
     <footer>
-      <button type="button" className="secondary-button" onClick={onClose}>キャンセル</button>
-      <button type="button" className="primary-button" disabled={!ids.length || ids.length > 50}
-        onClick={() => onExport(ids)}>エクスポート{ids.length ? `（${ids.length}件）` : ""}</button>
+      <Button variant="secondary" onClick={onClose}>キャンセル</Button>
+      <Button variant="primary" disabled={!ids.length || ids.length > 50}
+        onClick={() => onExport(ids)}>エクスポート{ids.length ? `（${ids.length}件）` : ""}</Button>
     </footer>
   </dialog>;
 }

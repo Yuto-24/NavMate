@@ -1,3 +1,4 @@
+import { routeEndpoint } from "./helpers/routeEndpoint";
 import { fileURLToPath } from "node:url";
 import { openProjectMenu } from "./helpers/header";
 import { artifactSessionKey } from "./helpers/localArtifact";
@@ -68,8 +69,28 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
     await expect(page.locator(".point-index").first()).toHaveCSS("width","8px");
     await expect(page.locator(".route-name-edit").first()).toHaveCSS("border-width","0px");
     await expect(page.getByText("再計算後に表示",{exact:true})).toHaveCount(0);
-    await expect(page.getByLabel("FROM",{exact:true})).toHaveValue(/RJFM/);
-    await expect(page.getByLabel("TO",{exact:true})).toHaveValue(/RJFO/);
+    await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /RJFM/);
+    await expect(routeEndpoint(page, "TO")).toHaveText(/RJFO/);
+    if (width === 390) {
+      const fuel = await page.locator(".fuel-field input").boundingBox();
+      const tgl = await page.locator(".tgl-field input").boundingBox();
+      expect(fuel!.y).toBeCloseTo(tgl!.y, 0);
+      expect(fuel!.x + fuel!.width).toBeLessThan(tgl!.x);
+      expect(fuel!.width).toBeCloseTo(tgl!.width, 0);
+      for (const selector of [".fuel-field span", ".tgl-field span"]) {
+        const label = await page.locator(selector).boundingBox();
+        expect(label!.y + label!.height / 2).toBeCloseTo(fuel!.y + fuel!.height / 2, 0);
+      }
+      const descent = await page.locator(".descent-rate-segments").boundingBox();
+      expect(fuel!.x).toBeCloseTo(descent!.x, 0);
+      const labels = map.locator(".route-map-label");
+      await expect(labels).toHaveCount(5);
+      await expect.poll(() => labels.evaluateAll(elements => {
+        const boxes = elements.map(element => element.getBoundingClientRect());
+        return boxes.every((a, index) => boxes.slice(index + 1).every(b =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      })).toBe(true);
+    }
     await page.getByLabel("気象モード").selectOption("FTD");
     await page.getByLabel("DATE",{exact:true}).fill("2026-11-17");
     await page.getByLabel("ETD JST",{exact:true}).fill("09:00");

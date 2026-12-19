@@ -26,6 +26,8 @@
 
 ## Product constraints
 
+- For UI changes, follow `docs/web-design/components.md` by reusing shared components under `web/src/components/ui` first and extending them before introducing custom implementations. Document any exception (such as a dedicated popover or non-dismissible sync conflict) in the PR, update the dev-only `/ui-catalog.html` catalog as needed, and verify compliance in PR review without adding CI bans.
+
 - Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
 - Route creation/re-edit and flight planning use one map and one operation pane. Above 700 px, keep the map on the left and the aligned operation pane on the right; only the operation contents scroll. At 700 px and below, pin the map below the header while the workspace contents scroll, and release it at NAV LOG. Keep readiness and calculation at the operation footer, with NAV LOG and its guidance below the workspace. Preserve calculation, persistence, and the NAV LOG table itself.

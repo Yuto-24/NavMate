@@ -1,3 +1,4 @@
+import { Button } from "./ui";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AutoNavLogApplication } from "../application";
 import { wxForecastInput, type WxForecastInput, type WxForecastResult } from "../wxForecast";
@@ -197,16 +198,18 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
     ...(profile?.lines.flat().map(point => point.altitudeFtMsl) ?? []),
     ...(ground?.flatMap(point => point ? [point.feet] : []) ?? []),
   ];
-  const maxAltitude = Math.max(5000, ...heights, ...sectionAltitudes);
-  const minAltitude = Math.min(0, ...sectionAltitudes);
-  const scale = maxAltitude > 15000 ? 5000 : maxAltitude > 8000 ? 2500 : maxAltitude > 5000 ? 2000 : 1250;
-  const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / scale) * scale;
-  const floor = Math.floor(minAltitude / scale) * scale;
-  const altitudes = [...new Set(forecast ? [floor, 0, ...heights, ceiling] :
-    [...Array.from({ length: (ceiling - floor) / scale + 1 }, (_, i) => floor + i * scale), ceiling])]
-    .sort((a, b) => a - b);
+  const maxAltitude = Math.max(11000, ...heights, ...sectionAltitudes);
+  const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / 1000) * 1000;
+  const floor = Math.floor(Math.min(0, ...sectionAltitudes) / 1000) * 1000;
   const plot = { left: 62, right: width - (settings ? 98 : 33), top: 31, bottom: height - 31 };
   const y = (altitude: number) => plot.bottom - (altitude - floor) * (plot.bottom - plot.top) / (ceiling - floor);
+  const maxIntervals = Math.max(1, Math.floor((plot.bottom - plot.top) / 15));
+  const step = Math.ceil((ceiling - floor) / maxIntervals / 1000) * 1000;
+  const ticks = new Set([floor, ceiling]);
+  for (let h = floor + step; h < ceiling; h += step) {
+    if (y(h) - plot.top >= 13) ticks.add(h);
+  }
+  const altitudes = [...new Set([...ticks, ...heights])].sort((a, b) => a - b);
   const x = (distance: number) => plot.left + distance * (plot.right - plot.left) / profile!.distanceNm;
   // Only thin the painted wind columns. Forecast requests and the data table still use every sample.
   const visibleWindStations: { station: number; left: number; right: number; primary: boolean }[] = [];
@@ -241,7 +244,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const windRows = settings ? altitudes.map(altitude => {
     const wind = wxFtdWindAtAltitude(settings, altitude);
     const direction = wind.directionFrom === null ? null : (Math.round(wind.directionFrom) % 360 || 360);
-    return { altitude, direction, label: direction === null ? copy.calm : `${direction}° / ${wind.speedKt.toFixed(1)} kt` };
+    return { altitude, direction, label: direction === null ? copy.calm : `${direction}° / ${Math.round(wind.speedKt)} kt` };
   }) : [];
   // Keep forecast samples and markers at their actual coordinates; only move the label.
   const windBox = displayedWind.flatMap(cell => {
@@ -307,35 +310,37 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           {forecastPending ? copy.forecastLoading : result ? copy.forecastUnavailable : copy.timingUnavailable}
         </span>}
         {form.weatherMode === "FTD" && !settings && <span>{copy.ftdUnavailable}</span>}
-        <details className="wx-profile-legend">
-          <summary>凡例</summary>
-          <div className="wx-profile-legend-content">
-            <span className="wx-profile-altitude-key" title={profile.kind === "preview" ? copy.plannedAltitude : copy.calculatedAltitude}>
-              <i aria-hidden="true" />{modeLabel}
-            </span>
-            {form.weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
-              title={forecast ? `${forecast.model} · ${forecast.run} UTC。 ${copy.forecastMissing}` : undefined}>
-              {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
-            </span>}
+        <div className="wx-profile-actions">
+          <details className="wx-profile-legend">
+            <summary>凡例</summary>
+            <div className="wx-profile-legend-content">
+              <span className="wx-profile-altitude-key" title={profile.kind === "preview" ? copy.plannedAltitude : copy.calculatedAltitude}>
+                <i aria-hidden="true" />{modeLabel}
+              </span>
+              {form.weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
+                title={forecast ? `${forecast.model} · ${forecast.run} UTC。 ${copy.forecastMissing}` : undefined}>
+                {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
+              </span>}
 
-            {form.weatherMode === "FORECAST" && moisture && (
-              field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
-                : <span className="wx-profile-missing">湿域データなし</span>
-            )}
-            {Boolean(field?.estimatedEdges.length) && <span className="wx-profile-estimated-key"
-              title="MSMの地上1.5 mと最も低い有効な気圧面の間を補間した目安です。雲の有無を示すものではありません。地形高：気象庁のMSM地形データ（MERIT-DEM加工・CC BY 4.0）。">低層は補間値</span>}
-            {showDewCoverage && <span className="wx-profile-missing-key">露点差欠測</span>}
-            {ground !== undefined && <span className="wx-profile-terrain-key"
-              title="出典：国土地理院 標高タイル（DEM10B）。経路直下を約1 NM間隔で抜き出した参考断面です。取得できない範囲は線をつなぎません。">
-              {groundPieces.length ? "地形（地理院）" : "地形データなし"}</span>}
-            {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
-          </div>
-        </details>
-        {moisture?.failed && <button type="button" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</button>}
-        {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
-        {result && "error" in result && <button type="button" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
-          {copy.forecastRetry}
-        </button>}
+              {form.weatherMode === "FORECAST" && moisture && (
+                field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
+                  : <span className="wx-profile-missing">湿域データなし</span>
+              )}
+              {Boolean(field?.estimatedEdges.length) && <span className="wx-profile-estimated-key"
+                title="MSMの地上1.5 mと最も低い有効な気圧面の間を補間した目安です。雲の有無を示すものではありません。地形高：気象庁のMSM地形データ（MERIT-DEM加工・CC BY 4.0）。">低層は補間値</span>}
+              {showDewCoverage && <span className="wx-profile-missing-key">露点差欠測</span>}
+              {ground !== undefined && <span className="wx-profile-terrain-key"
+                title="出典：国土地理院 標高タイル（DEM10B）。経路直下を約1 NM間隔で抜き出した参考断面です。取得できない範囲は線をつなぎません。">
+                {groundPieces.length ? "地形（地理院）" : "地形データなし"}</span>}
+              {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
+            </div>
+          </details>
+          {moisture?.failed && <Button variant="plain" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</Button>}
+          {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
+          {result && "error" in result && <Button variant="plain" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
+            {copy.forecastRetry}
+          </Button>}
+        </div>
       </figcaption>
       <div className="wx-profile-plot-area" ref={plotRef}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={titleId} aria-describedby={captionId}>
@@ -398,9 +403,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           const wind = windRows[index];
           return <g key={altitude}>
             <line className="wx-profile-grid" x1={plot.left} x2={plot.right} y1={vertical} y2={vertical} />
-            {((wxDewPointPreviewEnabled && altitude === ceiling) ||
-              ((!wxDewPointPreviewEnabled || Math.abs(vertical - y(ceiling)) >= 12) &&
-               (index === 0 || Math.abs(vertical - y(altitudes[index - 1]!)) >= 12))) &&
+            {ticks.has(altitude) &&
               <text x="50" y={vertical + 3} textAnchor="end">{altitude.toLocaleString("ja-JP")}</text>}
             {wind && <g>
               {wind.direction !== null && <path className="wx-profile-wind-arrow"
@@ -493,7 +496,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             <td>{windStations?.[cell.station] ? jst.format(Date.parse(windStations[cell.station]!.time)) : "—"}</td>
             <td>{cell.altitude_ft_msl}</td>
             <td>{cell.speed_kt === null ? "欠測" : cell.direction_from === null ? copy.calm :
-              `${Math.round(cell.direction_from)}° / ${cell.speed_kt.toFixed(1)} kt`}</td>
+              `${Math.round(cell.direction_from)}° / ${Math.round(cell.speed_kt)} kt`}</td>
           </tr>)}</tbody>
         </table>}
       </div>
