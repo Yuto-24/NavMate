@@ -24,12 +24,17 @@ export function routeFitPadding(map: LeafletMap): FitBoundsOptions {
   const credit = map.attributionControl?.getContainer()?.getBoundingClientRect();
   const zoom = map.zoomControl?.getContainer()?.getBoundingClientRect();
   const bottom = Math.min(legend?.top ?? view.bottom, credit?.top ?? view.bottom);
+  // Keep at least a third of a short map available to Leaflet even when
+  // the expanded legend and toolbar would occupy the entire viewport.
+  const topPadding = Math.max(28, (toolbar?.bottom ?? view.top) - view.top + 28);
+  const bottomPadding = Math.max(28, view.bottom - bottom + 12);
+  const scale = Math.min(1, view.height * 2 / 3 / (topPadding + bottomPadding));
   return {
     paddingTopLeft: [
       Math.max(28, (zoom?.right ?? view.left) - view.left + 8),
-      Math.max(28, (toolbar?.bottom ?? view.top) - view.top + 28),
+      Math.floor(topPadding * scale),
     ],
-    paddingBottomRight: [28, Math.max(28, view.bottom - bottom + 12)],
+    paddingBottomRight: [28, Math.floor(bottomPadding * scale)],
   };
 }
 

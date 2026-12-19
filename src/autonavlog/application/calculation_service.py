@@ -2167,7 +2167,8 @@ class CalculationService:
                         )
                         break
                     remaining_seconds -= leg_seconds
-                normalized_eoc = normalize_eoc(route_start_distance)
+                normalized_eoc = (route_end_distance if required_seconds == 0
+                                  else normalize_eoc(route_start_distance))
                 reached_altitude = self._cruise_altitude_at_eoc(
                     environments, cruise_policy,
                     eoc_distance_nm=normalized_eoc,
@@ -2512,6 +2513,10 @@ class CalculationService:
             return split_route_into_phase_segments(
                 physical_legs,
                 rca_distance_nm=(None if climb_plan is None else climb_plan.route_end_distance_nm),
+                level_arrival=(
+                    descent_plan is not None and descent_plan.duration_seconds == 0
+                    and descent_plan.route_start_distance_nm == descent_plan.route_end_distance_nm
+                ),
                 earlier_descent=(
                     (omaru_descent.route_start_distance_nm, omaru_descent.route_end_distance_nm)
                     if omaru_descent is not None else None
@@ -2650,6 +2655,16 @@ class CalculationService:
                     )
                 )
         for segment in segmentation.segments:
+            # With no altitude change or deceleration, EOC is the end of
+            # cruise at VREP. There is no positive-length descent segment.
+            if ("EOC" in segment.end.markers and "DESCENT_END" in segment.end.markers
+                    and isinstance(segment.source_id, UUID)):
+                points.append(DerivedRoutePoint(
+                    type=DerivedPointType.EOC, section_id=segment.source_id,
+                    latitude_deg=segment.end.latitude_deg,
+                    longitude_deg=segment.end.longitude_deg,
+                    along_route_distance_nm=segment.end_distance_nm,
+                ))
             if (segment.phase == FlightPhase.DESCENT and "EOC" in segment.start.markers
                     and isinstance(segment.source_id, UUID)):
                 points.append(DerivedRoutePoint(

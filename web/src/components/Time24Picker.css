@@ -13,5 +13,5 @@
 .time24-exact-inputs label { display:flex !important; align-items:center; gap:6px !important; font-size:12px; }
 .time24-exact-inputs input { width:64px !important; }
 .time24-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:16px; }
-.time24-actions button { margin:0; }
+.time24-dialog .time24-actions button { margin:0; }
 .time24-dialog button:focus-visible { outline:2px solid #286e9b; outline-offset:2px; }

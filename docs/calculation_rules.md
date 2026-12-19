@@ -100,7 +100,7 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 ## DESCENT / EOC
 
 - 降下率は500 fpmを標準とし、利用者が1000 fpmを選択できます。
-- 降下率の直下に設ける共通チェックボックス「EOC 1分前」（初期値ON、旧データもONとして扱う）がONの場合は従来どおり降下所要時間にVREP直前の減速60秒を加算し、OFFの場合はその60秒のみを除外してEOCを算出します。もともと減速を含まない「小丸まで」および「有田帰投」では、本設定のON/OFFにかかわらず算出結果は変わりません。
+- 降下率直上の「EOC 1分前」は初期 ON（旧データも ON）で、ON 時は VREP 直前の減速 60 秒を加算し OFF 時は除きます（降下開始高度と VREP 高度が一致して OFF なら VREP が EOC となり降下区間なし、小丸まで・有田帰投は元から減速を含まず切り替えの影響なし）。
 - 自動DESCENTではEOC直前の実効CRUISE Calculation ZoneのCASを共通CASとして使用します。
 - EOC以降のDESCENT燃料は12 GPHです。
 - EOCは降下に必要な時間をVREPから逆算して経路上へ配置します。まずDESCENT基準Leg自身の計画高度から候補を求め、前Legへの遡りが不要なら従来どおりそのLeg内で確定します。

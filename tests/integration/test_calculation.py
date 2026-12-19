@@ -1600,6 +1600,27 @@ def test_eoc_accepts_equal_vrep_altitude_as_one_minute_level_deceleration(
     assert descent.section_fuel_gal.adopted() == pytest.approx(0.2)
 
 
+def test_equal_vrep_altitude_without_deceleration_ends_cruise_at_vrep(
+    airports, performance_repository, project,
+):
+    routed, sections = _eoc_backtracking_project(
+        project,
+        leg_distances_nm=(2.0, 30.0, 3.0),
+        altitudes_ft_msl=(7_000, 2_700, 2_800),
+        manual_courses_deg=(0, 90, 180),
+    )
+    routed.eoc_one_minute = False
+    outcome = CalculationService(airports, performance_repository).calculate(
+        routed, FakeWeatherProvider(),
+    )
+    assert not outcome.blockers
+    eoc, = [point for point in outcome.derived_points if point.type.value == "EOC"]
+    assert eoc.along_route_distance_nm == pytest.approx(35.0)
+    assert eoc.section_id == sections[2].id
+    assert all(section.phase != FlightPhase.DESCENT for section in outcome.sections)
+    assert outcome.sections[-1].phase == FlightPhase.VISUAL_ARRIVAL
+
+
 def test_eoc_backtracks_when_descent_basis_altitude_is_below_vrep(
     airports,
     performance_repository,
