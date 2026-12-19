@@ -34,7 +34,8 @@
 .route-map .leaflet-top.leaflet-left { top:50px; }
 .route-workspace .map-frame.is-fullscreen { position:fixed; inset:0; width:100vw; height:100dvh; z-index:10000; }
 .map-source-details { overflow-wrap:anywhere; }
-.map-source-details summary { cursor:pointer; font-weight:600; }
+.map-source-details summary { cursor:pointer; font-weight:600; margin-inline:-4px; padding-inline:4px; }
+.map-source-details summary:focus-visible { outline:2px solid var(--brand-900); outline-offset:-2px; }
 .map-source-details p { margin:8px 12px; }
 .map-frame .leaflet-control-attribution { max-width:100%; white-space:normal; overflow-wrap:anywhere; font-size:9px; }
 /* Quiet form rhythm; safety colors and original warning content retained. */

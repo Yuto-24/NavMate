@@ -107,8 +107,18 @@ test("Information exposes bundle-generated latest and historical release section
   const sources = dialog.locator(".map-source-details");
   const closeButton = dialog.getByRole("button", { name: "お知らせを閉じる" });
   await closeButton.focus();
+  await dialog.evaluate(panel => {
+    const summary = panel.querySelector("summary")!;
+    panel.scrollTop = summary.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientTop;
+  });
   await page.keyboard.press("Tab");
   await expect(sources.locator("summary")).toBeFocused();
+  const ring = await sources.locator("summary").evaluate(summary => {
+    const style = getComputedStyle(summary);
+    return { width: parseFloat(style.outlineWidth), offset: parseFloat(style.outlineOffset) };
+  });
+  expect(ring.width).toBeGreaterThan(0);
+  expect(ring.width + ring.offset).toBeLessThanOrEqual(0);
   await page.keyboard.press("Tab");
   await expect(closeButton).toBeFocused();
   await page.keyboard.press("Shift+Tab");

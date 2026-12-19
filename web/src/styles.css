@@ -605,6 +605,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 }
 .route-map .leaflet-control-attribution {
   max-width: calc(100% - 10px);
+  padding-bottom: 4px;
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
