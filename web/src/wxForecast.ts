@@ -51,7 +51,7 @@ export function wxForecastInput(
 ): WxForecastQuery | null {
   if (!calculated && (!validFlightDate(date) || !validDepartureTimeJst(etd))) return null;
   const geodesic = geographiclib.Geodesic.WGS84;
-  const legs: { start: RoutePoint; end: RoutePoint }[] = [];
+  const legs: { start: RoutePoint; end: RoutePoint; inverse?: ReturnType<typeof geodesic.Inverse> }[] = [];
   const departureMs = Date.parse(calculated?.profile.departure_time ?? `${date}T${etd}:00+09:00`);
   if (!Number.isFinite(departureMs)) return null;
   if (calculated) {
@@ -70,7 +70,7 @@ export function wxForecastInput(
       const start = { ...first, distance_nm: distance, elapsed_seconds: distance * 3600 / wxPreviewGroundSpeedKt };
       distance += inverse.s12! / metresPerNm;
       const end = { ...second, distance_nm: distance, elapsed_seconds: distance * 3600 / wxPreviewGroundSpeedKt };
-      if (end.distance_nm > start.distance_nm) legs.push({ start, end });
+      if (end.distance_nm > start.distance_nm) legs.push({ start, end, inverse });
     }
   }
   if (!legs.length) return null;
@@ -81,7 +81,7 @@ export function wxForecastInput(
     if (!leg) return null;
     const { start, end } = leg;
     const fraction = (distance - start.distance_nm) / (end.distance_nm - start.distance_nm);
-    const inverse = geodesic.Inverse(start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg);
+    const inverse = leg.inverse ??= geodesic.Inverse(start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg);
     const location = geodesic.Direct(start.latitude_deg, start.longitude_deg, inverse.azi1!, inverse.s12! * fraction);
     if (!Number.isFinite(location.lat2) || !Number.isFinite(location.lon2)) return null;
     const elapsed = start.elapsed_seconds + (end.elapsed_seconds - start.elapsed_seconds) * fraction;
