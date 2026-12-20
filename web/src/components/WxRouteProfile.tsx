@@ -74,6 +74,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const titleId = useId();
   const captionId = useId();
   const plotClipId = useId();
+  const contourId = useId();
   const dewMissingId = useId();
   const dewHatchId = useId();
   const project = state.project;
@@ -370,14 +371,17 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           {field.shading.map(({ points, opacity, interpolated }, index) => <polygon key={index} className={interpolated ? "wx-profile-dew-band wx-profile-dew-interpolated" : "wx-profile-dew-band"}
             points={points.map(p => `${x(p.station * profile.distanceNm / (field.stationCount - 1))},${y(p.altitude)}`).join(" ")}
             fillOpacity={opacity} />)}
-          {field.contour.map(([a, b], index) => <line key={index} className="wx-profile-dew-contour"
-            x1={x(a.station * profile.distanceNm / (field.stationCount - 1))}
-            x2={x(b.station * profile.distanceNm / (field.stationCount - 1))}
-            y1={y(a.altitude)} y2={y(b.altitude)} />)}
-          {field.temperatureContour.map(([a, b], index) => <line key={`isotherm-${index}`} className="wx-profile-isotherm"
-            x1={x(a.station * profile.distanceNm / (field.stationCount - 1))}
-            x2={x(b.station * profile.distanceNm / (field.stationCount - 1))}
-            y1={y(a.altitude)} y2={y(b.altitude)} />)}
+          <use href={`#${contourId}`} className="wx-profile-contour-edge" aria-hidden="true" />
+          <g id={contourId}>
+            {field.contour.map(([a, b], index) => <line key={index} className="wx-profile-dew-contour"
+              x1={x(a.station * profile.distanceNm / (field.stationCount - 1))}
+              x2={x(b.station * profile.distanceNm / (field.stationCount - 1))}
+              y1={y(a.altitude)} y2={y(b.altitude)} />)}
+            {field.temperatureContour.map(([a, b], index) => <line key={`isotherm-${index}`} className="wx-profile-isotherm"
+              x1={x(a.station * profile.distanceNm / (field.stationCount - 1))}
+              x2={x(b.station * profile.distanceNm / (field.stationCount - 1))}
+              y1={y(a.altitude)} y2={y(b.altitude)} />)}
+          </g>
         </g>}
         {groundPieces.length > 0 && <g clipPath={`url(#${plotClipId})`}>
           {groundPieces.map((points, index) => points.length === 1

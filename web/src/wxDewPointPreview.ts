@@ -131,6 +131,7 @@ export function moistureField(result: WxMoistureResult) {
     const t = level.temperature_k === null ? null : level.temperature_k - 273.15;
     return {
       height_ft_msl: level.height_gpm === null ? null : level.height_gpm / 0.3048,
+      temperature_c: t,
       spread_c: t === null || level.rh === null ? null : surfaceDepression(t, level.rh),
     };
   }) })));

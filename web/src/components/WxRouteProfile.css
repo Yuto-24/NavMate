@@ -15,13 +15,15 @@
 .wx-profile-altitude-key { display: inline-flex; gap: 5px; align-items: center; }
 .wx-profile-altitude-key i { width: 20px; border-top: 2px solid #8d286d; }
 [data-profile-kind="preview"] .wx-profile-altitude-key i { border-top-style: dashed; }
-.wx-profile-dew-legend b { width: 13px; border-top: 2px solid #505762; margin-left: 3px; }
+.wx-profile-dew-legend b { width: 24px; border-top: 2px solid var(--wx-dew-line); margin-left: 3px; }
 .wx-profile-retry { padding: 0 5px; font: inherit; cursor: pointer; }
 @media (max-width: 700px) {
   .wx-profile { order: 1; margin: 0; padding: 0 0 2px; border-top: 0; }
 }
 
 .wx-profile-chart {
+  --wx-dew-line: #1f2937;
+  --wx-isotherm: #e21b16;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -63,11 +65,22 @@
   border-radius: 2px;
 }
 
-.wx-profile-dew-contour { stroke: #505762; stroke-width: 1.35; stroke-linecap: round; }
+.wx-profile-contour-edge { --wx-contour-stroke: #fff; --wx-contour-width: 4px; }
+.wx-profile-dew-contour {
+  stroke: var(--wx-contour-stroke, var(--wx-dew-line));
+  stroke-width: var(--wx-contour-width, 1.8px);
+  stroke-linecap: round;
+}
 
-.wx-profile-isotherm { stroke: #225b8f; stroke-width: 1.6; stroke-linecap: round; }
+.wx-profile-isotherm {
+  stroke: var(--wx-contour-stroke, var(--wx-isotherm));
+  stroke-width: var(--wx-contour-width, 1.2px);
+  stroke-linecap: round;
+}
 .wx-profile-isotherm-key { display: inline-flex; align-items: center; gap: 4px; }
-.wx-profile-isotherm-key::before { content: ""; width: 13px; border-top: 2px solid #225b8f; }
+.wx-profile-isotherm-key::before {
+  content: ""; width: 24px; height: 1.2px; background: var(--wx-isotherm);
+}
 
 .wx-profile-missing-key::before {
   content: ""; display: inline-block; width: 13px; height: 8px; margin-right: 4px;
