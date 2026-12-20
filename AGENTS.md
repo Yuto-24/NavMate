@@ -9,6 +9,7 @@
 - Before implementing a change that needs new or updated tests, read the relevant sections of [the testing guide](docs/testing.md), including the feature’s test responsibilities and known failures. Use those findings to select the smallest test that detects the regression.
 - Keep reusable, non-obvious findings in the appropriate external documentation. Do not turn AGENTS.md into a work log or duplicate detailed evidence.
 - Have Gemini (`agy`) author user-facing UI design, copy, and all human-readable prose (including developer docs and PR bodies) from the start across file types, excluding code and machine data. Implementing agents write all code, never send secrets, PII, or production logs, and own review, feedback, revisions, and verification.
+- NavMate に必要な未コミット差分を含め、Gemini（`agy`）に送ってよい。
 - If Gemini is unavailable, pause affected parts and get user approval before any fallback. The documentation and release-preparation exemptions do not waive authoring. Record scope, checks, and exceptions in the PR. See [authoring workflow](docs/ui_copy_review.md) and [documentation checks](docs/agent_workflow.md#人間向け文書の作成と確認).
 
 ## Basic product specification approval
