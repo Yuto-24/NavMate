@@ -32,6 +32,21 @@
 @media (max-width: 1060px) {
   .app-shell:has(.map-checkpoint-cancel > button) .app-notification-region { top:auto; bottom:72px; }
 }
+@media (max-width: 700px) {
+  .app-shell:has(.map-checkpoint-cancel > button) .app-notification-region {
+    right:max(80px, env(safe-area-inset-right));
+    left:16px;
+    width:auto;
+    max-width:480px;
+    margin-left:auto;
+  }
+}
+@media (700px < width < 960px) {
+  .app-shell:has(.map-checkpoint-cancel > button) .app-notification-region {
+    left:62%;
+    width:auto;
+  }
+}
 .map-toolbar .map-background-picker { margin:0; padding:0; }
 .map-toolbar .map-background-picker>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .map-route-edit { position:absolute; top:10px; left:10px; z-index:1000; }

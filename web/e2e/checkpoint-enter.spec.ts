@@ -38,6 +38,31 @@ test.beforeEach(async ({ page, context }) => {
   await openEditor(page);
 });
 
+test("keeps CP add cancel button and stacked notifications operable on short viewports", { tag: "@local-main" }, async ({ page }) => {
+  const cancel = page.getByRole("button", { name: "CP追加を閉じる" });
+  const region = page.locator("#app-notification-region");
+  await region.evaluate(element => {
+    for (let i = 0; i < 3; i++) {
+      const toast = document.createElement("div");
+      toast.className = "message-bar app-notification message-error";
+      toast.innerHTML = '<span>Test</span><button class="icon-button">×</button>';
+      element.append(toast);
+    }
+  });
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 390 });
+    const gap = await cancel.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const notices = document.querySelector("#app-notification-region")!.getBoundingClientRect();
+      return Math.max(box.left - notices.right, notices.left - box.right, notices.top - box.bottom, box.top - notices.bottom);
+    });
+    expect(gap, `${width}px`).toBeGreaterThan(0);
+    await region.getByRole("button", { name: "×", exact: true }).last().click({ trial: true });
+  }
+  await cancel.click();
+  await expect(form(page)).toHaveCount(0);
+});
+
 for (const width of [1100, 1440]) {
   test(`checkpoint name Enter validates input, respects IME and preserves click at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
