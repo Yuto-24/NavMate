@@ -1,5 +1,5 @@
 import { openProjectMenu } from "./helpers/header";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import legacyHitotsuba from "../../tests/fixtures/vrep_legacy_hitotsuba.json" with { type: "json" };
 
 test.use({ actionTimeout: 15_000 });
@@ -9,14 +9,20 @@ const airport = (page: Page) => page.locator('.airport-draft-marker[title^="空�
 const vrep = (page: Page) => page.locator('.vrep-draft-marker[title^="VREP Hitotsuba "]');
 const snapshot = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("autonavlog.working-session.v1")!));
 
-async function expectConcentricVrep(page: Page) {
-  const outer = (await vrep(page).locator(".map-candidate-symbol").boundingBox())!;
-  const inner = (await vrep(page).locator(".vrep-inner-ring").boundingBox())!;
-  expect(inner.x + inner.width / 2).toBeCloseTo(outer.x + outer.width / 2, 5);
-  expect(inner.y + inner.height / 2).toBeCloseTo(outer.y + outer.height / 2, 5);
-  // Match pixel alignment so odd/even diameter rounding does not skew the rings.
-  expect(inner.x - outer.x).toBe(Math.round(inner.x - outer.x));
-  expect(inner.y - outer.y).toBe(Math.round(inner.y - outer.y));
+async function expectConcentricMarker(marker: Locator, diameters: number[]) {
+  const geometry = await marker.evaluate(element => {
+    const target = element.getBoundingClientRect();
+    return Array.from(element.querySelectorAll("svg circle"), circle => {
+      const box = circle.getBoundingClientRect();
+      const stroke = parseFloat(getComputedStyle(circle).strokeWidth);
+      return {
+        x: box.x + box.width / 2 - (target.x + target.width / 2),
+        y: box.y + box.height / 2 - (target.y + target.height / 2),
+        width: box.width + stroke, height: box.height + stroke,
+      };
+    });
+  });
+  expect(geometry).toEqual(diameters.map(size => ({ x: 0, y: 0, width: size, height: size })));
 }
 
 for (const width of [1100, 1440]) {
@@ -36,45 +42,48 @@ for (const width of [1100, 1440]) {
     const mixed = page.locator('.candidate-cluster').filter({ has: page.locator('[data-candidates~="airport:RJFM"][data-candidates~="RJFM-VREP-HITOTSUBA"]') });
     await expect(mixed).toHaveCount(1);
     await expect(mixed.locator(".airport-ring")).toHaveCount(1);
+    await expectConcentricMarker(mixed, [32, 38, 36]);
+    const cornerHitsCluster = await mixed.evaluate(marker => {
+      const { left, top } = marker.getBoundingClientRect();
+      return marker.contains(document.elementFromPoint(left + 2, top + 2));
+    });
+    expect(cornerHitsCluster).toBe(false);
     await mixed.click();
     await expect(strip(page)).toHaveCount(0);
     await expect(vrep(page)).toBeVisible();
     const ring = vrep(page).locator(".airport-ring");
-    await expect(ring).toHaveCSS("border-top-width", "2px");
+    await expect(ring).toHaveCSS("stroke-width", "2px");
     await expect(ring).toHaveCSS("opacity", "0.7");
     await expect(ring).toHaveCSS("pointer-events", "none");
-    const color = await airport(page).locator(".airport-ring").evaluate(node => getComputedStyle(node).borderTopColor);
-    await expect(ring).toHaveCSS("border-top-color", color);
+    const color = await airport(page).locator(".airport-ring").evaluate(node => getComputedStyle(node).stroke);
+    await expect(ring).toHaveCSS("stroke", color);
     const vrepSymbol = () => vrep(page).locator(".map-candidate-symbol");
     const airportSymbol = () => airport(page).locator(".map-candidate-symbol");
-    await expect(vrepSymbol()).toHaveCSS("width", "20px");
-    await expect(vrepSymbol()).toHaveCSS("height", "20px");
-    await expectConcentricVrep(page);
-    await expect(airportSymbol()).toHaveCSS("width", "28px");
-    await expect(airportSymbol()).toHaveCSS("height", "28px");
-    await expect(airportSymbol()).toHaveCSS("border-top-width", "2px");
-    await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    await expect(airportSymbol()).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expectConcentricMarker(vrep(page), [20, 10, 30, 28]);
+    await expectConcentricMarker(airport(page), [28, 38, 36]);
+    await expect(airportSymbol()).toHaveCSS("stroke-width", "2px");
+    await expect(vrepSymbol()).toHaveCSS("fill", "rgb(255, 255, 255)");
+    await expect(airportSymbol()).toHaveCSS("fill", "rgb(255, 255, 255)");
     await vrep(page).click();
     await expect(strip(page)).toHaveCount(0); // VREP cannot be FROM.
     await airport(page).click();
-    await expect(airportSymbol()).toHaveCSS("background-color", "rgb(23, 59, 94)");
+    await expect(airportSymbol()).toHaveCSS("fill", "rgb(23, 59, 94)");
     await vrep(page).click();
-    await expect(ring).toHaveCSS("border-top-color", color);
+    await expect(ring).toHaveCSS("stroke", color);
     // The transparent target outside the visible 20 px symbol still selects it.
     const hitArea = (await vrep(page).boundingBox())!;
     expect(hitArea.width).toBe(28);
     await page.mouse.click(hitArea.x + 2, hitArea.y + hitArea.height / 2);
     await expect(strip(page).locator("li")).toHaveCount(3);
     await expect(strip(page).locator("li").nth(1)).toContainText("一ツ葉");
-    await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(12, 124, 120)");
-    await expect(vrep(page).locator(".vrep-inner-ring")).toHaveCSS("border-top-color", "rgb(255, 255, 255)");
-    await expectConcentricVrep(page);
+    await expect(vrepSymbol()).toHaveCSS("fill", "rgb(12, 124, 120)");
+    await expect(vrep(page).locator(".vrep-inner-ring")).toHaveCSS("stroke", "rgb(255, 255, 255)");
+    await expectConcentricMarker(vrep(page), [20, 10, 30, 28]);
     // Removing one occurrence keeps the symbol filled; removing the last resets it.
     await strip(page).locator("li").last().getByRole("button").click();
-    await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(12, 124, 120)");
+    await expect(vrepSymbol()).toHaveCSS("fill", "rgb(12, 124, 120)");
     await strip(page).locator("li").last().getByRole("button").click();
-    await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(vrepSymbol()).toHaveCSS("fill", "rgb(255, 255, 255)");
     await vrep(page).click();
     await vrep(page).click();
     await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeDisabled();
@@ -99,8 +108,8 @@ for (const width of [1100, 1440]) {
     await expect(strip(page).locator("li")).toHaveCount(5);
     await page.reload();
     await expect(strip(page).locator("li")).toHaveCount(5, { timeout: 90_000 });
-    await expect(vrepSymbol()).toHaveCSS("background-color", "rgb(12, 124, 120)");
-    await expect(airportSymbol()).toHaveCSS("background-color", "rgb(23, 59, 94)");
+    await expect(vrepSymbol()).toHaveCSS("fill", "rgb(12, 124, 120)");
+    await expect(airportSymbol()).toHaveCSS("fill", "rgb(23, 59, 94)");
     await airport(page).click();
     await expect(strip(page).locator("li")).toHaveCount(6);
     await page.locator(".route-workspace").screenshot({ path: info.outputPath(`vrep-draft-${width}.png`) });

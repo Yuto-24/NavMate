@@ -14,25 +14,36 @@ const airportColors = new Map([
   ["RJFT", "#00716b"], ["RJFO", "#94254e"], ["RJFR", "#94254e"],
 ]);
 
-function airportRing(codes: string[]) {
+function airportRingColor(codes: string[]) {
   const code = codes[0];
   if (!code) return "";
   // Compare airport identities, not colors: different airports can share a hue.
-  const color = codes.some(other => other !== code) ? "#64748b"
+  return codes.some(other => other !== code) ? "#64748b"
     : airportColors.get(code) ?? `hsl(${(code.charCodeAt(2) * 41 + code.charCodeAt(3) * 107) % 360} 72% 36%)`;
-  return `<span aria-hidden="true" class="airport-ring" style="border-color:${color}"></span>`;
+}
+
+function markerCircles(kind: "airport" | "vrep" | "cluster", ringColor: string) {
+  const radius = { airport: 13, vrep: 9.25, cluster: 15 }[kind];
+  const ringRadius = kind === "vrep" ? 13 : 17;
+  const inner = kind === "vrep" ? '<circle class="vrep-inner-ring" r="4.5" stroke="currentColor"/>' : "";
+  const ring = ringColor
+    ? `<circle r="${ringRadius + 1.5}" stroke="white" opacity=".7"/><circle class="airport-ring" r="${ringRadius}" stroke="${ringColor}" stroke-width="2" opacity=".7"/>`
+    : "";
+  return `<svg class="marker-circles" aria-hidden="true" width="40" height="40" viewBox="-20 -20 40 40" fill="none">
+    <circle class="map-candidate-symbol" r="${radius}" stroke-width="${kind === "vrep" ? 1.5 : 2}"/>${inner}${ring}
+  </svg>`;
 }
 
 const candidateIcons = new Map<string, ReturnType<typeof divIcon>>();
 function candidateIcon(kind: "airport" | "vrep", selected: boolean, codes: string[]) {
-  const ring = airportRing(codes);
+  const ringColor = airportRingColor(codes);
   const className = `${kind}-draft-marker${selected ? " is-selected" : ""}`;
-  const key = className + ring;
+  const key = className + ringColor;
   const cached = candidateIcons.get(key);
   if (cached) return cached;
   const icon = divIcon({
     className,
-    html: `<span class="map-candidate-symbol" aria-hidden="true">${kind === "airport" ? "✈" : '<span class="vrep-inner-ring"></span>'}</span>${ring}`,
+    html: markerCircles(kind, ringColor) + (kind === "airport" ? '<span aria-hidden="true">✈</span>' : ""),
     // Keep a usable hit area around the smaller, centered map symbol.
     iconSize: [28, 28], iconAnchor: [14, 14],
   });
@@ -123,7 +134,8 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {groups.map(group => group.length === 1 ? renderPoint(group[0]!) : <Marker key={group.map(point => point.id).join("|")}
       position={[group.reduce((sum, point) => sum + point.latitude, 0) / group.length, group.reduce((sum, point) => sum + point.longitude, 0) / group.length]}
       icon={divIcon({ className: "candidate-cluster",
-        html: `<span data-candidates="${group.map(point => point.id).join(" ")}">${group.length}</span>` + airportRing(group.flatMap(point => point.codes)),
+        html: markerCircles("cluster", airportRingColor(group.flatMap(point => point.codes)))
+          + `<span data-candidates="${group.map(point => point.id).join(" ")}">${group.length}</span>`,
         iconSize: [32, 32], iconAnchor: [16, 16] })}
       title={`${group.length}件の地点を拡大`} bubblingMouseEvents={false} eventHandlers={{ click: () => {
         map.fitBounds(group.map<[number, number]>(point => [point.latitude, point.longitude]), { padding: [45, 45], maxZoom: Math.min(map.getMaxZoom(), currentZoom + 3) });
