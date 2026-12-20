@@ -3,25 +3,42 @@ import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { type ReactNode, useMemo, useState } from "react";
-import { clusterCandidates, referencePoints, type ReferencePointSnapshot } from "../referencePoints";
+import { clusterCandidates, referenceAirports, referencePoints, type ReferencePointSnapshot } from "../referencePoints";
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
 import type { AirportOption, RouteNode } from "../types";
 import { canConfirmMapDraft, type MapRoutePoint } from "../mapRouteDraft";
 
+const airportColors = new Map([
+  ["RJFS", "#c54710"], ["RJFF", "#2053b6"], ["RJFU", "#7425a2"],
+  ["RJFT", "#00716b"], ["RJFO", "#94254e"], ["RJFR", "#94254e"],
+]);
 
-function candidateIcon(kind: "airport" | "vrep", selected: boolean) {
-  return divIcon({
-    className: `${kind}-draft-marker${selected ? " is-selected" : ""}`,
-    html: `<span class="map-candidate-symbol" aria-hidden="true">${kind === "airport" ? "✈" : '<span class="vrep-inner-ring"></span>'}</span>`,
+function airportRing(codes: string[]) {
+  const code = codes[0];
+  if (!code) return "";
+  // Compare airport identities, not colors: different airports can share a hue.
+  const color = codes.some(other => other !== code) ? "#64748b"
+    : airportColors.get(code) ?? `hsl(${(code.charCodeAt(2) * 41 + code.charCodeAt(3) * 107) % 360} 72% 36%)`;
+  return `<span aria-hidden="true" class="airport-ring" style="border-color:${color}"></span>`;
+}
+
+const candidateIcons = new Map<string, ReturnType<typeof divIcon>>();
+function candidateIcon(kind: "airport" | "vrep", selected: boolean, codes: string[]) {
+  const ring = airportRing(codes);
+  const className = `${kind}-draft-marker${selected ? " is-selected" : ""}`;
+  const key = className + ring;
+  const cached = candidateIcons.get(key);
+  if (cached) return cached;
+  const icon = divIcon({
+    className,
+    html: `<span class="map-candidate-symbol" aria-hidden="true">${kind === "airport" ? "✈" : '<span class="vrep-inner-ring"></span>'}</span>${ring}`,
     // Keep a usable hit area around the smaller, centered map symbol.
     iconSize: [28, 28], iconAnchor: [14, 14],
   });
+  candidateIcons.set(key, icon);
+  return icon;
 }
-const candidateIcons = {
-  airport: { unselected: candidateIcon("airport", false), selected: candidateIcon("airport", true) },
-  vrep: { unselected: candidateIcon("vrep", false), selected: candidateIcon("vrep", true) },
-};
 export type MapAirport = Pick<AirportOption, "id" | "icao" | "name" | "latitudeDeg" | "longitudeDeg">;
 export interface MapRouteBuilderProps {
   importFitCoordinates?: [number, number][] | null;
@@ -52,12 +69,17 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
   const omaruSelected = points.some(point => point.latitude_deg === omaru.latitude_deg && point.longitude_deg === omaru.longitude_deg);
   const selectedIds = new Set(points.flatMap(point => point.airport_id ? [`airport:${point.airport_id}`]
     : point.reference_snapshot ? [point.reference_snapshot.reference_id] : []));
-  type Candidate = { id: string; latitude: number; longitude: number; airport?: MapAirport; reference?: ReferencePointSnapshot; routePoint?: boolean };
+  type Candidate = { id: string; latitude: number; longitude: number; codes: string[]; airport?: MapAirport; reference?: ReferencePointSnapshot; routePoint?: boolean };
+  const available = useMemo(() => new Set(airports.map(airport => airport.icao)), [airports]);
   const candidates = useMemo<Candidate[]>(() => [
-    { id: "RJFM:OMARU", latitude: omaru.latitude_deg, longitude: omaru.longitude_deg, routePoint: true },
-    ...airports.map(airport => ({ id: `airport:${airport.id}`, latitude: airport.latitudeDeg, longitude: airport.longitudeDeg, airport })),
-    ...referencePoints.map(reference => ({ id: reference.reference_id, latitude: reference.latitude_deg, longitude: reference.longitude_deg, reference })),
-  ], [airports]);
+    { id: "RJFM:OMARU", latitude: omaru.latitude_deg, longitude: omaru.longitude_deg, codes: [], routePoint: true },
+    ...airports.map(airport => ({ id: `airport:${airport.id}`, latitude: airport.latitudeDeg, longitude: airport.longitudeDeg, codes: [airport.icao], airport })),
+    ...referencePoints.flatMap(reference => {
+      const codes = referenceAirports(reference, available);
+      return codes.length ? [{ id: reference.reference_id, latitude: reference.latitude_deg,
+        longitude: reference.longitude_deg, codes, reference }] : [];
+    }),
+  ], [airports, available]);
   if (omaruSelected) selectedIds.add("RJFM:OMARU");
   const groups = clusterCandidates(candidates.filter(candidate => !selectedIds.has(candidate.id)).map(candidate => ({
     ...candidate, ...map.project([candidate.latitude, candidate.longitude], currentZoom),
@@ -67,17 +89,18 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
   for (const point of points) {
     if (point.reference_snapshot) {
       const reference = point.reference_snapshot;
-      selected.set(reference.reference_id, { id: reference.reference_id, latitude: point.latitude_deg, longitude: point.longitude_deg, reference });
+      selected.set(reference.reference_id, { id: reference.reference_id, latitude: point.latitude_deg, longitude: point.longitude_deg,
+        codes: referenceAirports(reference, available), reference });
     } else if (point.airport_id) {
       const airport = airports.find(item => item.id === point.airport_id);
-      if (airport) selected.set(`airport:${airport.id}`, { id: `airport:${airport.id}`, latitude: point.latitude_deg, longitude: point.longitude_deg, airport });
+      if (airport) selected.set(`airport:${airport.id}`, { id: `airport:${airport.id}`, latitude: point.latitude_deg, longitude: point.longitude_deg, codes: [airport.icao], airport });
     }
   }
-  if (omaruSelected) selected.set("RJFM:OMARU", { id: "RJFM:OMARU", latitude: omaru.latitude_deg, longitude: omaru.longitude_deg, routePoint: true });
+  if (omaruSelected) selected.set("RJFM:OMARU", { id: "RJFM:OMARU", latitude: omaru.latitude_deg, longitude: omaru.longitude_deg, codes: [], routePoint: true });
   const renderPoint = (candidate: Candidate) => {
     const { airport, reference, routePoint } = candidate;
     const title = routePoint ? "小丸" : airport ? `空港 ${airport.icao} ${airport.name}` : `VREP ${reference!.name} ${reference!.name_ja}`;
-    const icon = candidateIcons[airport ? "airport" : "vrep"][selectedIds.has(candidate.id) ? "selected" : "unselected"];
+    const icon = candidateIcon(airport ? "airport" : "vrep", selectedIds.has(candidate.id), candidate.codes);
     return <Marker key={candidate.id} icon={icon}
       position={[candidate.latitude, candidate.longitude]} title={title}
       bubblingMouseEvents={false} eventHandlers={{ click: () => {
@@ -99,7 +122,9 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     </CircleMarker>)}
     {groups.map(group => group.length === 1 ? renderPoint(group[0]!) : <Marker key={group.map(point => point.id).join("|")}
       position={[group.reduce((sum, point) => sum + point.latitude, 0) / group.length, group.reduce((sum, point) => sum + point.longitude, 0) / group.length]}
-      icon={divIcon({ className: "candidate-cluster", html: `<span data-candidates="${group.map(point => point.id).join(" ")}">${group.length}</span>`, iconSize: [32, 32], iconAnchor: [16, 16] })}
+      icon={divIcon({ className: "candidate-cluster",
+        html: `<span data-candidates="${group.map(point => point.id).join(" ")}">${group.length}</span>` + airportRing(group.flatMap(point => point.codes)),
+        iconSize: [32, 32], iconAnchor: [16, 16] })}
       title={`${group.length}件の地点を拡大`} bubblingMouseEvents={false} eventHandlers={{ click: () => {
         map.fitBounds(group.map<[number, number]>(point => [point.latitude, point.longitude]), { padding: [45, 45], maxZoom: Math.min(map.getMaxZoom(), currentZoom + 3) });
       } }} />)}

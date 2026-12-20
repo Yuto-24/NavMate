@@ -35,9 +35,16 @@ for (const width of [1100, 1440]) {
     // A shared cluster contains an airport AND VREP. Its click is only navigation.
     const mixed = page.locator('.candidate-cluster').filter({ has: page.locator('[data-candidates~="airport:RJFM"][data-candidates~="RJFM-VREP-HITOTSUBA"]') });
     await expect(mixed).toHaveCount(1);
+    await expect(mixed.locator(".airport-ring")).toHaveCount(1);
     await mixed.click();
     await expect(strip(page)).toHaveCount(0);
     await expect(vrep(page)).toBeVisible();
+    const ring = vrep(page).locator(".airport-ring");
+    await expect(ring).toHaveCSS("border-top-width", "2px");
+    await expect(ring).toHaveCSS("opacity", "0.7");
+    await expect(ring).toHaveCSS("pointer-events", "none");
+    const color = await airport(page).locator(".airport-ring").evaluate(node => getComputedStyle(node).borderTopColor);
+    await expect(ring).toHaveCSS("border-top-color", color);
     const vrepSymbol = () => vrep(page).locator(".map-candidate-symbol");
     const airportSymbol = () => airport(page).locator(".map-candidate-symbol");
     await expect(vrepSymbol()).toHaveCSS("width", "20px");
@@ -53,6 +60,7 @@ for (const width of [1100, 1440]) {
     await airport(page).click();
     await expect(airportSymbol()).toHaveCSS("background-color", "rgb(23, 59, 94)");
     await vrep(page).click();
+    await expect(ring).toHaveCSS("border-top-color", color);
     // The transparent target outside the visible 20 px symbol still selects it.
     const hitArea = (await vrep(page).boundingBox())!;
     expect(hitArea.width).toBe(28);

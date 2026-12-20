@@ -13,6 +13,14 @@ export type ReferencePointSnapshot = Omit<(typeof catalog)[number], "source"> & 
 };
 export const referencePoints: readonly ReferencePointSnapshot[] = catalog;
 
+// Match every published designator, including secondary airports. Older snapshots
+// predate the multi-airport source field and carry just the original ICAO code.
+export function referenceAirports(point: ReferencePointSnapshot, available: ReadonlySet<string>): string[] {
+  const codes = "airport_designators" in point.source
+    ? point.source.airport_designators.split(" / ") : [point.airport_icao];
+  return codes.filter(code => available.has(code));
+}
+
 export interface ProjectedCandidate { id: string; x: number; y: number }
 /** Deterministic screen-distance clustering shared by every candidate kind. */
 export function clusterCandidates<T extends ProjectedCandidate>(points: T[], radius = 40): T[][] {
