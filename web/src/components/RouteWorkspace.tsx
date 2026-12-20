@@ -379,6 +379,7 @@ export function RouteWorkspace({
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
   const [checkpointSlots, registerCheckpointSlot] = useCheckpointSlots();
   const [firstCheckpointSlots, registerFirstCheckpointSlot] = useCheckpointSlots();
+  const [checkpointCancelSlot, setCheckpointCancelSlot] = useState<HTMLSpanElement | null>(null);
   const [checkpointAddSlot, setCheckpointAddSlot] = useState<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!fullscreen) return;
@@ -773,6 +774,7 @@ export function RouteWorkspace({
         className={`map-frame${fullscreen ? " is-fullscreen" : ""}${pickingCheckPoint ? " is-picking-checkpoint" : ""}${checkpointPickerActive ? " is-notam-click-through" : ""}${imageryAirspace ? " is-imagery" : ""}`}
       >
         <div className="map-toolbar">
+          {!mapBuilder && <span className="map-checkpoint-cancel" ref={setCheckpointCancelSlot} />}
       {localMode && <label className="map-background-picker">
         <span>背景地図</span>
         <Select density="map" value={mapBackground} onChange={(event) => {
@@ -1104,6 +1106,7 @@ export function RouteWorkspace({
           slots={checkpointSlots}
           firstSlots={firstCheckpointSlots}
           addButtonSlot={checkpointAddSlot}
+          cancelButtonSlot={checkpointCancelSlot}
           draft={checkPointDraft}
           setDraft={setCheckPointDraft}
           nodes={nodes}

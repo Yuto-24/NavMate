@@ -163,6 +163,14 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
 }
 .button-import:hover:not(:disabled) { background: var(--slate-100); }
 
+.icon-button[data-tone="primary"] {
+  background: var(--brand-900);
+  color: white;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow: 0 2px 7px #0d233b70;
+}
+.icon-button[data-tone="primary"]:hover:not(:disabled) { background: var(--brand-800); }
 .icon-button[data-tone="muted"] { color: var(--muted); }
 .icon-button[data-tone="danger"] { color: var(--red-700); }
 .icon-button[data-tone="danger"]:hover { background: var(--red-50); }

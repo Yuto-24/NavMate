@@ -38,6 +38,31 @@ test.beforeEach(async ({ page, context }) => {
   await openEditor(page);
 });
 
+test("keeps CP add cancel button and stacked notifications operable on short viewports", { tag: "@local-main" }, async ({ page }) => {
+  const cancel = page.getByRole("button", { name: "CP追加を閉じる" });
+  const region = page.locator("#app-notification-region");
+  await region.evaluate(element => {
+    for (let i = 0; i < 3; i++) {
+      const toast = document.createElement("div");
+      toast.className = "message-bar app-notification message-error";
+      toast.innerHTML = '<span>Test</span><button class="icon-button">×</button>';
+      element.append(toast);
+    }
+  });
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 390 });
+    const gap = await cancel.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const notices = document.querySelector("#app-notification-region")!.getBoundingClientRect();
+      return Math.max(box.left - notices.right, notices.left - box.right, notices.top - box.bottom, box.top - notices.bottom);
+    });
+    expect(gap, `${width}px`).toBeGreaterThan(0);
+    await region.getByRole("button", { name: "×", exact: true }).last().click({ trial: true });
+  }
+  await cancel.click();
+  await expect(form(page)).toHaveCount(0);
+});
+
 for (const width of [1100, 1440]) {
   test(`checkpoint name Enter validates input, respects IME and preserves click at ${width}px`, { tag: "@local-main" }, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 });
@@ -90,7 +115,24 @@ for (const width of [1100, 1440]) {
     expect(entered.linked_section_id).toBeTruthy();
     await editor(page).screenshot({ path: info.outputPath(`checkpoint-${width}.png`) });
 
+    const cancel = page.locator(".map-frame").getByRole("button", { name: "CP追加を閉じる" });
+    await expect(cancel).toHaveCount(0);
+    await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
+    await expect(page.locator(".map-frame.is-picking-checkpoint")).toBeVisible();
+    await cancel.click();
+    await expect(page.locator(".map-frame.is-picking-checkpoint")).toHaveCount(0);
+    await expect(form(page)).toHaveCount(0);
+    await expect(cancel).toHaveCount(0);
+    expect(await references(page)).toEqual([entered]);
+
     await openEditor(page);
+    await name(page).fill("クリックCP");
+    await cancel.click();
+    await expect(form(page)).toHaveCount(0);
+    expect(await references(page)).toEqual([entered]);
+
+    await openEditor(page);
+    await expect(name(page)).toHaveValue("");
     await name(page).fill("クリックCP");
     await add.click();
     await expect(form(page)).toHaveCount(0);
@@ -102,6 +144,7 @@ for (const width of [1100, 1440]) {
     expect(Math.abs(clicked.latitude_deg - entered.latitude_deg)).toBeLessThan(2 * degreesPerPixel);
     expect(Math.abs(clicked.longitude_deg - entered.longitude_deg)).toBeLessThan(2 * degreesPerPixel);
     await editor(page).getByRole("button", { name: "岩瀬ダムを編集", exact: true }).click();
+    await expect(cancel).toHaveCount(0);
     await clickMapCoordinate(page, 32.65, 131.55);
     await expect(name(page)).toBeFocused();
     // Closing discards coordinate edits as well as names.

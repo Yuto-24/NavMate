@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Pencil } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import "@fontsource-variable/noto-sans-jp";
 import "./app.css";
 import { Button, Checkbox, ModeCheckbox, SegmentedControl, Dialog, IconButton, Input, Section, Select, TextArea } from "./components/ui";
@@ -15,6 +15,7 @@ function Catalog() {
       <Button variant="primary">保存</Button>
       <Button variant="action" size="large">NAV LOGを作る</Button>
       <Button size="map">経路を編集</Button>
+      <IconButton size="map" tone="primary" aria-label="CP追加を閉じる"><X aria-hidden="true" size={30} strokeWidth={3} /></IconButton>
       <Button variant="secondary">キャンセル</Button>
       <Button variant="outline">NAV LOGを再計算</Button>
       <Button variant="danger">削除</Button>
