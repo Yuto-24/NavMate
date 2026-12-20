@@ -347,6 +347,7 @@ for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control
     await selectAirport(page, "RJFM");
     await selectAirport(page, "RJFK");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await openProjectMenu(page);
     await page.getByLabel("プロジェクト", { exact: true }).fill("Airspace preference");
     await page.getByRole("button", { name: "保存", exact: true }).click();
