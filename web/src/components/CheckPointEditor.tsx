@@ -27,6 +27,7 @@ interface CheckPointEditorProps {
   slots?: Record<string, HTMLElement>;
   firstSlots?: Record<string, HTMLElement>;
   addButtonSlot?: HTMLElement | null;
+  cancelButtonSlot?: HTMLElement | null;
   draft: Draft;
   setDraft: Dispatch<SetStateAction<Draft>>;
   nodes: RouteNode[];
@@ -45,6 +46,7 @@ export function CheckPointEditor({
   slots,
   firstSlots,
   addButtonSlot,
+  cancelButtonSlot,
   draft, setDraft,
   nodes,
   sections,
@@ -312,6 +314,12 @@ export function CheckPointEditor({
   return (
     <section className="checkpoint-editor" aria-label="チェックポイント設定">
       {addButtonSlot && createPortal(addButton, addButtonSlot)}
+      {cancelButtonSlot && editorOpen && !draft.id && createPortal(
+        <IconButton size="map" tone="primary" aria-label="CP追加を閉じる" title="CP追加を閉じる"
+          disabled={busy || saving} onClick={reset}>
+          <X aria-hidden="true" size={30} strokeWidth={3} />
+        </IconButton>, cancelButtonSlot,
+      )}
       {!slots && <div className="section-heading-row">
         <div>
           <h3>チェックポイント</h3>

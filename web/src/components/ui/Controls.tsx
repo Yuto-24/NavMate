@@ -19,7 +19,7 @@ export function Button({ variant = "secondary", size, className, ...props }: But
 export function IconButton({ className, size, tone, ...props }: ButtonProps & {
   "aria-label": string;
   size?: "header" | "map";
-  tone?: "muted" | "danger" | "accent";
+  tone?: "muted" | "danger" | "accent" | "primary";
 }) {
   return <button type="button" data-tone={tone} className={classes(size ? "icon-button icon-button-" + size : "icon-button", className)} {...props} />;
 }

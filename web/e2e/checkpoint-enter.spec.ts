@@ -90,7 +90,24 @@ for (const width of [1100, 1440]) {
     expect(entered.linked_section_id).toBeTruthy();
     await editor(page).screenshot({ path: info.outputPath(`checkpoint-${width}.png`) });
 
+    const cancel = page.locator(".map-frame").getByRole("button", { name: "CP追加を閉じる" });
+    await expect(cancel).toHaveCount(0);
+    await page.getByRole("button", { name: "チェックポイントを追加", exact: true }).click();
+    await expect(page.locator(".map-frame.is-picking-checkpoint")).toBeVisible();
+    await cancel.click();
+    await expect(page.locator(".map-frame.is-picking-checkpoint")).toHaveCount(0);
+    await expect(form(page)).toHaveCount(0);
+    await expect(cancel).toHaveCount(0);
+    expect(await references(page)).toEqual([entered]);
+
     await openEditor(page);
+    await name(page).fill("クリックCP");
+    await cancel.click();
+    await expect(form(page)).toHaveCount(0);
+    expect(await references(page)).toEqual([entered]);
+
+    await openEditor(page);
+    await expect(name(page)).toHaveValue("");
     await name(page).fill("クリックCP");
     await add.click();
     await expect(form(page)).toHaveCount(0);
@@ -102,6 +119,7 @@ for (const width of [1100, 1440]) {
     expect(Math.abs(clicked.latitude_deg - entered.latitude_deg)).toBeLessThan(2 * degreesPerPixel);
     expect(Math.abs(clicked.longitude_deg - entered.longitude_deg)).toBeLessThan(2 * degreesPerPixel);
     await editor(page).getByRole("button", { name: "岩瀬ダムを編集", exact: true }).click();
+    await expect(cancel).toHaveCount(0);
     await clickMapCoordinate(page, 32.65, 131.55);
     await expect(name(page)).toBeFocused();
     // Closing discards coordinate edits as well as names.
