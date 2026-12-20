@@ -1584,6 +1584,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .airport-draft-marker .map-candidate-symbol { width: 28px; height: 28px; border-width: 2px; font-size: 19px; line-height: 24px; }
 .vrep-draft-marker .map-candidate-symbol { width: 20px; height: 20px; }
 /* Even diameters keep both circles on the same CSS pixel grid. */
+.airport-ring {
+  position: absolute; inset: -4px; box-sizing: border-box; border: 2px solid; border-radius: 50%;
+  opacity: 0.7; box-shadow: 0 0 0 1px white; pointer-events: none; user-select: none;
+}
+.vrep-draft-marker .airport-ring { inset: 0; }
 .vrep-inner-ring { width: 10px; height: 10px; border: 1px solid currentColor; border-radius: 50%; }
 .is-selected > .map-candidate-symbol { color: white; background: var(--candidate-color); }
 .candidate-cluster { color: #334155; background: white; border: 2px solid #64748b; border-radius: 50%; text-align: center; line-height: 28px; font-weight: 700; }

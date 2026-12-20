@@ -1,3 +1,4 @@
+import legacyHitotsuba from "../../tests/fixtures/vrep_legacy_hitotsuba.json" with { type: "json" };
 import { expect, test } from "@playwright/test";
 import { draftPointName, routeEndpointName, routeNodeName } from "../src/routePointDisplay";
 import type { RouteNode } from "../src/types";
@@ -42,7 +43,7 @@ test("confirmed draft preserves occurrence identities and leaves Project untouch
   expect(validMapDraft([{ ...airport, original_node_id: 42 }])).toBe(false);
 });
 
-import { clusterCandidates, referencePoints, validReferenceSnapshot } from "../src/referencePoints";
+import { clusterCandidates, referenceAirports, referencePoints, validReferenceSnapshot } from "../src/referencePoints";
 
 test("#528 registered names follow the saved occurrence, including compound NAV LOG labels", () => {
   const ref = referencePoints.find(point => point.reference_id === "RJFM-VREP-HITOTSUBA")!;
@@ -81,6 +82,15 @@ test("airports and references cluster together by screen distance", () => {
     ["airport:RJFM", "RJFM-VREP-HITOTSUBA"], ["airport:RJFK"],
   ]);
   expect(clusterCandidates(mixed, 5)).toHaveLength(3);
+});
+
+test("VREP candidates match published airports without discarding saved references", () => {
+  const shared = referencePoints.find(point => "airport_designators" in point.source &&
+    point.source.airport_designators === "RJFU / RJDU")!;
+  expect(referenceAirports(shared, new Set(["RJDU", "RJFU"]))).toEqual(["RJFU", "RJDU"]);
+  expect(referenceAirports(shared, new Set(["RJDU"]))).toEqual(["RJDU"]);
+  expect(referenceAirports(shared, new Set(["RJFS"]))).toEqual([]);
+  expect(referenceAirports(legacyHitotsuba, new Set(["RJFM"]))).toEqual(["RJFM"]);
 });
 
 test("reference snapshot survives draft recovery without consulting a changed master", () => {
