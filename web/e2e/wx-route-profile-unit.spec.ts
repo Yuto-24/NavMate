@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { AltitudeGuidance, NavSection, ProfilePoint, RouteNode, VerticalProfile } from "../src/types";
-import { wxDewPointField } from "../src/wxDewPointPreview";
+import { moistureField, wxDewPointField } from "../src/wxDewPointPreview";
 import {
   calculatedWxRouteProfile, previewWxRouteProfile, wxElapsedSecondsAtDistance, wxFtdWindAtAltitude, wxWindMidpoints,
 } from "../src/wxRouteProfile";
@@ -22,6 +22,21 @@ function section(from: string, to: string, phase: NavSection["phase"] = "CRUISE"
 const route = { route_nodes: [node("B", 2, 1), node("A", 1, 0), node("C", 3, 2)],
   sections: [section("A", "B"), section("B", "C")] };
 const inputs = { project: route, guidance: [], altitudeInputs: {}, flightDate: "2026-12-02", departureTimeJst: "09:00" };
+
+test("WX feed draws the +5 C isotherm only across available temperature levels", () => {
+  const level = (height_gpm: number, temperature_k: number | null) =>
+    ({ height_gpm, temperature_k, rh: 80, reason: null });
+  const levels = [level(300, 279.15), level(600, 277.15)];
+  const feed = { model: "MSM" as const, run: "test", sources: [], errors: [] };
+  const field = moistureField({ ...feed, stations: [{ levels }, { levels }] });
+  expect(field.temperatureContour).toHaveLength(2);
+  for (const point of field.temperatureContour.flat()) {
+    expect(point.spread).toBe(5);
+    expect(point.altitude).toBeCloseTo(450 / 0.3048);
+  }
+  const gap = [level(300, 279.15), level(450, null), level(600, 277.15)];
+  expect(moistureField({ ...feed, stations: [{ levels: gap }, { levels: gap }] }).temperatureContour).toEqual([]);
+});
 
 test("WX dew point shading and the 3 C contour use the same mesh without bridging missing levels", () => {
   const level = (height_ft_msl: number, spread_c: number | null) => ({ height_ft_msl, spread_c });
