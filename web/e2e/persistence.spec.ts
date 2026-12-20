@@ -526,7 +526,8 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
   expect((await records(page))[0].checkpoint).toEqual(saved.checkpoint);
 });
 
-test("#529 switching saved projects prompts only for the edits that the switch discards", { tag: "@local-main" }, async ({ page }) => {
+const touchTest = test.extend({ hasTouch: true });
+touchTest("#529 switching saved projects prompts only for the edits that the switch discards", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   const first = calculatedRecord();
   const second = calculatedRecord();
@@ -537,13 +538,25 @@ test("#529 switching saved projects prompts only for the edits that the switch d
   let accept = false;
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
-  await load(page, second.id);
+  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  const saved = page.getByLabel("保存済み", { exact: true });
+  await openProjectMenu(page);
+  await saved.selectOption(second.id);
+  expect((await working(page)).project.id).toBe(first.id);
+
+  // #699: simulate the select losing focus between touch release and click.
+  await saved.focus();
+  await expect(saved).toBeFocused();
+  await saved.evaluate(select => {
+    document.addEventListener("pointerup", () => select.blur(), { once: true });
+  });
+  await open.tap();
+  await expect.poll(async () => (await working(page)).project.id).toBe(second.id);
   expect(dialogs).toHaveLength(0);
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("");
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(first.id);
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  await saved.selectOption(first.id);
   await open.click();
   await expect(open).toBeEnabled();
   await expect(fuel).toHaveValue("");

@@ -91,20 +91,37 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   };
   useEffect(() => {
     if (!panel) return;
+    let pendingLoad: number | undefined;
+    let releaseTimer: number | undefined;
     const dismiss = (event: PointerEvent) => {
       const control = panel === "project" ? projectControl : moreControl;
+      window.clearTimeout(releaseTimer);
+      pendingLoad = panel === "project" && event.target instanceof Element &&
+        event.target.closest("[data-project-open]") ? event.pointerId : undefined;
       pointerInPanel.current = event.target instanceof Node && !!control.current?.contains(event.target);
       if (!pointerInPanel.current) setPanel(null);
     };
-    const clearPointer = () => { pointerInPanel.current = false; };
+    const clearPointer = () => {
+      window.clearTimeout(releaseTimer);
+      pendingLoad = undefined;
+      pointerInPanel.current = false;
+    };
+    // A touch can release the select's focus between pointerup and click.
+    // Preserve the load button through that handoff without firing on pointerup.
+    const releasePointer = (event: PointerEvent) => {
+      if (event.pointerId !== pendingLoad) return clearPointer();
+      releaseTimer = window.setTimeout(clearPointer, 1000);
+    };
     document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("pointerup", clearPointer);
+    document.addEventListener("pointerup", releasePointer);
+    document.addEventListener("click", clearPointer, true);
     document.addEventListener("pointercancel", clearPointer);
     document.addEventListener("keydown", clearPointer, true);
     return () => {
       clearPointer();
       document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("pointerup", clearPointer);
+      document.removeEventListener("pointerup", releasePointer);
+      document.removeEventListener("click", clearPointer, true);
       document.removeEventListener("pointercancel", clearPointer);
       document.removeEventListener("keydown", clearPointer, true);
     };
@@ -156,7 +173,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
                 <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
               ))}
             </Select>
-            <IconButton size="header" className="header-icon-button" onClick={onLoad}
+            <IconButton size="header" className="header-icon-button" data-project-open="" onClick={onLoad}
               disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを開く" title="保存済みプロジェクトを開く">
               <FolderOpen aria-hidden="true" size={18} />
             </IconButton>
