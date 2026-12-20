@@ -61,11 +61,12 @@ class Document(HTMLParser):
         "wbr",
     }
 
-    def __init__(self, raw):
+    def __init__(self, raw, *, workers=False):
         super().__init__(convert_charrefs=True)
         self.stack = []
         self.tables = []
         self.blocks = []
+        self.workers = workers
         self.block_stack = []
         self.table = self.row = self.cell = self.heading = None
         self.section = ()
@@ -88,11 +89,24 @@ class Document(HTMLParser):
             or "inert" in attrs
             or attrs.get("aria-hidden") == "true"
             or re.search(
-                r"display\s*:\s*none|visibility\s*:\s*hidden", attrs.get("style", ""), re.I
+                r"display\s*:\s*none|visibility\s*:\s*hidden", attrs.get("style") or "", re.I
             )
-            or set(attrs.get("class", "").split())
+            or set((attrs.get("class") or "").split())
             & {"hidden", "sr-only", "visually-hidden", "d-none"}
         )
+        if (
+            self.workers
+            and tag == "pre"
+            and in_main
+            and not hidden
+            and self.section == ("Worker size",)
+            and self.stack[-1][0] == "figure"
+            and attrs.get("data-language") == "sh"
+            and "astro-code" in (attrs.get("class") or "").split()
+        ):
+            if self.heading is not None or self.table is not None:
+                raise ProbeError("invalid_document_structure")
+            hidden = True
         if tag == "main" and not hidden:
             self.main_count += 1
             in_main = True
@@ -211,7 +225,7 @@ def clause(doc, section, pattern):
 
 
 def verify(name, raw):
-    doc = Document(raw)
+    doc = Document(raw, workers=name == "workers")
     if name == "pages":
         table_value(doc, "Builds", ["", "Free", "Pro", "Business"], "Builds per month", 1, "500")
     elif name == "workers":
@@ -251,7 +265,7 @@ def verify(name, raw):
         header = [
             "Plan",
             "Artifact storage",
-            "Minutes (per month)",
+            "Included compute usage (per month)",
             "Cache storage (per repository)",
             "Custom image storage",
         ]
@@ -262,7 +276,7 @@ def verify(name, raw):
             "GitHub Team",
             "GitHub Enterprise Cloud",
         ):
-            table_value(doc, "Free use of GitHub Actions", header, plan, 3, "10 GB")
+            table_value(doc, "Included compute usage and storage", header, plan, 3, "10 GB")
         clause(
             doc,
             ("How storage billing works", "Storage measurement units"),
