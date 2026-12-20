@@ -58,12 +58,12 @@ def documents():
         )
         + "<p>Quotas are applied daily and reset around midnight Pacific time.</p>"
         + "<p>Cloud Firestore allows exactly one free database per project.</p>",
-        "github": "<h2>Free use of GitHub Actions</h2>"
+        "github": "<h2>Included compute usage and storage</h2>"
         + table(
             [
                 "Plan",
                 "Artifact storage",
-                "Minutes (per month)",
+                "Included compute usage (per month)",
                 "Cache storage (per repository)",
                 "Custom image storage",
             ],
@@ -121,6 +121,78 @@ def current_markup():
         "See GitHub Packages billing.", 'See <a href="/billing">GitHub Packages billing</a>.'
     )
     return docs
+
+
+@pytest.mark.parametrize("attribute", ["class", "style"])
+def test_empty_html_attributes_are_not_visibility_flags(attribute):
+    docs = current_markup()
+    docs["workers"] = f"<div {attribute}>" + docs["workers"] + "</div>"
+    assert limits.audit(NOW, Client(docs))["status"] == "OK"
+
+
+def test_later_code_figure_does_not_qualify_an_earlier_section():
+    docs = current_markup()
+    docs["workers"] = (
+        "<div>"
+        + docs["workers"]
+        + '<h2>Worker size</h2><figure><pre class="astro-code" data-language="sh">'
+        + "<code>wrangler deploy --dry-run</code></pre></figure></div>"
+    )
+    assert limits.audit(NOW, Client(docs))["status"] == "OK"
+
+
+@pytest.mark.parametrize(
+    "markup", ["<pre>{}</pre>", "<figure>{}</figure>", "<figure><pre>{}</pre></figure>"]
+)
+def test_code_example_is_not_a_live_limit(markup):
+    docs = current_markup()
+    start, end = markup.split("{}")
+    docs["workers"] = docs["workers"].replace("<p>", start).replace("</p>", end)
+    result = limits.audit(NOW, Client(docs))
+    assert result["status"] == "BLOCKED" and "limits_checked_at" not in result
+
+
+@pytest.mark.parametrize(
+    "section, attributes",
+    [
+        ("Correction", ""),
+        ("Correction", 'class="astro-code" data-language="sh"'),
+        ("Worker size", ""),
+    ],
+)
+def test_visible_correction_after_quota_blocks_verification(section, attributes):
+    docs = current_markup()
+    docs["workers"] = (
+        "<div>"
+        + docs["workers"]
+        + f"<h2>{section}</h2><figure><pre {attributes}>Limit withdrawn.</pre></figure></div>"
+    )
+    assert limits.audit(NOW, Client(docs))["status"] == "BLOCKED"
+
+
+def test_example_cannot_hide_a_qualification_in_the_same_section():
+    docs = current_markup()
+    docs["workers"] = (
+        "<div>"
+        + docs["workers"].replace("<p>", "<figure><pre>Historical limit:</pre></figure><p>")
+        + "</div>"
+    )
+    result = limits.audit(NOW, Client(docs))
+    assert result["status"] == "BLOCKED" and "limits_checked_at" not in result
+
+
+@pytest.mark.parametrize(
+    ("current", "previous"),
+    [
+        ("Included compute usage and storage", "Free use of GitHub Actions"),
+        ("Included compute usage (per month)", "Minutes (per month)"),
+    ],
+)
+def test_legacy_billing_layout_cannot_authorize_current_cache_quota(current, previous):
+    docs = current_markup()
+    docs["github"] = docs["github"].replace(current, previous)
+    result = limits.audit(NOW, Client(docs))
+    assert result["status"] == "BLOCKED" and "limits_checked_at" not in result
 
 
 def test_visible_admonition_and_inline_link_preserve_exact_quota_clauses():
