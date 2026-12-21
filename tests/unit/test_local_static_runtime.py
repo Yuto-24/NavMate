@@ -663,6 +663,8 @@ def test_weather_build_pins_only_active_notam_before_main(runtime, monkeypatch, 
             raise Unavailable("Source CI pending")
 
     def run(args, cwd, *, capture=False):
+        if "--try-reuse-for" in args:
+            return "null"
         if "--catalog" in args:
             return '{"proceed":true,"upstream_run":"20261103000000"}'
         if "--output" in args:
@@ -893,3 +895,41 @@ def test_notam_proxy_deadline_expires_even_while_origin_keeps_sending(notam_prox
         assert response.status == 503
     assert time.monotonic() - start < 1
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize("mode", ["first", "reuse", "regenerate", "weather"])
+def test_local_build_selects_producer_and_validates_dist(runtime, tmp_path, monkeypatch, mode):
+    sha, source = runtime.desired()
+    if mode != "first":
+        runtime.tick(time.time())
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "app/vendor").mkdir(parents=True)
+    (job / "app/vendor/jma_gpv_weather-fixture.whl").touch()
+    (runtime.s.state / "sources" / sha).mkdir(exist_ok=True)
+    monkeypatch.setattr(runtime, "clone", lambda *args: None)
+    calls = []
+
+    def run(args, cwd, **kwargs):
+        calls.append(args)
+        if "--github-output" in args:
+            return json.dumps({"proceed": True, "upstream_run": "20261031090000"})
+        if "--try-reuse-for" in args:
+            return json.dumps({"reused_catalog_sha256": "a" * 64} if mode == "reuse" else None)
+        if "build:static" in args:
+            (job / "app/web").mkdir()
+            dist = artifact(job / "app/web/dist-static", sha)
+            info = load(dist / "release.json")
+            info["configuration"] = runtime.configuration()
+            (dist / "release.json").write_text(json.dumps(info))
+        return "{}"
+
+    monkeypatch.setattr(runtime, "run", run)
+    kind = "weather" if mode == "weather" else "main"
+    dist = Updater.build(runtime, kind, sha, source, job)
+    assert any("--try-reuse-for" in args for args in calls) == (mode in {"reuse", "regenerate"})
+    assert any("--full-run" in args for args in calls) == (mode in {"first", "regenerate"})
+    assert any("--expected-run" in args for args in calls) == (mode == "weather")
+    final, = [args for args in calls if str(dist / "weather/msm") in args]
+    assert final[1].endswith("validate_feed.py")
+    assert ("--reused" in final) == (mode == "reuse")

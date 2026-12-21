@@ -94,7 +94,8 @@ git diff --exit-code HEAD -- web/public
 未参照NPZの削除は従来どおりファイル時刻の7日基準とし、catalog lifetimeは6時間。
 producerにProjectを送らず、static catalog / NPZだけを公開する。
 
-定期更新とアプリリリースでは、公開対象のアプリに `src/autonavlog/weather/msm_regions.py` があれば全国版を生成する。対応前のアプリの更新や切り戻しでは `--legacy-msm` で九州周辺のみを生成し、全国版の区画をカタログに引き継がない。全国版への移行時は既存の九州周辺の予報も有効期間内なら読み込める。
+アプリリリース時は[条件を満たす配信済みの MSM 予報](static_operations.md#アプリ配備時のmsm予報)を再利用する。
+定期更新とアプリリリースで予報を生成する場合は、公開対象のアプリに `src/autonavlog/weather/msm_regions.py` があれば全国版を生成する。対応前のアプリの更新や切り戻しでは `--legacy-msm` で九州周辺のみを生成し、全国版の区画をカタログに引き継がない。全国版への移行時は既存の九州周辺の予報も有効期間内なら読み込める。
 
 定期更新の隔離ビルドでは、生成した予報を Vite のコピー対象から一時的に外し、ビルド先へ移す。ビルド終了後に作業用フィードを削除してからアップロード用の検証済みコピーを作る。通常の開発環境では `public-local/weather` を残す。
 Pagesは全artifact単位の配置なので、**現在配信中の承認済みsource commitと設定**から

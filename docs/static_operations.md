@@ -508,6 +508,23 @@ Its timestamps are historical evidence, not current publication authorization.
   allowlist through artifact rollback. Returning users to pages.dev is an origin/data
   cutover, not a same-origin rollback; use the separate cutover recovery procedure.
 
+## アプリ配備時のMSM予報
+
+Local と Static Web のアプリ配備では、次の条件をすべて満たす場合に配信済みの MSM 予報を再利用する。
+
+- 配信元のファイル一覧で、新しい完全な Run がないことを確認できる。
+- 配備先のアプリが扱う配信形式（全国版・旧九州版）と互換性がある。
+- カタログの有効期間は生成から6時間で、残りが2時間以上ある。
+- 最新の Run と予報末尾が最も遠い Run に、現在の正時から24時間先までと各 Run の予報末尾までのデータが揃っている。
+- 全ファイルのサイズとハッシュ、Run、全国版の区画と格子が検査に通る。
+
+再利用時は GRIB の取得・変換を省き、予報の初期時刻、カタログの生成日時と有効期限を維持する。
+生成後30分の制限を外すのは再利用時だけである（[#708 MSM予報の再利用](https://github.com/Yuto-24/NavMate/issues/708)、2026年12月21日、実装時に承認）。
+公開前に配布物のカタログが再利用時の検査結果と一致することを確認し、期限・予報範囲・ファイルの整合性を再検査する。
+
+初回配備や再利用条件を満たさない場合は、従来の25時間の取得条件と `--full-run` で予報を生成する。
+同じ Run の実再取得は許すが、時刻だけの更新は認めない。検証に合格する候補を用意できなければ配備を停止し、現在の配信を維持する。
+
 ## 手動Releaseの確認記録と時間予算
 
 共通 `app_release.py` は、privateなstoreに `prepare-review.json` / `publish-review.json` を
@@ -516,7 +533,7 @@ Its timestamps are historical evidence, not current publication authorization.
 
 確認記録の容量は最大64 KiB。公開を許す項目は、固定enumの状態・工程名、Run/attemptと
 元prepareのRun/attempt、plan/release/feed report/catalog/暗号文のSHA-256、UTC時刻、
-経過秒、2つの期限、未確認状態だけである。接続設定一覧、Rules/schema receipt、鍵、
+経過秒、予報の再利用の有無、2つの期限、未確認状態だけである。接続設定一覧、Rules/schema receipt、鍵、
 Secret、例外本文、provider応答、コマンド出力は含めない。未知の工程名や不正な数値は拒否する。
 ローカル実行はRun/attemptがnullであり、plan digestで作業を識別する。
 
@@ -535,8 +552,9 @@ python scripts/static_ops/release_review.py \
   --sha256 EXPECTED_REVIEW_SHA256 --run-id RUN_ID --attempt ATTEMPT
 ```
 
-`plan.prepared_at + 30分`、`catalog.generated_at + 30分`、早い方までの残り秒を表示する。
-ちょうど30分は既存判定どおり範囲内。未来時刻は有効扱いしない。不正時刻は拒否する。
+`plan.prepared_at` の30分後と予報の検証期限のうち、早い方までの残り秒を表示する。
+予報の検証期限は、新規生成時は `catalog.generated_at` の30分後、再利用時は `catalog.expires_at` の2時間前である。
+期限ちょうどは範囲内とする。未来の計画作成時刻・生成時刻と不正時刻は拒否する。
 両期限内でもcoverage、保持Run、改変、設定・Rules・schema・source等の検査があり、
 **公開可能性の十分条件ではない**。`publication_authorized` は常にfalseである。
 
@@ -562,8 +580,8 @@ v2.3.2の固定Schema移行は[2026-11-15に完了](schema431_actions_prepare.md
 候補ごとの証拠をそろえ、対象の操作窓と公開するplanのdigestについて個別承認を得る。
 
 次回の操作窓を始める前に、[取得・レビューの準備と2つの期限](schema431_actions_prepare.md#操作窓を始める前の確認)
-を確認する。一般の手動publishも、plan作成から30分だけでなくprepared catalog生成から30分の条件を
-fresh build前に検査する。専用手順の候補SHA・移行証拠は他のReleaseへ流用しない。
+を確認する。一般の手動publishでも、fresh build 前に計画と予報の両期限を再確認する。
+専用手順の候補SHA・移行証拠は他のReleaseへ流用しない。
 
 Project schema 4 → 5 の限定移行は [Forecastの互換条件](forecast_schema_transition.md#compatibility-checks-and-limits)
 に沿って対象候補のレビュー済み証拠を追加する。同一 Rules・indexesと独立レビューも引き続き必要。
@@ -634,10 +652,7 @@ indexes / Project schema の同一条件は移行時も維持する。
 候補に一致しない場合は自動 deploy しない。これは実 Google login / Sync の受入を代用しない。
 現在の plan/limits/共有枠確認と独立レビュー・候補 CI の確認は上の checklist と #121 を継続する。
 
-producer は現行 feed の保持 asset を復元し、25時間のadmissionとRun別予報末尾までの
-`--full-run`生成を行う。最新短期Runと、予報末尾が最も遠いRunを併存させる。
-アプリ更新では同じ Run の実再取得を許すが、retained-only の timestamp 更新を認めない。
-既存 `validate_feed` の30分 freshness、24時間 coverage、2時間残存、Run/hash 検証を再利用する。
+現行の予報を復元し、[アプリ配備時のMSM予報](#アプリ配備時のmsm予報)の条件で再利用または再生成する。
 候補の release/data/schema 検査、typecheck、static artifact tests、production Browser E2E と、
 tooling による独立 inventory/private-material gate が完了してから plan を保存する。
 保存先は checkout 外の新規0700 directory。plan と status は0600。

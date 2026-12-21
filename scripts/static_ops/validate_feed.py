@@ -1,8 +1,9 @@
-"""Decode every MSM payload and require current coverage from newly acquired real Runs."""
+"""Validate an MSM feed across fresh generation and compatible reuse modes."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from datetime import UTC, datetime, timedelta
@@ -14,16 +15,50 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from jma_gpv_weather import ForecastRequirements, MsmClient, MsmPreparedData, RunId  # noqa: E402
 from jma_gpv_weather import WeatherVariable as Variable  # noqa: E402
+from jma_gpv_weather.errors import MsmError  # noqa: E402
 
 from autonavlog.weather.local_msm import RegionalAsset, WeatherCatalog  # noqa: E402
 from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
 from autonavlog.weather.msm_regions import forecast_end  # noqa: E402
 from scripts.prepare_msm_feed import full_run_requirements  # noqa: E402
+from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
 
 
-def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: int = 24) -> dict:
-    catalog = WeatherCatalog.model_validate_json((output / "catalog.json").read_text())
-    if (not now - timedelta(minutes=30) <= catalog.generated_at <= now
+def coverage_runs(catalog: WeatherCatalog) -> set[str]:
+    runs = {a.run for a in catalog.assets}
+    return {max(runs), max(runs, key=forecast_end)}
+
+
+def try_reuse(output: Path, app: Path, now: datetime) -> dict | None:
+    try:
+        raw = (output / "catalog.json").read_bytes()
+        catalog = WeatherCatalog.model_validate_json(raw)
+        if not catalog.assets or catalog.expires_at < now + timedelta(hours=2):
+            return None
+        regional = (app / "src/autonavlog/weather/msm_regions.py").is_file()
+        required = coverage_runs(catalog)
+        for asset in catalog.assets:
+            if (not regional or asset.run in required) and (
+                isinstance(asset, RegionalAsset) != regional
+            ):
+                return None
+        if preflight_catalog(raw, now)["status"] != "NO_NEW_RUN":
+            return None
+        report = {"reused_catalog_sha256": hashlib.sha256(raw).hexdigest()}
+        validate_feed(output, report, now, reused=True)
+        return report
+    except (ValueError, OSError, MsmError):
+        return None
+
+
+def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: int = 24,
+                  reused: bool = False) -> dict:
+    raw = (output / "catalog.json").read_bytes()
+    catalog = WeatherCatalog.model_validate_json(raw)
+    if reused and report != {"reused_catalog_sha256": hashlib.sha256(raw).hexdigest()}:
+        raise ValueError("MSM catalog does not match the delivered feed.")
+    if (catalog.generated_at > now
+            or (not reused and catalog.generated_at < now - timedelta(minutes=30))
             or catalog.expires_at - catalog.generated_at != timedelta(hours=6)
             or catalog.expires_at < now + timedelta(hours=2)):
         raise ValueError("MSM catalog freshness/lifetime invalid")
@@ -34,7 +69,12 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
                    Variable.SURFACE_TEMPERATURE}),
     )
     new_runs = {item["run"] for item in report.get("runs", [])}
-    if not new_runs or not new_runs <= {a.run for a in catalog.assets}:
+    runs = {a.run for a in catalog.assets}
+    if reused and runs:
+        checked_runs = coverage_runs(catalog)
+    elif new_runs and new_runs <= runs:
+        checked_runs = new_runs
+    else:
         raise ValueError("Newly prepared real MSM Runs required")
     regions: dict[str, set[int]] = {}
     sources: dict[str, dict[str, str]] = {}
@@ -56,16 +96,17 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
             regions.setdefault(asset.run, set()).add(asset.region)
             if sources.setdefault(asset.run, data.source_hashes) != data.source_hashes:
                 raise ValueError("Inconsistent MSM region sources")
-        if asset.run in new_runs:
+        if asset.run in checked_runs:
             # Validate the real library's surface/pressure variables and time coverage.
             client = MsmClient()
             client.prepare_run(RunId(run), requirements,
                                available_runs=(data.selection,), prepared_data=data)
-            if report.get("full_run"):
+            if reused or report.get("full_run"):
                 # Validate expanded coverage against the catalog, not just the NPZ's
                 # self-description, while retaining the independent current-24h gate.
                 expanded = full_run_requirements(
-                    client, RunId(run), datetime.fromisoformat(report["valid_start"]))
+                    client, RunId(run),
+                    start if reused else datetime.fromisoformat(report["valid_start"]))
                 available = client.discover_runs(expanded, listings=catalog.listings)
                 client.prepare_run(RunId(run), expanded,
                                    available_runs=available, prepared_data=data)
@@ -79,7 +120,16 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("report", type=Path)
+    parser.add_argument("report", type=Path, nargs="?")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--try-reuse-for", type=Path)
+    mode.add_argument("--reused", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(validate_feed(args.output, json.loads(args.report.read_text()),
-                                   datetime.now(UTC)), indent=2))
+    if args.try_reuse_for:
+        result = try_reuse(args.output, args.try_reuse_for, datetime.now(UTC))
+    elif args.report:
+        result = validate_feed(args.output, json.loads(args.report.read_text()),
+                               datetime.now(UTC), reused=args.reused)
+    else:
+        parser.error("report required")
+    print(json.dumps(result, indent=2))

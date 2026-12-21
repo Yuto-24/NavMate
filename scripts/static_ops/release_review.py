@@ -32,12 +32,12 @@ def instant(value: str) -> datetime:
     return parsed.astimezone(UTC)
 
 
-def windows(prepared_at: str, generated_at: str, now: datetime) -> dict:
-    """Same inclusive 30-minute boundary as the existing gates; advisory only."""
+def windows(prepared_at: str, generated_at: str, now: datetime, *, reused: bool = False) -> dict:
     if now.tzinfo is None:
         raise ValueError("Timezone required")
     prepared, generated = instant(prepared_at), instant(generated_at)
-    plan_end, feed_end = prepared + timedelta(minutes=30), generated + timedelta(minutes=30)
+    plan_end = prepared + timedelta(minutes=30)
+    feed_end = generated + (timedelta(hours=4) if reused else timedelta(minutes=30))
     return {
         "plan_deadline": plan_end.isoformat(),
         "feed_deadline": feed_end.isoformat(),
@@ -93,6 +93,11 @@ def prepared(store: Path) -> dict:
     for value in hashes.values():
         if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
             raise ValueError("Invalid digest")
+    report = json.loads(report_raw)
+    if "reused_catalog_sha256" in report:
+        if report != {"reused_catalog_sha256": hashes["catalog_sha256"]}:
+            raise ValueError("Invalid MSM reuse report.")
+        hashes["reused"] = True
     snapshot = plan.get("snapshot", {})
     if "notam_configuration_transition" in snapshot:
         transition = snapshot["notam_configuration_transition"]
@@ -159,7 +164,8 @@ def create(
     try:
         value["evidence"] = prepared(store)
         value["windows"] = windows(
-            value["evidence"]["prepared_at"], value["evidence"]["generated_at"], datetime.now(UTC)
+            value["evidence"]["prepared_at"], value["evidence"]["generated_at"], datetime.now(UTC),
+            reused=value["evidence"].get("reused", False),
         )
         value["evidence_status"] = "AVAILABLE"
     except Exception:
@@ -240,6 +246,8 @@ def load(
         evidence = value["evidence"]
         hashes = {"plan_sha256", "release_digest", "feed_report_digest", "catalog_sha256"}
         fields = hashes | {"prepared_at", "generated_at"}
+        if evidence.get("reused") is True:
+            fields.add("reused")
         if "notam_configuration_transition" in evidence:
             if not valid_notam_transition(evidence["notam_configuration_transition"]):
                 raise ValueError("Invalid review NOTAM transition")
@@ -259,7 +267,8 @@ def load(
     evidence = value.get("evidence")
     if evidence is not None:
         value["windows"] = windows(
-            evidence["prepared_at"], evidence["generated_at"], datetime.now(UTC)
+            evidence["prepared_at"], evidence["generated_at"], datetime.now(UTC),
+            reused=evidence.get("reused", False),
         )
     return value
 

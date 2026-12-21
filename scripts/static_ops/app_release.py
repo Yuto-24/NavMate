@@ -42,7 +42,7 @@ from scripts.static_ops.operations import (  # noqa: E402
     static_request,
 )
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
-from scripts.static_ops.validate_feed import validate_feed  # noqa: E402
+from scripts.static_ops.validate_feed import try_reuse, validate_feed  # noqa: E402
 
 REPO = "Yuto-24/NavMate"
 WORKFLOW = "static-production.yml"
@@ -1095,29 +1095,29 @@ class Operator:
         gate.static_sources(app)
         with self.measure("msm-restore"):
             restore(gate.ORIGIN, feed, datetime.now(UTC), include_wx=True)
-        # App upgrades may reacquire the same Run. The producer actually decodes it;
-        # validate_feed rejects retained-only timestamp renewal. MSM-only refresh is unchanged.
-        with self.measure("msm-acquisition"):
-            report = json.loads(
-                command(
-                    [
-                        sys.executable,
-                        str(self.root / "scripts/prepare_msm_feed.py"),
-                        "--output",
-                        str(feed),
-                        "--cache",
-                        str(destination / "cache"),
-                        "--hours",
-                        str(PUBLICATION_GENERATION_HOURS),
-                        "--full-run",
-                        *([] if (app / "src/autonavlog/weather/msm_regions.py").is_file()
-                          else ["--legacy-msm"]),
-                    ],
-                    timeout=1800,
+            report = try_reuse(feed, app, datetime.now(UTC))
+        if report is None:
+            with self.measure("msm-acquisition"):
+                report = json.loads(
+                    command(
+                        [
+                            sys.executable,
+                            str(self.root / "scripts/prepare_msm_feed.py"),
+                            "--output",
+                            str(feed),
+                            "--cache",
+                            str(destination / "cache"),
+                            "--hours",
+                            str(PUBLICATION_GENERATION_HOURS),
+                            "--full-run",
+                            *([] if (app / "src/autonavlog/weather/msm_regions.py").is_file()
+                              else ["--legacy-msm"]),
+                        ],
+                        timeout=1800,
+                    )
                 )
-            )
+            validate_feed(feed, report, datetime.now(UTC))
         write_json(destination / "feed-report.json", report)
-        validate_feed(feed, report, datetime.now(UTC))
         image = "autonavlog-static-release:" + snapshot["tooling_sha"]
         with self.measure("container-image"):
             command(
@@ -1216,7 +1216,8 @@ class Operator:
             "Reviewed candidate SHA/version/configuration changed",
         )
         report = json.loads((destination / "feed-report.json").read_text())
-        validate_feed(stage / "dist-static/weather/msm", report, datetime.now(UTC))
+        validate_feed(stage / "dist-static/weather/msm", report, datetime.now(UTC),
+                      reused="reused_catalog_sha256" in report)
         command(
             ["node", str(self.root / "web/scripts/check-static.mjs"), str(stage / "dist-static")]
         )
