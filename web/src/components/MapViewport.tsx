@@ -1,10 +1,32 @@
-import type { FitBoundsOptions, Map as LeafletMap } from "leaflet";
+import { DomEvent, Util, type FitBoundsOptions, type Map as LeafletMap } from "leaflet";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
+import { localMode } from "../executionMode";
 import type { KeyValueStorage } from "../platform";
 
 // Leaflet supports reset; its published ZoomPanOptions omits it.
 const exactViewOptions = { animate: false, reset: true };
+
+// Leaflet 1.9.4 remove() stops pans and flyTo, but the 250 ms zoom callback
+// still calls _move on the deleted pane. It checks this flag before doing so.
+function cancelPendingZoom(map: LeafletMap) {
+  const pending = map as LeafletMap & {
+    _animatingZoom: boolean;
+    scrollWheelZoom: { _timer?: number };
+    touchZoom: { _animRequest?: number; _onTouchMove: DomEvent.EventHandlerFn; _onTouchEnd: DomEvent.EventHandlerFn };
+  };
+  const wasAnimating = pending._animatingZoom;
+  pending._animatingZoom = false;
+  window.clearTimeout(pending.scrollWheelZoom._timer);
+  const pinch = pending.touchZoom;
+  if (pinch._animRequest !== undefined) Util.cancelAnimFrame(pinch._animRequest);
+  // TouchZoom.removeHooks only detaches touchstart. Its gesture listeners
+  // are on document, although @types/leaflet only accepts HTMLElement.
+  const target = document as unknown as HTMLElement;
+  DomEvent.off(target, "touchmove", pinch._onTouchMove, pinch);
+  DomEvent.off(target, "touchend touchcancel", pinch._onTouchEnd, pinch);
+  return wasAnimating;
+}
 
 interface Viewport { latitude: number; longitude: number; zoom: number }
 function readViewport(storage: KeyValueStorage, key: string): Viewport | null {
@@ -38,9 +60,10 @@ export function routeFitPadding(map: LeafletMap): FitBoundsOptions {
   };
 }
 
-export function MapViewport({ storage, scope, projectId, coordinates, preserveViewport, importFitCoordinates }: {
+export function MapViewport({ storage, scope, projectId, coordinates, preserveViewport, importFitCoordinates, startup = false }: {
   storage: KeyValueStorage; scope: string; projectId: string | null;
   coordinates: [number, number][]; preserveViewport: boolean;
+  startup?: boolean;
   importFitCoordinates?: [number, number][] | null;
 }) {
   const map = useMap();
@@ -58,6 +81,14 @@ export function MapViewport({ storage, scope, projectId, coordinates, preserveVi
     try { storage.setItem(projectKey, value); storage.setItem(lastKey, value); } catch { /* Best-effort view preference, never Project data. */ }
   };
   useMapEvents({ moveend: save });
+  useLayoutEffect(() => {
+    if (!localMode) return;
+    return () => {
+      // StartupRoute hands its view to the workspace. Leaflet already set
+      // the target center and zoom, but moveend has not fired yet.
+      if (cancelPendingZoom(map) && startup) save();
+    };
+  }, [map, startup]);
   useEffect(() => {
     if (initializedKey.current === projectKey) {
       return;

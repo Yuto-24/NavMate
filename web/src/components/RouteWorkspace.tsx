@@ -803,8 +803,6 @@ export function RouteWorkspace({
         <MapContainer
           ref={mapRef}
           trackResize={false}
-          // Local Account changes may unmount immediately; Leaflet zoom timers outlive remove().
-          zoomAnimation={!localMode}
           center={[31.8772, 131.4486]}
           zoom={9}
           minZoom={0}

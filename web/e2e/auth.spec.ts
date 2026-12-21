@@ -207,6 +207,45 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
   });
 }
 
+test("#328 closing a zooming map on New and account changes leaves the next map usable", async ({ page, context }) => {
+  await context.route("https://tile.openstreetmap.org/**", route => route.fulfill({ status: 204 }));
+  await backend(context);
+  await page.clock.install();
+  await start(page);
+  // Keep the CSS transition from completing independently of the JS clock.
+  await page.addStyleTag({ content: ".leaflet-zoom-animated { transition: none !important }" });
+  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+  const ready = page.getByLabel("背景地図");
+  const key = "autonavlog.map-viewport.v1.anonymous.last";
+  await expect(ready).toBeVisible();
+  const initial = await page.evaluate(key => localStorage.getItem(key), key);
+  expect(initial).toBeTruthy();
+  for (const subject of [null, "A", "B"]) {
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+    const old = await page.locator(".route-map").elementHandle();
+    await zoomIn.evaluate(button => (button as HTMLElement).click());
+    await page.clock.runFor(32);
+    await expect(page.locator(".leaflet-map-pane.leaflet-zoom-anim")).toBeAttached();
+    if (subject) {
+      await page.evaluate(id => (window as any).authTest.signIn(id), subject);
+    } else {
+      await page.getByRole("button", { name: "新規", exact: true }).evaluate(button => (button as HTMLElement).click());
+    }
+    await expect.poll(() => old!.evaluate(el => el.isConnected)).toBe(false);
+    await page.clock.runFor(300);
+    await page.clock.resume();
+    await expect(ready).toBeVisible();
+    if (subject) expect((await authState(page)).account.displayName).toBe(subject);
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(initial);
+  }
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+  await zoomIn.evaluate(button => (button as HTMLElement).click());
+  await page.clock.runFor(32);
+  await expect(page.locator(".leaflet-map-pane")).toHaveClass(/leaflet-zoom-anim/);
+  await page.clock.runFor(300);
+  await expect(page.locator(".leaflet-map-pane")).not.toHaveClass(/leaflet-zoom-anim/);
+});
+
 // Real Firebase SDK REST exchanges are intercepted; no real Google credentials or remote Projects.
 test("anonymous workflow, account switch, logout, reauthentication and cross-tab closure", async ({ page, context }) => {
   // Reloads and identity changes each initialize a Local worker, across two tabs.
@@ -461,7 +500,7 @@ test("#530 account revocation clears early input while calculation data is pendi
     await expect.poll(async () => (await authState(page)).account?.displayName).toBe("A");
     const airport = page.locator('.airport-draft-marker[title^="空港 RJFM "]');
     const cluster = page.locator('.candidate-cluster:has([data-candidates~="airport:RJFM"])');
-    while (!await airport.count()) await cluster.click();
+    if (!await airport.count()) await cluster.click();
     await airport.click();
     await expect(page.locator(".route-strip li")).toHaveCount(1);
     service.failure = "TOKEN_EXPIRED";

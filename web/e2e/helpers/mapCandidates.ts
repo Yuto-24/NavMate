@@ -16,7 +16,7 @@ export async function revealAirport(page: Page, icao: string) {
   const marker = page.locator(`.airport-draft-marker[title^="空港 ${icao} "]`);
   const cluster = page.locator(".candidate-cluster").filter({ has: page.locator(`[data-candidates~="airport:${icao}"]`) });
   for (let attempt = 0; attempt < 20; attempt++) {
-    await expect(page.locator(".route-map")).not.toHaveClass(/leaflet-zoom-anim/);
+    await expect(page.locator(".route-map .leaflet-map-pane")).not.toHaveClass(/leaflet-zoom-anim/);
     const target = marker.or(cluster).first();
     // Read both bounds in one render: creating a draft can replace the map element.
     const candidate = await target.evaluate(element => {
