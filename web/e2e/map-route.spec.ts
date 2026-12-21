@@ -452,8 +452,9 @@ for (const width of [1100, 1440]) {
     const marker = page.locator('.vrep-draft-marker[title="小丸"]');
     for (let attempt = 0; attempt < 12 && !await marker.count(); attempt++) {
       const cluster = page.locator('.candidate-cluster').filter({ has: page.locator('[data-candidates~="RJFM:OMARU"]') });
+      const zoom = await mapZoom(page);
       await cluster.click();
-      await expect(page.locator('.route-map')).not.toHaveClass(/leaflet-zoom-anim/);
+      await expect.poll(() => mapZoom(page)).not.toBe(zoom);
     }
     await marker.hover();
     await expect(page.getByRole('tooltip')).toHaveText('小丸');

@@ -3,6 +3,7 @@
 Read [the workflow](README.md) before adding or applying lessons. For the full map of specifications, runbooks, and evidence, see [the documentation hub](../README.md). Search by the task, affected paths, tool, or error; inspect applicability before reuse.
 
 ## Existing canonical sources
+- [Local MAPのズーム](../../web/src/components/MapViewport.tsx)アニメーションを有効に戻しただけでは、ズーム中にLeaflet 1.9.4の`remove()`を呼んでも250ms後のズーム完了処理が残り、`_leaflet_pos` の例外が発生した。Leaflet更新時は新規とアカウント切替での中断を[#328の回帰試験](../../web/e2e/auth.spec.ts)で再確認する。
 - [ETD時計のフォーカス離脱](../web-design/tokens_and_implementation.md#etd時計のフォーカス離脱): フォーカスで開くnative popoverは、別入力欄への移動でも明示的に閉じる。iPhone WebKitで計算ボタンの遮蔽を再現し、時計内移動を保った修正を検証。
 - [Agent workflow](../agent_workflow.md)
 - [PR本文更新によるCIキャンセル](../testing.md#pr本文更新によるciキャンセル): PR #478。本文編集もCIを起動し、先行Runのcancelledが集約失敗へ波及する。テスト本体の失敗と分け、本文を先に更新して最後にpushする。

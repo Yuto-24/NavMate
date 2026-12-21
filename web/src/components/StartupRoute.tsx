@@ -13,11 +13,11 @@ export function StartupRoute({ builder, storage, scope, children, confirmDisable
     <section className="route-workspace is-route-building">
       <RouteDraftHeading />
       <div id="route-map-frame" className="map-frame">
-        <MapContainer center={[31.8772, 131.4486]} zoom={9} maxZoom={19} zoomAnimation={false}
+        <MapContainer center={[31.8772, 131.4486]} zoom={9} maxZoom={19}
           trackResize={false} className="route-map" aria-label="飛行経路地図">
           <MapBackground imagery={false} />
           <MapDraftLayers {...builder} />
-          <MapViewport storage={storage} scope={scope} projectId={null} coordinates={[]} preserveViewport />
+          <MapViewport storage={storage} scope={scope} projectId={null} coordinates={[]} preserveViewport startup />
         </MapContainer>
         <MapResizeHandle />
       </div>

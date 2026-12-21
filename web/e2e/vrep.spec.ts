@@ -1,3 +1,4 @@
+import { mapZoom, zoomMapTo } from "./helpers/mapCandidates";
 import { openProjectMenu } from "./helpers/header";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import legacyHitotsuba from "../../tests/fixtures/vrep_legacy_hitotsuba.json" with { type: "json" };
@@ -99,11 +100,12 @@ for (const width of [1100, 1440]) {
     expect(draft[1].reference_snapshot).toEqual(draft[2].reference_snapshot);
     expect(draft[1].id).not.toBe(draft[2].id);
     // Selected airport and VREP stay individual even when unselected points cluster.
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+    const initialZoom = await mapZoom(page);
+    await zoomMapTo(page, initialZoom - 3);
     await expect(vrep(page)).toHaveCount(1);
     await expect(airport(page)).toHaveCount(1);
     await expect(page.locator('[data-candidates~="RJFM-VREP-HITOTSUBA"]')).toHaveCount(0);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await zoomMapTo(page, initialZoom);
     await vrep(page).click();
     await expect(strip(page).locator("li")).toHaveCount(5);
     await page.reload();
