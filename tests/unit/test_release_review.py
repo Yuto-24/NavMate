@@ -374,3 +374,25 @@ def test_common_report_keeps_delivery_failure_separate_from_publication(
     assert value["changes"]["production"] == "CONFIRMED"
     assert value["review_upload"] == outcome
     assert "SECRET" not in json.dumps(value)
+
+
+def test_reused_feed_deadline_round_trips_with_plan_and_report(observed):
+    store, journal, path, _, _ = observed
+    plan_path = store / "plan.json"
+    plan = json.loads(plan_path.read_bytes())
+    report = store / "prepared/feed-report.json"
+    catalog = store / "prepared/upload/dist-static" / review.CATALOG
+    app.write_json(report, {"reused_catalog_sha256": review.file_hash(catalog)})
+    plan["feed_report_digest"] = review.file_hash(report)
+    app.write_json(plan_path, plan)
+    value = review.create(store, journal.value, env={})
+    loaded = review.load(path, review.save(path, value), None, None, store=store)
+    generated = review.instant(loaded["evidence"]["generated_at"])
+    for record in (value, loaded):
+        assert record["windows"]["feed_deadline"] == (generated + timedelta(hours=4)).isoformat()
+        assert record["windows"]["earliest_deadline"] == record["windows"]["plan_deadline"]
+    app.write_json(report, {"reused_catalog_sha256": "a" * 64})
+    plan["feed_report_digest"] = review.file_hash(report)
+    app.write_json(plan_path, plan)
+    with pytest.raises(ValueError, match="reuse report"):
+        review.prepared(store)

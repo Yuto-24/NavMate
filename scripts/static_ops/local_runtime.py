@@ -610,7 +610,16 @@ class Updater:
         else:
             feed.mkdir()
         producer = app / "scripts/prepare_msm_feed.py"
-        if kind == "weather":
+        validator = [sys.executable, str(self.s.tooling / "scripts/static_ops/validate_feed.py")]
+        report_file = job / "feed-report.json"
+        reuse = None
+        if kind == "main" and current:
+            reuse = json.loads(self.run([*validator, str(feed), "--try-reuse-for", str(app)],
+                                        self.s.tooling, capture=True))
+        if reuse:
+            report = json.dumps(reuse)
+            self.event("msm_reused", sha=sha, **reuse)
+        elif kind == "weather":
             report = self.run([python, str(self.s.tooling / "scripts/static_ops/refresh_feed.py"),
                                "--producer", str(producer), "--output", str(feed), "--cache",
                                str(self.s.state / "cache/msm"), "--expected-run", expected_run],
@@ -619,11 +628,9 @@ class Updater:
             report = self.run([python, str(producer), "--output", str(feed), "--cache",
                                str(self.s.state / "cache/msm"), "--hours", "25", "--full-run"],
                               app, capture=True)
-        report_file = job / "feed-report.json"
-        report_file.write_text(report)
-        validator = [sys.executable, str(self.s.tooling / "scripts/static_ops/validate_feed.py"),
-                     str(feed), str(report_file)]
-        self.run(validator, self.s.tooling)
+        if not reuse:
+            report_file.write_text(report)
+            self.run([*validator, str(feed), str(report_file)], self.s.tooling)
         for args in ([python, "scripts/validate_release.py"],
                      [python, "scripts/validate_performance_data.py", "data/performance"],
                      [python, "scripts/validate_runtime_data.py", "data"],
@@ -645,7 +652,9 @@ class Updater:
             self.env["AUTONAVLOG_LOCAL_URL"] = origin
             self.checked("e2e", ["npm", "--prefix", "web", "run", "test:static"], app)
         # Browser checks can cross a forecast-hour boundary. Revalidate at publication time.
-        self.run(validator, self.s.tooling)
+        report_file.write_text(report)
+        self.run([*validator, str(dist / "weather/msm"), str(report_file),
+                  *(["--reused"] if reuse else [])], self.s.tooling)
         self.run(["npm", "--prefix", str(self.s.tooling / "web"), "run", "check:static",
                   "--", str(dist), "--local-runtime"], self.s.tooling)
         release = load(dist / "release.json")

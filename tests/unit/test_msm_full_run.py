@@ -20,9 +20,11 @@ RUN = datetime(2026, 10, 31, 0, tzinfo=UTC)
 @pytest.fixture
 def full_source(monkeypatch):
     class FixtureClock(datetime):
+        current = START
+
         @classmethod
         def now(cls, tz=None):
-            fixed = START.astimezone(tz)
+            fixed = cls.current.astimezone(tz)
             return fixed if tz is not None else fixed.replace(tzinfo=None)
 
     # Discovery must use the same fixed date as feed generation, including future requests.
@@ -54,6 +56,7 @@ def full_source(monkeypatch):
         } for pressure, source in ((False, template.surface), (True, template.pressure)))
 
     monkeypatch.setattr("jma_gpv_weather.normalized.prepare_records", records)
+    return FixtureClock
 
 
 def consumer(output):
@@ -297,3 +300,167 @@ def test_msm_forecast_end(hour, duration):
 
     initial = RUN.replace(hour=hour)
     assert forecast_end(initial.strftime("%Y%m%d%H%M%S")) == initial + timedelta(hours=duration)
+
+
+@pytest.fixture
+def delivered(full_source, tmp_path, monkeypatch):
+    from scripts.static_ops import preflight_feed
+
+    feed = tmp_path / "feed"
+    prepare_msm_feed.produce(feed, tmp_path / "cache", START, 25, Bounds(), now=START,
+                             full_run=True)
+    catalog = consumer(feed).catalog
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: catalog.listings)
+    for name in ("cache.acquire_files", "normalized.prepare_records"):
+        monkeypatch.setattr("jma_gpv_weather." + name, lambda *a, **kw: pytest.fail("GRIB"))
+    return feed
+
+
+def test_app_reuses_unchanged_feed_and_rechecks_actual_publication_time(delivered, tmp_path):
+    from scripts.static_ops.validate_feed import try_reuse
+
+    before = {p: p.read_bytes() for p in delivered.iterdir()}
+    now = START + timedelta(hours=1)
+    report = try_reuse(delivered, tmp_path, now)
+    assert report and "runs" not in report
+    assert {p: p.read_bytes() for p in delivered.iterdir()} == before
+    with pytest.raises(ValueError, match="freshness"):
+        validate_feed(delivered, report, now)
+    boundary = START + timedelta(hours=4)
+    assert validate_feed(delivered, report, boundary, reused=True)["new_runs"] == []
+    for age in (timedelta(hours=4, seconds=1), timedelta(hours=6)):
+        with pytest.raises(ValueError, match="freshness"):
+            validate_feed(delivered, report, START + age, reused=True)
+        assert try_reuse(delivered, tmp_path, START + age) is None
+    path = delivered / "catalog.json"
+    catalog = consumer(delivered).catalog
+    catalog.generated_at += timedelta(minutes=1)
+    catalog.expires_at += timedelta(minutes=1)
+    path.write_text(catalog.model_dump_json())
+    with pytest.raises(ValueError, match="does not match"):
+        validate_feed(delivered, report, now, reused=True)
+    path.write_bytes(before[path])
+    asset = delivered / catalog.assets[0].file
+    asset.write_bytes(asset.read_bytes()[:-1])
+    with pytest.raises(ValueError, match="length"):
+        validate_feed(delivered, report, now, reused=True)
+    assert try_reuse(delivered, tmp_path, now) is None
+
+
+def test_app_reuses_full_run_across_utc_midnight(full_source, tmp_path, monkeypatch):
+    from scripts.static_ops import preflight_feed
+    from scripts.static_ops.validate_feed import try_reuse
+
+    generated = START.replace(hour=23, minute=30)
+    full_source.current = generated
+    prepare_msm_feed.produce(tmp_path, tmp_path / "cache", generated.replace(minute=0),
+                             25, Bounds(), now=generated, full_run=True)
+    path = tmp_path / "catalog.json"
+    before = path.read_bytes()
+    catalog = WeatherCatalog.model_validate_json(before)
+    checked = generated + timedelta(hours=1)
+    full_source.current = checked
+    client = LocalMsmClient()
+    today = client.source.directory_url(checked.date())
+    assert today not in catalog.listings
+    upstream = {**catalog.listings, today: ""}
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: upstream)
+    assert preflight_feed.preflight_catalog(before, checked)["status"] == "NO_NEW_RUN"
+
+    report = try_reuse(tmp_path, tmp_path, checked)
+    assert report is not None
+    assert validate_feed(tmp_path, report, checked, reused=True)["new_runs"] == []
+    assert path.read_bytes() == before
+
+    yesterday = client.source.directory_url(generated.date())
+    catalog.listings[yesterday] = catalog.listings[yesterday].replace("FH54-78", "FH54-75")
+    path.write_text(catalog.model_dump_json())
+    assert preflight_feed.preflight_catalog(path.read_bytes(), checked)["status"] == "NO_NEW_RUN"
+    assert try_reuse(tmp_path, tmp_path, checked) is None
+
+
+def test_app_rejects_newer_run_or_incompatible_region_format(delivered, tmp_path, monkeypatch):
+    from scripts.static_ops import preflight_feed
+    from scripts.static_ops.validate_feed import try_reuse
+
+    assert try_reuse(tmp_path, tmp_path, START) is None
+    marker = tmp_path / "src/autonavlog/weather/msm_regions.py"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    assert try_reuse(delivered, tmp_path, START) is None
+    marker.unlink()
+    path = delivered / "catalog.json"
+    catalog = json.loads(path.read_bytes())
+    for asset in catalog["assets"]:
+        asset["region"] = 0
+    path.write_text(json.dumps(catalog))
+    assert try_reuse(delivered, tmp_path, START) is None
+    for asset in catalog["assets"]:
+        del asset["region"]
+    path.write_text(json.dumps(catalog))
+    listings = {url: (text.replace("20261031090000", "20261031120000") + "\n" + text).strip()
+                for url, text in catalog["listings"].items()}
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: listings)
+    assert preflight_feed.preflight_catalog(path.read_bytes(), START)["proceed"]
+    assert try_reuse(delivered, tmp_path, START) is None
+
+
+def test_app_rejects_short_prepared_records_despite_complete_listing(full_source, tmp_path,
+                                                                    monkeypatch):
+    from scripts.static_ops import preflight_feed
+    from scripts.static_ops.validate_feed import try_reuse
+
+    prepare_msm_feed.produce(tmp_path, tmp_path / "cache", START, 24, Bounds(), now=START)
+    catalog = consumer(tmp_path).catalog
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: catalog.listings)
+    now = START + timedelta(hours=1)
+    assert not preflight_feed.preflight_catalog((tmp_path / "catalog.json").read_bytes(),
+                                                now)["proceed"]
+    assert try_reuse(tmp_path, tmp_path, now) is None
+
+
+def test_static_release_reuses_restored_feed_and_revalidates_upload(delivered, tmp_path,
+                                                                   monkeypatch):
+    import shutil
+
+    from scripts.static_ops import app_release as app
+    from tests.unit.test_static_app_release import NEW, SimulatedOperator
+    from tests.unit.test_static_publication_gate import fixture_artifact
+
+    class Clock(datetime):
+        current = START + timedelta(hours=1)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    monkeypatch.setattr(app.gate, "datetime", Clock)
+    snapshot = SimulatedOperator(tmp_path).state
+    destination = tmp_path / "build"
+
+    def command(args, **kwargs):
+        assert not any(str(arg).endswith("prepare_msm_feed.py") for arg in args)
+        if args[:2] == ["docker", "run"]:
+            config = app.public_configuration(snapshot["variables"])
+            dist = fixture_artifact(destination / "app", {"commit": NEW, "dirty": False,
+                                                          "configuration": config})
+            target = dist / "weather/msm"
+            shutil.copytree(destination / "feed", target, dirs_exist_ok=True)
+            release = json.loads((dist / "release.json").read_bytes())
+            for path in target.iterdir():
+                release["files"][str(path.relative_to(dist))] = app.freshness.inventory(
+                    path.read_bytes())
+            app.write_json(dist / "release.json", release)
+        return ""
+
+    monkeypatch.setattr(app, "command", command)
+    monkeypatch.setattr(app, "restore", lambda origin, feed, now, **kw:
+                        shutil.copytree(delivered, feed))
+    operator = app.Operator()
+    operator.build(NEW, snapshot, destination)
+    uploaded = destination / "upload/dist-static/weather/msm/catalog.json"
+    assert uploaded.read_bytes() == (delivered / "catalog.json").read_bytes()
+    Clock.current = START + timedelta(hours=4, seconds=1)
+    with pytest.raises(ValueError, match="freshness"):
+        operator.validate_build(destination, NEW, snapshot)
