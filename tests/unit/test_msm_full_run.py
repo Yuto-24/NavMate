@@ -20,9 +20,11 @@ RUN = datetime(2026, 10, 31, 0, tzinfo=UTC)
 @pytest.fixture
 def full_source(monkeypatch):
     class FixtureClock(datetime):
+        current = START
+
         @classmethod
         def now(cls, tz=None):
-            fixed = START.astimezone(tz)
+            fixed = cls.current.astimezone(tz)
             return fixed if tz is not None else fixed.replace(tzinfo=None)
 
     # Discovery must use the same fixed date as feed generation, including future requests.
@@ -54,6 +56,7 @@ def full_source(monkeypatch):
         } for pressure, source in ((False, template.surface), (True, template.pressure)))
 
     monkeypatch.setattr("jma_gpv_weather.normalized.prepare_records", records)
+    return FixtureClock
 
 
 def consumer(output):
@@ -342,6 +345,38 @@ def test_app_reuses_unchanged_feed_and_rechecks_actual_publication_time(delivere
     with pytest.raises(ValueError, match="length"):
         validate_feed(delivered, report, now, reused=True)
     assert try_reuse(delivered, tmp_path, now) is None
+
+
+def test_app_reuses_full_run_across_utc_midnight(full_source, tmp_path, monkeypatch):
+    from scripts.static_ops import preflight_feed
+    from scripts.static_ops.validate_feed import try_reuse
+
+    generated = START.replace(hour=23, minute=30)
+    full_source.current = generated
+    prepare_msm_feed.produce(tmp_path, tmp_path / "cache", generated.replace(minute=0),
+                             25, Bounds(), now=generated, full_run=True)
+    path = tmp_path / "catalog.json"
+    before = path.read_bytes()
+    catalog = WeatherCatalog.model_validate_json(before)
+    checked = generated + timedelta(hours=1)
+    full_source.current = checked
+    client = LocalMsmClient()
+    today = client.source.directory_url(checked.date())
+    assert today not in catalog.listings
+    upstream = {**catalog.listings, today: ""}
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: upstream)
+    assert preflight_feed.preflight_catalog(before, checked)["status"] == "NO_NEW_RUN"
+
+    report = try_reuse(tmp_path, tmp_path, checked)
+    assert report is not None
+    assert validate_feed(tmp_path, report, checked, reused=True)["new_runs"] == []
+    assert path.read_bytes() == before
+
+    yesterday = client.source.directory_url(generated.date())
+    catalog.listings[yesterday] = catalog.listings[yesterday].replace("FH54-78", "FH54-75")
+    path.write_text(catalog.model_dump_json())
+    assert preflight_feed.preflight_catalog(path.read_bytes(), checked)["status"] == "NO_NEW_RUN"
+    assert try_reuse(tmp_path, tmp_path, checked) is None
 
 
 def test_app_rejects_newer_run_or_incompatible_region_format(delivered, tmp_path, monkeypatch):

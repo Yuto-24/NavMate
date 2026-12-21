@@ -16,6 +16,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 from jma_gpv_weather import ForecastRequirements, MsmClient, MsmPreparedData, RunId  # noqa: E402
 from jma_gpv_weather import WeatherVariable as Variable  # noqa: E402
 from jma_gpv_weather.errors import MsmError  # noqa: E402
+from jma_gpv_weather.msm.spec import parse_listing, select_compatible_runs  # noqa: E402
 
 from autonavlog.weather.local_msm import RegionalAsset, WeatherCatalog  # noqa: E402
 from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
@@ -107,7 +108,13 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
                 expanded = full_run_requirements(
                     client, RunId(run),
                     start if reused else datetime.fromisoformat(report["valid_start"]))
-                available = client.discover_runs(expanded, listings=catalog.listings)
+                if reused:
+                    url = client.source.directory_url(run.date())
+                    files = parse_listing(catalog.listings.get(url, ""), url)
+                    available = select_compatible_runs(
+                        (file for file in files if file.run_utc == run), expanded)
+                else:
+                    available = client.discover_runs(expanded, listings=catalog.listings)
                 client.prepare_run(RunId(run), expanded,
                                    available_runs=available, prepared_data=data)
     if any(len(group) != len(REGIONS) for group in regions.values()):
