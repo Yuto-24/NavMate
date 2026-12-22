@@ -59,7 +59,7 @@ export class LocalApplication implements AutoNavLogApplication {
       if (!current()) return null;
       const updated = await this.applyTaf(state, acquisition);
       if (!updated || !current()) return null;
-      const saved = await this.persist(updated);
+      const saved = await this.persist(updated, undefined, true);
       return current() ? saved : null;
     });
   }
@@ -138,7 +138,7 @@ export class LocalApplication implements AutoNavLogApplication {
     state.storageWarning = undefined;
     return state;
   }
-  private async persist(state: WebState, name?: string): Promise<WebState> {
+  private async persist(state: WebState, name?: string, background = false): Promise<WebState> {
     const project = state.workingRecovery?.project;
     const savingAutomaticName = name !== undefined && (name.trim().slice(0, 60) || "route") === project?.name;
     if (project?.metadata.project_name_auto === true
@@ -156,32 +156,66 @@ export class LocalApplication implements AutoNavLogApplication {
       if (name !== undefined) throw new ApplicationError("保存するプロジェクトがありません。", "PROJECT_REQUIRED");
       return this.present(state);
     }
-    const draft = structuredClone(working.project);
-    const expected = this.tokens.get(draft.id) ?? null;
-    const existing = expected ? await (this.repository.readWorking?.(draft.id, expected) ?? this.repository.read(draft.id)) : undefined;
-    if (existing && existing.draft.revision !== draft.revision) throw new ApplicationError(
-      "別のタブでプロジェクトが保存されています。開き直してください。", "PROJECT_REVISION_CONFLICT");
-    const updatedAt = new Date().toISOString();
-    if (name !== undefined) {
-      draft.updated_at = updatedAt;
-      draft.name = name.trim().slice(0, 60) || "route";
-      draft.revision += 1;
-      if (draft.name !== working.project.name) draft.metadata.project_name_auto = false;
-    }
-    const record: LocalProjectRecord = {
-      schemaVersion: 2, id: draft.id, token: crypto.randomUUID(),
-      draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
-      lastCalculation: working.last_calculation ?? existing?.lastCalculation ?? null,
-      updatedAt,
+    const current = working.project;
+    const id = current.id;
+    const expected = this.tokens.get(id) ?? null;
+    const write = async (resume: boolean) => {
+      const draft = structuredClone(current);
+      const existing = expected && !resume
+        ? await (this.repository.readWorking?.(id, expected) ?? this.repository.read(id)) : undefined;
+      if (existing && existing.draft.revision !== draft.revision) throw new ApplicationError(
+        "別のタブでプロジェクトが保存されています。開き直してください。", "PROJECT_REVISION_CONFLICT");
+      let lastCalculation = working.last_calculation ?? existing?.lastCalculation ?? null;
+      if (resume) {
+        // The old identity may already be permanently deleted at the sync destination.
+        draft.id = crypto.randomUUID();
+        if (lastCalculation) {
+          const last = structuredClone(lastCalculation) as { project: Project; outcome: { project_id: string } };
+          last.project.id = last.outcome.project_id = draft.id;
+          lastCalculation = last;
+        }
+      }
+      const updatedAt = new Date().toISOString();
+      if (name !== undefined) {
+        draft.updated_at = updatedAt;
+        draft.name = name.trim().slice(0, 60) || "route";
+        draft.revision += 1;
+        if (draft.name !== current.name) draft.metadata.project_name_auto = false;
+      }
+      const record: LocalProjectRecord = {
+        schemaVersion: 2, id: draft.id, token: crypto.randomUUID(),
+        draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
+        lastCalculation, updatedAt,
+      };
+      await this.repository.write(record, resume ? null : expected, !record.checkpoint,
+        resume && expected ? { id, token: expected } : undefined);
+      return record;
     };
-    await atProjectStage("save", () => this.repository.write(record, expected, !record.checkpoint));
+    const record = await atProjectStage("save", async () => {
+      try { return await write(false); }
+      catch (error) {
+        if (!(error instanceof ApplicationError) || !expected ||
+            !["LOCAL_PROJECT_UNAVAILABLE", "PROJECT_REVISION_CONFLICT"].includes(error.code) ||
+            !await this.repository.wasReplaced?.(id, expected)) throw error;
+        return background ? null : write(true);
+      }
+    });
+    if (!record) return this.present(state);
+    const continued = record.id !== id;
     this.workingCheckpoint = record.checkpoint;
     this.tokens.set(record.id, record.token);
-    if (name !== undefined) {
+    if (name !== undefined || continued) {
       const { durableToken: _token, repositoryRecovery: _repository, ...recovery } = working;
       state = await this.request<WebState>("adoptSavedProject", {
-        working: { ...recovery, project: draft }, rounding_mode: state.roundingMode ?? true,
+        working: { ...recovery, project: record.draft, ...(continued && {
+          outcome: recovery.outcome && { ...recovery.outcome, project_id: record.id },
+          last_calculation: record.lastCalculation,
+        }) }, rounding_mode: state.roundingMode ?? true,
       });
+      if (continued) {
+        state.continuedFrom = id;
+        this.tokens.delete(id);
+      }
     }
     return this.present(state);
   }
@@ -249,7 +283,7 @@ export class LocalApplication implements AutoNavLogApplication {
           if (updated) this.tafResults.set(saved, { generation: tafGeneration, saved: true });
           return saved;
         }
-        const saved = await this.persist(state);
+        const saved = await this.persist(state, undefined, operation === "updateSea");
         if (acquire && import.meta.env.VITE_TAF_PROXY_URL) {
           this.tafResults.set(saved, { generation: tafGeneration, saved: false });
         }

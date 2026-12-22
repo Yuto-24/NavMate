@@ -1,6 +1,6 @@
 import { atProjectStage, invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
 import { ApplicationError } from "./application";
-import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext } from "./localProjectRepository";
+import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext, type ReplacedLatest } from "./localProjectRepository";
 import { deletionState, type SyncProject, type SyncMutation, type ConflictChoice } from "./accountSync";
 import type { WorkingRecovery } from "./types";
 
@@ -13,6 +13,7 @@ interface SyncMetadata {
   group: string;
   sent?: SyncMutation;
   resolutionCopyId?: string;
+  replacedToken?: string | null;
   importPending?: boolean;
 }
 type ProjectWriter = Pick<IDBObjectStore, "add" | "put" | "delete">;
@@ -161,23 +162,38 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     row.sync!.baseVersion = base.baseVersion; row.sync!.baseRevision = base.baseRevision!;
     this.loaded.set(project.id, row);
   }
+  private replaced(row: Row | undefined, token: string) {
+    return row?.sync?.replacedToken === token && row.token === token && !row.checkpoint &&
+      row.sync.value.latestDeviceId === this.deviceId && row.sync.value.deletion === "DELETED";
+  }
+  override async wasReplaced(id: string, token: string) {
+    return this.replaced(await this.readRow<Row>(id), token);
+  }
   private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
       row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE") {
       if (row.sync.conflict) throw conflict();
       const next = structuredClone(row);
+      next.sync!.replacedToken = row.token;
       next.sync!.value.deletion = "DELETED";
       next.sync!.value.version = crypto.randomUUID(); next.sync!.value.revision = next.sync!.baseRevision + 1;
       next.sync!.dirty = true; next.sync!.group = group;
       store.put(next);
     }
   }
-  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean) {
+  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest) {
     const valid = await this.validate(record);
     const written = await this.change((store, rows) => {
       if (rows.some(row => row.sync?.conflict)) throw conflict();
       const old = rows.find(row => row.id === record.id);
+      if (predecessor) {
+        const previous = rows.find(row => row.id === predecessor.id);
+        if (!previous?.sync || !this.replaced(previous, predecessor.token) || old || expectedToken !== null) throw conflict();
+        previous.sync.replacedToken = null;
+        store.put(previous);
+      }
       const loaded = this.loaded.get(record.id);
+      if (old?.sync?.replacedToken !== undefined) throw conflict();
       const remoteChanged = loaded?.token === expectedToken && (old?.token !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE")) && old?.sync && !old.sync.dirty && loaded.sync?.baseVersion !== old.sync.baseVersion;
       if (!remoteChanged && ((old?.token ?? null) !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE"))) throw conflict();
       const next = this.row(valid, remoteChanged ? loaded : old);
@@ -386,7 +402,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
           continue;
         }
         if (old?.sync && value.revision <= old.sync.baseRevision) continue;
-        if (old?.sync && deletionState(old.sync.value) === "DELETED" && deletionState(value) === "DELETED") {
+        if (old?.sync && deletionState(old.sync.value) === "DELETED" && deletionState(value) === "DELETED"
+            && old.sync.value.version !== value.version) {
           // Independent expiry writes have the same terminal meaning. Adopt the
           // committed tombstone instead of offering to copy deleted content.
           store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value, dirty: false, group: crypto.randomUUID() } });

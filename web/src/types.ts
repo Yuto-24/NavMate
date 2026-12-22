@@ -631,6 +631,7 @@ export interface UnavailableProject {
 }
 
 export interface WebState {
+  continuedFrom?: string;
   unavailableProjects?: UnavailableProject[];
   workingCheckpoint?: Project; // Explicit save returned by Legacy session recovery.
   sea?: import("./sea").SeaPlan | null;

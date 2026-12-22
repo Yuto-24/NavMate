@@ -212,3 +212,21 @@ test("features have no Browser storage/clipboard or file API branches; core stay
     expect(readFileSync(resolve("src", file), "utf8")).not.toMatch(/from ["']\.\/platform/);
   }
 });
+
+test("detects reload and discarded tab return for recovery", () => {
+  const performance = globalThis.performance;
+  const document = Object.getOwnPropertyDescriptor(globalThis, "document");
+  try {
+    for (const [type, wasDiscarded, recover] of [
+      ["reload", false, true], ["back_forward", true, true], ["back_forward", false, false], ["navigate", false, false],
+    ]) {
+      Object.defineProperty(globalThis, "document", { configurable: true, value: { wasDiscarded } });
+      globalThis.performance = { now: () => performance.now(), getEntriesByType: () => [{ type }] } as unknown as Performance;
+      expect(browserPlatform.session.isReload()).toBe(recover);
+    }
+  } finally {
+    globalThis.performance = performance;
+    if (document) Object.defineProperty(globalThis, "document", document);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});

@@ -93,8 +93,9 @@ async function accountRecords(page: Page) {
 }
 const savedNames = (page: Page) => page.locator("#saved-project option").allTextContents();
 
-for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load", true], ["refresh", false]] as const) {
-  test(`New orders pending sync ${phase} before a ${resetFails ? "failed" : "successful"} reset`, async ({ page, context }, info) => {
+for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load", true], ["refresh", false], ["unrelated", false]] as const) {
+  test(phase === "unrelated" ? "New orders pending sync: keeps current tab when resolving conflict for another route" :
+    `New orders pending sync ${phase} before a ${resetFails ? "failed" : "successful"} reset`, async ({ page, context }, info) => {
     await backend(context); await start(page);
     page.on("dialog", dialog => dialog.accept());
     await saveRoute(page, "Original");
@@ -111,7 +112,7 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
 
     // Keep the real Local Application, Worker and durable Projects. Pause only the
     // synchronization boundary, without requiring a remote account or emulator.
-    await page.evaluate(({ phase, resolvedId, resetFails }) => {
+    await page.evaluate(({ phase, originalId, resolvedId, resetFails }) => {
       const app = (window as any).authTest.contexts.at(-1);
       const refresh = app.refreshProjects.bind(app), load = app.loadProject.bind(app);
       const reset = app.newWork.bind(app);
@@ -128,7 +129,7 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
         rejectNew: () => rejectNew(),
       };
       const hold = async () => { race.held = true; await gate; };
-      let status: any = { conflicts: [{ id: resolvedId, name: "Resolved" }], imports: [], undo: [], generation: 1 };
+      let status: any = { conflicts: [phase === "unrelated" ? { id: resolvedId, name: "Resolved" } : { id: originalId, name: "Original" }], imports: [], undo: [], generation: 1 };
       app.sync = {
         getState: () => status,
         subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -159,11 +160,20 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
         }
         await reset();
       };
-    }, { phase, resolvedId, resetFails });
+    }, { phase, originalId, resolvedId, resetFails });
     // A real UI edit renders the newly attached test synchronization control.
     await openProjectMenu(page);
     await page.getByLabel("プロジェクト", { exact: true }).fill("Original draft");
     await page.getByRole("button", { name: "両方残す", exact: true }).click();
+    if (phase === "unrelated") {
+      await expect(page.getByRole("dialog")).not.toBeVisible();
+      await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("Original draft");
+      expect(await page.evaluate(async () => {
+        const race = (window as any).syncNewRace;
+        return [(await race.read()).project.id, race.loadCalls];
+      })).toEqual([originalId, 0]);
+      return;
+    }
     await expect.poll(() => page.evaluate(() => (window as any).syncNewRace.held)).toBe(true);
     await page.getByRole("button", { name: "新規", exact: true }).click();
     if (phase === "load") {

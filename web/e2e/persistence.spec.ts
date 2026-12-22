@@ -20,7 +20,7 @@ async function records(page: Page): Promise<any[]> {
     open.onsuccess = () => {
       const tx = open.result.transaction("projects");
       const read = tx.objectStore("projects").getAll();
-      tx.oncomplete = () => { open.result.close(); resolve(read.result); };
+      tx.oncomplete = () => { open.result.close(); resolve(read.result.filter(row => !row.replacedToken || row.draft)); };
       tx.onabort = () => reject(tx.error);
     };
   }), database);
@@ -302,6 +302,38 @@ test("Latest replacement, promotion, opening another Project and explicit delete
   await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
   await expect.poll(async () => (await records(page)).length).toBe(0);
   await expect.poll(async () => (await working(page)).project).toBeNull();
+});
+
+test("moves autosave to last edited tab and allows manual save", { tag: "@local-main" }, async ({ page, context }) => {
+  await context.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
+  const other = await context.newPage();
+  await start(page); await confirm(page, "FTD"); await calculate(page);
+  const original = (await working(page)).project.id;
+  await start(other); await confirm(other);
+  const b = (await working(other)).project.id;
+  await other.getByRole("button", { name: "経路を編集", exact: true }).click();
+  const points = other.getByRole("list", { name: "経路リスト" }).locator("li");
+  await points.last().getByRole("button").click();
+  const draft = await points.allTextContents();
+  expect(draft.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await records(page)).map(row => row.id)).toEqual([b]);
+  await page.reload();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  expect((await working(page)).project.id).toBe(original);
+  expect((await records(page)).map(row => row.id)).toEqual([b]);
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("78"); await fuel.blur();
+  await expect.poll(async () => (await records(page)).map(row => row.draft.total_usable_fuel_gal)).toEqual([78]);
+  await save(other, "B");
+  expect(await points.allTextContents()).toEqual(draft);
+  await save(page, "A");
+  const rows = await records(page);
+  expect(rows.map(row => row.checkpoint.name).sort()).toEqual(["A", "B"]);
+  const a = rows.find(row => row.checkpoint.name === "A");
+  expect(a.checkpoint.total_usable_fuel_gal).toBe(78);
+  expect(a.lastCalculation.project.id).toBe(a.id);
+  expect(a.lastCalculation.outcome.project_id).toBe(a.id);
+  await other.close();
 });
 
 test("quota evicts only Weather cache, preserves last good records, and notifies failure", { tag: "@local-manual" }, async ({ page }) => {

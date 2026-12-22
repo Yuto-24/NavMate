@@ -125,15 +125,15 @@ test("a transaction aborted after requests succeeded rolls back both replacement
   const repository = repo();
   const latest = record("latest");
   await repository.write(latest, null, true);
-  const original = IDBObjectStore.prototype.delete;
-  IDBObjectStore.prototype.delete = function (...args: Parameters<typeof original>) {
+  const original = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args: Parameters<typeof original>) {
     const request = original.apply(this, args);
-    request.addEventListener("success", () => this.transaction.abort());
+    if (args[0].replacedToken === latest.token) request.addEventListener("success", () => this.transaction.abort());
     return request;
   };
   try {
     await expect(repository.write(record("new"), null, true)).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
-  } finally { IDBObjectStore.prototype.delete = original; }
+  } finally { IDBObjectStore.prototype.put = original; }
   expect((await repository.list()).projects.map(row => row.id)).toEqual(["latest"]);
   expect(await repository.read(latest.id)).toEqual(latest);
 });
