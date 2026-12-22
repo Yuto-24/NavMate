@@ -735,6 +735,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const applyCommittedFailure = (reason: unknown) => {
     if (reason instanceof ApplicationError && reason.committedState &&
         (reason.committedState.project?.id === projectIdRef.current ||
+          (reason.committedState.continuedFrom && reason.committedState.continuedFrom === projectIdRef.current) ||
           (reason.details.operation === "confirmRoute" && projectIdRef.current === null))) {
       // Retain raw UI drafts while advancing canonical recovery and its storage token.
       const newRoute = reason.details.operation === "confirmRoute";
