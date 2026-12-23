@@ -1,7 +1,7 @@
 import { isHighFlightLevelOnly, notamReviewCategory, isDistantQNotice, isDistantNotamFacility, isOutsidePublishedApproach, isUnusedAirportGca } from "../src/notamFacility";
 import type { AipAirspace } from "../src/aipAirspace";
 import { expect, test } from "@playwright/test";
-import { explainNotam, isUnrelatedAerodromeNotice, notamBulletinKey, notamCircleExclusionEnvelope, notamReferencePlace, notamShortEnglishHeading, notamTextGeometries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, isUnrelatedAerodromeNotice, notamBulletinKey, notamCircleExclusionEnvelope, notamMapPlace, notamReferencePlace, notamShortEnglishHeading, notamTextGeometries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import { assessNotamRoute, type NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -577,6 +577,8 @@ test("NOTAM distance altitude reference polygon", () => {
   expect(expected.areas).toHaveLength(1);
   expect(expected.areas[0]!.rings[0]).toHaveLength(6);
   expect(notamReferencePlace(body)).toEqual(expected);
+  expect(notamReferencePlace(body.replace("SR/2200 AT", "SR/2200\nAT"))).toEqual(expected);
+  expect(notamReferencePlace(body.replace(/\(2\)WI[^]*\(3\)/, "(2)"))).toEqual(expected);
   expect(notamPlace(fixture(body)).areas).toEqual([]);
   expect([...notamTextGeometries(body)]).toContain("unsupported");
   for (const invalid of [
@@ -906,12 +908,47 @@ test("separate area and altitude labels preserve all numbered polygons", () => {
 
 const flightBoundary = "FLT AREA: BOUNDED BY FLW POINTS\n341000N1381000E - 341100N1381000E - 341100N1381100E - 341000N1381000E";
 
-test("release references omit the drift boundary", () => {
+test("map shows releasing points and explicit flight area without inference", () => {
   const release = "RELEASING POINT:\nA.340000N1380000E\nB.340100N1380100E\n";
   for (const prefix of ["BALLOON:\n", ""]) {
     const place = notamReferencePlace(prefix + release + flightBoundary + "\nRMK: SEE SUP");
-    expect(place.areas).toHaveLength(0);
+    expect(place.areas).toEqual(notamReferencePlace(flightBoundary).areas);
+    expect(notamReferencePlace(prefix + release).areas).toEqual([]);
+    expect(notamReferencePlace(prefix + release + "FLT AREA: SEE SUP").areas).toEqual([]);
     expect(place.points.map(point => point.original)).toEqual(["340000N1380000E", "340100N1380100E"]);
+  }
+});
+
+test("map cuts clear exclusions and outlines ambiguous exclusions", () => {
+  const area = "AREA: BOUNDED BY FLW POINTS\n3400N13800E - 3420N13800E - 3420N13830E - 3400N13830E - 3400N13800E";
+  const hole = "BOUNDED BY FLW POINTS\n3405N13805E - 3410N13805E - 3410N13810E - 3405N13805E";
+  for (const mask of ["EXC RADIUS 1NM CENTER 3410N13815E", "EXCEPT THE FOLLOWING AREA:\nAREA: " + hole]) {
+    const text = area + "\n" + mask;
+    const view = notamReferencePlace(text);
+    expect(view.areas).toHaveLength(1);
+    expect(view.areas[0]?.rings).toHaveLength(2);
+    expect(view.areas[0]?.outline).toBeFalsy();
+    expect(testKml(text)).not.toContain("<innerBoundaryIs>");
+  }
+  for (const mask of ["EXC RADIUS 2NM CENTER NOT AVBL", "EXCLUDED: SAMPLE CTR",
+    "EXC RADIUS 1NM CENTER 3410N13815E AND SAMPLE CTR", "EXC " + hole.slice(0, -1)]) {
+    const view = notamReferencePlace(area + "\n" + mask);
+    expect(view.areas).toMatchObject([{ outline: true }]);
+    expect(view.points).toEqual([]);
+  }
+});
+
+test("map shares geometry across categories without changing the export", () => {
+  const paired = "RELEASING POINT:\n(1)340000N1380000E\n(2)340100N1380100E\n2.RELEASING TIME : 1500/1830\n3.EXP " + flightBoundary;
+  for (const text of [paired, flightBoundary + "\nEXC SAMPLE CTR"]) {
+    const notice = fixture(text);
+    const primary = notamPlace(notice);
+    const before = structuredClone(primary);
+    const display = notamMapPlace(notice, primary);
+    expect(display.areas).toHaveLength(1);
+    expect(display.points).toHaveLength(text === paired ? 2 : 0);
+    expect(display).toEqual(notamReferencePlace(text));
+    expect(primary).toEqual(before);
   }
 });
 
@@ -1029,7 +1066,7 @@ test("numbered altitude areas subtract exclusions and add inclusions on the refe
   }
 });
 
-test("a dual-datum airspace uses one WGS84 circle and respects CTR exclusions", () => {
+test("map uses WGS84 only when multiple datums are given in any order", () => {
   const text = "AIRSPACE: RADIUS 2NM CENTER 351724N1393948E(WGS84)\n351712N1394000E(TOKYO DATUM)\nFACILITY IN SAMPLE.";
   const distant = (body: string) => isDistantQNotice({ ...fixture(body), source: { header: "TEST",
     a: "RJJJ", q: "RJJJ/QROXX/IV/NBO/W/000/025/3517N13940E002" } }, [[31,130],[31,131]], ["RJFM","RJFK"]);
@@ -1046,11 +1083,19 @@ test("a dual-datum airspace uses one WGS84 circle and respects CTR exclusions", 
   }
   expect(notamReferencePlace(text + "\nAREA: SEE SUP").points).toHaveLength(0);
   const excluded = text + "\nEXCLUDING SAMPLE CTR (CONTROL ZONE)";
-  expect(notamReferencePlace(excluded).areas).toHaveLength(0);
-  expect(notamReferencePlace(excluded).points.map(point => point.original)).toEqual(["351724N1393948E"]);
+  expect(notamReferencePlace(excluded).areas).toMatchObject([{ outline: true }]);
+  expect(notamReferencePlace(excluded).points).toEqual([]);
+  const reverse = "GLIDER FLT:\nFLT AREA: RADIUS 2NM CENTER 351712N1394000E (TOKYO DATUM)\n351724N1393948E (WGS 84)";
+  expect(notamReferencePlace(reverse)).toEqual(notamReferencePlace(text));
+  expect(notamMapPlace(fixture(reverse), notamPlace(fixture(reverse)))).toEqual(notamReferencePlace(text));
+  const psn = "PSN: 351712N1394000E (TOKYO DATUM) 351724N1393948E (WGS-84)";
+  expect(notamReferencePlace(psn).points.map(p => p.original)).toEqual(["351724N1393948E"]);
+  expect(notamReferencePlace(psn.split(" 351724")[0]!).points).toEqual([]);
+  expect(notamReferencePlace(reverse.replace("351712", "331712")).areas).toEqual([]);
+  expect(notamReferencePlace(text + "\nEXC WEST").areas).toMatchObject([{ outline: true }]);
   expect(distant(excluded)).toBe(true);
   for (const broken of [text.replace("TOKYO DATUM", "WGS84"), text.replace("351712", "331712"),
-    text.replace("351724", "351764"), text + "\nAREA: SEE SUP", text + "\nEXC WEST",
+    text.replace("351724", "351764"), text + "\nAREA: SEE SUP",
     text + "\n351711N1394210E", text.replace("2NM", "0NM")]) {
     expect(notamReferencePlace(broken).areas).toHaveLength(0);
     expect(distant(broken)).toBe(false);
