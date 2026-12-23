@@ -619,19 +619,6 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   outline-offset: 2px;
 }
 
-.sea-caution-panel {
-  margin: 14px 0 0;
-  padding: 10px 14px;
-  border: 1px solid #e4bf72;
-  border-radius: var(--radius-sm);
-  color: #82500a;
-  background: var(--amber-100);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.sea-caution-panel > p { margin: 0; }
-.sea-caution-panel > p + p { margin-top: 4px; }
-
 .rjfm-inbound-guidance {
   max-width: 1530px;
   margin: 14px auto 0;
@@ -1280,7 +1267,47 @@ tbody tr:last-child td { border-bottom: 0; }
 .forecast-advisory { color: inherit; }
 .forecast-advisory p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .issue-advisory, .issue-advisory strong { color: inherit; }
-.fuel-plan-heading { margin: 0 0 7px; }
+.fuel-plan-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin: 0 0 7px; }
+.fuel-shortage {
+  padding: 3px 9px;
+  border: 1px solid #e5b654;
+  border-radius: var(--radius-sm);
+  background: #fff3d8;
+  color: #6e3900;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.variation-notice { margin: 7px 0 0; color: #4b6170; font-size: 12px; }
+.sea-caution-panel {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border-left: 3px solid #d49224;
+  background: #fff9eb;
+  color: #754007;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sea-caution { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 2px 0 0; }
+.sea-caution > span:first-child { min-width: 6.7em; }
+.nav-log-section:has(.sea-caution-panel) { container: nav-log-with-sea / inline-size; }
+/* Same wrap point as the footer: fuel plan (420px), gap (32px), details (360px). */
+@container nav-log-with-sea (min-width: 812px) {
+  .nav-log-footer {
+    display: grid;
+    grid-template-columns: var(--fuel-plan-width) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .nav-log-footer .fuel-plan-section { grid-area: 1 / 1 / 3 / 2; }
+}
+@media (max-width: 540px) {
+  .fuel-shortage { font-size: 12px; padding: 4px 7px; }
+  .sea-caution-panel { padding: 8px 9px; }
+  .sea-caution { column-gap: 8px; }
+  .sea-caution > span:first-child { min-width: 0; }
+}
 .fuel-plan-table { width: min(100%, var(--fuel-plan-width)); table-layout: fixed; border-left: 2px solid #7990a5; font-size: 11px; line-height: 1.15; }
 .fuel-plan-table col:nth-child(1) { width: 10%; }
 .fuel-plan-table col:nth-child(2) { width: 15.5%; }

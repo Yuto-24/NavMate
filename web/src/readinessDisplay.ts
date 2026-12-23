@@ -12,7 +12,7 @@ const cumulative = ["cumulative_ete_seconds", "remaining_fuel_gal"];
 const descentFields = [...cumulative, "cas_kt", "tas_kt", "ground_speed_kt", "wca_deg",
   "magnetic_heading_deg", "zone_ete_seconds", "section_fuel_gal"];
 
-export const navLogCautions = new Set(["INSUFFICIENT_FUEL", "VARIATION_DATE_OUT_OF_RANGE"]);
+const navLogCautions = new Set(["INSUFFICIENT_FUEL", "VARIATION_DATE_OUT_OF_RANGE"]);
 
 // Presentation only. Calculation and export gates still consume the full readiness state.
 export function readinessDisplay({ project, readiness, outcome }: WebState) {

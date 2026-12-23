@@ -13,7 +13,7 @@ SR22性能値については、Cirrus Design SR22 AFM/POH P/N 13772-006 Revision
 - WGS84測地線でLegの距離と初期真方位を求めます。
 - NAV LOG計算では計画MSL高度をPAとして扱い、QNHによるPressure Altitude補正は行いません。
 - 通常のVARは同梱の[WMM2025](data_provenance.md#磁気偏差)を使い、各Physical Leg始点の緯度・経度、計画高度、飛行日から端末内で計算します。モデルの高度には計画高度（ft MSL）をkmに換算した値を近似値として使います。
-- 飛行日が2025年1月1日から2029年12月31日までの範囲外の場合は、最寄りの有効日を採用し、適用日をNAV LOGのCautionに表示します。
+- 飛行日が2025年1月1日〜2029年12月31日の期間外の場合は、最寄りの有効日を適用し、適用日を主表の下に表示します。
 - 西偏差を正として`MC = TC + VAR`、右WCAを正として`MH = MC + WCA`とします。
 - MCは丸め前のTCとVARから算出し、各値を最後に1°単位で四捨五入して表示するため、WMM2025のVARが小数になる場合は「表示TC + 表示VAR」と「表示MC」に1°のずれが生じることがあります。
 - VOR Tracking ModeでもVARはWMM2025で求めた通常の偏差を維持します。第1 Physical Legに限り、補正前の採用TCから「通常VAR − 出発VORの公示Declination」を減じた値をNAV LOGのTCとして表示します（`TC_表示 = TC_採用 − (VAR_通常 − Declination_VOR)`）。補正前の採用TCは、手動TCが指定されていればその値、なければ元LegのWGS84初期方位です。このTCに通常VARを加えてMCを求めるため、MCは出発VORのCRSと一致します。RCA・C'k Point・EOCで分割されても同じ補正を適用します。WCA・GS・ETEなどの風計算には補正前の採用TCを使い、`MH = MC + WCA`を維持します。第2 Leg以降・Mode OFF・到着処理には補正しません。
@@ -145,7 +145,7 @@ NavMateの固定Fuel Plan Policyは次のとおりです。
 - `EXTRA = TOTAL - MIN REQUIRED`です。
 - EXTRA enduranceは16.5 GPHで換算します。
 
-丸め前のEXTRAが負の場合は、NAV LOGに燃料不足量をCautionとして表示します。燃料不足でも計算結果を保存し、条件を変更して再計算できます。
+丸め前のEXTRAが負の場合は、不足量をgal単位でTIME / FUEL PLANの見出し右に表示し、保存および再計算はそのまま実行できます。
 
 表示Fuel PlanはNAV LOGと同じ表示済み0.1 gal値から再構成し、画面上の加減算を成立させます。canonicalなFuelPlanは未丸め値を保持します。
 

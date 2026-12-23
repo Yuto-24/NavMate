@@ -16,7 +16,6 @@ import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
 import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
-import { navLogCautions } from "../readinessDisplay";
 import { buildFuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
   NavLogEditDrafts,
@@ -293,8 +292,13 @@ function FuelAmount({ amount }: { amount: number | null }) {
   );
 }
 
+function noticeText(outcome: CalculationOutcome, code: string) {
+  return outcome.issues.find(issue => issue.code === code)?.message.replace(/^Caution\s+/, "");
+}
+
 function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
   const display = buildFuelPlanDisplay(outcome);
+  const shortage = noticeText(outcome, "INSUFFICIENT_FUEL");
   const bofRows = [
     ["CLIMB", display.climbMinutes, display.climbGal],
     ["CRUISE", display.cruiseMinutes, display.cruiseGal],
@@ -306,6 +310,7 @@ function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
     <section className="fuel-plan-section" aria-labelledby="fuel-plan-title">
       <div className="fuel-plan-heading">
         <h3 id="fuel-plan-title">TIME / FUEL PLAN</h3>
+        {shortage && <span className="fuel-shortage" role="status">{shortage}</span>}
       </div>
       <table className="fuel-plan-table">
         <colgroup><col /><col /><col /><col /><col /></colgroup>
@@ -708,6 +713,7 @@ export function NavLogTable({
   const displayRows: NavLogDisplayRow[] = outcome.display_rows;
   const visibleSea = sea ? { ...sea, intervals: seaCruiseIntervals(sea.intervals,
     project.sections, project.route_nodes, outcome.sections) } : null;
+  const variationNotice = noticeText(outcome, "VARIATION_DATE_OUT_OF_RANGE");
   const seaCautions = sea ? seaCruiseCautions(sea.intervals,
     project.sections, project.route_nodes, outcome.sections) : [];
   const seaByRow = seaIntervalsByRow(displayRows, visibleSea?.intervals ?? []);
@@ -1061,19 +1067,17 @@ export function NavLogTable({
       </div>
       {onSeaAcquire && visibleSea?.intervals.some(interval => interval.reference && interval.automatic_ft !== null) &&
         <p className="sea-reference-note">* 地形データに一部欠損がある参考値です。実際のSEAは表示値より高い可能性があります。</p>}
-      {outcome.issues.filter(issue => navLogCautions.has(issue.code)).map(issue => (
-        <aside className="sea-caution-panel" role="status" key={issue.code}>
-          <p className="sea-caution">{issue.message}</p>
-        </aside>
-      ))}
-      {seaCautions.length > 0 && (
-        <aside className="sea-caution-panel" role="status" aria-label="低高度Caution">
-          {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>
-            {interval.from_name} → {interval.to_name}：Caution — 巡航高度（{altitude} ft）が自動SEA（{interval.automatic_ft} ft）を下回っています。
-          </p>)}
-        </aside>
-      )}
+      {variationNotice && <p className="variation-notice" role="status">{variationNotice}</p>}
       <div className="nav-log-footer">
+        {seaCautions.length > 0 && (
+          <aside className="sea-caution-panel" role="status" aria-labelledby="sea-caution-title">
+            <strong id="sea-caution-title">巡航高度が自動SEA未満</strong>
+            {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>
+              <span>{interval.from_name} → {interval.to_name}</span>{" "}
+              <span>巡航 {altitude} ft &lt; SEA {interval.automatic_ft} ft</span>
+            </p>)}
+          </aside>
+        )}
         <FuelPlanTable outcome={outcome} />
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
