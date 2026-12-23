@@ -76,3 +76,43 @@ def test_restore_only_retained_wind_runs_with_intact_window_inventory(tmp_path, 
     operations.restore_wx("https://example.com", tmp_path)
     assert (tmp_path / "wx" / RUN / "0" / asset["file"]).read_bytes() == payload
     assert not (tmp_path / "wx" / RUN / "12" / "catalog.json").exists()
+
+
+@pytest.mark.parametrize("model,regional,explicit,expected", [
+    ("MSM", True, False, "national"), ("MSM", False, False, "default"),
+    ("MSM", True, True, "explicit"), ("GSM", False, False, "default"),
+])
+def test_moisture_bounds_follow_regional_msm_wind(tmp_path, monkeypatch,
+                                                  model, regional, explicit, expected):
+    from types import SimpleNamespace
+
+    from jma_gpv_weather import Bounds, MsmPreparedData
+
+    from autonavlog.weather.msm_grid import DOMAIN
+    from scripts import prepare_wx_feed
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    raw = b"fixture"
+    digest = hashlib.sha256(raw).hexdigest()
+    item = {"run": RUN, "file": f"{digest}.npz", "sha256": digest, "bytes": len(raw)}
+    if regional:
+        item["region"] = 39
+    (tmp_path / item["file"]).write_bytes(raw)
+    (tmp_path / "catalog.json").write_text(json.dumps({
+        "schema_version": 1, "generated_at": "2026-09-12T00:00:00Z",
+        "expires_at": "2026-09-12T01:00:00Z", "listings": {}, "assets": [item],
+    }))
+    monkeypatch.setattr(prepare_wx_feed, "MsmPreparedData",
+                        SimpleNamespace(from_bytes=lambda *args, **kwargs: fixture))
+    monkeypatch.setattr(prepare_wx_feed, "GsmPreparedData",
+                        SimpleNamespace(from_bytes=lambda *args, **kwargs: fixture))
+    monkeypatch.setattr(prepare_wx_feed, "MsmClient", lambda cache, bounds: bounds)
+    monkeypatch.setattr(prepare_wx_feed, "GsmClient", lambda cache, bounds: bounds)
+    observed = []
+    monkeypatch.setattr(prepare_wx_feed, "write_window",
+                        lambda root, model, bounds, *args: observed.append(bounds))
+    custom = Bounds(32, 33, 130, 131)
+    assert prepare_wx_feed.generate(tmp_path, tmp_path, model, {RUN},
+                                    custom if explicit else None) == 0
+    expected_bounds = {"national": DOMAIN, "default": Bounds(), "explicit": custom}[expected]
+    assert observed and all(bounds == expected_bounds for bounds in observed)

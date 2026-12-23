@@ -23,7 +23,8 @@ from jma_gpv_weather.gsm.spec import horizon as gsm_horizon
 
 from autonavlog.domain.weather import ForecastModel
 from autonavlog.weather.gsm_catalog import GsmCatalog
-from autonavlog.weather.local_msm import PreparedAsset, WeatherCatalog
+from autonavlog.weather.local_msm import PreparedAsset, RegionalAsset, WeatherCatalog
+from autonavlog.weather.msm_grid import DOMAIN
 from autonavlog.weather.wx_moisture import WX_VARIABLES, MoistureWindow
 
 
@@ -59,15 +60,22 @@ def write_window(root: Path, model: ForecastModel, client, selection, times, fir
     atomic_write(folder / "catalog.json", window.model_dump_json().encode())
 
 
-def generate(feed: Path, cache: Path, model: ForecastModel, runs: set[str], bounds: Bounds) -> int:
+def generate(
+    feed: Path, cache: Path, model: ForecastModel, runs: set[str], bounds: Bounds | None = None
+) -> int:
     catalog = json.loads((feed / "catalog.json").read_bytes())
     schema = GsmCatalog if model == "GSM" and catalog.get("schema_version") == 2 else WeatherCatalog
     assets = schema.model_validate(catalog).assets
+    if model == "MSM":
+        # Finish the newest optional Run first within the existing time limit.
+        assets = sorted(assets, key=lambda asset: asset.run, reverse=True)
+    default_bounds = bounds or Bounds()
     codec, client = (
-        (MsmPreparedData, MsmClient(cache, bounds))
+        (MsmPreparedData, MsmClient(cache, default_bounds))
         if model == "MSM"
-        else (GsmPreparedData, GsmClient(cache, bounds))
+        else (GsmPreparedData, GsmClient(cache, default_bounds))
     )
+    national_client = MsmClient(cache, DOMAIN) if model == "MSM" and bounds is None else client
     failed = 0
     processed_msm: set[str] = set()
     for asset in assets:
@@ -102,7 +110,7 @@ def generate(feed: Path, cache: Path, model: ForecastModel, runs: set[str], boun
                 write_window(
                     feed,
                     model,
-                    client,
+                    national_client if isinstance(asset, RegionalAsset) else client,
                     selection,
                     [initial + timedelta(hours=h) for h in hours],
                     first,
@@ -121,5 +129,5 @@ if __name__ == "__main__":
     parser.add_argument("--runs", nargs="+", default=[])
     parser.add_argument("--bounds", type=float, nargs=4)
     args = parser.parse_args()
-    bounds = Bounds(*args.bounds) if args.bounds else Bounds()
+    bounds = Bounds(*args.bounds) if args.bounds else None
     raise SystemExit(bool(generate(args.feed, args.cache, args.model, set(args.runs), bounds)))
