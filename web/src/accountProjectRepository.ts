@@ -173,6 +173,15 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
       row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE") {
       if (row.sync.conflict) throw conflict();
+      // If B superseded A offline, retiring B must also commit A's deletion
+      // together with the new Latest. Never separate unsent members of B's group.
+      if (row.sync.dirty && row.sync.group !== group) {
+        for (const peer of rows) {
+          if (peer.id !== except && peer.id !== row.id && peer.sync?.dirty && peer.sync.group === row.sync.group) {
+            store.put({ ...peer, sync: { ...peer.sync, group } });
+          }
+        }
+      }
       const next = structuredClone(row);
       next.sync!.replacedToken = row.token;
       next.sync!.value.deletion = "DELETED";
@@ -304,7 +313,11 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     const groups = new Map<string, SyncMutation[]>();
     const rows = await this.rows();
     const blocked = new Set(rows.filter(row => row.sync?.conflict || row.sync?.importPending).map(row => row.sync!.group));
+    // Replay in-flight versions before sending any later members of the group.
+    // Otherwise a retried ACTIVE version and its successor can both become Latest.
+    const replaying = new Set(rows.filter(row => row.sync?.sent).map(row => row.sync!.group));
     for (const row of rows) if (row.sync?.dirty && !blocked.has(row.sync.group)) {
+      if (!row.sync.sent && replaying.has(row.sync.group)) continue;
       const group = groups.get(row.sync.group) ?? [];
       group.push(row.sync.sent ?? { expectedVersion: row.sync.baseVersion, value: row.sync.value }); groups.set(row.sync.group, group);
     }

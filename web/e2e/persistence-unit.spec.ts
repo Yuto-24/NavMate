@@ -192,7 +192,7 @@ test("missing-token existing data is not equivalent to an absent Project for a n
 });
 
 
-for (const existingVersion of [1, 2]) for (const account of [null, "compat-account"]) {
+for (const existingVersion of [1, 2, 3]) for (const account of [null, "compat-account"]) {
   test(`DB ${existingVersion} retains Saved, Latest and calculation for ${account ?? "anonymous"}`, async () => {
     const name = account ? `${LOCAL_DATABASE}.${account}` : LOCAL_DATABASE;
     const saved = record("compat-saved", true), latest = record("compat-latest");
@@ -220,7 +220,7 @@ for (const existingVersion of [1, 2]) for (const account of [null, "compat-accou
     const reopened = new IndexedDbProjectRepository(validate, async () => {}, () => factory, context);
     expect(await reopened.read(saved.id)).toEqual(changed);
     expect(await reopened.read(latest.id)).toEqual(latest);
-    expect(LOCAL_DATABASE_VERSION).toBe(3);
+    expect(LOCAL_DATABASE_VERSION).toBe(4);
     await new Promise<void>((resolve, reject) => {
       const open = factory.open(name, existingVersion);
       open.onerror = () => { expect(open.error?.name).toBe("VersionError"); resolve(); };

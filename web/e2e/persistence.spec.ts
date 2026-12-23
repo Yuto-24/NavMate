@@ -336,6 +336,105 @@ test("moves autosave to last edited tab and allows manual save", { tag: "@local-
   await other.close();
 });
 
+for (const action of ["queued fuel", "pattern", "newer pattern", "edit route", "interrupted", "session quota"] as const) {
+  test(`#719 continued Latest: ${action}`, { tag: "@local-manual" }, async ({ page }) => {
+    await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
+    await openCalculatedProject(page, { ...calculatedRecord("ftd-with-terrain"), checkpoint: null });
+    const before = (await records(page))[0];
+    await put(page, [{ id: before.id, replacedToken: before.token }]);
+    const fuel = page.getByLabel("FUEL gal", { exact: true });
+    await expect(fuel).toHaveValue("90");
+    if (action === "pattern" || action === "newer pattern") {
+      if (action === "newer pattern") await observeProjectEdits(page, "updateAndRecalculate", true);
+      const pattern = page.getByLabel("今回採用する場周経路高度");
+      if (action === "newer pattern") {
+        await pattern.fill("1300");
+        await pattern.blur();
+        await expect.poll(() => page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
+      }
+      await pattern.fill("1400");
+      await pattern.blur();
+      if (action === "newer pattern") await page.evaluate(() => (window as any).projectEdits.release());
+      await expect.poll(async () => (await working(page)).project.id).not.toBe(before.id);
+      const [saved] = await records(page);
+      expect(saved.lastCalculation.project.metadata.ui_state.arrival_plan.selected_pattern_altitude_ft_msl).toBe(1400);
+      expect((await working(page)).outcome.sections).toEqual(saved.lastCalculation.outcome.sections);
+      expect((await working(page)).outcome.project_id).toBe(saved.id);
+      await page.reload();
+      await expect(pattern).toHaveValue("1400");
+      await expect(page.locator(".nav-log-table")).toBeVisible();
+      return;
+    }
+    if (action === "session quota") {
+      await page.evaluate(key => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(name, value) {
+          if (name === key && JSON.parse(value).continuation) throw new DOMException("full", "QuotaExceededError");
+          set.call(this, name, value);
+        };
+      }, sessionKey);
+      await fuel.fill("78");
+      await fuel.blur();
+      await expect.poll(async () => (await working(page)).project.total_usable_fuel_gal).toBe(78);
+      expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(78);
+      return;
+    }
+    if (action === "interrupted") {
+      // Stop between committing the new ID and the Worker adopting it.
+      await page.evaluate(() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
+          if (message.argumentList?.[0]?.value === "adoptSavedProject") return;
+          (post as any).call(this, message, ...rest);
+        };
+      });
+      await fuel.fill("78");
+      await fuel.blur();
+      await expect.poll(async () => (await records(page))[0]?.draft.total_usable_fuel_gal).toBe(78);
+      const [saved] = await records(page);
+      expect((await working(page)).project.id).toBe(before.id);
+      const b = { ...calculatedRecord(), checkpoint: null };
+      await put(page, [{ id: saved.id, replacedToken: saved.token }, b]);
+      await page.reload();
+      await expect(fuel).toHaveValue("78");
+      expect((await working(page)).project).toEqual(saved.draft);
+      const restored = await working(page);
+      expect(restored.durableToken).toBe(saved.token);
+      expect(restored.last_calculation.project).toEqual(saved.lastCalculation.project);
+      expect(restored.last_calculation.outcome.sections).toEqual(saved.lastCalculation.outcome.sections);
+      expect(restored.last_calculation.outcome.project_id).toBe(saved.id);
+      expect((await records(page)).map(row => row.id)).toEqual([b.id]);
+      await save(page, "A");
+      expect((await records(page)).filter(row => row.checkpoint).map(row => row.checkpoint.name)).toEqual(["A"]);
+      return;
+    }
+    await observeProjectEdits(page, "updateProject", true);
+    await fuel.fill("78");
+    await fuel.blur();
+    await page.evaluate(() => (window as any).projectEdits.runTimers());
+    await expect.poll(() => page.evaluate(() => (window as any).projectEdits.count)).toBe(1);
+    if (action === "edit route") {
+      await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+      await page.evaluate(() => (window as any).projectEdits.release());
+      await expect(page.getByRole("list", { name: "経路リスト" })).toBeVisible();
+      return;
+    }
+    await fuel.fill("");
+    await expect.poll(() => page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const edits = (window as any).projectEdits;
+      edits.runTimers();
+      edits.release();
+    });
+    await expect.poll(async () => (await working(page)).project.id).not.toBe(before.id);
+    await expect(fuel).toHaveValue("");
+    expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(78);
+    expect((await working(page)).project.total_usable_fuel_gal).toBe(78);
+    await page.reload();
+    await expect(fuel).toHaveValue("78");
+  });
+}
+
 test("quota evicts only Weather cache, preserves last good records, and notifies failure", { tag: "@local-manual" }, async ({ page }) => {
   await openCalculatedProject(page); await save(page, "Safe");
   const before = (await records(page))[0];

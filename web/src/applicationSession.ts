@@ -50,6 +50,11 @@ export interface VorColumn {
   automaticStationIdentifier?: string;
   automaticSelectionKey?: string;
 }
+export interface SessionContinuation {
+  id: string;
+  token: string;
+  next: WorkingRecovery;
+}
 export interface ApplicationSession {
   editingRouteProjectId?: string | null;
   pendingImportDraft?: boolean;
@@ -61,6 +66,7 @@ export interface ApplicationSession {
   nodeNameDraft: NodeNameDraft;
   version: 1;
   working: WorkingRecovery;
+  continuation?: SessionContinuation;
   form: PlanningForm;
   altitudeInputs: Record<string, string>;
   navLogDrafts: NavLogEditDrafts;
@@ -151,10 +157,39 @@ export function readSession(platform: PlatformCapabilities["session"]): { sessio
     return { failed: true };
   }
 }
+// A render can still publish the predecessor while the IndexedDB transaction is
+// in flight. Keep its candidate in the same tab/account slot until the ID advances.
+const staged = new WeakMap<KeyValueStorage, SessionContinuation>();
+export function stagedSource(storage: KeyValueStorage, projectId: string) {
+  const pending = staged.get(storage);
+  return pending?.next.project?.id === projectId ? pending.id : undefined;
+}
+export function stageContinuation(storage: KeyValueStorage, id: string, token: string, next: WorkingRecovery) {
+  const continuation = { id, token, next };
+  staged.set(storage, continuation);
+  try {
+    const raw = storage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const session = decodeSession(raw);
+    if (session.working.project?.id !== id || session.working.durableToken !== token) return;
+    storage.setItem(SESSION_KEY, JSON.stringify({ ...session, continuation }));
+  } catch {
+    // A temporary second snapshot can exceed the session quota. Preserve the
+    // durable save; the next render writes just the successor and reports failure.
+  }
+}
+
 export function writeSession(session: ApplicationSession, storage: KeyValueStorage): boolean {
-  try { storage.setItem(SESSION_KEY, JSON.stringify(session)); return true; }
+  try {
+    const pending = staged.get(storage);
+    const keep = pending && pending.id === session.working.project?.id && pending.token === session.working.durableToken;
+    storage.setItem(SESSION_KEY, JSON.stringify(keep ? { ...session, continuation: pending } : session));
+    if (!keep) staged.delete(storage);
+    return true;
+  }
   catch { return false; }
 }
 export function clearSession(storage: KeyValueStorage): void {
   storage.removeItem(SESSION_KEY);
+  staged.delete(storage);
 }

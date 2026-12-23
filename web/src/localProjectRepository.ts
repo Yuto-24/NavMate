@@ -43,8 +43,8 @@ export type LocalProjectRepositoryFactory = (
 ) => LocalProjectRepository;
 export const LOCAL_DATABASE = "autonavlog.projects";
 // A one-way writer boundary, independent of the portable record's schemaVersion.
-// v1/v2 clients must stop before reading or writing AIP reference snapshots.
-export const LOCAL_DATABASE_VERSION = 3;
+// v3 writers can erase the replacement token during eviction or sync receipt.
+export const LOCAL_DATABASE_VERSION = 4;
 export const storageFailure = () => new ApplicationError(
   "端末への保存に失敗しました。空き容量やブラウザの保存設定を確認して再試行してください。", "LOCAL_STORAGE_FAILED");
 // Compare only transaction identity/version markers. Invalid structured-clone payloads

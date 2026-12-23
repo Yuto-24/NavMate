@@ -1,3 +1,4 @@
+import type { SessionContinuation } from "./applicationSession";
 import type { AuthProvider } from "./auth";
 import type { ArrivalPlan, CheckPointInput, NavSection, Project, WebState, WorkingRecovery } from "./types";
 
@@ -73,7 +74,7 @@ export interface AutoNavLogApplication {
   exportProject?(ids: string[]): Promise<string>;
   importProject?(text: string): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
   refreshProjects?(): Promise<ApplicationSnapshot>;
-  bootstrap(recovery?: WorkingRecovery): Promise<ApplicationSnapshot>;
+  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation): Promise<ApplicationSnapshot>;
   importRoute(input: ImportRouteInput): Promise<ApplicationSnapshot>;
   confirmRoute(input: ConfirmRouteInput): Promise<ApplicationSnapshot>;
   updateProject(input: UpdateProjectInput): Promise<ApplicationSnapshot>;
