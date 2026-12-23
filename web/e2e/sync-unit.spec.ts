@@ -973,14 +973,18 @@ test("#722 unsent A to B to A keeps the old deletion and new Latest in one retry
   expect(await reopened.wasReplaced(b.id, b.token)).toBe(true);
 });
 
-for (const account of [false, true]) test(`#721 recover the last committed successor before render (account=${account})`, async () => {
+for (const account of [false, true]) for (const quota of [false, true])
+test(`#721 recover the last committed successor before render (account=${account}, quota=${quota})`, async () => {
   const factory = new IDBFactory();
   const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
   const local = open(), a = record(undefined, false);
   const working = { version: 1 as const, project: a.draft, durableToken: a.token, outcome: null,
     import_result: null, import_filename: null, destination_wind: null, last_calculation: null };
-  let raw = "";
-  const storage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; }, removeItem: () => { raw = ""; } };
+  let raw = "", full = false;
+  const storage = { getItem: () => raw, setItem: (_: string, value: string) => {
+    if (full) throw new DOMException("full", "QuotaExceededError");
+    raw = value;
+  }, removeItem: () => { raw = ""; } };
   const snapshot = { version: 1 as const, working, form: initialPlanningForm(), altitudeInputs: {}, navLogDrafts: {},
     vorColumns: [], checkPointDraft: emptyCheckPointDraft(), nodeNameDraft: { id: null, name: "" }, projectDraft: null,
     calculationInputsAreLocallyCurrent: true, pastedKml: "", projectName: "", selectedProjectId: "", pendingKmz: null, selectedKmzDocument: "" };
@@ -1011,12 +1015,17 @@ for (const account of [false, true]) test(`#721 recover the last committed succe
   const update = (name: string) => app.updateAndRecalculate({ name } as any);
   const first = (await update("1300")).workingRecovery!;
   expect(first.project!.id).not.toBe(a.id);
+  full = quota;
   const second = (await update("1400")).workingRecovery!;
   expect(second.project!.id).toBe(first.project!.id);
   expect(second.durableToken).not.toBe(first.durableToken);
   writeSession(snapshot, storage); // The UI is still displaying A.
-  const expected = { project: second.project, durableToken: second.durableToken, last_calculation: second.last_calculation };
+  if (quota) expect(decodeSession(raw).continuation?.next.durableToken).toBe(first.durableToken);
+  const expected = { project: second.project, durableToken: second.durableToken, outcome: second.outcome, last_calculation: second.last_calculation };
   expect(await reload()).toMatchObject(expected);
+  const reader = open(), saved = await reader.read(second.project!.id);
+  expect(saved).not.toHaveProperty("resumeFrom");
+  await reader.open(saved);
   local.write = async () => { throw new ApplicationError("failed", "LOCAL_STORAGE_FAILED"); };
   await expect(update("1500")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
   expect(await reload()).toMatchObject(expected);
@@ -1032,6 +1041,22 @@ for (const account of [false, true]) test(`#721 recover the last committed succe
   expect(projects.map(row => row.name)).toEqual(["Recovered"]);
   expect(projects[0]!.id).not.toBe(other.id);
   await expect(open().read(other.id)).rejects.toMatchObject({ code: "LOCAL_PROJECT_UNAVAILABLE" });
+});
+
+for (const account of [false, true]) test(`#721 quota recovery stays bound to this tab and commit (account=${account})`, async () => {
+  const factory = new IDBFactory();
+  const local = account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+  const first = record(undefined, false), second = edit(first, "1400"), third = edit(second, "1500");
+  await local.write(first, null, true);
+  await local.write(second, first.token, true, undefined, [first.token]);
+  await local.write(third, second.token, true, undefined, [first.token]);
+  expect(await local.readContinuation(first.id, first.token)).toEqual(third);
+  expect(await local.readContinuation(first.id, "unrelated")).toBeUndefined();
+  if (local instanceof AccountProjectRepository) {
+    expect((await local.pending()).flat().find(m => m.value.id === first.id)?.value.record).toEqual(third);
+  }
+  await local.delete(third.id, third.token);
+  expect(await local.readContinuation(first.id, first.token)).toBeUndefined();
 });
 
 for (const account of [false, true]) test(`#721 only the committed continuation recovers across another replacement (account=${account})`, async () => {

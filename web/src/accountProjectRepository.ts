@@ -13,6 +13,7 @@ interface SyncMetadata {
   group: string;
   sent?: SyncMutation;
   resolutionCopyId?: string;
+  resumeFrom?: string;
   replacedToken?: string | null;
   importPending?: boolean;
 }
@@ -169,6 +170,12 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   override async wasReplaced(id: string, token: string) {
     return this.replaced(await this.readRow<Row>(id), token);
   }
+  override async readContinuation(id: string, token: string) {
+    const row = await this.readRow<Row>(id);
+    if (row?.sync?.resumeFrom !== token ||
+        (deletionState(row.sync.value) !== "ACTIVE" && !this.replaced(row, row.token))) return;
+    return this.decode(row);
+  }
   private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
     const merged = new Set<string>();
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
@@ -190,7 +197,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       }
     }
   }
-  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest) {
+  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionTokens?: string[]) {
     const valid = await this.validate(record);
     const written = await this.change((store, rows) => {
       if (rows.some(row => row.sync?.conflict)) throw conflict();
@@ -206,6 +213,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const remoteChanged = loaded?.token === expectedToken && (old?.token !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE")) && old?.sync && !old.sync.dirty && loaded.sync?.baseVersion !== old.sync.baseVersion;
       if (!remoteChanged && ((old?.token ?? null) !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE"))) throw conflict();
       const next = this.row(valid, remoteChanged ? loaded : old);
+      const resumeFrom = this.resumeToken(sessionTokens, old?.token, old?.sync?.resumeFrom);
+      if (resumeFrom) next.sync!.resumeFrom = resumeFrom;
       if (remoteChanged) next.sync!.conflict = old.sync!.value;
       // Keep earlier atomic local operations in the same remote commit.
       if (old?.sync?.dirty) next.sync!.group = old.sync.group;

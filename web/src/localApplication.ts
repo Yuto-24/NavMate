@@ -1,6 +1,6 @@
 import { stageContinuation, stagedSource, type SessionContinuation } from "./applicationSession";
 import type { KeyValueStorage } from "./platform";
-import { atProjectStage } from "./projectStorageDiagnostics";
+import { atProjectStage, invalidProjectRecord } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
@@ -10,6 +10,13 @@ import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./type
 import { LocalClient } from "./localClient";
 import { StartupProgressStore } from "./startupProgress";
 import type { LocalProjectRepository, LocalProjectRecord, LocalProjectRepositoryFactory } from "./localProjectRepository";
+
+function savedRecovery(record: LocalProjectRecord, project = record.draft): WorkingRecovery {
+  const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
+  return { version: 1, project,
+    outcome: last?.outcome ?? null, destination_wind: last?.destination_wind ?? null,
+    last_calculation: record.lastCalculation, import_result: null, import_filename: null };
+}
 
 const calculationPhaseMessages = {
   weather: "気象データを準備しています。",
@@ -198,11 +205,12 @@ export class LocalApplication implements AutoNavLogApplication {
         draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
         lastCalculation, updatedAt,
       };
+      let sessionTokens: string[] | undefined;
       if (expected && this.session && (resume || stagedSource(this.session, id))) {
-        stageContinuation(this.session, id, expected, { ...savedWorking(record), durableToken: record.token });
+        sessionTokens = stageContinuation(this.session, id, expected, { ...savedWorking(record), durableToken: record.token });
       }
       await this.repository.write(record, resume ? null : expected, !record.checkpoint,
-        resume && expected ? { id, token: expected } : undefined);
+        resume && expected ? { id, token: expected } : undefined, sessionTokens);
       return record;
     };
     const record = await atProjectStage("save", async () => {
@@ -326,6 +334,14 @@ export class LocalApplication implements AutoNavLogApplication {
           });
           if (current?.token === token || await this.repository.wasReplaced?.(id, token)) {
             recovery = candidate;
+            break;
+          }
+          const saved = await this.repository.readContinuation?.(id, token).catch(error => {
+            if (invalidProjectRecord(error)) return undefined;
+            throw error;
+          });
+          if (saved) {
+            recovery = { ...savedRecovery(saved), durableToken: saved.token };
             break;
           }
         }
@@ -458,10 +474,7 @@ export class LocalApplication implements AutoNavLogApplication {
       }
       const opened = !sameProjectContent(prepared.draft, project) ? { ...prepared, draft: structuredClone(project),
         token: crypto.randomUUID(), updatedAt: new Date().toISOString() } : prepared;
-      const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
-      const recovery: WorkingRecovery = { version: 1, project,
-        outcome: last?.outcome ?? null, destination_wind: last?.destination_wind ?? null,
-        last_calculation: record.lastCalculation, import_result: null, import_filename: null };
+      const recovery = savedRecovery(record, project);
       let state: WebState;
       try {
         state = await this.request<WebState>("bootstrap", recovery);

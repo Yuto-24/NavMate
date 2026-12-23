@@ -175,15 +175,20 @@ export function stageContinuation(storage: KeyValueStorage, id: string, token: s
     ? { id: pending.id, token: pending.token, next, previous }
     : { id, token, next };
   staged.set(storage, continuation);
+  let persisted: SessionContinuation | undefined;
   try {
     const raw = storage.getItem(SESSION_KEY);
     if (!raw) return;
     const session = decodeSession(raw);
     if (session.working.project?.id !== continuation.id || session.working.durableToken !== continuation.token) return;
+    persisted = session.continuation;
     storage.setItem(SESSION_KEY, JSON.stringify({ ...session, continuation }));
   } catch {
-    // A temporary second snapshot can exceed the session quota. Preserve the
-    // durable save; the next render writes just the successor and reports failure.
+    // If the session update fails, bind a token readable on reload only for the same successor.
+    if (previous && next.project?.id === id && persisted?.id === continuation.id && persisted.token === continuation.token) {
+      return [persisted.next, persisted.previous].flatMap(candidate =>
+        candidate?.project?.id === id && candidate.durableToken ? [candidate.durableToken] : []);
+    }
   }
 }
 

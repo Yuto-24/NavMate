@@ -185,7 +185,8 @@ def test_no_conversion_cannot_override_recognized_migration(reviewed):
 
 
 @pytest.mark.parametrize("reviewed", ["aip-reference-source-writer-fence"], indirect=True)
-def test_tab_recovery_requires_readback_and_separate_review(reviewed, monkeypatch):
+@pytest.mark.parametrize("failure", ["old-report", "missing-ci", None])
+def test_tab_recovery_requires_readback_and_separate_review(reviewed, monkeypatch, failure):
     operator, path, record, sources, variables, calls = reviewed
     sources[OLD, WRITER] = schema_cases.writer_source(3)
     sources[NEW, WRITER] = schema_cases.writer_source(4)
@@ -222,10 +223,24 @@ def test_tab_recovery_requires_readback_and_separate_review(reviewed, monkeypatc
     operator.source_digest = lambda sha, name: (
         original_digest(sha, name) if (sha, name) in sources else schema_cases.TOOL
     )
-    monkeypatch.setattr(preflight.source_ci, "require_success", lambda *_a, **_kw: missing())
-    app.write_json(path, record)
-    with pytest.raises(app.Blocked):
-        operator.compatibility(NEW, OLD, variables)  # AIP reports cannot be retargeted.
+
+    ci_calls = []
+
+    def ci(get, sha, *, main_only, records_from):
+        assert sha == NEW and main_only and records_from == OLD
+        ci_calls.append(sha)
+        if failure == "missing-ci":
+            missing()
+        return {"sha": NEW, "run_id": 1}
+
+    monkeypatch.setattr(preflight.source_ci, "require_success", ci)
+    if failure == "old-report":
+        app.write_json(path, record)
+        with pytest.raises(app.Blocked, match="report identity or review mismatch"):
+            operator.compatibility(NEW, OLD, variables)
+        assert not ci_calls and not calls
+        return
+
     for check in record["checks"].values():
         report = path.parent / check["record"]["path"]
         content = json.loads(report.read_text())
@@ -233,15 +248,12 @@ def test_tab_recovery_requires_readback_and_separate_review(reviewed, monkeypatc
         app.write_json(report, content)
         check["record"]["sha256"] = app.digest(report.read_bytes())
     app.write_json(path, record)
-    with pytest.raises(app.Blocked):
-        operator.compatibility(NEW, OLD, variables)
-    assert not calls
+    if failure == "missing-ci":
+        with pytest.raises(app.Blocked, match="conflicts with reviewed migration"):
+            operator.compatibility(NEW, OLD, variables)
+        assert ci_calls == [NEW] and not calls
+        return
 
-    def ci(get, sha, *, main_only, records_from):
-        assert sha == NEW and main_only and records_from == OLD
-        return {"sha": NEW, "run_id": 1}
-
-    monkeypatch.setattr(preflight.source_ci, "require_success", ci)
     operator.schema_transition = None
     with pytest.raises(app.Blocked):
         operator.compatibility(NEW, OLD, variables)
