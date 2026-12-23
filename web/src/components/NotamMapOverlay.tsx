@@ -43,7 +43,7 @@ export const NotamMapOverlay = memo(function NotamMapOverlay({ item, imagery, hi
         pathOptions={{ color, weight: highlighted ? 3 : 1.5, opacity: item.distant ? opacity : highlighted ? 1 : 0.55,
           fillColor, ...((area.inferred || area.outline) && { dashArray: "5 4" }), fillOpacity: area.outline ? 0 : item.distant ? fillOpacity : area.union ? 1 : highlighted ? 0.48 : 0.24, bubblingMouseEvents: false,
           ...(area.union && { stroke: false, fillRule: "nonzero" }) }}
-        eventHandlers={eventHandlers}><Tooltip>{name} · {area.inferred ? notamDisplayCopy.inferredArea : area.source === "text" ? notamDisplayCopy.textArea : "影響範囲"}</Tooltip></Polygon>;
+        eventHandlers={eventHandlers}><Tooltip>{name} · {area.inferred ? notamDisplayCopy.inferredArea : area.source === "text" ? "参考" : "影響範囲"}</Tooltip></Polygon>;
     })}
     {place.lines.map((line, index) => <Polyline key={index} className={`notam-map-line${stateClass}`}
       positions={line.coordinates.map(([lat, lon]): [number, number] => [lat, lon])}
