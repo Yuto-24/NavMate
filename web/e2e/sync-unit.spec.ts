@@ -973,8 +973,9 @@ test("#722 unsent A to B to A keeps the old deletion and new Latest in one retry
   expect(await reopened.wasReplaced(b.id, b.token)).toBe(true);
 });
 
-for (const account of [false, true]) for (const quota of [false, true])
-test(`#721 recover the last committed successor before render (account=${account}, quota=${quota})`, async () => {
+for (const account of [false, true]) for (const scenario of ["normal", "quota", "new id", "other writer"])
+test(`#721 recover the last committed successor before render (account=${account}, ${scenario})`, async () => {
+  const quota = scenario !== "normal";
   const factory = new IDBFactory();
   const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
   const local = open(), a = record(undefined, false);
@@ -1016,6 +1017,24 @@ test(`#721 recover the last committed successor before render (account=${account
   const first = (await update("1300")).workingRecovery!;
   expect(first.project!.id).not.toBe(a.id);
   full = quota;
+  if (scenario === "new id") {
+    const fresh = { ...storage };
+    const reopened = new LocalApplication(open, client, undefined, fresh);
+    const recovered = await reload(reopened);
+    expect(writeSession({ ...snapshot, working: recovered }, fresh)).toBe(false);
+    await open().write(record(undefined, false), null, true);
+    const response = await reopened.updateAndRecalculate({ name: "1400" } as any);
+    expect(response.continuedFrom).toEqual([a.id, first.project!.id]);
+    const continued = response.workingRecovery!;
+    expect(continued.project!.id).not.toBe(first.project!.id);
+    expect(await reload()).toMatchObject(continued);
+    const latest = (await reopened.updateAndRecalculate({ name: "1500" } as any)).workingRecovery!;
+    expect(await reload()).toMatchObject(latest);
+    expect(await open().readContinuation(a.id, first.durableToken!)).toBeUndefined();
+    await open().delete(latest.project!.id, latest.durableToken!);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
   const second = (await update("1400")).workingRecovery!;
   expect(second.project!.id).toBe(first.project!.id);
   expect(second.durableToken).not.toBe(first.durableToken);
@@ -1028,6 +1047,16 @@ test(`#721 recover the last committed successor before render (account=${account
   const reader = open(), saved = await reader.read(second.project!.id);
   expect(saved).not.toHaveProperty("resumeFrom");
   await reader.open(saved);
+  if (scenario === "other writer") {
+    const other = edit(saved, "1800");
+    other.lastCalculation = null;
+    await reader.write(other, saved.token, true);
+    expect(await reload()).toMatchObject(expected);
+    expect(await reader.read(other.id)).toEqual(other);
+    await reader.delete(other.id, other.token);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
   local.write = async () => { throw new ApplicationError("failed", "LOCAL_STORAGE_FAILED"); };
   await expect(update("1500")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
   expect(await reload()).toMatchObject(expected);
@@ -1062,8 +1091,9 @@ for (const account of [false, true]) test(`#721 quota recovery stays bound to th
   const local = account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
   const first = record(undefined, false), second = edit(first, "1400"), third = edit(second, "1500");
   await local.write(first, null, true);
-  await local.write(second, first.token, true, undefined, [first.token]);
-  await local.write(third, second.token, true, undefined, [first.token]);
+  const candidates = [{ id: first.id, token: first.token }];
+  await local.write(second, first.token, true, undefined, candidates);
+  await local.write(third, second.token, true, undefined, candidates);
   expect(await local.readContinuation(first.id, first.token)).toEqual(third);
   expect(await local.readContinuation(first.id, "unrelated")).toBeUndefined();
   if (local instanceof AccountProjectRepository) {

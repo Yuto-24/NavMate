@@ -336,7 +336,7 @@ test("moves autosave to last edited tab and allows manual save", { tag: "@local-
   await other.close();
 });
 
-for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quota", "edit route", "interrupted", "session quota"] as const) {
+for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quota", "chained pattern", "edit route", "interrupted", "session quota"] as const) {
   test(`#719 continued Latest: ${action}`, { tag: "@local-manual" }, async ({ page }) => {
     await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
     await openCalculatedProject(page, { ...calculatedRecord("ftd-with-terrain"), checkpoint: null });
@@ -403,15 +403,40 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
       expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(78);
       return;
     }
-    if (action === "interrupted") {
-      // Stop between committing the new ID and the Worker adopting it.
+    if (action === "interrupted" || action === "chained pattern") {
+      await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
+      const station = page.getByLabel("VOR基準局", { exact: true });
+      await station.selectOption("AKE");
       await page.evaluate(() => {
         const post = Worker.prototype.postMessage;
         Worker.prototype.postMessage = function(message: any, ...rest: any[]) {
-          if (message.argumentList?.[0]?.value === "adoptSavedProject") return;
+          if (message.argumentList?.[0]?.value === "adoptSavedProject") {
+            Worker.prototype.postMessage = post;
+            (window as any).releaseAdoption = () => (post as any).call(this, message, ...rest);
+            return;
+          }
           (post as any).call(this, message, ...rest);
         };
       });
+      if (action === "chained pattern") {
+        const pattern = page.getByLabel("今回採用する場周経路高度");
+        await pattern.fill("1300");
+        await pattern.blur();
+        await page.waitForFunction(() => Boolean((window as any).releaseAdoption));
+        const [first] = await records(page);
+        await put(page, [{ id: first.id, replacedToken: first.token }, { ...calculatedRecord(), checkpoint: null }]);
+        await pattern.fill("1400");
+        await pattern.blur();
+        await page.evaluate(() => (window as any).releaseAdoption());
+        await expect.poll(async () => (await records(page))[0]?.lastCalculation?.project.metadata.ui_state
+          ?.arrival_plan?.selected_pattern_altitude_ft_msl).toBe(1400);
+        const [saved] = await records(page);
+        expect(saved.id).not.toBe(first.id);
+        await expect.poll(async () => (await working(page)).durableToken).toBe(saved.token);
+        expect((await working(page)).outcome.sections).toEqual(saved.lastCalculation.outcome.sections);
+        await expect(station).toHaveValue("AKE");
+        return;
+      }
       await fuel.fill("78");
       await fuel.blur();
       await expect.poll(async () => (await records(page))[0]?.draft.total_usable_fuel_gal).toBe(78);
@@ -421,6 +446,7 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
       await put(page, [{ id: saved.id, replacedToken: saved.token }, b]);
       await page.reload();
       await expect(fuel).toHaveValue("78");
+      await expect(station).toHaveValue("AKE");
       expect((await working(page)).project).toEqual(saved.draft);
       const restored = await working(page);
       expect(restored.durableToken).toBe(saved.token);

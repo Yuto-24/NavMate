@@ -48,6 +48,16 @@ test("Latest replacement, promotion, saved draft and explicit open are atomic", 
   expect((await repository.list()).projects.map(row => row.id)).toEqual(["new"]);
 });
 
+test("#721 quota recovery reads earlier tokens and skips unrelated broken markers", async () => {
+  const local = repo(), saved = record("continued"), token = crypto.randomUUID();
+  await local.write(saved, null, true);
+  await rawPut({ id: "broken", replacedToken: "old", recovery: "invalid" });
+  await rawPut({ ...saved, resumeFrom: token });
+  expect(await local.readContinuation(saved.id, token)).toEqual(saved);
+  await rawPut({ id: saved.id, replacedToken: saved.token, recovery: { ...saved, resumeFrom: token } });
+  expect(await local.readContinuation(saved.id, token)).toEqual(saved);
+});
+
 test("quota retries after weather eviction; failed replacement retains all previous data", async () => {
   let evictions = 0;
   const repository = repo(async () => { evictions++; });

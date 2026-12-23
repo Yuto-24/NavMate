@@ -1,6 +1,6 @@
 import { atProjectStage, invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
 import { ApplicationError } from "./application";
-import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext, type ReplacedLatest } from "./localProjectRepository";
+import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext, type ReplacedLatest, type ResumeFrom } from "./localProjectRepository";
 import { deletionState, type SyncProject, type SyncMutation, type ConflictChoice } from "./accountSync";
 import type { WorkingRecovery } from "./types";
 
@@ -13,7 +13,7 @@ interface SyncMetadata {
   group: string;
   sent?: SyncMutation;
   resolutionCopyId?: string;
-  resumeFrom?: string;
+  resumeFrom?: ResumeFrom;
   replacedToken?: string | null;
   importPending?: boolean;
 }
@@ -170,11 +170,14 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   override async wasReplaced(id: string, token: string) {
     return this.replaced(await this.readRow<Row>(id), token);
   }
-  override async readContinuation(id: string, token: string) {
-    const row = await this.readRow<Row>(id);
-    if (row?.sync?.resumeFrom !== token ||
+  protected override recoveryFor(raw: unknown) {
+    const row = raw as Row | undefined;
+    if (!row?.sync?.resumeFrom || row.sync.value?.record?.id !== row.id ||
         (deletionState(row.sync.value) !== "ACTIVE" && !this.replaced(row, row.token))) return;
-    return this.decode(row);
+    const source = row.sync.resumeFrom;
+    return typeof source === "string"
+      ? { id: row.id, token: source, record: row.sync.value.record }
+      : source.record?.id === row.id ? source : undefined;
   }
   private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
     const merged = new Set<string>();
@@ -197,14 +200,17 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       }
     }
   }
-  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionTokens?: string[]) {
+  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionCandidates?: ReplacedLatest[]) {
     const valid = await this.validate(record);
     const written = await this.change((store, rows) => {
       if (rows.some(row => row.sync?.conflict)) throw conflict();
       const old = rows.find(row => row.id === record.id);
+      let prior = this.recoveryFor(old);
       if (predecessor) {
         const previous = rows.find(row => row.id === predecessor.id);
         if (!previous?.sync || !this.replaced(previous, predecessor.token) || old || expectedToken !== null) throw conflict();
+        prior = this.recoveryFor(previous);
+        delete previous.sync.resumeFrom;
         previous.sync.replacedToken = null;
         store.put(previous);
       }
@@ -213,7 +219,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const remoteChanged = loaded?.token === expectedToken && (old?.token !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE")) && old?.sync && !old.sync.dirty && loaded.sync?.baseVersion !== old.sync.baseVersion;
       if (!remoteChanged && ((old?.token ?? null) !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE"))) throw conflict();
       const next = this.row(valid, remoteChanged ? loaded : old);
-      const resumeFrom = this.resumeToken(sessionTokens, old?.token, old?.sync?.resumeFrom);
+      const resumeFrom = this.continuationForWrite(valid, sessionCandidates, predecessor ?? old, prior);
       if (resumeFrom) next.sync!.resumeFrom = resumeFrom;
       if (remoteChanged) next.sync!.conflict = old.sync!.value;
       // Keep earlier atomic local operations in the same remote commit.
@@ -236,6 +242,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const next = changed ? this.row(valid, old) : old;
       const group = old.sync?.dirty ? old.sync.group : next.sync?.group ?? crypto.randomUUID();
       if (changed) {
+        const prior = this.recoveryFor(old);
+        if (prior) next.sync!.resumeFrom = prior;
         next.sync!.group = group;
         store.put(next);
       }

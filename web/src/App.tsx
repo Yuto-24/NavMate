@@ -310,7 +310,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     selectedPatternAltitudeFtMsl?: number,
     invalidFallbackProject?: Project,
     committedProject?: Project,
-    continuedFrom?: string,
+    continuedFrom?: string[],
   ) => UpdateProjectInput>(() => { throw new Error("プロジェクトがありません。"); });
 
   const endpointName = useMemo(() => routeEndpointName(state?.project?.route_nodes ?? []), [state?.project?.route_nodes]);
@@ -364,11 +364,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   const continueProject = (next: WebState) => {
-    if (!next.continuedFrom || !next.project || next.continuedFrom !== projectIdRef.current) return;
+    const current = projectIdRef.current;
+    if (!current || !next.project || !next.continuedFrom?.includes(current)) return;
     const id = next.project.id;
-    if (editingRouteProjectIdRef.current === next.continuedFrom) setEditingRouteProjectId(id);
+    if (editingRouteProjectIdRef.current === current) setEditingRouteProjectId(id);
     const queued = draftAutosaveQueuedRef.current;
-    if (queued?.projectId === next.continuedFrom) queued.projectId = id;
+    if (queued?.projectId === current) queued.projectId = id;
     setSelectedProjectId(id);
     projectIdRef.current = id;
   };
@@ -432,7 +433,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         !syncCalculationInputs &&
         current?.project &&
         next.project &&
-        (current.project.id === next.project.id || current.project.id === next.continuedFrom)
+        (current.project.id === next.project.id || next.continuedFrom?.includes(current.project.id))
       ) {
         const derivedArrivalSections = options.syncDerivedArrival
           ? new Map(
@@ -579,9 +580,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }
       if (!application.checkpointLoads) legacyCheckpoint.current = next.workingCheckpoint ?? null;
       applyState(next);
+      if (restored) setVorColumns(restored.vorColumns);
       if (restored && next.continuedFrom && next.project) {
-        // The old form belongs to the predecessor. Keep only the map edit in progress.
-        if (restored.editingRouteProjectId === next.continuedFrom) {
+        // The old form belongs to the predecessor.
+        if (restored.editingRouteProjectId && next.continuedFrom.includes(restored.editingRouteProjectId)) {
           setEditingRouteProjectId(next.project.id);
           setMapRouteDraft(restored.mapRouteDraft ?? []);
         }
@@ -609,7 +611,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         navLogDraftsRef.current = restored.navLogDrafts;
         setNavLogDrafts(restored.navLogDrafts);
         setCalculationInputsAreLocallyCurrent(restored.calculationInputsAreLocallyCurrent);
-        setVorColumns(restored.vorColumns);
         setCheckPointDraft(restored.checkPointDraft);
         setNodeNameDraft(restored.nodeNameDraft);
         setPastedKml(restored.pastedKml);
@@ -744,7 +745,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const applyCommittedFailure = (reason: unknown) => {
     if (reason instanceof ApplicationError && reason.committedState &&
         (reason.committedState.project?.id === projectIdRef.current ||
-          (reason.committedState.continuedFrom && reason.committedState.continuedFrom === projectIdRef.current) ||
+          (projectIdRef.current && reason.committedState.continuedFrom?.includes(projectIdRef.current)) ||
           (reason.details.operation === "confirmRoute" && projectIdRef.current === null))) {
       // Retain raw UI drafts while advancing canonical recovery and its storage token.
       const newRoute = reason.details.operation === "confirmRoute";
@@ -1269,13 +1270,13 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     selectedPatternAltitudeFtMsl?: number,
     invalidFallbackProject?: Project,
     committedProject?: Project,
-    continuedFrom?: string,
+    continuedFrom?: string[],
   ): UpdateProjectInput => {
     if (!state?.project) throw new Error("プロジェクトがありません。");
     const project = committedProject ?? state.project;
     const inputs = committedProject ? formFromProject(project, form, state.airports) : form;
     const payloadSections = sectionOverrides ?? project.sections;
-    const fallbackProject = (invalidFallbackProject?.id === project.id || continuedFrom === project.id)
+    const fallbackProject = (invalidFallbackProject?.id === project.id || continuedFrom?.includes(project.id))
       ? invalidFallbackProject : undefined;
     const canonicalSections = new Map(
       (fallbackProject ?? project).sections.map((section) => [section.id, section]),
@@ -1693,7 +1694,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               calculationGeneration !== calculationInputGenerationRef.current ||
               requestBasis !== destinationPatternBasisRef.current ||
               (patternRequestBasis(next) !== requestBasis &&
-                (!next.continuedFrom || patternRequestBasis(next, next.continuedFrom) !== requestBasis))
+                !next.continuedFrom?.some(id => patternRequestBasis(next, id) === requestBasis))
             ) return;
             applyState(next, { syncCalculationInputs: true });
             const resolvedError = operationErrorsRef.current["destination-pattern"];

@@ -22,13 +22,15 @@ export interface LocalProjectRepository {
   wasReplaced?(id: string, token: string): Promise<boolean>;
   readWorking?(id: string, token: string): Promise<LocalProjectRecord>;
   read(id: string, remember?: boolean): Promise<LocalProjectRecord>;
-  write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionTokens?: string[]): Promise<void>;
+  write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionCandidates?: ReplacedLatest[]): Promise<void>;
   open(record: LocalProjectRecord, expectedToken?: string): Promise<void>;
   delete(id: string, expectedToken: string | null): Promise<void>;
 }
 export interface ReplacedLatest { id: string; token: string }
-type AnonymousRow = LocalProjectRecord & { claimedAccount?: string; resumeFrom?: string };
-type Replacement = { id: string; replacedToken: string; recovery?: AnonymousRow };
+type ResumeSnapshot = ReplacedLatest & { record: LocalProjectRecord };
+export type ResumeFrom = string | ResumeSnapshot;
+type AnonymousRow = LocalProjectRecord & { claimedAccount?: string; resumeFrom?: ResumeFrom };
+type Replacement = { id: string; replacedToken: string; recovery?: AnonymousRow | ResumeSnapshot };
 function projectRecord({ resumeFrom: _resumeFrom, ...record }: AnonymousRow) { return record; }
 function isReplacement(row: unknown): row is Replacement {
   return !!row && typeof row === "object" && "replacedToken" in row && typeof row.replacedToken === "string"
@@ -141,16 +143,38 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     const row = await this.readRow(id);
     return isReplacement(row) && row.replacedToken === token;
   }
-  protected resumeToken(tokens?: string[], current?: string, previous?: string) {
-    return tokens?.find(token => token === current || token === previous);
+  protected recoveryFor(raw: unknown): ResumeSnapshot | undefined {
+    if (isReplacement(raw)) {
+      const saved = raw.recovery;
+      if (!saved || typeof saved !== "object") return;
+      if ("record" in saved) return saved.record?.id === raw.id ? saved : undefined;
+      if (saved.id !== raw.id || saved.token !== raw.replacedToken) return;
+      raw = saved;
+    }
+    const row = raw as AnonymousRow;
+    if (!row?.resumeFrom || row.claimedAccount) return;
+    return typeof row.resumeFrom === "string"
+      ? { id: row.id, token: row.resumeFrom, record: projectRecord(row) }
+      : row.resumeFrom.record?.id === row.id ? row.resumeFrom : undefined;
+  }
+  protected continuationForWrite(record: LocalProjectRecord, candidates?: ReplacedLatest[],
+    current?: ReplacedLatest, prior?: ResumeSnapshot) {
+    // Match the current commit or its verified recovery source inside the write transaction.
+    const source = candidates?.find(candidate =>
+      (candidate.id === current?.id && candidate.token === current.token) ||
+      (candidate.id === prior?.id && candidate.token === prior.token && prior.record.token === current?.token));
+    if (source) return { id: source.id, token: source.token, record };
+    // An overwrite by another tab must not advance the original tab's snapshot.
+    return prior?.record.id === record.id ? prior : undefined;
   }
   async readContinuation(id: string, token: string) {
-    const raw = await this.readRow<AnonymousRow | Replacement>(id);
-    const replaced = isReplacement(raw);
-    const row = replaced ? raw.recovery : raw;
-    if (!row || row.id !== id || row.claimedAccount || row.resumeFrom !== token ||
-        (replaced && row.token !== raw.replacedToken)) return;
-    return this.validate(projectRecord(row));
+    const record = await this.safe(() => this.transaction("readonly", (_store, rows) => {
+      for (const row of rows) {
+        const saved = this.recoveryFor(row);
+        if (saved?.id === id && saved.token === token) return saved.record;
+      }
+    }));
+    if (record) return this.validate(record);
   }
   async claimAnonymous(accountId: string): Promise<LocalProjectRecord[]> {
     if (this.context?.account_id) throw storageFailure();
@@ -270,23 +294,26 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
     // Only validated, unclaimed drafts from the rechecked snapshot can be replaced.
     for (const [id, row] of latest) {
       // Keep a local recovery record only if a failed session update left this tab without the latest data.
-      store.put({ id, replacedToken: row.token, ...(row.resumeFrom && { recovery: row }) });
+      const recovery = this.recoveryFor(row);
+      store.put({ id, replacedToken: row.token, ...(recovery && { recovery }) });
     }
   }
-  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionTokens?: string[]) {
+  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionCandidates?: ReplacedLatest[]) {
     const valid = await this.validate(record);
     const candidates = replaceLatest ? await this.latestTokens(record.id) : undefined;
     await this.safe(() => this.transaction("readwrite", (store, rows) => {
       if (candidates && rowVersions(rows) !== candidates.snapshot) throw conflict();
       const existing = rows.find(row => (row as LocalProjectRecord).id === valid.id) as AnonymousRow | undefined;
+      let prior = this.recoveryFor(existing);
       if (predecessor) {
         const marker = rows.find(row => isReplacement(row) && row.id === predecessor.id && row.replacedToken === predecessor.token);
         if (!marker || expectedToken !== null) throw conflict();
+        prior = this.recoveryFor(marker);
         store.delete(predecessor.id);
       }
       if (existing?.claimedAccount) throw conflict();
       if (expectedToken === null ? existing !== undefined : existing?.token !== expectedToken) throw conflict();
-      const resumeFrom = this.resumeToken(sessionTokens, existing?.token, existing?.resumeFrom);
+      const resumeFrom = this.continuationForWrite(valid, sessionCandidates, predecessor ?? existing, prior);
       store.put(resumeFrom ? { ...valid, resumeFrom } : valid);
       if (candidates) this.replaceLatest(store, candidates.latest);
     }, replaceLatest || predecessor ? undefined : valid.id), true);
@@ -298,7 +325,7 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
       if (rowVersions(rows) !== candidates.snapshot) throw conflict();
       const current = rows.find(row => (row as LocalProjectRecord).id === record.id) as AnonymousRow | undefined;
       if (!current || current.claimedAccount || current.token !== expectedToken) throw conflict();
-      const resumeFrom = record.token === current.token && current.resumeFrom;
+      const resumeFrom = this.recoveryFor(current);
       store.put(resumeFrom ? { ...record, resumeFrom } : record);
       this.replaceLatest(store, candidates.latest);
     }), true);

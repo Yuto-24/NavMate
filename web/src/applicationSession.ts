@@ -160,24 +160,26 @@ export function readSession(platform: PlatformCapabilities["session"]): { sessio
 }
 // A render can still publish the predecessor while the IndexedDB transaction is
 // in flight. Keep its candidate in the same tab/account slot until the ID advances.
-const staged = new WeakMap<KeyValueStorage, SessionContinuation>();
+const staged = new WeakMap<KeyValueStorage, { continuation: SessionContinuation; sources: string[] }>();
 export function restoreContinuation(storage: KeyValueStorage, source: SessionContinuation, next: WorkingRecovery) {
-  staged.set(storage, { id: source.id, token: source.token, next });
+  staged.set(storage, { continuation: { id: source.id, token: source.token, next }, sources: [source.id] });
 }
-export function stagedSource(storage: KeyValueStorage, projectId: string) {
+export function stagedSources(storage: KeyValueStorage, projectId: string) {
   const pending = staged.get(storage);
-  return pending?.next.project?.id === projectId ? pending.id : undefined;
+  return pending?.continuation.next.project?.id === projectId ? pending.sources : undefined;
 }
 export function stageContinuation(storage: KeyValueStorage, id: string, token: string, next: WorkingRecovery) {
   // While the UI still shows the predecessor, keep the last committed candidate
   // alongside the pending write. A failed attempt must not become the fallback.
   const pending = staged.get(storage);
-  const previous = [pending?.next, pending?.previous].find(
+  const previous = [pending?.continuation.next, pending?.continuation.previous].find(
     candidate => candidate?.project?.id === id && candidate.durableToken === token);
-  const continuation = pending && previous
-    ? { id: pending.id, token: pending.token, next, previous }
+  const source = pending && previous ? pending : undefined;
+  const continuation = source
+    ? { id: source.continuation.id, token: source.continuation.token, next, previous }
     : { id, token, next };
-  staged.set(storage, continuation);
+  const sources = source?.sources ?? [id];
+  staged.set(storage, { continuation, sources: next.project?.id !== id && !sources.includes(id) ? [...sources, id] : sources });
   let persisted: SessionContinuation | undefined;
   try {
     const raw = storage.getItem(SESSION_KEY);
@@ -187,17 +189,16 @@ export function stageContinuation(storage: KeyValueStorage, id: string, token: s
     persisted = session.continuation;
     storage.setItem(SESSION_KEY, JSON.stringify({ ...session, continuation }));
   } catch {
-    // If the session update fails, bind a token readable on reload only for the same successor.
-    if (previous && next.project?.id === id && persisted?.id === continuation.id && persisted.token === continuation.token) {
+    if (previous && persisted?.id === continuation.id && persisted.token === continuation.token) {
       return [persisted.next, persisted.previous].flatMap(candidate =>
-        candidate?.project?.id === id && candidate.durableToken ? [candidate.durableToken] : []);
+        candidate?.project?.id && candidate.durableToken ? [{ id: candidate.project.id, token: candidate.durableToken }] : []);
     }
   }
 }
 
 export function writeSession(session: ApplicationSession, storage: KeyValueStorage): boolean {
   try {
-    const pending = staged.get(storage);
+    const pending = staged.get(storage)?.continuation;
     const keep = pending && pending.id === session.working.project?.id && pending.token === session.working.durableToken;
     storage.setItem(SESSION_KEY, JSON.stringify(keep ? { ...session, continuation: pending } : session));
     if (!keep) staged.delete(storage);
