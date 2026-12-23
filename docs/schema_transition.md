@@ -21,8 +21,11 @@ GitHub Release の自動作成、アプリの自動公開、AIP 用の証跡生�
 各 JSON 報告の `identity` に、移行記録の `checks` 以外の全項目を含めます。
 `check` は報告名とし、`result`（`PASS`）、`reviewed_by`、`summary` を移行記録と一致させ、報告の SHA-256 を照合します。
 公開ツールは候補の push CI で同じ本番 SHA からの読み戻しが成功したことも確認します。
-[WSL からのアプリ更新](static_operations.md#wsl-からのアプリ更新-prepare--publish)で移行記録を
-`--schema-transition` に指定し、`prepare` で作成した plan の承認後にのみ `publish` を実行します。
+
+[WSL からのアプリ更新](static_operations.md#wsl-からのアプリ更新-prepare--publish)では、移行記録を `--schema-transition` に指定します。
+定期公開の停止について個別に承認を得たうえで、`prepare` の実行前に `STATIC_AUTOMATION_ENABLED=false` を確認します。
+`prepare` は本番環境に対して読み取り専用で、定期公開を停止する操作は行いません。
+定期公開の停止とは別に、`prepare` で作成した plan の承認を得てから `publish` を実行します。
 
 ## Previously reviewed manual transitions
 

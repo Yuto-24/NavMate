@@ -1692,7 +1692,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               requestGeneration !== destinationPatternGenerationRef.current ||
               calculationGeneration !== calculationInputGenerationRef.current ||
               requestBasis !== destinationPatternBasisRef.current ||
-              patternRequestBasis(next, next.continuedFrom) !== requestBasis
+              (patternRequestBasis(next) !== requestBasis &&
+                (!next.continuedFrom || patternRequestBasis(next, next.continuedFrom) !== requestBasis))
             ) return;
             applyState(next, { syncCalculationInputs: true });
             const resolvedError = operationErrorsRef.current["destination-pattern"];

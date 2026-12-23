@@ -161,6 +161,9 @@ export function readSession(platform: PlatformCapabilities["session"]): { sessio
 // A render can still publish the predecessor while the IndexedDB transaction is
 // in flight. Keep its candidate in the same tab/account slot until the ID advances.
 const staged = new WeakMap<KeyValueStorage, SessionContinuation>();
+export function restoreContinuation(storage: KeyValueStorage, source: SessionContinuation, next: WorkingRecovery) {
+  staged.set(storage, { id: source.id, token: source.token, next });
+}
 export function stagedSource(storage: KeyValueStorage, projectId: string) {
   const pending = staged.get(storage);
   return pending?.next.project?.id === projectId ? pending.id : undefined;

@@ -1021,7 +1021,9 @@ test(`#721 recover the last committed successor before render (account=${account
   expect(second.durableToken).not.toBe(first.durableToken);
   writeSession(snapshot, storage); // The UI is still displaying A.
   if (quota) expect(decodeSession(raw).continuation?.next.durableToken).toBe(first.durableToken);
-  const expected = { project: second.project, durableToken: second.durableToken, outcome: second.outcome, last_calculation: second.last_calculation };
+  const committed = ({ project, durableToken, outcome, last_calculation }: typeof second) =>
+    ({ project, durableToken, outcome, last_calculation });
+  let expected = committed(second);
   expect(await reload()).toMatchObject(expected);
   const reader = open(), saved = await reader.read(second.project!.id);
   expect(saved).not.toHaveProperty("resumeFrom");
@@ -1029,6 +1031,18 @@ test(`#721 recover the last committed successor before render (account=${account
   local.write = async () => { throw new ApplicationError("failed", "LOCAL_STORAGE_FAILED"); };
   await expect(update("1500")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
   expect(await reload()).toMatchObject(expected);
+  if (quota) {
+    const fresh = { ...storage };
+    const reopened = new LocalApplication(open, client, undefined, fresh);
+    const recovered = await reload(reopened);
+    expect(recovered).toMatchObject(second);
+    expect(writeSession({ ...snapshot, working: recovered }, fresh)).toBe(false);
+    expect((await open().read(second.project!.id)).token).toBe(second.durableToken);
+    expected = committed((await reopened.updateAndRecalculate({ name: "1600" } as any)).workingRecovery!);
+    expect(expected.project!.name).toBe("1600");
+    expect(expected.project!.id).toBe(second.project!.id);
+    expect(await reload()).toMatchObject(expected);
+  }
   const other = record(undefined, false);
   await open().write(other, null, true);
   await open().delete(other.id, other.token);

@@ -336,7 +336,7 @@ test("moves autosave to last edited tab and allows manual save", { tag: "@local-
   await other.close();
 });
 
-for (const action of ["queued fuel", "pattern", "newer pattern", "edit route", "interrupted", "session quota"] as const) {
+for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quota", "edit route", "interrupted", "session quota"] as const) {
   test(`#719 continued Latest: ${action}`, { tag: "@local-manual" }, async ({ page }) => {
     await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
     await openCalculatedProject(page, { ...calculatedRecord("ftd-with-terrain"), checkpoint: null });
@@ -363,6 +363,30 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "edit route", "
       await page.reload();
       await expect(pattern).toHaveValue("1400");
       await expect(page.locator(".nav-log-table")).toBeVisible();
+      return;
+    }
+    if (action === "persistent quota") {
+      await page.evaluate(({ key, id }) => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(name, value) {
+          if (name === key) {
+            const { working } = JSON.parse(value);
+            if (working.project?.id !== id) (window as any).renderedWorking = working;
+            throw new DOMException("full", "QuotaExceededError");
+          }
+          set.call(this, name, value);
+        };
+      }, { key: sessionKey, id: before.id });
+      const pattern = page.getByLabel("今回採用する場周経路高度");
+      for (const altitude of [1300, 1400]) {
+        await pattern.fill(String(altitude));
+        await pattern.blur();
+        await expect.poll(async () => (await records(page))[0]?.lastCalculation?.project.metadata.ui_state
+          ?.arrival_plan?.selected_pattern_altitude_ft_msl).toBe(altitude);
+        const [saved] = await records(page);
+        await expect.poll(() => page.evaluate(() => (window as any).renderedWorking?.durableToken)).toBe(saved.token);
+        expect(await page.evaluate(() => (window as any).renderedWorking.outcome.sections)).toEqual(saved.lastCalculation.outcome.sections);
+      }
       return;
     }
     if (action === "session quota") {

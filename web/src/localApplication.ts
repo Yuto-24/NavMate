@@ -1,4 +1,4 @@
-import { stageContinuation, stagedSource, type SessionContinuation } from "./applicationSession";
+import { restoreContinuation, stageContinuation, stagedSource, type SessionContinuation } from "./applicationSession";
 import type { KeyValueStorage } from "./platform";
 import { atProjectStage, invalidProjectRecord } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
@@ -357,7 +357,10 @@ export class LocalApplication implements AutoNavLogApplication {
         this.workingCheckpoint = record?.token === durableToken ? record.checkpoint : null;
       }
       const state = await this.request<WebState>("bootstrap", recovery ? working : undefined);
-      if (from && recovery?.project?.id !== from) state.continuedFrom = from;
+      if (from && continuation && recovery?.project && recovery.project.id !== from) {
+        state.continuedFrom = from;
+        if (this.session) restoreContinuation(this.session, continuation, recovery);
+      }
       this.startup.update({ stage: "projects", percent: 90 });
       const presented = await this.present(state); // never select or write durable work during session hydration
       this.assertActive();
