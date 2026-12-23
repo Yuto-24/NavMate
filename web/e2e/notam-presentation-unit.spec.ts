@@ -637,7 +637,43 @@ test("obstacle preview closes a boundary only at the exact matching vertex", () 
   expect(preview.areas[0]!.inferred).toBe(true);
   expect(preview.points).toEqual([]);
   expect(notamReferencePlace(body.replace(/1380000\n/, "1380001\n")).areas).toEqual([]);
-  expect(assessNotamRoute([[31,130],[31,131]])(fixture(body), notamTextGeometries(body)).kind).toBe("manual-review");
+  expect(assessNotamRoute([[31,130],[31,131]])(fixture(body), notamTextGeometries(body)).kind).toBe("outside-corridor");
+  expect(testKml(body)).toContain("<Polygon>");
+});
+
+test("polygon closing longitude hemisphere completion across types, route filter and KML", () => {
+  const ring = "340000N1380000E - 342000N1380000E - 342000N1383000E - 340000N1383000E - 340000N1380000";
+  const inside = assessNotamRoute([[34.15, 138.2], [34.15, 138.3]]);
+  const far = assessNotamRoute([[31, 130], [31, 131]]);
+  for (const header of ["CRANE EXIST ABV APCH SFC FOR RWY 07\nPSN", "UNMANNED ACFT:\nAREA",
+    "GLIDER FLT:\nFLT AREA", "AIRSPACE", "MAX 5 HOT-AIR BALLOONS:\nEXP FLT AREA"]) {
+    const body = header + ": BOUNDED BY FLW POINTS\n" + ring + "\nNUMBER: 1";
+    const n = fixture(body);
+    const place = notamPlace(n);
+    expect(place).toMatchObject({ areas: [{ inferred: true, rings: [[
+      [34, 138], [34 + 20/60, 138], [34 + 20/60, 138.5], [34, 138.5], [34, 138],
+    ]] }], points: [], lines: [] });
+    expect(notamReferencePlace(body)).toEqual(place);
+    expect(inside(n, notamTextGeometries(body)).kind).toBe("in-corridor");
+    expect(far(n, notamTextGeometries(body)).kind).toBe("outside-corridor");
+    const kml = testKml(body);
+    expect(kml).toContain(body);
+    expect(kml).toContain("<Polygon>");
+    expect(kml).toContain("補完区域（参考）");
+    expect(kml).not.toContain("<Point>");
+    expect(testKml(body, true)).not.toContain("<Polygon>");
+  }
+  const body = "AREA: BOUNDED BY FOLLOWING POINTS\n" + ring;
+  expect(notamPlace(fixture(body.replace(/E -/g, "W -"))).areas[0]?.rings[0]?.at(-1)).toEqual([34, -138]);
+  for (const invalid of [body + "1", body.replace(/N1380000$/, "S1380000"), body.replace("342000N", "346000N"),
+    body.replace("342000N1380000E", "342000N1380000"), body + "\nEXC SAMPLE CTR", body + "\nAREA: SEE SUP",
+    body + "\nPSN: 351000N1390000E", body + "\nUNKNOWN", "TOKYO DATUM\n" + body, "RADIUS 2NM CENTER 351000N1390000E\n" + body,
+    body + "\n" + body, body.replace("342000N1380000E", "340000N1380000E")]) {
+    expect(notamPlace(fixture(invalid)).areas).toHaveLength(0);
+    expect(notamReferencePlace(invalid).areas).toHaveLength(0);
+    expect(far(fixture(invalid), notamTextGeometries(invalid)).kind).toBe("manual-review");
+    expect(testKml(invalid)).not.toContain("<Polygon>");
+  }
 });
 
 test("only a named airport's GCA outage is out of scope for unrelated endpoints", () => {
