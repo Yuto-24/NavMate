@@ -48,7 +48,8 @@ function notamFolder(items: readonly NotamExportEntry[]) {
         const oriented = (signedArea > 0) === (i === 0) ? ring : [...ring].reverse();
         return `<${boundary}><LinearRing><coordinates>${oriented.map(tile).join(" ")}</coordinates></LinearRing></${boundary}>`;
       }).join("")}</Polygon>`;
-    const areas = place.areas.map(({ rings, source, union }) => make(source === "aixm" ? "影響範囲" : notamDisplayCopy.textArea, source,
+    const areas = place.areas.map(({ rings, source, union, inferred }) => make(
+      source === "aixm" ? "影響範囲" : inferred ? notamDisplayCopy.completedArea : notamDisplayCopy.textArea, source,
       union ? `<MultiGeometry>${rings.map(ring => polygon([ring])).join("")}</MultiGeometry>` : polygon(rings),
       union ? "notamBand" : undefined)).join("");
     const lines = place.lines.map(line => make(line.source === "text" ? notamDisplayCopy.textLine : "影響範囲", line.source === "text" ? "text-coordinate-line" : "aixm",

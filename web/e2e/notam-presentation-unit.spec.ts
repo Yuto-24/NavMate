@@ -1,7 +1,7 @@
 import { isHighFlightLevelOnly, notamReviewCategory, isDistantQNotice, isDistantNotamFacility, isOutsidePublishedApproach, isUnusedAirportGca } from "../src/notamFacility";
 import type { AipAirspace } from "../src/aipAirspace";
 import { expect, test } from "@playwright/test";
-import { explainNotam, isUnrelatedAerodromeNotice, notamBulletinKey, notamCircleExclusionEnvelope, notamReferencePlace, notamShortEnglishHeading, notamTextGeometries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
+import { explainNotam, isUnrelatedAerodromeNotice, notamBulletinKey, notamCircleExclusionEnvelope, notamMapPlace, notamReferencePlace, notamShortEnglishHeading, notamTextGeometries, notamDisplayValidity, notamPlace, outsideAirportTimes } from "../src/notamPresentation";
 import { assessNotamRoute, type NotamCandidate } from "../src/notamRoute";
 import type { VerticalProfile } from "../src/types";
 import { exportVerticalProfileKml } from "../src/verticalProfileKml";
@@ -557,6 +557,38 @@ test("numbered flight areas remain separate, and supported English headings omit
   expect(notamShortEnglishHeading(fixture(spot + "\nEXC PPR"))).toBeNull();
 });
 
+test("NOTAM distance altitude reference polygon", () => {
+  const body = [
+    "MAX 6 HOT-AIR BALLOONS:", "EXP FLT AREA  : BOUNDED BY FLW POINTS",
+    "354000N1390000E - 351500N1390000E - 350900N1391000E -",
+    "350900N1395000E - 354000N1395000E - 354000N1390000E",
+    "(SAMPLE-SHI,", "TEST-GUN IN SAMPLE)", "(APRX QTE/150DEG 0.5NM FM RJXX ARP)",
+    "CHARACTERISTICS: DIAMETER/20M HGT/25M (TEAR DROP TYPE)",
+    "                 TOTAL-WT/850KG COLOR/VARIOUS", "WX COND : VMC ONLY", "FLT TIME : HJ",
+    "FLT ALT :(1)WI A RADIUS OF 8NM OF RJXX ARP",
+    "            SR/2200 AT OR BLW 2500FT AMSL",
+    "         (2)WI A RADIUS OF BTN 8NM AND 12NM OF RJXX ARP",
+    "            SR/2200 AT OR BLW 4000FT AMSL",
+    "            2200/SS AT OR BLW 1500FT AMSL",
+    "         (3)OTHER AREA",
+    "            AT OR BLW 5500FT AMSL",
+  ].join("\n");
+  const expected = notamReferencePlace(body.split("FLT ALT")[0]!);
+  expect(expected.areas).toHaveLength(1);
+  expect(expected.areas[0]!.rings[0]).toHaveLength(6);
+  expect(notamReferencePlace(body)).toEqual(expected);
+  expect(notamReferencePlace(body.replace("SR/2200 AT", "SR/2200\nAT"))).toEqual(expected);
+  expect(notamReferencePlace(body.replace(/\(2\)WI[^]*\(3\)/, "(2)"))).toEqual(expected);
+  expect(notamPlace(fixture(body)).areas).toEqual([]);
+  expect([...notamTextGeometries(body)]).toContain("unsupported");
+  for (const invalid of [
+    body.replace("12NM OF RJXX", "12NM OF RJYY"), body.replace("BTN 8NM", "BTN 9NM"),
+    body.replace("12NM", "7NM"), body.replace("(3)OTHER AREA", "(3)EXC CTR"),
+    body.replace("354000N1390000E\n(", "354100N1390000E\n("),
+    body.split("(3)")[0]!, body + "\nEXC RADIUS 1NM CENTER 3520N13930E",
+  ]) expect(notamReferencePlace(invalid).areas).toEqual([]);
+});
+
 test("a numbered map area can reuse the unique hemisphere of a shared vertex without screening it out", () => {
   const body = [
     "MAX 2 HOT-AIR BALLOONS:", "FLT AREA: BOUNDED BY FLW POINTS",
@@ -607,7 +639,48 @@ test("obstacle preview closes a boundary only at the exact matching vertex", () 
   expect(preview.areas[0]!.inferred).toBe(true);
   expect(preview.points).toEqual([]);
   expect(notamReferencePlace(body.replace(/1380000\n/, "1380001\n")).areas).toEqual([]);
-  expect(assessNotamRoute([[31,130],[31,131]])(fixture(body), notamTextGeometries(body)).kind).toBe("manual-review");
+  expect(assessNotamRoute([[31,130],[31,131]])(fixture(body), notamTextGeometries(body)).kind).toBe("outside-corridor");
+  expect(testKml(body)).toContain("<Polygon>");
+});
+
+test("polygon closing longitude hemisphere completion across types, route filter and KML", () => {
+  const ring = "340000N1380000E - 342000N1380000E - 342000N1383000E - 340000N1383000E - 340000N1380000";
+  const inside = assessNotamRoute([[34.15, 138.2], [34.15, 138.3]]);
+  const far = assessNotamRoute([[31, 130], [31, 131]]);
+  for (const header of ["CRANE EXIST ABV APCH SFC FOR RWY 07\nPSN", "UNMANNED ACFT:\nAREA",
+    "GLIDER FLT:\nFLT AREA", "AIRSPACE", "MAX 5 HOT-AIR BALLOONS:\nEXP FLT AREA"]) {
+    const body = header + ": BOUNDED BY FLW POINTS\n" + ring + "\nNUMBER: 1";
+    const n = fixture(body);
+    const place = notamPlace(n);
+    expect(place).toMatchObject({ areas: [{ inferred: true, rings: [[
+      [34, 138], [34 + 20/60, 138], [34 + 20/60, 138.5], [34, 138.5], [34, 138],
+    ]] }], points: [], lines: [] });
+    expect(notamReferencePlace(body)).toEqual(place);
+    expect(inside(n, notamTextGeometries(body)).kind).toBe("in-corridor");
+    expect(far(n, notamTextGeometries(body)).kind).toBe("outside-corridor");
+    const kml = testKml(body);
+    expect(kml).toContain(body);
+    expect(kml).toContain("<Polygon>");
+    expect(kml).toContain("補完区域（参考）");
+    expect(kml).not.toContain("<Point>");
+    expect(testKml(body, true)).not.toContain("<Polygon>");
+  }
+  const body = "AREA: BOUNDED BY FOLLOWING POINTS\n" + ring;
+  const annotated = body + "\nATC WILL NOT CLEAR NON-PARTICIPATING IFR FLT THRU THIS AREA.\nRMK: MISSION NAME TEST";
+  expect(notamPlace(fixture(annotated))).toEqual(notamPlace(fixture(body)));
+  expect(far(fixture(annotated), notamTextGeometries(annotated)).kind).toBe("outside-corridor");
+  expect(testKml(annotated)).toContain("<Polygon>");
+  expect(notamPlace(fixture(annotated + "\nEXC SAMPLE CTR")).areas).toEqual([]);
+  expect(notamPlace(fixture(body.replace(/E -/g, "W -"))).areas[0]?.rings[0]?.at(-1)).toEqual([34, -138]);
+  for (const invalid of [body + "1", body.replace(/N1380000$/, "S1380000"), body.replace("342000N", "346000N"),
+    body.replace("342000N1380000E", "342000N1380000"), body + "\nEXC SAMPLE CTR", body + "\nAREA: SEE SUP",
+    body + "\nPSN: 351000N1390000E", body + "\nUNKNOWN", "TOKYO DATUM\n" + body, "RADIUS 2NM CENTER 351000N1390000E\n" + body,
+    body + "\n" + body, body.replace("342000N1380000E", "340000N1380000E")]) {
+    expect(notamPlace(fixture(invalid)).areas).toHaveLength(0);
+    expect(notamReferencePlace(invalid).areas).toHaveLength(0);
+    expect(far(fixture(invalid), notamTextGeometries(invalid)).kind).toBe("manual-review");
+    expect(testKml(invalid)).not.toContain("<Polygon>");
+  }
 });
 
 test("only a named airport's GCA outage is out of scope for unrelated endpoints", () => {
@@ -755,7 +828,10 @@ test("aircraft exceptions after numbered obstacle areas do not change their boun
   ].join("\n");
   const distant = assessNotamRoute([[31, 130], [31, 131]]);
   const nearby = assessNotamRoute([[35.17, 138], [35.17, 139]]);
-  expect(notamPlace(fixture(body)).areas).toHaveLength(2);
+  const notice = fixture(body);
+  const place = notamPlace(notice);
+  expect(place.areas).toHaveLength(2);
+  expect(notamMapPlace(notice, place)).toEqual(place);
   expect(distant(fixture(body), notamTextGeometries(body)).kind).toBe("outside-corridor");
   expect(nearby(fixture(body), notamTextGeometries(body)).kind).toBe("in-corridor");
   for (const extra of [" EXC AREA", "\n(4)EXC AIRSPACE EAST OF 3600N13900E", "\n(4)EXC ACFT IN OTHER AREA"]) {
@@ -840,12 +916,65 @@ test("separate area and altitude labels preserve all numbered polygons", () => {
 
 const flightBoundary = "FLT AREA: BOUNDED BY FLW POINTS\n341000N1381000E - 341100N1381000E - 341100N1381100E - 341000N1381000E";
 
-test("release references omit the drift boundary", () => {
+test("map shows releasing points and explicit flight area without inference", () => {
   const release = "RELEASING POINT:\nA.340000N1380000E\nB.340100N1380100E\n";
+  const band = "FLT AREA: 362M EITHER SIDE OF A LINE 3400N13800E - 3406N13800E - 3406N13806E";
+  const notice = fixture(release + band);
+  const map = notamMapPlace(notice, notamPlace(notice));
+  expect(map.points).toHaveLength(2);
+  expect(map.areas).toMatchObject([{ union: true }]);
+  expect(map.areas).toEqual(notamPlace(fixture(band)).areas);
+  expect(notamReferencePlace(release + band + "\nEXC SAMPLE CTR").areas).toEqual([]);
   for (const prefix of ["BALLOON:\n", ""]) {
     const place = notamReferencePlace(prefix + release + flightBoundary + "\nRMK: SEE SUP");
-    expect(place.areas).toHaveLength(0);
+    expect(place.areas).toEqual(notamReferencePlace(flightBoundary).areas);
+    expect(notamReferencePlace(prefix + release).areas).toEqual([]);
+    expect(notamReferencePlace(prefix + release + "FLT AREA: SEE SUP").areas).toEqual([]);
     expect(place.points.map(point => point.original)).toEqual(["340000N1380000E", "340100N1380100E"]);
+  }
+});
+
+test("map cuts clear exclusions and outlines ambiguous exclusions", () => {
+  const area = "AREA: BOUNDED BY FLW POINTS\n3400N13800E - 3420N13800E - 3420N13830E - 3400N13830E - 3400N13800E";
+  const hole = "BOUNDED BY FLW POINTS\n3405N13805E - 3410N13805E - 3410N13810E - 3405N13805E";
+  const [a, b, c, d] = notamReferencePlace(area).areas[0]!.rings[0]!;
+  const location: NotamCandidate["location"] = { kind: "geographic", geometries: [
+    { kind: "polygon", rings: [[c!, b!, a!, d!, c!]] },
+    { kind: "point", at: [36, 139], radiusM: 500 },
+  ] };
+  for (const mask of ["EXC RADIUS 1NM CENTER 3410N13815E", "EXCEPT THE FOLLOWING AREA:\nAREA: " + hole]) {
+    const text = area + "\n" + mask;
+    const view = notamReferencePlace(text);
+    expect(view.areas).toHaveLength(1);
+    expect(view.areas[0]?.rings).toHaveLength(2);
+    expect(view.areas[0]?.outline).toBeFalsy();
+    expect(testKml(text)).not.toContain("<innerBoundaryIs>");
+    const notice = { ...fixture(text), location };
+    const primary = notamPlace(notice);
+    expect(notamMapPlace(notice, primary).areas).toEqual([primary.areas[1], ...view.areas]);
+    expect(primary.areas.filter(a => a.source === "aixm")).toHaveLength(2);
+  }
+  for (const mask of ["EXC RADIUS 2NM CENTER NOT AVBL", "EXCLUDED: SAMPLE CTR",
+    "EXC RADIUS 1NM CENTER 3410N13815E AND SAMPLE CTR", "EXC " + hole.slice(0, -1)]) {
+    const view = notamReferencePlace(area + "\n" + mask);
+    expect(view.areas).toMatchObject([{ outline: true }]);
+    expect(view.points).toEqual([]);
+    const notice = { ...fixture(area + "\n" + mask), location };
+    expect(notamMapPlace(notice, notamPlace(notice)).areas).toMatchObject([{ source: "aixm" }, { outline: true }]);
+  }
+});
+
+test("map shares geometry across categories without changing the export", () => {
+  const paired = "RELEASING POINT:\n(1)340000N1380000E\n(2)340100N1380100E\n2.RELEASING TIME : 1500/1830\n3.EXP " + flightBoundary;
+  for (const text of [paired, flightBoundary + "\nEXC SAMPLE CTR"]) {
+    const notice = fixture(text);
+    const primary = notamPlace(notice);
+    const before = structuredClone(primary);
+    const display = notamMapPlace(notice, primary);
+    expect(display.areas).toHaveLength(1);
+    expect(display.points).toHaveLength(text === paired ? 2 : 0);
+    expect(display).toEqual(notamReferencePlace(text));
+    expect(primary).toEqual(before);
   }
 });
 
@@ -963,7 +1092,7 @@ test("numbered altitude areas subtract exclusions and add inclusions on the refe
   }
 });
 
-test("a dual-datum airspace uses one WGS84 circle and respects CTR exclusions", () => {
+test("map uses WGS84 only when multiple datums are given in any order", () => {
   const text = "AIRSPACE: RADIUS 2NM CENTER 351724N1393948E(WGS84)\n351712N1394000E(TOKYO DATUM)\nFACILITY IN SAMPLE.";
   const distant = (body: string) => isDistantQNotice({ ...fixture(body), source: { header: "TEST",
     a: "RJJJ", q: "RJJJ/QROXX/IV/NBO/W/000/025/3517N13940E002" } }, [[31,130],[31,131]], ["RJFM","RJFK"]);
@@ -980,11 +1109,19 @@ test("a dual-datum airspace uses one WGS84 circle and respects CTR exclusions", 
   }
   expect(notamReferencePlace(text + "\nAREA: SEE SUP").points).toHaveLength(0);
   const excluded = text + "\nEXCLUDING SAMPLE CTR (CONTROL ZONE)";
-  expect(notamReferencePlace(excluded).areas).toHaveLength(0);
-  expect(notamReferencePlace(excluded).points.map(point => point.original)).toEqual(["351724N1393948E"]);
+  expect(notamReferencePlace(excluded).areas).toMatchObject([{ outline: true }]);
+  expect(notamReferencePlace(excluded).points).toEqual([]);
+  const reverse = "GLIDER FLT:\nFLT AREA: RADIUS 2NM CENTER 351712N1394000E (TOKYO DATUM)\n351724N1393948E (WGS 84)";
+  expect(notamReferencePlace(reverse)).toEqual(notamReferencePlace(text));
+  expect(notamMapPlace(fixture(reverse), notamPlace(fixture(reverse)))).toEqual(notamReferencePlace(text));
+  const psn = "PSN: 351712N1394000E (TOKYO DATUM) 351724N1393948E (WGS-84)";
+  expect(notamReferencePlace(psn).points.map(p => p.original)).toEqual(["351724N1393948E"]);
+  expect(notamReferencePlace(psn.split(" 351724")[0]!).points).toEqual([]);
+  expect(notamReferencePlace(reverse.replace("351712", "331712")).areas).toEqual([]);
+  expect(notamReferencePlace(text + "\nEXC WEST").areas).toMatchObject([{ outline: true }]);
   expect(distant(excluded)).toBe(true);
   for (const broken of [text.replace("TOKYO DATUM", "WGS84"), text.replace("351712", "331712"),
-    text.replace("351724", "351764"), text + "\nAREA: SEE SUP", text + "\nEXC WEST",
+    text.replace("351724", "351764"), text + "\nAREA: SEE SUP",
     text + "\n351711N1394210E", text.replace("2NM", "0NM")]) {
     expect(notamReferencePlace(broken).areas).toHaveLength(0);
     expect(distant(broken)).toBe(false);
