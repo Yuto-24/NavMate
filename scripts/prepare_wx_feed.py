@@ -169,7 +169,8 @@ def generate(
                 valid = [initial + timedelta(hours=h) for h in hours]
                 if isinstance(asset, RegionalAsset):
                     failed += write_regional_window(
-                        feed, nationwide_client, selection, valid, first, bounds or DOMAIN, regional_forecast
+                        feed, nationwide_client, selection, valid, first, bounds or DOMAIN,
+                        regional_forecast
                     )
                 else:
                     write_window(feed, model, client, selection, valid, first)
