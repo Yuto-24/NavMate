@@ -666,6 +666,11 @@ test("polygon closing longitude hemisphere completion across types, route filter
     expect(testKml(body, true)).not.toContain("<Polygon>");
   }
   const body = "AREA: BOUNDED BY FOLLOWING POINTS\n" + ring;
+  const annotated = body + "\nATC WILL NOT CLEAR NON-PARTICIPATING IFR FLT THRU THIS AREA.\nRMK: MISSION NAME TEST";
+  expect(notamPlace(fixture(annotated))).toEqual(notamPlace(fixture(body)));
+  expect(far(fixture(annotated), notamTextGeometries(annotated)).kind).toBe("outside-corridor");
+  expect(testKml(annotated)).toContain("<Polygon>");
+  expect(notamPlace(fixture(annotated + "\nEXC SAMPLE CTR")).areas).toEqual([]);
   expect(notamPlace(fixture(body.replace(/E -/g, "W -"))).areas[0]?.rings[0]?.at(-1)).toEqual([34, -138]);
   for (const invalid of [body + "1", body.replace(/N1380000$/, "S1380000"), body.replace("342000N", "346000N"),
     body.replace("342000N1380000E", "342000N1380000"), body + "\nEXC SAMPLE CTR", body + "\nAREA: SEE SUP",
@@ -823,7 +828,10 @@ test("aircraft exceptions after numbered obstacle areas do not change their boun
   ].join("\n");
   const distant = assessNotamRoute([[31, 130], [31, 131]]);
   const nearby = assessNotamRoute([[35.17, 138], [35.17, 139]]);
-  expect(notamPlace(fixture(body)).areas).toHaveLength(2);
+  const notice = fixture(body);
+  const place = notamPlace(notice);
+  expect(place.areas).toHaveLength(2);
+  expect(notamMapPlace(notice, place)).toEqual(place);
   expect(distant(fixture(body), notamTextGeometries(body)).kind).toBe("outside-corridor");
   expect(nearby(fixture(body), notamTextGeometries(body)).kind).toBe("in-corridor");
   for (const extra of [" EXC AREA", "\n(4)EXC AIRSPACE EAST OF 3600N13900E", "\n(4)EXC ACFT IN OTHER AREA"]) {
@@ -910,6 +918,13 @@ const flightBoundary = "FLT AREA: BOUNDED BY FLW POINTS\n341000N1381000E - 34110
 
 test("map shows releasing points and explicit flight area without inference", () => {
   const release = "RELEASING POINT:\nA.340000N1380000E\nB.340100N1380100E\n";
+  const band = "FLT AREA: 362M EITHER SIDE OF A LINE 3400N13800E - 3406N13800E - 3406N13806E";
+  const notice = fixture(release + band);
+  const map = notamMapPlace(notice, notamPlace(notice));
+  expect(map.points).toHaveLength(2);
+  expect(map.areas).toMatchObject([{ union: true }]);
+  expect(map.areas).toEqual(notamPlace(fixture(band)).areas);
+  expect(notamReferencePlace(release + band + "\nEXC SAMPLE CTR").areas).toEqual([]);
   for (const prefix of ["BALLOON:\n", ""]) {
     const place = notamReferencePlace(prefix + release + flightBoundary + "\nRMK: SEE SUP");
     expect(place.areas).toEqual(notamReferencePlace(flightBoundary).areas);
@@ -922,6 +937,11 @@ test("map shows releasing points and explicit flight area without inference", ()
 test("map cuts clear exclusions and outlines ambiguous exclusions", () => {
   const area = "AREA: BOUNDED BY FLW POINTS\n3400N13800E - 3420N13800E - 3420N13830E - 3400N13830E - 3400N13800E";
   const hole = "BOUNDED BY FLW POINTS\n3405N13805E - 3410N13805E - 3410N13810E - 3405N13805E";
+  const [a, b, c, d] = notamReferencePlace(area).areas[0]!.rings[0]!;
+  const location: NotamCandidate["location"] = { kind: "geographic", geometries: [
+    { kind: "polygon", rings: [[c!, b!, a!, d!, c!]] },
+    { kind: "point", at: [36, 139], radiusM: 500 },
+  ] };
   for (const mask of ["EXC RADIUS 1NM CENTER 3410N13815E", "EXCEPT THE FOLLOWING AREA:\nAREA: " + hole]) {
     const text = area + "\n" + mask;
     const view = notamReferencePlace(text);
@@ -929,12 +949,18 @@ test("map cuts clear exclusions and outlines ambiguous exclusions", () => {
     expect(view.areas[0]?.rings).toHaveLength(2);
     expect(view.areas[0]?.outline).toBeFalsy();
     expect(testKml(text)).not.toContain("<innerBoundaryIs>");
+    const notice = { ...fixture(text), location };
+    const primary = notamPlace(notice);
+    expect(notamMapPlace(notice, primary).areas).toEqual([primary.areas[1], ...view.areas]);
+    expect(primary.areas.filter(a => a.source === "aixm")).toHaveLength(2);
   }
   for (const mask of ["EXC RADIUS 2NM CENTER NOT AVBL", "EXCLUDED: SAMPLE CTR",
     "EXC RADIUS 1NM CENTER 3410N13815E AND SAMPLE CTR", "EXC " + hole.slice(0, -1)]) {
     const view = notamReferencePlace(area + "\n" + mask);
     expect(view.areas).toMatchObject([{ outline: true }]);
     expect(view.points).toEqual([]);
+    const notice = { ...fixture(area + "\n" + mask), location };
+    expect(notamMapPlace(notice, notamPlace(notice)).areas).toMatchObject([{ source: "aixm" }, { outline: true }]);
   }
 });
 
