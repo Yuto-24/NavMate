@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -295,21 +296,53 @@ def release(origin: str, sha: str) -> dict:
     return value
 
 
-def restore_wx(origin: str, target: Path) -> None:
+def pooled_wx_fetch(client, url: str, limit: int) -> bytes:
+    # Use the same request validation and headers. Explicit Request avoids
+    # carrying any response cookies into subsequent static asset requests.
+    import httpx
+
+    request = static_request(url)
+    headers = {**request.headers, "Accept-Encoding": "identity"}
+    try:
+        response = client.send(httpx.Request("GET", url, headers=headers), stream=True,
+                               follow_redirects=False)
+        try:
+            if response.is_redirect:
+                raise StaticRedirectError("Static origin redirected")
+            response.raise_for_status()
+            data = bytearray()
+            for chunk in response.iter_raw():
+                if len(data) + len(chunk) > limit:
+                    raise ValueError("Response exceeds byte budget")
+                data.extend(chunk)
+        finally:
+            response.close()
+        return bytes(data)
+    except httpx.HTTPError as error:
+        raise OSError("Static WX fetch failed") from error
+
+
+def restore_wx(
+    origin: str, target: Path, fetch_bytes: Callable[[str, int], bytes] | None = None
+) -> None:
     """Restore optional files indexed by the published release, for retained wind runs only."""
     runs = {a["run"] for a in json.loads((target / "catalog.json").read_bytes())["assets"]}
     if not runs:
         return
-    inventory = json.loads(fetch(origin.rstrip("/") + "/release.json", 8 * 1024 * 1024))["files"]
+    fetch_bytes = fetch_bytes or fetch
+    inventory = json.loads(
+        fetch_bytes(origin.rstrip("/") + "/release.json", 8 * 1024 * 1024)
+    )["files"]
     prefix = "weather/msm/"
-    pattern = re.compile(r"wx/([0-9]{14})/([0-9]{1,3})/catalog\.json")
+    from autonavlog.weather.msm_regions import REGION_COUNT
+    pattern = re.compile(r"wx/([0-9]{14})/([0-9]{1,3})(?:/([0-9]{1,2}))?/catalog\.json")
 
     def verified(name: str, limit: int) -> bytes:
         record = inventory[prefix + name]
         size = record["bytes"]
         if type(size) is not int or not 0 < size <= limit:
             raise ValueError("Invalid published WX size")
-        raw = fetch(origin.rstrip("/") + "/" + prefix + name, size)
+        raw = fetch_bytes(origin.rstrip("/") + "/" + prefix + name, size)
         if len(raw) != size or hashlib.sha256(raw).hexdigest() != record["sha256"]:
             raise ValueError("Published WX content differs from inventory")
         return raw
@@ -320,7 +353,12 @@ def restore_wx(origin: str, target: Path) -> None:
             index = json.loads(raw)
             asset = index["asset"]
             folder = Path(name).parent
-            if (index["model"] != "MSM" or asset["run"] != folder.parent.name
+            match = pattern.fullmatch(name)
+            if match is None:
+                raise ValueError("Invalid retained WX path")
+            region = int(match[3]) if match[3] is not None else None
+            if (index["model"] != "MSM" or asset["run"] != match[1]
+                or index.get("region") != region
                 or not re.fullmatch(r"[a-f0-9]{64}\.npz", asset["file"])):
                 raise ValueError("Invalid retained WX identity")
             payload = verified(str(folder / asset["file"]), 25 * 1024 * 1024)
@@ -333,14 +371,19 @@ def restore_wx(origin: str, target: Path) -> None:
         except (KeyError, ValueError, OSError, TypeError) as error:
             print(f"Skipping retained WX {name}: {type(error).__name__}", file=sys.stderr)
 
+    valid_hours = {str(hour) for hour in range(0, 79, 12)}
+    valid_regions = {str(region) for region in range(REGION_COUNT)}
     manifests = []
     for path in inventory:
         name = path.removeprefix(prefix)
         match = pattern.fullmatch(name) if path.startswith(prefix) else None
-        if match and match[1] in runs and int(match[2]) in range(0, 79, 12):
-            manifests.append(name)
+        if (match and match[1] in runs and match[2] in valid_hours
+                and (match[3] is None or match[3] in valid_regions)):
+            # Prioritize newer Runs and earlier usable windows; do not let
+            # late windows monopolize the unchanged optional restore deadline.
+            manifests.append((match[1], -int(match[2]), name))
     with ThreadPoolExecutor(max_workers=4) as executor:
-        list(executor.map(window, sorted(manifests, reverse=True)))
+        list(executor.map(window, (item[2] for item in sorted(manifests, reverse=True))))
 
 
 def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = False) -> dict:
@@ -487,7 +530,16 @@ def main() -> None:
     elif args.command == "monitor":
         result = monitor(args.origin, now)
     elif args.command == "restore-wx":
-        restore_wx(args.origin, args.output)
+        import httpx
+
+        # Preserve the existing four-worker limit and 45s parent deadline.
+        with httpx.Client(
+            timeout=60, follow_redirects=False,
+            limits=httpx.Limits(max_connections=4, max_keepalive_connections=4)
+        ) as client:
+            restore_wx(
+                args.origin, args.output, lambda url, size: pooled_wx_fetch(client, url, size)
+            )
         return
     elif args.command == "restore":
         result = restore(args.origin, args.output, now, include_wx=True)

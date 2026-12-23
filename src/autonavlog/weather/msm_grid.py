@@ -16,9 +16,13 @@ REGIONS = tuple(
 
 def crop_records(records: dict[Any, Any], region: int) -> dict[Any, Any]:
     """Slice the same decoded Run for every region, retaining shared grid points."""
+    return crop_records_at_bounds(records, REGIONS[region])
+
+
+def crop_records_at_bounds(records: dict[Any, Any], bounds: Bounds) -> dict[Any, Any]:
     import numpy as np
 
-    bounds = interpolation_bounds(REGIONS[region])
+    bounds = interpolation_bounds(bounds)
     _, lat, lon = next(iter(records.values()))
     rows = (bounds.lat_min <= lat[:, 0]) & (lat[:, 0] <= bounds.lat_max)
     columns = (bounds.lon_min <= lon[0, :]) & (lon[0, :] <= bounds.lon_max)

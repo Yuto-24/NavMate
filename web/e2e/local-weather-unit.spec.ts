@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { LocalClient } from "../src/localClient";
+import { acquireMoisture } from "../src/wxMoisture";
 import { LocalWeatherTransport, runWxWeather, WeatherError, type PreparedAsset } from "../src/localWeather";
 
 const digest = "a".repeat(64);
@@ -303,4 +304,74 @@ test("WX stops on a repeated request or cancellation", async () => {
     expect(JSON.parse(result).error.code).toBe(cancel ? "WX_STALE" : "WX_UNAVAILABLE");
     expect(calls).toBe(1);
   }
+});
+
+test("regional WX requests only the pinned time and requested regions, retaining station order", async () => {
+  const run = "20260915210000";
+  const initial = "2026-09-15T21:00:00Z";
+  const end = "2026-09-16T09:00:00Z";
+  const stations = [
+    { latitude: 42.8, longitude: 141.7, time: initial },
+    { latitude: 42.7, longitude: 143.2, time: initial },
+    { latitude: 42.8, longitude: 143.0, time: initial },
+  ];
+  const paths: string[] = [];
+  install(new MemoryCache(), async input => {
+    const url = new URL(key(input));
+    paths.push(url.pathname);
+    const match = url.pathname.match(/\/wx\/20260915210000\/0\/(39|40)\/(catalog\.json|[a-f0-9]{64}\.npz)$/);
+    if (!match) throw new Error("Unexpected WX request");
+    if (match[2] === "catalog.json") {
+      return new Response(JSON.stringify({ schema_version: 1, model: "MSM", asset,
+        start: initial, end, region: Number(match[1]) }));
+    }
+    return new Response(Uint8Array.of(1, 2, 3, 4));
+  });
+  const sampled: number[] = [];
+  const result = await acquireMoisture({ moisture: true, model: "MSM", run, stations },
+    new LocalWeatherTransport(base), new AbortController().signal,
+    async (_bytes, _asset, requested, region) => {
+      sampled.push(region!);
+      return requested.map(station => ({ levels: [{ height_gpm: 1000, temperature_k: 270,
+        rh: station.longitude, reason: null }] }));
+    }, [{ region: 39, legacy: false }, { region: 40, legacy: false }, { region: 40, legacy: false }]);
+  expect(sampled).toEqual([39, 40]);
+  expect(paths).toHaveLength(4);
+  expect(result.stations.map(station => station.levels[0]?.rh)).toEqual(stations.map(s => s.longitude));
+  expect(result.errors).toEqual([]);
+});
+
+test("missing regional WX can reuse legacy window without changing Run and preserves missing station", async () => {
+  const run = asset.run;
+  const start = "2026-09-15T21:00:00Z";
+  const end = "2026-09-16T09:00:00Z";
+  const paths: string[] = [];
+  install(new MemoryCache(), async input => {
+    const path = new URL(key(input)).pathname;
+    paths.push(path);
+    if (path.includes("/39/") || path.includes("/16/")) return new Response("", { status: 404 });
+    if (path.endsWith("catalog.json")) {
+      return new Response(JSON.stringify({ schema_version: 1, model: "MSM", asset, start, end }));
+    }
+    return new Response(Uint8Array.of(1, 2, 3, 4));
+  });
+  const stations = [
+    { latitude: 32, longitude: 131, time: start },
+    { latitude: 42.8, longitude: 141.7, time: start },
+    { latitude: 0, longitude: 0, time: start },
+  ];
+  const result = await acquireMoisture({ moisture: true, model: "MSM", run, stations },
+    new LocalWeatherTransport(base), new AbortController().signal,
+    async (_bytes, accepted, requested, region) => {
+      expect(accepted.run).toBe(run);
+      expect(requested).toEqual([stations[0]]);
+      expect(region).toBeUndefined();
+      return [{ levels: [{ height_gpm: 1000, temperature_k: 270, rh: 70, reason: null }] }];
+    }, [{ region: 16, legacy: true }, { region: 39, legacy: false }, { region: null, legacy: false }]);
+  expect(result.run).toBe(run);
+  expect(paths).toHaveLength(4);
+  expect(result.stations[0]?.levels[0]?.rh).toBe(70);
+  expect(result.stations.slice(1)).toEqual([{ levels: [] }, { levels: [] }]);
+  expect(result.errors).toContain("WX_OUTSIDE_COVERAGE");
+  expect(result.errors).toContain("WEATHER_DISCOVERY_FAILED");
 });
