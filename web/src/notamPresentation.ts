@@ -422,6 +422,42 @@ function activityEnvelope(rows: string[], rescue: boolean): NotamGeometry[] | nu
   return [{ kind: "polygon", rings: [ring] }];
 }
 
+function arpAltitudeBands(rows: string[], i: number) {
+  const row = rows[i]!.replace(/^\d+\.\s*/, "");
+  const inner = /^FLT ALT\s*:\s*\(1\)WI A RADIUS OF (\d+)NM OF ([A-Z]{4}) ARP$/i.exec(row);
+  if (!inner) return null;
+  const band = /^\(2\)WI A RADIUS OF BTN (\d+)NM AND (\d+)NM OF ([A-Z]{4}) ARP$/.exec(rows[i + 2] ?? "");
+  const morning = /^SR\/\d{4} AT OR BLW \d+FT AMSL$/;
+  if (!band || !morning.test(rows[i + 1] ?? "") || !morning.test(rows[i + 3] ?? "")
+    || !/^\d{4}\/SS AT OR BLW \d+FT AMSL$/.test(rows[i + 4] ?? "")
+    || !/^\(3\)OTHER AREA$/.test(rows[i + 5] ?? "")
+    || !/^AT OR BLW \d+FT AMSL$/.test(rows[i + 6] ?? "")) return null;
+  return {
+    airport: inner[2]!.toUpperCase(), radius: Number(inner[1]),
+    bandAirport: band[3], from: Number(band[1]), to: Number(band[2]),
+  };
+}
+
+export function notamArpAltitudePlace(text: string): NotamPlace | undefined {
+  if (!/\bFLT ALT\s*:\s*\(1\)WI A RADIUS OF\b/i.test(text)) return;
+  const rows = text.trim().split(/\r?\n/).map(row => row.trim()).filter(Boolean);
+  const i = rows.length - 7;
+  if (i < 2) return;
+  const bands = arpAltitudeBands(rows, i);
+  if (!bands || bands.airport !== bands.bandAirport || bands.radius !== bands.from
+    || bands.from <= 0 || bands.from >= bands.to || !Number.isFinite(bands.to)) return;
+  const prefix = rows.slice(0, i).join("\n");
+  if (!/^(?:\d+\.\s*)?(?:EXP\s+)?FLT AREA\s*:\s*BOUNDED BY\b/im.test(prefix)
+    || /\b(?:TOKYO\s+DATUM|RELEASING POINTS?|RADIUS|INCLUD\w*)\b/i.test(prefix)
+    || geometryQualifier.test(prefix)) return;
+  const shapes = textFootprints(prefix);
+  const shape = shapes[0];
+  if (shapes.length !== 1 || !shape || shape === "unsupported" || shape.kind !== "boundary"
+    || shape.positions.length !== [...textPoints(prefix)].length) return;
+  const ring = shape.positions.map(p => p.at);
+  if (validNotamRings([ring])) return { areas: [{ rings: [ring], source: "text" }], points: [], lines: [] };
+}
+
 // A clipped or vertically subdivided horizontal envelope is evidence only
 // for exclusion. Do not present it as the actual area on the map.
 export function notamPolygonExclusionEnvelopes(text: string): NotamGeometry[] | null {
@@ -498,13 +534,8 @@ export function notamPolygonExclusionEnvelopes(text: string): NotamGeometry[] | 
   for (; i < rows.length; i++) {
     const row = rows[i]!.replace(/^\d+\.\s*/, "");
     if (physicalAttributes(row)) continue;
+    if (arpAltitudeBands(rows, i)) { i += 6; continue; }
     const next = (delta: number) => rows[i + delta] ?? "";
-    if (/^FLT ALT\s*:\s*\(1\)WI A RADIUS OF \d+NM OF [A-Z]{4} ARP$/i.test(row)
-      && /^SR\/\d{4} AT OR BLW \d+FT AMSL$/.test(next(1))
-      && /^\(2\)WI A RADIUS OF BTN \d+NM AND \d+NM OF [A-Z]{4} ARP$/.test(next(2))
-      && /^SR\/\d{4} AT OR BLW \d+FT AMSL$/.test(next(3))
-      && /^\d{4}\/SS AT OR BLW \d+FT AMSL$/.test(next(4))
-      && /^\(3\)OTHER AREA$/.test(next(5)) && /^AT OR BLW \d+FT AMSL$/.test(next(6))) { i += 6; continue; }
     if (/^FLT ALT\s*:\s*\(1\)SFC\/\d+FT AMSL$/i.test(row)) {
       for (let n = 2; n <= rings.length; n++)
         if (!new RegExp("^\\(" + n + "\\)SFC/\\d+FT AMSL$").test(next(n - 1))) return null;
@@ -1046,6 +1077,8 @@ export function notamReferencePlace(text: string): NotamPlace {
     const end = rows.findIndex(row => !/^\s*(?:[A-Z]\.\s*)?\d+[.0-9]*[NS]/i.test(row));
     return referencePoints(rows.slice(0, end < 0 ? rows.length : end).join("\n"));
   }
+  const altitudePlace = notamArpAltitudePlace(text);
+  if (altitudePlace) return altitudePlace;
   const compound = compoundReference(text);
   if (compound) {
     const { first, centers, radius } = compound;

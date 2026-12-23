@@ -557,6 +557,36 @@ test("numbered flight areas remain separate, and supported English headings omit
   expect(notamShortEnglishHeading(fixture(spot + "\nEXC PPR"))).toBeNull();
 });
 
+test("NOTAM distance altitude reference polygon", () => {
+  const body = [
+    "MAX 6 HOT-AIR BALLOONS:", "EXP FLT AREA  : BOUNDED BY FLW POINTS",
+    "354000N1390000E - 351500N1390000E - 350900N1391000E -",
+    "350900N1395000E - 354000N1395000E - 354000N1390000E",
+    "(SAMPLE-SHI,", "TEST-GUN IN SAMPLE)", "(APRX QTE/150DEG 0.5NM FM RJXX ARP)",
+    "CHARACTERISTICS: DIAMETER/20M HGT/25M (TEAR DROP TYPE)",
+    "                 TOTAL-WT/850KG COLOR/VARIOUS", "WX COND : VMC ONLY", "FLT TIME : HJ",
+    "FLT ALT :(1)WI A RADIUS OF 8NM OF RJXX ARP",
+    "            SR/2200 AT OR BLW 2500FT AMSL",
+    "         (2)WI A RADIUS OF BTN 8NM AND 12NM OF RJXX ARP",
+    "            SR/2200 AT OR BLW 4000FT AMSL",
+    "            2200/SS AT OR BLW 1500FT AMSL",
+    "         (3)OTHER AREA",
+    "            AT OR BLW 5500FT AMSL",
+  ].join("\n");
+  const expected = notamReferencePlace(body.split("FLT ALT")[0]!);
+  expect(expected.areas).toHaveLength(1);
+  expect(expected.areas[0]!.rings[0]).toHaveLength(6);
+  expect(notamReferencePlace(body)).toEqual(expected);
+  expect(notamPlace(fixture(body)).areas).toEqual([]);
+  expect([...notamTextGeometries(body)]).toContain("unsupported");
+  for (const invalid of [
+    body.replace("12NM OF RJXX", "12NM OF RJYY"), body.replace("BTN 8NM", "BTN 9NM"),
+    body.replace("12NM", "7NM"), body.replace("(3)OTHER AREA", "(3)EXC CTR"),
+    body.replace("354000N1390000E\n(", "354100N1390000E\n("),
+    body.split("(3)")[0]!, body + "\nEXC RADIUS 1NM CENTER 3520N13930E",
+  ]) expect(notamReferencePlace(invalid).areas).toEqual([]);
+});
+
 test("a numbered map area can reuse the unique hemisphere of a shared vertex without screening it out", () => {
   const body = [
     "MAX 2 HOT-AIR BALLOONS:", "FLT AREA: BOUNDED BY FLW POINTS",
