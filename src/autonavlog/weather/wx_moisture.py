@@ -97,7 +97,7 @@ def prepare_window(
                                      float(lon.min()), float(lon.max())))
 
     def sample(start: int, end: int) -> str:
-        samples = []
+        samples: list[dict[str, Any]] = []
         for station in parsed[start:end]:
             if legacy_grids is not None and not all(
                 south <= station.latitude <= north and west <= station.longitude <= east
