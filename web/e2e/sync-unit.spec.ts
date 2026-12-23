@@ -3,6 +3,8 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository, type LocalProjectRecord } from "../src/localProjectRepository";
 import { deletionState, type SyncMutation, type SyncProject } from "../src/accountSync";
+import { decodeSession, emptyCheckPointDraft, writeSession } from "../src/applicationSession";
+import { initialPlanningForm } from "../src/forms";
 import { LocalApplication } from "../src/localApplication";
 import { AccountSyncController } from "../src/accountSyncController";
 import { ApplicationError } from "../src/application";
@@ -918,6 +920,28 @@ test("#720 a v3 receipt cannot erase the replacement before acknowledgement", as
   expect(await reopened.read(saved.id)).toEqual(saved);
 });
 
+test("#722 retiring two active Latest in one conflict group keeps both deletions", async () => {
+  const local = repo("A").repository, other = repo("B").repository, remote = new Remote();
+  const a = record(undefined, false), b = record(undefined, false), c = record(undefined, false);
+  await local.write(a, null, true);
+  await remote.sync(local);
+  await remote.sync(other);
+  await local.write(b, null, true);
+  await other.delete(a.id, a.token);
+  await remote.sync(other);
+  await other.undo(a.id);
+  await remote.sync(other);
+  await local.receive([...remote.rows.values()]);
+  await local.resolve(a.id, "remote");
+  await local.write(c, null, true);
+  expect((await local.list()).projects.map(row => row.id)).toEqual([c.id]);
+  const batches = await local.pending();
+  expect(batches).toHaveLength(1);
+  expect(batches[0]!.filter(m => m.value.deletion === "DELETED").map(m => m.value.id).sort()).toEqual([a.id, b.id].sort());
+  await remote.sync(local);
+  expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id)).toEqual([c.id]);
+});
+
 test("#722 unsent A to B to A keeps the old deletion and new Latest in one retryable commit", async () => {
   const factory = new IDBFactory(), a = repo("A", factory).repository, remote = new Remote();
   const other = repo("other").repository, untouched = record(undefined, false), saved = record();
@@ -947,6 +971,67 @@ test("#722 unsent A to B to A keeps the old deletion and new Latest in one retry
   expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id).sort())
     .toEqual([saved.id, untouched.id, resumed.id].sort());
   expect(await reopened.wasReplaced(b.id, b.token)).toBe(true);
+});
+
+for (const account of [false, true]) test(`#721 recover the last committed successor before render (account=${account})`, async () => {
+  const factory = new IDBFactory();
+  const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+  const local = open(), a = record(undefined, false);
+  const working = { version: 1 as const, project: a.draft, durableToken: a.token, outcome: null,
+    import_result: null, import_filename: null, destination_wind: null, last_calculation: null };
+  let raw = "";
+  const storage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; }, removeItem: () => { raw = ""; } };
+  const snapshot = { version: 1 as const, working, form: initialPlanningForm(), altitudeInputs: {}, navLogDrafts: {},
+    vorColumns: [], checkPointDraft: emptyCheckPointDraft(), nodeNameDraft: { id: null, name: "" }, projectDraft: null,
+    calculationInputsAreLocallyCurrent: true, pastedKml: "", projectName: "", selectedProjectId: "", pendingKmz: null, selectedKmzDocument: "" };
+  const client = () => {
+    let state: any;
+    return {
+      async request<T>(operation: string, input?: any) {
+        if (operation === "bootstrap") state = structuredClone(input);
+        if (operation === "adoptSavedProject") state = structuredClone(input.working);
+        if (operation === "updateAndRecalculate") {
+          state.project.name = input.name;
+          state.outcome = { project_id: state.project.id, altitude: input.name };
+          state.last_calculation = structuredClone({ project: state.project, outcome: state.outcome });
+        }
+        return structuredClone({ project: state.project, workingRecovery: state }) as T;
+      }, dispose() {},
+    };
+  };
+  const reload = async (tab = new LocalApplication(open, client)) => {
+    const session = decodeSession(raw);
+    return (await tab.bootstrap(session.working, session.continuation)).workingRecovery!;
+  };
+  await local.write(a, null, true);
+  const app = new LocalApplication(() => local, client, undefined, storage);
+  await app.bootstrap(working);
+  writeSession(snapshot, storage);
+  await open().write(record(undefined, false), null, true);
+  const update = (name: string) => app.updateAndRecalculate({ name } as any);
+  const first = (await update("1300")).workingRecovery!;
+  expect(first.project!.id).not.toBe(a.id);
+  const second = (await update("1400")).workingRecovery!;
+  expect(second.project!.id).toBe(first.project!.id);
+  expect(second.durableToken).not.toBe(first.durableToken);
+  writeSession(snapshot, storage); // The UI is still displaying A.
+  const expected = { project: second.project, durableToken: second.durableToken, last_calculation: second.last_calculation };
+  expect(await reload()).toMatchObject(expected);
+  local.write = async () => { throw new ApplicationError("failed", "LOCAL_STORAGE_FAILED"); };
+  await expect(update("1500")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  expect(await reload()).toMatchObject(expected);
+  const other = record(undefined, false);
+  await open().write(other, null, true);
+  await open().delete(other.id, other.token);
+  // Deleting the other tab's Latest must not invalidate this tab's own work.
+  const restored = new LocalApplication(open, client);
+  expect(await reload(restored)).toMatchObject(expected);
+  expect((await open().list()).projects).toEqual([]);
+  await restored.saveProject("Recovered");
+  const { projects } = await open().list();
+  expect(projects.map(row => row.name)).toEqual(["Recovered"]);
+  expect(projects[0]!.id).not.toBe(other.id);
+  await expect(open().read(other.id)).rejects.toMatchObject({ code: "LOCAL_PROJECT_UNAVAILABLE" });
 });
 
 for (const account of [false, true]) test(`#721 only the committed continuation recovers across another replacement (account=${account})`, async () => {

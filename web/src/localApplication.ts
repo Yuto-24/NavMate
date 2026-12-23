@@ -198,7 +198,7 @@ export class LocalApplication implements AutoNavLogApplication {
         draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
         lastCalculation, updatedAt,
       };
-      if (resume && expected && this.session) {
+      if (expected && this.session && (resume || stagedSource(this.session, id))) {
         stageContinuation(this.session, id, expected, { ...savedWorking(record), durableToken: record.token });
       }
       await this.repository.write(record, resume ? null : expected, !record.checkpoint,
@@ -316,14 +316,19 @@ export class LocalApplication implements AutoNavLogApplication {
       // Only a committed successor (or its exact replacement marker) proves the
       // write finished. A failed transaction or explicit delete supplies neither.
       const from = recovery?.project?.id;
-      const id = continuation?.next?.project?.id, token = continuation?.next?.durableToken;
-      if (from && recovery?.durableToken && continuation?.id === from && continuation.token === recovery.durableToken &&
-          id && token && id !== from) {
-        const current = await this.repository.read(id, false).catch(error => {
-          if (error instanceof ApplicationError && error.code === "LOCAL_PROJECT_UNAVAILABLE") return null;
-          throw error;
-        });
-        if (current?.token === token || await this.repository.wasReplaced?.(id, token)) recovery = continuation.next;
+      if (from && recovery?.durableToken && continuation?.id === from && continuation.token === recovery.durableToken) {
+        for (const candidate of [continuation.next, continuation.previous]) {
+          const id = candidate?.project?.id, token = candidate?.durableToken;
+          if (!id || !token || id === from) continue;
+          const current = await this.repository.read(id, false).catch(error => {
+            if (error instanceof ApplicationError && error.code === "LOCAL_PROJECT_UNAVAILABLE") return null;
+            throw error;
+          });
+          if (current?.token === token || await this.repository.wasReplaced?.(id, token)) {
+            recovery = candidate;
+            break;
+          }
+        }
       }
       const { durableToken, repositoryRecovery: _repository, ...working } = recovery ?? {};
       if (recovery) await this.repository.restoreWorking?.(recovery);

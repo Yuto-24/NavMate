@@ -170,24 +170,24 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     return this.replaced(await this.readRow<Row>(id), token);
   }
   private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
+    const merged = new Set<string>();
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
       row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE") {
       if (row.sync.conflict) throw conflict();
-      // If B superseded A offline, retiring B must also commit A's deletion
-      // together with the new Latest. Never separate unsent members of B's group.
-      if (row.sync.dirty && row.sync.group !== group) {
-        for (const peer of rows) {
-          if (peer.id !== except && peer.id !== row.id && peer.sync?.dirty && peer.sync.group === row.sync.group) {
-            store.put({ ...peer, sync: { ...peer.sync, group } });
-          }
-        }
+      if (row.sync.dirty && row.sync.group !== group) merged.add(row.sync.group);
+      // Update the transaction snapshot so the peer pass cannot restore an ACTIVE row.
+      row.sync.replacedToken = row.token;
+      row.sync.value.deletion = "DELETED";
+      row.sync.value.version = crypto.randomUUID(); row.sync.value.revision = row.sync.baseRevision + 1;
+      row.sync.dirty = true; row.sync.group = group;
+      store.put(row);
+    }
+    // Commit unsent peers (including earlier deletions) with the new Latest.
+    for (const peer of rows) {
+      if (peer.id !== except && peer.sync?.dirty && merged.has(peer.sync.group)) {
+        peer.sync.group = group;
+        store.put(peer);
       }
-      const next = structuredClone(row);
-      next.sync!.replacedToken = row.token;
-      next.sync!.value.deletion = "DELETED";
-      next.sync!.value.version = crypto.randomUUID(); next.sync!.value.revision = next.sync!.baseRevision + 1;
-      next.sync!.dirty = true; next.sync!.group = group;
-      store.put(next);
     }
   }
   async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest) {

@@ -54,6 +54,7 @@ export interface SessionContinuation {
   id: string;
   token: string;
   next: WorkingRecovery;
+  previous?: WorkingRecovery;
 }
 export interface ApplicationSession {
   editingRouteProjectId?: string | null;
@@ -165,13 +166,20 @@ export function stagedSource(storage: KeyValueStorage, projectId: string) {
   return pending?.next.project?.id === projectId ? pending.id : undefined;
 }
 export function stageContinuation(storage: KeyValueStorage, id: string, token: string, next: WorkingRecovery) {
-  const continuation = { id, token, next };
+  // While the UI still shows the predecessor, keep the last committed candidate
+  // alongside the pending write. A failed attempt must not become the fallback.
+  const pending = staged.get(storage);
+  const previous = [pending?.next, pending?.previous].find(
+    candidate => candidate?.project?.id === id && candidate.durableToken === token);
+  const continuation = pending && previous
+    ? { id: pending.id, token: pending.token, next, previous }
+    : { id, token, next };
   staged.set(storage, continuation);
   try {
     const raw = storage.getItem(SESSION_KEY);
     if (!raw) return;
     const session = decodeSession(raw);
-    if (session.working.project?.id !== id || session.working.durableToken !== token) return;
+    if (session.working.project?.id !== continuation.id || session.working.durableToken !== continuation.token) return;
     storage.setItem(SESSION_KEY, JSON.stringify({ ...session, continuation }));
   } catch {
     // A temporary second snapshot can exceed the session quota. Preserve the
