@@ -167,8 +167,8 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
     {points.length >= 500 && <p role="status">経路は500地点までです。</p>}
     {children}
     <div className="map-route-actions">
-      <Button variant="secondary" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</Button>
-      <Button variant="action" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
+      <Button variant="secondary" size="large" disabled={busy || points.length === 0} onClick={onClear}>経路をクリア</Button>
+      <Button variant="action" size="large" disabled={busy || confirmDisabled || !canConfirmMapDraft(points)} onClick={onConfirm}>経路を確定</Button>
       {retry}
     </div>
   </div>;
