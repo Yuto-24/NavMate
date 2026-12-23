@@ -562,7 +562,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       let failed = recovery.failed;
       let next: WebState;
       try {
-        next = await application.bootstrap(restored?.working, restored?.continuation);
+        next = await application.bootstrap(restored?.working, restored?.continuation, restored?.recoveryKey);
       } catch (reason) {
         if (!restored || !(reason instanceof ApplicationError) ||
             !["VALIDATION_FAILED", "SESSION_RECOVERY_INVALID", "PROJECT_NOT_FOUND"].includes(reason.code)) throw reason;

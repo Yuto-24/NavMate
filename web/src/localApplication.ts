@@ -318,13 +318,25 @@ export class LocalApplication implements AutoNavLogApplication {
       }
     });
   }
-  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation) {
+  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation, recoveryKey?: string) {
     this.tafGeneration++;
     return this.serial(async () => {
       // Only a committed successor (or its exact replacement marker) proves the
       // write finished. A failed transaction or explicit delete supplies neither.
       const from = recovery?.project?.id;
-      if (from && recovery?.durableToken && continuation?.id === from && continuation.token === recovery.durableToken) {
+      const readContinuation = (id: string, token: string, key?: string) =>
+        this.repository.readContinuation?.(id, token, key).catch(error => {
+          if (invalidProjectRecord(error)) return undefined;
+          throw error;
+        });
+      if (from && recovery?.durableToken && !continuation && typeof recoveryKey === "string" && recoveryKey) {
+        const saved = await readContinuation(from, recovery.durableToken, recoveryKey);
+        if (saved && saved.id !== from) {
+          const next = { ...savedRecovery(saved), durableToken: saved.token };
+          continuation = { id: from, token: recovery.durableToken, next };
+          recovery = next;
+        }
+      } else if (from && recovery?.durableToken && continuation?.id === from && continuation.token === recovery.durableToken) {
         for (const candidate of [continuation.next, continuation.previous]) {
           const id = candidate?.project?.id, token = candidate?.durableToken;
           if (!id || !token || id === from) continue;
@@ -336,10 +348,7 @@ export class LocalApplication implements AutoNavLogApplication {
             recovery = candidate;
             break;
           }
-          const saved = await this.repository.readContinuation?.(id, token).catch(error => {
-            if (invalidProjectRecord(error)) return undefined;
-            throw error;
-          });
+          const saved = await readContinuation(id, token);
           if (saved) {
             recovery = { ...savedRecovery(saved), durableToken: saved.token };
             break;

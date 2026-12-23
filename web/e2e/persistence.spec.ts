@@ -336,7 +336,7 @@ test("moves autosave to last edited tab and allows manual save", { tag: "@local-
   await other.close();
 });
 
-for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quota", "chained pattern", "edit route", "interrupted", "session quota"] as const) {
+for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quota", "chained pattern", "edit route", "interrupted", "interrupted quota", "session quota"] as const) {
   test(`#719 continued Latest: ${action}`, { tag: "@local-manual" }, async ({ page }) => {
     await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
     await openCalculatedProject(page, { ...calculatedRecord("ftd-with-terrain"), checkpoint: null });
@@ -381,15 +381,18 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
       for (const altitude of [1300, 1400]) {
         await pattern.fill(String(altitude));
         await pattern.blur();
-        await expect.poll(async () => (await records(page))[0]?.lastCalculation?.project.metadata.ui_state
-          ?.arrival_plan?.selected_pattern_altitude_ft_msl).toBe(altitude);
-        const [saved] = await records(page);
-        await expect.poll(() => page.evaluate(() => (window as any).renderedWorking?.durableToken)).toBe(saved.token);
-        expect(await page.evaluate(() => (window as any).renderedWorking.outcome.sections)).toEqual(saved.lastCalculation.outcome.sections);
+        // A terrain update can advance the token between the calculation and the render.
+        await expect(async () => {
+          const [saved] = await records(page);
+          expect(saved?.lastCalculation?.project.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl).toBe(altitude);
+          const rendered = await page.evaluate(() => (window as any).renderedWorking);
+          expect(rendered?.durableToken).toBe(saved.token);
+          expect(rendered.outcome.sections).toEqual(saved.lastCalculation.outcome.sections);
+        }).toPass({ timeout: 30_000 });
       }
       return;
     }
-    if (action === "session quota") {
+    if (action === "session quota" || action === "interrupted quota") {
       await page.evaluate(key => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function(name, value) {
@@ -397,13 +400,15 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
           set.call(this, name, value);
         };
       }, sessionKey);
+    }
+    if (action === "session quota") {
       await fuel.fill("78");
       await fuel.blur();
       await expect.poll(async () => (await working(page)).project.total_usable_fuel_gal).toBe(78);
       expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(78);
       return;
     }
-    if (action === "interrupted" || action === "chained pattern") {
+    if (action === "interrupted" || action === "interrupted quota" || action === "chained pattern") {
       await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
       const station = page.getByLabel("VOR基準局", { exact: true });
       await station.selectOption("AKE");
@@ -443,7 +448,7 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
       const [saved] = await records(page);
       expect((await working(page)).project.id).toBe(before.id);
       const b = { ...calculatedRecord(), checkpoint: null };
-      await put(page, [{ id: saved.id, replacedToken: saved.token }, b]);
+      if (action === "interrupted") await put(page, [{ id: saved.id, replacedToken: saved.token }, b]);
       await page.reload();
       await expect(fuel).toHaveValue("78");
       await expect(station).toHaveValue("AKE");
@@ -453,7 +458,7 @@ for (const action of ["queued fuel", "pattern", "newer pattern", "persistent quo
       expect(restored.last_calculation.project).toEqual(saved.lastCalculation.project);
       expect(restored.last_calculation.outcome.sections).toEqual(saved.lastCalculation.outcome.sections);
       expect(restored.last_calculation.outcome.project_id).toBe(saved.id);
-      expect((await records(page)).map(row => row.id)).toEqual([b.id]);
+      expect((await records(page)).map(row => row.id)).toEqual([action === "interrupted" ? b.id : saved.id]);
       await save(page, "A");
       expect((await records(page)).filter(row => row.checkpoint).map(row => row.checkpoint.name)).toEqual(["A"]);
       return;

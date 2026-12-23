@@ -18,7 +18,7 @@ export interface LocalProjectRepository {
   list(): Promise<{ savedVersions: string; projects: SavedProject[]; unavailable: string[]; issues?: UnavailableProject[]; tokens: Record<string, string> }>;
   captureWorking?(id: string, token: string): Promise<unknown>;
   restoreWorking?(recovery: WorkingRecovery): Promise<void>;
-  readContinuation?(id: string, token: string): Promise<LocalProjectRecord | undefined>;
+  readContinuation?(id: string, token: string, recoveryKey?: string): Promise<LocalProjectRecord | undefined>;
   wasReplaced?(id: string, token: string): Promise<boolean>;
   readWorking?(id: string, token: string): Promise<LocalProjectRecord>;
   read(id: string, remember?: boolean): Promise<LocalProjectRecord>;
@@ -26,7 +26,7 @@ export interface LocalProjectRepository {
   open(record: LocalProjectRecord, expectedToken?: string): Promise<void>;
   delete(id: string, expectedToken: string | null): Promise<void>;
 }
-export interface ReplacedLatest { id: string; token: string }
+export interface ReplacedLatest { id: string; token: string; recoveryKey?: string }
 type ResumeSnapshot = ReplacedLatest & { record: LocalProjectRecord };
 export type ResumeFrom = string | ResumeSnapshot;
 type AnonymousRow = LocalProjectRecord & { claimedAccount?: string; resumeFrom?: ResumeFrom };
@@ -159,19 +159,24 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
   }
   protected continuationForWrite(record: LocalProjectRecord, candidates?: ReplacedLatest[],
     current?: ReplacedLatest, prior?: ResumeSnapshot) {
-    // Match the current commit or its verified recovery source inside the write transaction.
+    // A staged token becomes proof of commitment only when this transaction succeeds.
+    if (candidates?.some(candidate => candidate.id === record.id && candidate.token === record.token)) return record.token;
     const source = candidates?.find(candidate =>
       (candidate.id === current?.id && candidate.token === current.token) ||
-      (candidate.id === prior?.id && candidate.token === prior.token && prior.record.token === current?.token));
-    if (source) return { id: source.id, token: source.token, record };
+      (candidate.id === prior?.id && candidate.token === prior.token && candidate.recoveryKey === prior.recoveryKey &&
+        prior.record.token === current?.token));
+    if (source) return { id: source.id, token: source.token, recoveryKey: source.recoveryKey, record };
     // An overwrite by another tab must not advance the original tab's snapshot.
     return prior?.record.id === record.id ? prior : undefined;
   }
-  async readContinuation(id: string, token: string) {
+  async readContinuation(id: string, token: string, recoveryKey?: string) {
     const record = await this.safe(() => this.transaction("readonly", (_store, rows) => {
       for (const row of rows) {
         const saved = this.recoveryFor(row);
-        if (saved?.id === id && saved.token === token) return saved.record;
+        if (!saved) continue;
+        if (saved.id === id && saved.token === token && saved.recoveryKey === recoveryKey) return saved.record;
+        // A later render may have persisted the exact candidate after the initial quota failure.
+        if (!recoveryKey && saved.record.id === id && saved.record.token === token) return saved.record;
       }
     }));
     if (record) return this.validate(record);
@@ -293,8 +298,8 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
   private replaceLatest(store: IDBObjectStore, latest: Map<string, AnonymousRow>) {
     // Only validated, unclaimed drafts from the rechecked snapshot can be replaced.
     for (const [id, row] of latest) {
-      // Keep a local recovery record only if a failed session update left this tab without the latest data.
-      const recovery = this.recoveryFor(row);
+      // The replacement marker itself proves an exact staged commit.
+      const recovery = row.resumeFrom === row.token ? undefined : this.recoveryFor(row);
       store.put({ id, replacedToken: row.token, ...(recovery && { recovery }) });
     }
   }

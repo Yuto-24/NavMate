@@ -448,7 +448,10 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
             store.put({ ...old, sync: { ...old.sync, conflict: value, sent: undefined } });
           }
         } else if (!old || old.sync?.baseVersion !== value.version) {
-          store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value, dirty: false, group: crypto.randomUUID() } });
+          const resumeFrom = old?.sync && deletionState(old.sync.value) === "ACTIVE" && deletionState(value) === "ACTIVE"
+            ? this.recoveryFor(old) : undefined;
+          store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value,
+            dirty: false, group: crypto.randomUUID(), ...(resumeFrom && { resumeFrom }) } });
         }
       }
       return ids;

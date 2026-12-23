@@ -74,7 +74,7 @@ export interface AutoNavLogApplication {
   exportProject?(ids: string[]): Promise<string>;
   importProject?(text: string): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
   refreshProjects?(): Promise<ApplicationSnapshot>;
-  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation): Promise<ApplicationSnapshot>;
+  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation, recoveryKey?: string): Promise<ApplicationSnapshot>;
   importRoute(input: ImportRouteInput): Promise<ApplicationSnapshot>;
   confirmRoute(input: ConfirmRouteInput): Promise<ApplicationSnapshot>;
   updateProject(input: UpdateProjectInput): Promise<ApplicationSnapshot>;

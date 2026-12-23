@@ -973,9 +973,33 @@ test("#722 unsent A to B to A keeps the old deletion and new Latest in one retry
   expect(await reopened.wasReplaced(b.id, b.token)).toBe(true);
 });
 
-for (const account of [false, true]) for (const scenario of ["normal", "quota", "new id", "other writer"])
+test("#722 a conflict on an earlier deletion holds the replacement until resolution", async () => {
+  const local = repo("A").repository, other = repo("B").repository, remote = new Remote();
+  const a = record(undefined, false), b = record(undefined, false), c = record(undefined, false);
+  await local.write(a, null, true);
+  await remote.sync(local);
+  await remote.sync(other);
+  await local.write(b, null, true);
+  await local.write(c, null, true);
+  await other.write(edit(a, "remote"), a.token, true);
+  await remote.sync(other);
+  await remote.sync(local);
+  expect(await local.pending()).toEqual([]);
+  expect(await local.read(c.id)).toEqual(c);
+  expect(remote.rows.has(c.id)).toBe(false);
+  await local.resolve(a.id, "local");
+  const batches = await local.pending();
+  expect(batches).toHaveLength(1);
+  expect(batches[0]!.map(m => m.value.id).sort()).toEqual([a.id, b.id, c.id].sort());
+  await remote.sync(local);
+  expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id)).toEqual([c.id]);
+});
+
+for (const account of [false, true]) for (const scenario of [
+  "normal", "quota", "new id", "other writer", "initial quota", "transient quota", "staged overwrite", ...(account ? ["remote update"] : []),
+])
 test(`#721 recover the last committed successor before render (account=${account}, ${scenario})`, async () => {
-  const quota = scenario !== "normal";
+  const quota = !["normal", "staged overwrite", "transient quota"].includes(scenario);
   const factory = new IDBFactory();
   const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
   const local = open(), a = record(undefined, false);
@@ -1006,7 +1030,7 @@ test(`#721 recover the last committed successor before render (account=${account
   };
   const reload = async (tab = new LocalApplication(open, client)) => {
     const session = decodeSession(raw);
-    return (await tab.bootstrap(session.working, session.continuation)).workingRecovery!;
+    return (await tab.bootstrap(session.working, session.continuation, session.recoveryKey)).workingRecovery!;
   };
   await local.write(a, null, true);
   const app = new LocalApplication(() => local, client, undefined, storage);
@@ -1014,7 +1038,16 @@ test(`#721 recover the last committed successor before render (account=${account
   writeSession(snapshot, storage);
   await open().write(record(undefined, false), null, true);
   const update = (name: string) => app.updateAndRecalculate({ name } as any);
+  full = scenario === "initial quota" || scenario === "transient quota";
   const first = (await update("1300")).workingRecovery!;
+  if (full) {
+    expect(decodeSession(raw).continuation).toBeUndefined();
+    expect(await reload()).toMatchObject(first);
+    const original = raw;
+    writeSession(snapshot, { ...storage, setItem: (_, value) => { raw = value; } });
+    expect((await reload()).project!.id).toBe(a.id);
+    raw = original;
+  }
   expect(first.project!.id).not.toBe(a.id);
   full = quota;
   if (scenario === "new id") {
@@ -1035,19 +1068,42 @@ test(`#721 recover the last committed successor before render (account=${account
     expect((await reload()).project!.id).toBe(a.id);
     return;
   }
+  const committed = ({ project, durableToken, outcome, last_calculation }: typeof first) =>
+    ({ project, durableToken, outcome, last_calculation });
+  if (scenario === "transient quota") {
+    expect(writeSession(snapshot, storage)).toBe(true);
+    const saved = await open().read(first.project!.id);
+    await open().write(edit(saved, "1800"), saved.token, true);
+    expect(await reload()).toMatchObject(committed(first));
+    return;
+  }
   const second = (await update("1400")).workingRecovery!;
   expect(second.project!.id).toBe(first.project!.id);
   expect(second.durableToken).not.toBe(first.durableToken);
   writeSession(snapshot, storage); // The UI is still displaying A.
-  if (quota) expect(decodeSession(raw).continuation?.next.durableToken).toBe(first.durableToken);
-  const committed = ({ project, durableToken, outcome, last_calculation }: typeof second) =>
-    ({ project, durableToken, outcome, last_calculation });
+  if (quota && scenario !== "initial quota") expect(decodeSession(raw).continuation?.next.durableToken).toBe(first.durableToken);
   let expected = committed(second);
   expect(await reload()).toMatchObject(expected);
   const reader = open(), saved = await reader.read(second.project!.id);
   expect(saved).not.toHaveProperty("resumeFrom");
   await reader.open(saved);
-  if (scenario === "other writer") {
+  if (scenario === "remote update" && local instanceof AccountProjectRepository) {
+    const device = repo("B").repository, remote = new Remote();
+    await remote.sync(local);
+    await remote.sync(device);
+    const other = edit(await device.read(saved.id), "1800");
+    await device.write(other, saved.token, true);
+    await remote.sync(device);
+    await remote.sync(local);
+    expect(await local.read(saved.id)).toEqual(other);
+    expect(await reload()).toMatchObject(expected);
+    await device.delete(other.id, other.token);
+    await remote.sync(device);
+    await remote.sync(local);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
+  if (scenario === "other writer" || scenario === "staged overwrite") {
     const other = edit(saved, "1800");
     other.lastCalculation = null;
     await reader.write(other, saved.token, true);
