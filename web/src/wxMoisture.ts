@@ -54,7 +54,13 @@ export async function acquireMoisture(
     await window.prepared(index.asset, async bytes => {
       const values = await sample(bytes, index.asset, covered.map(i => input.stations[i]!), region);
       if (values.length !== covered.length) throw new Error("Invalid WX station count");
-      covered.forEach((i, j) => { result.stations[i] = values[j]!; });
+      covered.forEach((i, j) => {
+        const value = values[j]!;
+        if (input.model === "MSM" && region === undefined && !value.levels.length) {
+          result.errors.push("WX_OUTSIDE_COVERAGE");
+        }
+        result.stations[i] = value;
+      });
     }, signal);
     if (!result.sources.includes(index.asset.sha256)) result.sources.push(index.asset.sha256);
   }

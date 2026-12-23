@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from jma_gpv_weather import (
-    Bounds,
     ForecastRequirements,
     GsmClient,
     GsmPreparedData,
@@ -42,7 +41,9 @@ class MoistureWindow(BaseModel):
 
 
 def station_coverage_json(stations: str) -> str:
-    legacy = Bounds()
+    from autonavlog.weather.msm_grid import DOMAIN
+
+    legacy = DOMAIN
 
     def coverage(station: dict[str, Any]) -> dict[str, int | bool | None]:
         point = WxForecastStation.model_validate(station)
@@ -87,9 +88,16 @@ def prepare_window(
     )
 
     def sample(start: int, end: int) -> str:
-        return json.dumps(
-            [sample_station(forecast, station) for station in parsed[start:end]], allow_nan=False
-        )
+        samples = []
+        for station in parsed[start:end]:
+            if model == "MSM" and region is None:
+                _, lat, lon = next(iter(data.surface.values()))
+                if not (lat.min() <= station.latitude <= lat.max()
+                        and lon.min() <= station.longitude <= lon.max()):
+                    samples.append({"levels": []})
+                    continue
+            samples.append(sample_station(forecast, station))
+        return json.dumps(samples, allow_nan=False)
 
     return sample
 

@@ -107,16 +107,19 @@ def write_regional_window(
     return failed
 
 
-def generate(feed: Path, cache: Path, model: ForecastModel, runs: set[str], bounds: Bounds) -> int:
+def generate(
+    feed: Path, cache: Path, model: ForecastModel, runs: set[str], bounds: Bounds | None = None
+) -> int:
     catalog = json.loads((feed / "catalog.json").read_bytes())
     schema = GsmCatalog if model == "GSM" and catalog.get("schema_version") == 2 else WeatherCatalog
     assets = schema.model_validate(catalog).assets
     if model == "MSM":
         assets = sorted(assets, key=lambda asset: asset.run, reverse=True)
+    default_bounds = bounds or Bounds()
     codec, client = (
-        (MsmPreparedData, MsmClient(cache, bounds))
+        (MsmPreparedData, MsmClient(cache, default_bounds))
         if model == "MSM"
-        else (GsmPreparedData, GsmClient(cache, bounds))
+        else (GsmPreparedData, GsmClient(cache, default_bounds))
     )
     failed = 0
     nationwide_client = MsmClient(cache, DOMAIN) if model == "MSM" else None
@@ -166,7 +169,7 @@ def generate(feed: Path, cache: Path, model: ForecastModel, runs: set[str], boun
                 valid = [initial + timedelta(hours=h) for h in hours]
                 if isinstance(asset, RegionalAsset):
                     failed += write_regional_window(
-                        feed, nationwide_client, selection, valid, first, bounds, regional_forecast
+                        feed, nationwide_client, selection, valid, first, bounds or DOMAIN, regional_forecast
                     )
                 else:
                     write_window(feed, model, client, selection, valid, first)
@@ -184,5 +187,5 @@ if __name__ == "__main__":
     parser.add_argument("--runs", nargs="+", default=[])
     parser.add_argument("--bounds", type=float, nargs=4)
     args = parser.parse_args()
-    bounds = Bounds(*args.bounds) if args.bounds else Bounds()
+    bounds = Bounds(*args.bounds) if args.bounds else None
     raise SystemExit(bool(generate(args.feed, args.cache, args.model, set(args.runs), bounds)))

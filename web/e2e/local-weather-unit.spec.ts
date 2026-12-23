@@ -341,7 +341,8 @@ test("regional WX requests only the pinned time and requested regions, retaining
   expect(result.errors).toEqual([]);
 });
 
-test("missing regional WX can reuse legacy window without changing Run and preserves missing station", async () => {
+for (const kyushuOnly of [true, false]) {
+test(`missing regional WX can reuse ${kyushuOnly ? "Kyushu" : "national"} legacy window without changing Run`, async () => {
   const run = asset.run;
   const start = "2026-09-15T21:00:00Z";
   const end = "2026-09-16T09:00:00Z";
@@ -364,14 +365,15 @@ test("missing regional WX can reuse legacy window without changing Run and prese
     new LocalWeatherTransport(base), new AbortController().signal,
     async (_bytes, accepted, requested, region) => {
       expect(accepted.run).toBe(run);
-      expect(requested).toEqual([stations[0]]);
+      expect(requested).toEqual([stations[0], stations[1]]);
       expect(region).toBeUndefined();
-      return [{ levels: [{ height_gpm: 1000, temperature_k: 270, rh: 70, reason: null }] }];
-    }, [{ region: 16, legacy: true }, { region: 39, legacy: false }, { region: null, legacy: false }]);
+      return requested.map(station => kyushuOnly && station.latitude > 40 ? { levels: [] } : ({ levels: [{ height_gpm: 1000, temperature_k: 270, rh: station.latitude, reason: null }] }));
+    }, [{ region: 16, legacy: true }, { region: 39, legacy: true }, { region: null, legacy: false }]);
   expect(result.run).toBe(run);
   expect(paths).toHaveLength(4);
-  expect(result.stations[0]?.levels[0]?.rh).toBe(70);
-  expect(result.stations.slice(1)).toEqual([{ levels: [] }, { levels: [] }]);
+  expect(result.stations[0]?.levels[0]?.rh).toBe(32);
+  expect(result.stations[1]?.levels[0]?.rh).toBe(kyushuOnly ? undefined : 42.8);
+  expect(result.stations.slice(2)).toEqual([{ levels: [] }]);
   expect(result.errors).toContain("WX_OUTSIDE_COVERAGE");
-  expect(result.errors).toContain("WEATHER_DISCOVERY_FAILED");
 });
+}
