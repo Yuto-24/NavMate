@@ -318,7 +318,7 @@ def test_forecast_selection_key_tracks_session_rounding_mode(project):
     ("FORECAST", "181ec79e77a99a7077a6935d265bf851872424e25b2fb06cd0a9c13ba1fee528"),
 ])
 def test_historical_msm_and_ftd_fingerprints_are_byte_identical(
-    project, performance_repository, mode, expected,
+    project, performance_repository, mode, expected, monkeypatch,
 ):
     from uuid import UUID
 
@@ -338,9 +338,13 @@ def test_historical_msm_and_ftd_fingerprints_are_byte_identical(
         "selected_forecast_run_id": "ftd-fixed-v1" if mode == "FTD" else "20260728000000",
         "selected_forecast_model": None if mode == "FTD" else "MSM",
     })
-    assert _calculation_fingerprint(project, performance_repository) == expected
+    current = _calculation_fingerprint(project, performance_repository)
+    assert current != expected
+    with monkeypatch.context() as old:
+        old.setattr(project_fingerprints, "VARIATION_RULE_VERSION", "DEPARTURE_LATITUDE_32N_V1")
+        assert _calculation_fingerprint(project, performance_repository) == expected
     if mode == "FORECAST":
         gsm = project.model_copy(update={"selected_forecast_model": "GSM"})
         unknown = project.model_copy(update={"selected_forecast_model": None})
-        assert len({expected, _calculation_fingerprint(gsm, performance_repository),
+        assert len({current, _calculation_fingerprint(gsm, performance_repository),
                     _calculation_fingerprint(unknown, performance_repository)}) == 3

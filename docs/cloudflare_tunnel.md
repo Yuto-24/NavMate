@@ -113,7 +113,7 @@ Accessを使用します。`~/.cloudflared/config.yaml` が存在する環境で
 - session Cookieに `HttpOnly`、`Secure`、`SameSite=Strict` が付く。
 - 2つのAccess identity間でsessionと保存Projectが相互に見えない。
 - KML貼付、経路確定、計算、保存・読込が動く。
-- `fake`、未検証場周高度、未確認事項などのBlockerが転記出力を止める。
+- `fake`などのBlockerや未確認事項が転記出力を止める。
 - Tunnel token、Access token、Project JSONをGitへ追加していない。
 
 Cloudflare Tunnelはoriginから外向き接続を作るため、originへの受信portを開ける必要はありません。

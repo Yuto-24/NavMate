@@ -40,7 +40,7 @@ from autonavlog.domain.planning import (
     RjfmTurnMethod,
 )
 from autonavlog.domain.project import Project
-from autonavlog.nav.variation import variation_for_departure_latitude
+from autonavlog.nav.variation import variation_for_leg
 from autonavlog.performance.climb import ClimbCalculator, ClimbPerformanceError
 from autonavlog.performance.repository import PerformanceRepository
 from autonavlog.storage.rjfm_reference import (
@@ -163,8 +163,9 @@ def build_rjfm_departure_guidance(
             f"POH上昇プロファイルを構成できません: {error}",
         )
 
-    variation = variation_for_departure_latitude(
-        float(reference_pack.runway.center.latitude_deg)
+    variation = variation_for_leg(
+        reference_pack.runway.center.latitude_deg, reference_pack.runway.center.longitude_deg,
+        plan.target_altitude_ft_msl, project.flight_date,
     ).degrees_east
     direct_ground_speed = climb.ground_speed_kt.adopted()
     direct_time_seconds = (

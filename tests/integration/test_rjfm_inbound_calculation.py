@@ -36,7 +36,7 @@ from autonavlog.domain.project import (
     VisualReference,
 )
 from autonavlog.nav.geodesy import geodesic_leg, point_along_leg
-from autonavlog.nav.variation import variation_for_departure_latitude
+from autonavlog.nav.variation import variation_for_leg
 from autonavlog.nav.wind_triangle import solve_wind_triangle
 from autonavlog.performance.repository import PerformanceRepository
 from autonavlog.storage.airports import AirportRepository
@@ -270,7 +270,10 @@ def test_inbound_operational_profile_preserves_physical_route_and_uses_formula(
             leg.initial_true_course_deg,
             abs=1e-9,
         )
-        variation = variation_for_departure_latitude(start.latitude_deg).degrees_east
+        variation = variation_for_leg(
+            start.latitude_deg, start.longitude_deg, physical.planned_altitude_ft_msl,
+            project.flight_date,
+        ).degrees_east
         assert result.variation_deg_east.adopted() == pytest.approx(variation, abs=1e-9)
         expected_mc = (leg.initial_true_course_deg + variation) % 360
         actual_mc = result.magnetic_course_deg.adopted()
@@ -686,7 +689,9 @@ def test_roundtrip_keeps_both_exception_parents(airports, performance_repository
     inbound = apply_rjfm_inbound_exception(project, refs)
     assert outbound is not None and inbound is not None
     service = _service(airports, performance_repository)
-    legs = service._navlog_physical_legs(service._build_geometry(project, []), outbound, inbound)
+    legs = service._navlog_physical_legs(
+        service._build_geometry(project, []), project.flight_date, outbound, inbound,
+    )
     assert len(legs) == 3
     assert (legs[0].start_node_id, legs[0].end_node_id) == (nodes[0].id, nodes[2].id)
     assert (legs[1].start_node_id, legs[1].end_node_id) == (nodes[2].id, nodes[-2].id)

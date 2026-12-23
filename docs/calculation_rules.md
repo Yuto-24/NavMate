@@ -12,9 +12,11 @@ SR22性能値については、Cirrus Design SR22 AFM/POH P/N 13772-006 Revision
 - 表示時は方位1°、距離0.5 NM、時間0.5分、燃料0.1 galへ丸めます。
 - WGS84測地線でLegの距離と初期真方位を求めます。
 - NAV LOG計算では計画MSL高度をPAとして扱い、QNHによるPressure Altitude補正は行いません。
-- 通常のVARは各Physical Legの出発点緯度から自動選択します。32.0°N以上は8°W（加算値+8°）、32.0°N未満は7°W（加算値+7°）です。
+- 通常のVARは同梱の[WMM2025](data_provenance.md#磁気偏差)を使い、各Physical Leg始点の緯度・経度、計画高度、飛行日から端末内で計算します。モデルの高度には計画高度（ft MSL）をkmに換算した値を近似値として使います。
+- 飛行日が2025年1月1日から2029年12月31日までの範囲外の場合は、最寄りの有効日を採用し、適用日をNAV LOGのCautionに表示します。
 - 西偏差を正として`MC = TC + VAR`、右WCAを正として`MH = MC + WCA`とします。
-- VOR Tracking ModeでもVARは通常の緯度別偏差を維持します。第1 Physical Legに限り、補正前の採用TCから「通常VAR − 出発VORの公示Declination」を減じた値をNAV LOGのTCとして表示します（`TC_表示 = TC_採用 − (VAR_通常 − Declination_VOR)`）。補正前の採用TCは、手動TCが指定されていればその値、なければ元LegのWGS84初期方位です。このTCに通常VARを加えてMCを求めるため、MCは出発VORのCRSと一致します。RCA・C'k Point・EOCで分割されても同じ補正を適用します。WCA・GS・ETEなどの風計算には補正前の採用TCを使い、`MH = MC + WCA`を維持します。第2 Leg以降・Mode OFF・到着処理には補正しません。
+- MCは丸め前のTCとVARから算出し、各値を最後に1°単位で四捨五入して表示するため、WMM2025のVARが小数になる場合は「表示TC + 表示VAR」と「表示MC」に1°のずれが生じることがあります。
+- VOR Tracking ModeでもVARはWMM2025で求めた通常の偏差を維持します。第1 Physical Legに限り、補正前の採用TCから「通常VAR − 出発VORの公示Declination」を減じた値をNAV LOGのTCとして表示します（`TC_表示 = TC_採用 − (VAR_通常 − Declination_VOR)`）。補正前の採用TCは、手動TCが指定されていればその値、なければ元LegのWGS84初期方位です。このTCに通常VARを加えてMCを求めるため、MCは出発VORのCRSと一致します。RCA・C'k Point・EOCで分割されても同じ補正を適用します。WCA・GS・ETEなどの風計算には補正前の採用TCを使い、`MH = MC + WCA`を維持します。第2 Leg以降・Mode OFF・到着処理には補正しません。
 - VOR Tracking Modeの第1 Legで表示するTCは、補正前の採用TC（手動指定値またはWGS84初期真方位）を出発VORのCRSに合わせた値です。MC/MHは出発VORの磁気基準であり、現地の磁気方位計との一致は保証しません。経路上の各点へのVOR Radialは同じ出発点からのWGS84初期方位なので、途中の局所接線方位の変化をMCへ加えません。VOR/DME列の選局はこの基準を変更しません。
 - 保存済みデータの互換性は維持しつつ、MCに加える磁気偏差の符号は常に西正とします。
 - NAV LOGへ表示するMHは、同じ行に表示する丸め済みMCとWCAから作り、画面上の算術を一致させます。
@@ -64,6 +66,8 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 物理Legと実際の計算区間は一致するとは限りません。実効区間はNAV LOGのRCA・EOCなどで確認できます。
 保存済みProjectにも自動決定を適用します。飛行条件・手入力値は維持し、計算入力が変わった場合は前回結果を保持したまま再計算が必要な状態にします。
 
+同じLeg上で他のCPとAbeam位置が1 m以内に重なる場合は、CPの追加・編集時にエラーを表示し、変更を保存しません。
+
 `FROM → VREP → TO`（3地点・2 Physical Leg）経路では、
 第1 Legを上昇と降下の共通基準とし、その内部のRCA・EOCでCLIMB・CRUISE・DESCENTの実効区間に分割します。
 手動Phase編集や変針点の追加は不要です。VREPで到着計画高度に到達し、第2 LegをVISUAL ARRIVALとして計算します。
@@ -102,6 +106,7 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 - 降下率は500 fpmを標準とし、利用者が1000 fpmを選択できます。
 - 降下率直上の「EOC 1分前」は初期 ON（旧データも ON）で、ON 時は VREP 直前の減速 60 秒を加算し OFF 時は除きます（降下開始高度と VREP 高度が一致して OFF なら VREP が EOC となり降下区間なし、小丸まで・有田帰投は元から減速を含まず切り替えの影響なし）。
 - 自動DESCENTではEOC直前の実効CRUISE Calculation ZoneのCASを共通CASとして使用します。
+- RCAがEOCと同じ位置かその先にあり、巡航区間がなく自動降下CASを算出できない場合は計算を停止します。巡航高度、降下率、経路を見直してください。
 - EOC以降のDESCENT燃料は12 GPHです。
 - EOCは降下に必要な時間をVREPから逆算して経路上へ配置します。まずDESCENT基準Leg自身の計画高度から候補を求め、前Legへの遡りが不要なら従来どおりそのLeg内で確定します。
 - **高度連続性**：候補EOCまでの通常高度変更を、実効CRUISEの所要時間と上昇900 fpm／降下500 fpmで追跡します。短いLegで高度変更が終わらない場合は、その到達高度を次のLegへ引き継ぎます。DESCENT基準LegからVREPまでの時間だけが足りても、EOC時点の高度が降下開始高度へ連続しない候補は採用しません。
@@ -115,6 +120,9 @@ Flight Phaseは`CLIMB`、`CRUISE`、`DESCENT`、`VISUAL_ARRIVAL`を扱います�
 
 ## VISUAL ARRIVAL
 
+- 目的空港の場周高度は、有効な手入力、空港マスタの登録値、飛行場標高（FE）を100 ft単位で四捨五入して1,000 ftを加えた値の順で採用します。マスタの場周高度が未登録・未検証でも計算できます。
+- 熊本の1,700 ftは登録値です。新千歳の1,100 ftと帯広の1,500 ftはFEからの計算値で、マスタには書き込みません。
+- VREP高度を手動で設定する際に理由の入力は不要です。
 - VREPから目的空港まではCAS 121 ktを使用します。
 - 航法計算上の風はCALM固定で、WCA=0、GS=TASです。
 - 目的地TAF風は独立した目的空港情報として表示しますが、この区間の航法計算には使用しません。
@@ -136,6 +144,8 @@ NavMateの固定Fuel Plan Policyは次のとおりです。
 - `MIN REQUIRED = TAXI/RUN UP + BOF + RESERVE`です。
 - `EXTRA = TOTAL - MIN REQUIRED`です。
 - EXTRA enduranceは16.5 GPHで換算します。
+
+丸め前のEXTRAが負の場合は、NAV LOGに燃料不足量をCautionとして表示します。燃料不足でも計算結果を保存し、条件を変更して再計算できます。
 
 表示Fuel PlanはNAV LOGと同じ表示済み0.1 gal値から再構成し、画面上の加減算を成立させます。canonicalなFuelPlanは未丸め値を保持します。
 

@@ -134,7 +134,7 @@ def project_check_points(project: Project) -> CheckPointProjectionComputation:
     projected: list[tuple[int, float, float, CheckPointProjection]] = []
     issues: list[Issue] = []
     section_sequence = {section.id: section.sequence for section in ordered_sections}
-    geometric_stations: dict[object, list[float]] = {}
+    geometric_stations: dict[UUID, list[tuple[float, UUID]]] = {}
     check_points = sorted(
         (
             reference
@@ -214,17 +214,21 @@ def project_check_points(project: Project) -> CheckPointProjectionComputation:
             )
             continue
         prior_stations = geometric_stations.setdefault(section.id, [])
-        if any(abs(station_m - existing) <= 1.0 for existing in prior_stations):
-            issues.append(
-                _blocker(
-                    "CP_NOT_ABEAM_LINKED_SECTION",
-                    "同じLeg上に1 m以内で重複するチェックポイントがあります。",
-                    section_id=section.id,
-                    checkpoint_id=check_point.id,
-                )
+        conflicts = [
+            str(cp_id) for station, cp_id in prior_stations if abs(station_m - station) <= 1.0
+        ]
+        prior_stations.append((station_m, check_point.id))
+        if conflicts:
+            duplicate = _blocker(
+                "CP_ABEAM_DUPLICATED",
+                "同じ Leg 上で Abeam 位置が 1 m 以内に重なる CP があります。"
+                "CP の位置を見直してください。",
+                section_id=section.id,
+                checkpoint_id=check_point.id,
             )
+            duplicate.metadata["conflicting_checkpoint_ids"] = conflicts
+            issues.append(duplicate)
             continue
-        prior_stations.append(station_m)
         fraction = station_m / physical_length_m
         adopted_distance = _adopted_section_distance(start, end)
         along_distance = fraction * adopted_distance

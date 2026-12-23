@@ -658,11 +658,22 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
   await expect(routeEndpoint(page, "TO")).toHaveAttribute("title", "RJCB 帯広");
   await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode" })).toBeDisabled();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
-  await expect(pattern).toHaveValue("");
+  await expect(pattern).toHaveValue("1500");
+  await page.getByLabel("気象モード").selectOption("FTD");
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("1");
+  const calculate = page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ });
+  await calculate.click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect(page.getByText(/Caution 燃料不足 .* gal/)).toBeVisible();
+  await expect(calculate).toBeEnabled();
   await openProjectMenu(page);
   const save = page.getByRole("button", { name: "保存", exact: true });
   await save.click();
   await expect(page.getByText("プロジェクトを保存しました。", { exact: true })).toBeVisible();
+  await fuel.fill("90");
+  await calculate.click();
+  await expect(page.getByText(/Caution 燃料不足 .* gal/)).toHaveCount(0);
   await pattern.fill("1700");
   await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!)
     .working.project.metadata.ui_state.arrival_plan?.selected_pattern_altitude_ft_msl, artifactSessionKey)).toBe(1700);

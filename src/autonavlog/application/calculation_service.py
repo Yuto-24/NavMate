@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from typing import Any
 from uuid import UUID
@@ -55,8 +55,9 @@ from autonavlog.nav.geodesy import (
     GeodesicLeg,
     geodesic_leg,
 )
+from autonavlog.nav.rounding import round_half_up
 from autonavlog.nav.rounding_mode import wind_direction_for_calculation
-from autonavlog.nav.variation import variation_for_departure_latitude, variation_for_departure_vor
+from autonavlog.nav.variation import model_date, variation_for_departure_vor, variation_for_leg
 from autonavlog.nav.wind_triangle import WindTriangleError, solve_wind_triangle
 from autonavlog.performance.climb import ClimbCalculator, ClimbPerformanceError
 from autonavlog.performance.cruise import (
@@ -253,6 +254,10 @@ class _ForecastProcessingError(Exception):
     pass
 
 
+_NO_CRUISE_BEFORE_DESCENT = (
+    "RCA が EOC と同じ位置かその先にあり、巡航区間がないため"
+    "降下 CAS を算出できません。巡航高度や降下率、経路を見直してください。"
+)
 _FORECAST_RUN_OUT_OF_COVERAGE_MESSAGE = (
     "この経路の飛行時間帯が、使用中の気象予報の対象範囲外です。出発日時や経路を確認してください。"
 )
@@ -756,7 +761,9 @@ class CalculationService:
                     None,
                 )
                 final.display_rows = build_navlog_display_rows(
-                    self._navlog_physical_legs(geometries, rjfm_departure_plan, rjfm_inbound_plan),
+                    self._navlog_physical_legs(
+                        geometries, project.flight_date, rjfm_departure_plan, rjfm_inbound_plan,
+                    ),
                     final.sections,
                     departure,
                     destination,
@@ -857,9 +864,19 @@ class CalculationService:
             run_up_included=working.run_up_included,
         )
         if fuel_plan.extra_gal is not None and fuel_plan.extra_gal < 0:
-            issues.append(
-                self._blocker("INSUFFICIENT_FUEL", "搭載燃料が最小必要燃料を下回ります。")
-            )
+            shortage = round_half_up(-fuel_plan.extra_gal, 0.1)
+            amount = f"{shortage:.1f}" if shortage else "< 0.1"
+            issues.append(Issue(
+                code="INSUFFICIENT_FUEL", severity=IssueSeverity.WARNING,
+                message=f"Caution 燃料不足 {amount} gal",
+            ))
+        applied = model_date(working.flight_date)
+        if applied != working.flight_date:
+            issues.append(Issue(
+                code="VARIATION_DATE_OUT_OF_RANGE", severity=IssueSeverity.WARNING,
+                message=("Caution 飛行日が WMM2025 の有効期間外のため、"
+                         f"{applied} の磁気偏差を適用しました。"),
+            ))
         issues = self._deduplicate_issues(issues)
         project_status = self._status(working, issues)
         report(88, "燃料計画とNAV LOGを仕上げています。")
@@ -879,7 +896,9 @@ class CalculationService:
             fuel_plan=fuel_plan,
             summary=build_navlog_summary(
                 final.sections,
-                self._navlog_physical_legs(geometries, rjfm_departure_plan, rjfm_inbound_plan),
+                self._navlog_physical_legs(
+                    geometries, project.flight_date, rjfm_departure_plan, rjfm_inbound_plan,
+                ),
             ),
             issues=issues,
             converged=converged,
@@ -2050,7 +2069,7 @@ class CalculationService:
                 issues.append(
                     self._blocker(
                         "DESCENT_CRUISE_CAS_SOURCE_UNAVAILABLE",
-                        "EOC直前に正の距離を持つCRUISE区間がないため、降下CASを確定できません。",
+                        _NO_CRUISE_BEFORE_DESCENT,
                         section.id,
                         metadata={
                             "eoc_distance_nm": rca_distance_nm,
@@ -2336,7 +2355,9 @@ class CalculationService:
                 issues.append(
                     self._blocker(
                         "DESCENT_CRUISE_CAS_SOURCE_UNAVAILABLE",
-                        "EOC直前に正の距離を持つCRUISE区間がないため、降下CASを確定できません。",
+                        _NO_CRUISE_BEFORE_DESCENT
+                        if rca_distance_nm is not None and normalized_eoc <= rca_distance_nm + 1e-9
+                        else "EOC直前の実効CRUISE区間から降下CASを確定できません。",
                         section.id,
                         metadata={
                             "eoc_distance_nm": route_start_distance,
@@ -2933,8 +2954,9 @@ class CalculationService:
             variation_decision = None
             vor_variation = None
             try:
-                variation_decision = variation_for_departure_latitude(
-                    geometry.start.latitude_deg
+                variation_decision = variation_for_leg(
+                    geometry.start.latitude_deg, geometry.start.longitude_deg,
+                    geometry.section.planned_altitude_ft_msl, project.flight_date,
                 )
                 if departure_vor is not None and segment.source_index == 0:
                     origin_gap = geodesic_leg(
@@ -3560,7 +3582,9 @@ class CalculationService:
             for result, value in zip(sections, remaining, strict=True)
         ]
         display_rows = build_navlog_display_rows(
-            self._navlog_physical_legs(geometries, rjfm_departure_plan, rjfm_inbound_plan),
+            self._navlog_physical_legs(
+                geometries, project.flight_date, rjfm_departure_plan, rjfm_inbound_plan,
+            ),
             sections,
             departure,
             destination,
@@ -3585,6 +3609,7 @@ class CalculationService:
     @staticmethod
     def _navlog_physical_legs(
         geometries: list[_Geometry],
+        flight_date: date,
         rjfm_departure_plan: RjfmDeparturePlan | None,
         rjfm_inbound_plan: RjfmInboundPlan | None = None,
     ) -> list[NavLogPhysicalLeg]:
@@ -3630,7 +3655,7 @@ class CalculationService:
                     default[-1] = replace(default[-1], is_arita_arrival=True)
                 return [
                     *CalculationService._navlog_physical_legs(
-                        geometries[:start], rjfm_departure_plan
+                        geometries[:start], flight_date, rjfm_departure_plan
                     ),
                     parent,
                     *default[end + 1 :],
@@ -3662,7 +3687,10 @@ class CalculationService:
             rjfm_departure_plan.omaru.latitude_deg,
             rjfm_departure_plan.omaru.longitude_deg,
         )
-        variation = variation_for_departure_latitude(grouped[0].start.latitude_deg).degrees_east
+        variation = variation_for_leg(
+            grouped[0].start.latitude_deg, grouped[0].start.longitude_deg,
+            grouped[0].section.planned_altitude_ft_msl, flight_date,
+        ).degrees_east
         parent = NavLogPhysicalLeg(
             section_ids=tuple(geometry.section.id for geometry in grouped),
             phase=grouped[0].section.phase,

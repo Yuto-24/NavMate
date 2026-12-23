@@ -229,15 +229,15 @@ def test_unsafe_dataset_and_revision_are_rejected(tmp_path: Path) -> None:
         repository.activate("fixture", "../../escape")
 
 
-def test_unverified_destination_cannot_be_snapshotted(tmp_path: Path) -> None:
+def test_unverified_destination_retains_provenance(tmp_path: Path) -> None:
     repository = ReferenceDataCatalogRepository(tmp_path)
     catalog = _publish(repository, destination_verified=False)
 
-    with pytest.raises(ReferenceDataError, match="not verified"):
-        catalog.snapshot(
-            departure_airport_id="RJFM",
-            destination_airport_id="RJFO",
-        )
+    snapshot = catalog.snapshot(departure_airport_id="RJFM", destination_airport_id="RJFO")
+    assert (
+        snapshot.destination_airport.pattern_altitude_validation_status
+        == PatternAltitudeValidationStatus.UNVERIFIED
+    )
 
 
 def test_bundled_default_pack_has_verified_training_airports(

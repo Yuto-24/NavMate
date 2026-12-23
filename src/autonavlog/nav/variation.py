@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from calendar import isleap
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files
 from math import isfinite
 from typing import Any
@@ -9,10 +11,9 @@ from typing import Any
 from autonavlog.domain.airport_vor import AIRPORT_VORS
 from autonavlog.domain.planning import DepartureVorSelection
 
-VARIATION_LATITUDE_THRESHOLD_DEG = 32.0
-VARIATION_NORTH_DEG_EAST = 8.0
-VARIATION_SOUTH_DEG_EAST = 7.0
-VARIATION_RULE_VERSION = "DEPARTURE_LATITUDE_32N_V1"
+from .wmm import declination
+
+VARIATION_RULE_VERSION = "WMM2025_V1"
 
 
 @dataclass(frozen=True)
@@ -21,28 +22,31 @@ class VariationDecision:
     metadata: dict[str, Any]
 
 
-def variation_for_departure_latitude(latitude_deg: float) -> VariationDecision:
-    """Resolve additive (west-positive) variation from a leg's departure latitude.
+def model_date(flight_date: date) -> date:
+    return min(max(flight_date, date(2025, 1, 1)), date(2029, 12, 31))
 
-    The 32.0 N boundary belongs to the northern band. Invalid coordinates are
-    rejected instead of silently falling back to either operational value.
-    """
 
-    latitude = float(latitude_deg)
-    if not isfinite(latitude) or not -90.0 <= latitude <= 90.0:
-        raise ValueError("departure latitude must be finite and within [-90, 90]")
-    north_band = latitude >= VARIATION_LATITUDE_THRESHOLD_DEG
-    degrees_east = VARIATION_NORTH_DEG_EAST if north_band else VARIATION_SOUTH_DEG_EAST
+def variation_for_leg(
+    latitude_deg: float, longitude_deg: float, altitude_ft: float, flight_date: date,
+) -> VariationDecision:
+    if not (
+        -90 <= latitude_deg <= 90 and -180 <= longitude_deg <= 180 and isfinite(altitude_ft)
+    ):
+        raise ValueError("invalid leg coordinates or altitude")
+    applied = model_date(flight_date)
+    days = (applied - date(applied.year, 1, 1)).days
+    year = applied.year + days / (366 if isleap(applied.year) else 365)
+    west = -declination(latitude_deg, longitude_deg, altitude_ft * 0.0003048, year)
     return VariationDecision(
-        degrees_east=degrees_east,
+        degrees_east=west,
         metadata={
             "rule_version": VARIATION_RULE_VERSION,
-            "method": "LEG_DEPARTURE_LATITUDE_BAND",
-            "departure_latitude_deg": latitude,
-            "threshold_latitude_deg": VARIATION_LATITUDE_THRESHOLD_DEG,
-            "threshold_inclusive_side": "NORTH",
-            "selected_band": "NORTH" if north_band else "SOUTH",
-            "degrees_east": degrees_east,
+            "method": "WMM2025",
+            "departure_latitude_deg": latitude_deg,
+            "departure_longitude_deg": longitude_deg,
+            "altitude_ft_msl": altitude_ft,
+            "model_date": applied.isoformat(),
+            "degrees_east": west,
         },
     )
 

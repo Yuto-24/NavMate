@@ -192,7 +192,11 @@ def test_service_uses_authoritative_operational_descent_and_keeps_core_unchanged
     )
     assert request.umk.latitude_deg == pytest.approx(umk_node.latitude_deg)
     assert request.vrep.latitude_deg == pytest.approx(vrep_node.latitude_deg)
-    assert request.magnetic_variation_deg_east == pytest.approx(8.0)
+    from autonavlog.nav.variation import variation_for_leg
+
+    assert request.magnetic_variation_deg_east == pytest.approx(variation_for_leg(
+        umk_node.latitude_deg, umk_node.longitude_deg, 4500, project.flight_date,
+    ).degrees_east)
     assert request.descent_start_altitude_ft_msl == pytest.approx(4500.0)
     assert request.target_altitude_ft_msl == pytest.approx(1500.0)
     assert request.descent_rate_fpm == pytest.approx(500.0)

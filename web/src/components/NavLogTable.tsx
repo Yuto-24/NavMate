@@ -16,6 +16,7 @@ import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
 import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
+import { navLogCautions } from "../readinessDisplay";
 import { buildFuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
   NavLogEditDrafts,
@@ -1060,6 +1061,11 @@ export function NavLogTable({
       </div>
       {onSeaAcquire && visibleSea?.intervals.some(interval => interval.reference && interval.automatic_ft !== null) &&
         <p className="sea-reference-note">* 地形データに一部欠損がある参考値です。実際のSEAは表示値より高い可能性があります。</p>}
+      {outcome.issues.filter(issue => navLogCautions.has(issue.code)).map(issue => (
+        <aside className="sea-caution-panel" role="status" key={issue.code}>
+          <p className="sea-caution">{issue.message}</p>
+        </aside>
+      ))}
       {seaCautions.length > 0 && (
         <aside className="sea-caution-panel" role="status" aria-label="低高度Caution">
           {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>

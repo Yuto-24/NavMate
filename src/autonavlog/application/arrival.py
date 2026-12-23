@@ -17,7 +17,6 @@ from autonavlog.domain.planning import (
     ArrivalAltitudeMode,
     ArrivalAltitudeResult,
     ArrivalPlan,
-    PatternAltitudeValidationStatus,
     PersistedUiState,
 )
 from autonavlog.domain.project import Project, RouteNode
@@ -44,6 +43,12 @@ def _round_half_up_nonnegative(value: float) -> int:
     if value < 0:
         raise ValueError("arrival altitude input must be non-negative")
     return floor(value + 0.5)
+
+
+def automatic_pattern_altitude(elevation_ft: float, master_ft: float | None) -> int:
+    if master_ft is not None and master_ft > elevation_ft and master_ft % 100 == 0:
+        return int(master_ft)
+    return 100 * _round_half_up_nonnegative(elevation_ft / 100) + 1000
 
 
 RJFM_ICAO = "RJFM"
@@ -217,20 +222,9 @@ def calculate_arrival_altitude(
                 ),
             ),
         )
-    master_pattern = destination.pattern_altitude_ft_msl
-    if (
-        destination.pattern_altitude_validation_status != PatternAltitudeValidationStatus.VERIFIED
-        or master_pattern is None
-    ):
-        return ArrivalAltitudeComputation(
-            None,
-            (
-                _blocker(
-                    "PATTERN_ALTITUDE_REQUIRED",
-                    "目的空港の実運用場周経路高度と出典を確認してください。",
-                ),
-            ),
-        )
+    default_pattern = automatic_pattern_altitude(
+        destination.elevation_ft_msl, destination.pattern_altitude_ft_msl
+    )
     selected_pattern = plan.selected_pattern_altitude_ft_msl
     selected_pattern_source = plan.selected_pattern_altitude_source
     if selected_pattern is None or selected_pattern_source is None:
@@ -243,12 +237,7 @@ def calculate_arrival_altitude(
                 ),
             ),
         )
-    expected_pattern_source = (
-        AdoptedSource.AUTOMATIC
-        if selected_pattern == destination.pattern_altitude_ft_msl
-        else AdoptedSource.MANUAL
-    )
-    if selected_pattern_source != expected_pattern_source:
+    if selected_pattern_source == AdoptedSource.AUTOMATIC and selected_pattern != default_pattern:
         return ArrivalAltitudeComputation(
             None,
             (
@@ -304,14 +293,14 @@ def calculate_arrival_altitude(
         reason = None
     else:
         manual_adopted = plan.manual_vrep_altitude_ft_msl
-        reason = (plan.manual_override_reason or "").strip()
-        if manual_adopted is None or not reason:
+        reason = (plan.manual_override_reason or "").strip() or None
+        if manual_adopted is None:
             return ArrivalAltitudeComputation(
                 None,
                 (
                     _blocker(
-                        "ARRIVAL_ALTITUDE_OVERRIDE_REASON_REQUIRED",
-                        "変則EntryのVREP高度と理由を入力してください。",
+                        "VREP_ALTITUDE_INVALID",
+                        "VREP の高度を入力してください。",
                     ),
                 ),
             )
@@ -347,7 +336,7 @@ def calculate_arrival_altitude(
         airport_elevation_ft_msl=destination.elevation_ft_msl,
         airport_elevation_rounded_ft_msl=rounded_elevation,
         derived_pattern_altitude_ft_msl=derived_pattern,
-        pattern_altitude_ft_msl=master_pattern,
+        pattern_altitude_ft_msl=default_pattern,
         selected_pattern_altitude_ft_msl=selected_pattern,
         selected_pattern_altitude_source=selected_pattern_source,
         base_vrep_altitude_ft_msl=base_altitude,

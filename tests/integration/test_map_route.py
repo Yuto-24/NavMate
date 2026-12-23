@@ -5,6 +5,7 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -159,7 +160,7 @@ def test_direct_airports_and_repeated_airport_occurrences(local):
     assert nodes[1]["id"] != nodes[3]["id"]
 
 
-@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked", "fuel_blocked"])
+@pytest.mark.parametrize("entry", ["map", "edit", "kml", "kmz", "stale", "blocked", "fuel_caution"])
 def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry, monkeypatch):
     points = [
         point("FROM", airport="RJFO"),
@@ -204,7 +205,7 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
             "flight_date", "departure_time_jst", "weather_mode", "ftd_weather",
             "default_variation_deg_east",
         )},
-        "total_usable_fuel_gal": 1 if entry == "fuel_blocked" else 90,
+        "total_usable_fuel_gal": 1 if entry == "fuel_caution" else 90,
         "selected_pattern_altitude_ft_msl": 1000,
         "visual_reporting_point_node_id": project["route_nodes"][1]["id"],
         "sections": [
@@ -220,11 +221,12 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
     local.dispatch("updateProject", update)
     calculated = json.loads(local.dispatch("calculate"))
     assert calculated["readiness"]["calculationIsCurrent"]
-    if entry == "fuel_blocked":
+    if entry == "fuel_caution":
         assert any(
-            issue["code"] == "INSUFFICIENT_FUEL" for issue in calculated["outcome"]["issues"]
+            issue["code"] == "INSUFFICIENT_FUEL" and issue["severity"] == "WARNING"
+            for issue in calculated["outcome"]["issues"]
         )
-        assert local.session.last_calculation is None
+        assert local.session.last_calculation is not None
         plan = json.loads(local.dispatch("seaPlan"))
         assert len(plan["intervals"]) == 1
         cropped = plan["intervals"][0]
@@ -239,12 +241,12 @@ def test_two_leg_route_calculation_and_recovery_without_phase_edits(local, entry
             }},
         }))
         assert key in evaluated["project"]["metadata"]["sea"]["records"]
-        blocked_again = json.loads(local.dispatch("calculate"))
-        assert key in blocked_again["project"]["metadata"]["sea"]["records"]
-        restored = json.loads(local.dispatch("bootstrap", blocked_again["workingRecovery"]))
+        recalculated = json.loads(local.dispatch("calculate"))
+        assert key in recalculated["project"]["metadata"]["sea"]["records"]
+        restored = json.loads(local.dispatch("bootstrap", recalculated["workingRecovery"]))
         assert key in restored["project"]["metadata"]["sea"]["records"]
         assert restored["sea"]["intervals"] == evaluated["sea"]["intervals"]
-        assert local.session.last_calculation is None
+        assert local.session.last_calculation is not None
         return
     assert [zone["phase"] for zone in calculated["outcome"]["sections"]] == [
         "CLIMB", "CRUISE", "DESCENT", "VISUAL_ARRIVAL",
@@ -859,3 +861,76 @@ def test_legacy_phase_assignment_is_normalized_without_rewriting_last_calculatio
     recalculated = json.loads(local.dispatch("calculate"))
     assert recalculated["readiness"]["calculationIsCurrent"]
     assert any(zone["phase"] == "DESCENT" for zone in recalculated["outcome"]["sections"])
+
+
+@pytest.mark.parametrize("destination, expected", [("RJCB", 1500), ("RJCC", 1100), ("RJFT", 1700)])
+def test_national_pattern_and_legacy_project(local, destination, expected):
+    origin = "RJCB" if destination == "RJCC" else "RJCC"
+    airport = local.app.reference_catalog.airports[destination]
+    points = [
+        point(origin, airport=origin),
+        point("VREP", airport.latitude_deg + 0.06, airport.longitude_deg),
+        point(destination, airport=destination),
+    ]
+    request = payload(points)
+    if destination == "RJCC":
+        request["flight_date"] = "2030-01-01"
+    state = json.loads(local.dispatch("confirmRoute", request))
+    ui = state["project"]["metadata"]["ui_state"]
+    assert ui["arrival_plan"]["selected_pattern_altitude_ft_msl"] == expected
+    assert ui["arrival_plan"]["selected_pattern_altitude_source"] == "AUTOMATIC"
+    if destination == "RJFT":
+        return
+    recovery = state["workingRecovery"]
+    old = recovery["project"]["metadata"]["ui_state"]
+    old["arrival_plan"].update(
+        selected_pattern_altitude_ft_msl=None, selected_pattern_altitude_source=None,
+    )
+    recovery["project"]["sections"][-1]["planned_altitude_ft_msl"] = 3000
+    restored = json.loads(local.dispatch("bootstrap", recovery))
+    assert restored["project"]["sections"][-1]["planned_altitude_ft_msl"] == expected + 500
+    result = json.loads(local.dispatch("calculate"))
+    assert not [i for i in result["readiness"]["issues"] if i["severity"] == "BLOCKER"]
+    assert result["outcome"]["arrival_altitude"]["selected_pattern_altitude_ft_msl"] == expected
+    assert 9 < result["outcome"]["sections"][0]["variation_deg_east"]["automatic_value"] < 11
+    assert result["workingRecovery"]["last_calculation"] is not None
+    warnings = [
+        i for i in result["outcome"]["issues"] if i["code"] == "VARIATION_DATE_OUT_OF_RANGE"
+    ]
+    if destination == "RJCC":
+        assert len(warnings) == 1 and "2029-12-31" in warnings[0]["message"]
+    else:
+        assert not warnings
+    old["arrival_plan"].update(
+        selected_pattern_altitude_ft_msl=1800, selected_pattern_altitude_source="MANUAL",
+    )
+    local.dispatch("bootstrap", recovery)
+    manual = json.loads(local.dispatch("calculate"))["outcome"]["arrival_altitude"]
+    assert manual["selected_pattern_altitude_ft_msl"] == 1800
+    assert manual["selected_pattern_altitude_source"] == "MANUAL"
+
+
+def test_duplicate_cp_rejected_before_add_or_edit_is_committed(local):
+    state = json.loads(local.dispatch("confirmRoute", payload([
+        point("RJCC", airport="RJCC"), point("VREP", 42.72, 143.05),
+        point("RJCB", airport="RJCB"),
+    ])))
+    cp = dict(name="A", latitude_deg=42.75, longitude_deg=142.1,
+              linked_section_id=state["project"]["sections"][0]["id"])
+    other = dict(cp, name="B", longitude_deg=142.3)
+    local.dispatch("replaceCheckPoints", {"check_points": [cp, other]})
+    previous = local.session.project.model_copy(deep=True)
+    for index, ref in enumerate(previous.visual_references):
+        (cp if index == 0 else other)["id"] = str(ref.id)
+    for changed in ([cp, other, dict(cp, name="C", id=None)],
+                    [cp, dict(other, longitude_deg=cp["longitude_deg"])]):
+        with pytest.raises(ValueError, match="Abeam"):
+            local.dispatch("replaceCheckPoints", {"check_points": changed})
+        assert local.session.project == previous
+
+    # A saved project can already have a collision unrelated to the edited CP.
+    legacy = previous.visual_references[0].model_copy(update={"id": uuid4(), "name": "C"})
+    local.session.project.visual_references.append(legacy)
+    payloads = [cp, dict(other, name="renamed"), dict(cp, id=str(legacy.id), name="C")]
+    local.dispatch("replaceCheckPoints", {"check_points": payloads})
+    assert local.session.project.visual_references[1].name == "renamed"

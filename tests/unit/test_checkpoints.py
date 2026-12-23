@@ -139,4 +139,4 @@ def test_duplicate_stations_within_one_meter_are_rejected() -> None:
         )
     )
     assert len(computed.projections) == 1
-    assert {issue.code for issue in computed.issues} == {"CP_NOT_ABEAM_LINKED_SECTION"}
+    assert {issue.code for issue in computed.issues} == {"CP_ABEAM_DUPLICATED"}

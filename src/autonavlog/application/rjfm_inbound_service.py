@@ -28,7 +28,7 @@ from autonavlog.domain.calculation import (
 from autonavlog.domain.enums import FlightPhase
 from autonavlog.domain.planning import PersistedUiState, RjfmInboundPlan
 from autonavlog.domain.project import NavSection, Project, RouteNode
-from autonavlog.nav.variation import variation_for_departure_latitude
+from autonavlog.nav.variation import variation_for_leg
 from autonavlog.storage.rjfm_inbound_reference import (
     GeoPoint,
     RjfmInboundGuidanceReference,
@@ -375,7 +375,9 @@ def _solver_inputs(
         wind_direction_deg_true_from=direction,
         wind_speed_kt=wind_speed,
         magnetic_variation_deg_east=float(
-            variation_for_departure_latitude(umk.latitude_deg).degrees_east
+            variation_for_leg(
+                umk.latitude_deg, umk.longitude_deg, turn_altitude, project.flight_date,
+            ).degrees_east
         ),
         turn_altitude_ft_msl=turn_altitude,
         descent_start_altitude_ft_msl=turn_altitude,

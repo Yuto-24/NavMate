@@ -22,9 +22,13 @@
 
 地図と経路入力には、[国土交通省の空港一覧](https://www.mlit.go.jp/koku/15_bf_000310.html)（2026年9月1日現在）の拠点空港と地方管理空港のうち、供用中の81空港を収録します。[供用休止中の礼文空港（RJCR）](https://www.mlit.go.jp/koku/content/001975769.pdf#page=1)は含めません。既存14空港の行は変更していません。
 
-追加67空港の標点・標高は、[気象庁の航空気候情報2025年版](https://www.jma.go.jp/jma/kishou/know/kouku/2_kannsoku/28_kikohyo/kikohyomain.html)で確認しました。未掲載の7空港と、航空気候情報の座標が飛行場標点と一致しない福岡はAIP Japanの各空港 AD 2.2を採用しています。個別の資料・版は `airports.csv` の出典欄に記録しています。場周高度が未確認の空港は地図と経路の選択に使えますが、自動採用する高度はありません。場周高度の確認が必要な計算の既存条件と、NOTAM・MSMの配信対象は変わりません。
+追加67空港の標点・標高は、[気象庁の航空気候情報2025年版](https://www.jma.go.jp/jma/kishou/know/kouku/2_kannsoku/28_kikohyo/kikohyomain.html)で確認しました。未掲載の7空港と、航空気候情報の座標が飛行場標点と一致しない福岡はAIP Japanの各空港 AD 2.2を採用しています。個別の資料・版は `airports.csv` の出典欄に記録しています。場周高度が未登録の場合は[計算規則](calculation_rules.md#visual-arrival)に従い、FEから場周高度を求めます。NOTAM・MSMの配信対象は変わりません。
 
 参照値はProjectへsnapshotとして保存されます。後からmasterが更新されても、既存Projectの計算結果を暗黙に別の参照値へ切り替えません。
+
+## 磁気偏差
+
+通常の磁気偏差には[NOAAのWMM2025](https://www.ncei.noaa.gov/products/world-magnetic-model)を使います。[配布ファイル](https://www.ncei.noaa.gov/sites/default/files/2024-12/WMM2025COF.zip)の `WMM2025.COF` を同梱し、端末内で計算します。出発VORの公示偏差は別途、下記の局データから取得します。
 
 ## NAV LOGのVOR/DME基準局
 

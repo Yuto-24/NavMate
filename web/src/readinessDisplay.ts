@@ -12,9 +12,12 @@ const cumulative = ["cumulative_ete_seconds", "remaining_fuel_gal"];
 const descentFields = [...cumulative, "cas_kt", "tas_kt", "ground_speed_kt", "wca_deg",
   "magnetic_heading_deg", "zone_ete_seconds", "section_fuel_gal"];
 
+export const navLogCautions = new Set(["INSUFFICIENT_FUEL", "VARIATION_DATE_OUT_OF_RANGE"]);
+
 // Presentation only. Calculation and export gates still consume the full readiness state.
 export function readinessDisplay({ project, readiness, outcome }: WebState) {
-  const issues: DisplayIssue[] = readiness.issues.filter(i => i.code !== "RECALCULATION_REQUIRED");
+  const issues: DisplayIssue[] = readiness.issues.filter(i =>
+    i.code !== "RECALCULATION_REQUIRED" && !(i.severity === "WARNING" && navLogCautions.has(i.code)));
   const invalidAltitudes = new Map<string, number>();
   const result = { issues, invalidAltitudes };
   if (!project || !outcome) return result;
@@ -107,7 +110,7 @@ export function correctionFields(state: WebState, issues: DisplayIssue[], ftd: b
       mark("wind");
     } else if (issue.code === "PATTERN_ALTITUDE_REQUIRED") {
       mark("pattern");
-    } else if (["RJFM_INBOUND_ALTITUDE_DELTA_INVALID", "ARRIVAL_ALTITUDE_OVERRIDE_REASON_REQUIRED"].includes(issue.code)) {
+    } else if (["RJFM_INBOUND_ALTITUDE_DELTA_INVALID", "VREP_ALTITUDE_INVALID"].includes(issue.code)) {
       const arrival = sections.find(s => s.phase === "VISUAL_ARRIVAL");
       if (arrival && editable(arrival.id)) mark(arrival.id);
     } else if (issue.sectionId && editable(issue.sectionId) && [
