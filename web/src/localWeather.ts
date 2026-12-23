@@ -38,8 +38,8 @@ export class LocalWeatherTransport {
     private readonly optional = false,
   ) {}
 
-  moistureWindow(run: string, firstHour: number) {
-    return new LocalWeatherTransport(new URL(`wx/${run}/${firstHour}/`, this.base), this.cacheName, true);
+  moistureWindow(run: string, firstHour: number, region?: number) {
+    return new LocalWeatherTransport(new URL(`wx/${run}/${firstHour}/${region === undefined ? "" : `${region}/`}`, this.base), this.cacheName, true);
   }
 
   private async cache(): Promise<Cache | undefined> {
