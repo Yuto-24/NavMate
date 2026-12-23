@@ -1,8 +1,28 @@
 # One-way Project schema publication
 
-初回の `RouteNode.reference_snapshot` 追加（IndexedDB 1→2）と、[AIP出典拡張（IndexedDB 2→3）](#aip出典拡張の手動公開indexeddb-23)に関する手動公開契約です。以下の初回移行の条件・証跡は、後続のAIP移行へ流用できません。v2 系の Schema 4→5 移行は [forecast_schema_transition.md](forecast_schema_transition.md) を参照してください。
+初回の `RouteNode.reference_snapshot` 追加（IndexedDB 1→2）、[AIP出典拡張（IndexedDB 2→3）](#aip出典拡張の手動公開indexeddb-23)、[複数タブの自動保存（IndexedDB 3→4）](#複数タブの自動保存と手動公開)に関する手動公開契約です。以下の初回移行の条件・証跡は、後続のAIP移行へ流用できません。v2 系の Schema 4→5 移行は [forecast_schema_transition.md](forecast_schema_transition.md) を参照してください。
 
 変換不要の宣言と通常公開の条件は[通常公開の運用手順](automatic_app_releases.md#project-を変換せずに読み込める場合の通常公開)を参照してください。
+
+## 複数タブの自動保存と手動公開
+
+[公開前の判定](automatic_app_releases.md#release作成前の経路判定) が `MANUAL_LOCAL` の場合に使います。
+対象は IndexedDB 3→4 の複数タブ保護と、既定値が `true` の任意項目 `eoc_one_minute` の追加だけです。
+GitHub Release の自動作成、アプリの自動公開、AIP 用の証跡生成は行いません。
+
+[移行記録の例](schema_transition.example.json)を基に、`kind` を `tab-recovery-writer-fence`、
+`database_version` を `4` とし、本番版・候補版・公開ツール・設定・schema・writer を今回の対象に固定します。
+次の3報告を新たに作成し、独立レビューを受けます。
+
+- `old_to_new` では、旧版の Saved、別内容の Draft、Latest、LastCalculation が保持されることを確認します。
+- `old_writer_fenced` では、同じ保存領域の旧版タブからの読み書きが止まり、更新時に進行中の書き込み結果と保存済み・未同期のデータが残ることを確認します。
+- `storage_sync_roundtrip` では、ブラウザの IndexedDB と Firestore SDK・エミュレーターを使い、複数タブでの自動保存と別名保存、同期中断後の再試行を確認します。
+
+各 JSON 報告の `identity` に、移行記録の `checks` 以外の全項目を含めます。
+`check` は報告名とし、`result`（`PASS`）、`reviewed_by`、`summary` を移行記録と一致させ、報告の SHA-256 を照合します。
+公開ツールは候補の push CI で同じ本番 SHA からの読み戻しが成功したことも確認します。
+[WSL からのアプリ更新](static_operations.md#wsl-からのアプリ更新-prepare--publish)で移行記録を
+`--schema-transition` に指定し、`prepare` で作成した plan の承認後にのみ `publish` を実行します。
 
 ## Previously reviewed manual transitions
 
