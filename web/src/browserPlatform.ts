@@ -67,7 +67,8 @@ export const browserPlatform: PlatformCapabilities = {
   },
   session: {
     storage: browserKeyValueStorage("sessionStorage"),
-    isReload: () => (globalThis.performance?.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload",
+    isReload: () => (globalThis.document as (Document & { wasDiscarded?: boolean }) | undefined)?.wasDiscarded === true
+      || (globalThis.performance?.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload",
   },
   persistence: {
     values: browserKeyValueStorage("localStorage"),

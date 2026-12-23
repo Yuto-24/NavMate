@@ -9,8 +9,8 @@ export function AccountSyncControl({ sync, onChange, onResolved, onBeforeResolve
   notificationsManaged?: boolean;
   onErrorsChange?: (messages: string[]) => void;
   onErrorChange?: (message: string) => void;
-  onBeforeResolve?: () => boolean;
-  sync?: Control; onChange(): void; onResolved(id: string): Promise<void>;
+  onBeforeResolve?: (conflictId?: string) => boolean;
+  sync?: Control; onChange(): void; onResolved(id: string, conflictId?: string): Promise<void>;
 }) {
   const state = useSyncExternalStore(sync?.subscribe ?? noop, sync?.getState ?? (() => empty));
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,9 +43,9 @@ export function AccountSyncControl({ sync, onChange, onResolved, onBeforeResolve
     finally { setPending(false); }
   };
   const resolve = (choice: ConflictChoice) => conflict && sync && void act(async () => {
-    if (onBeforeResolve && !onBeforeResolve()) return false;
+    if (onBeforeResolve && !onBeforeResolve(conflict.id)) return false;
     const id = await sync.resolve(conflict.id, choice);
-    await onResolved(id);
+    await onResolved(id, conflict.id);
   }, `resolve:${conflict.id}`);
   return <>
     {!notificationsManaged && state.notice && <div className="message-bar message-error" role="alert">{state.notice}</div>}

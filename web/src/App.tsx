@@ -361,6 +361,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setDraftAutosaveVersion(draftAutosaveGenerationRef.current);
   };
 
+  const continueProject = (next: WebState) => {
+    if (!next.continuedFrom || !next.project || next.continuedFrom !== projectIdRef.current) return;
+    const id = next.project.id;
+    if (editingRouteProjectIdRef.current === next.continuedFrom) setEditingRouteProjectId(id);
+    const queued = draftAutosaveQueuedRef.current;
+    if (queued?.projectId === next.continuedFrom) queued.projectId = id;
+    setSelectedProjectId(id);
+    projectIdRef.current = id;
+  };
+
   const applyState = (
     next: WebState,
     options: {
@@ -371,6 +381,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       preserveRouteViewport?: boolean;
     } = {},
   ) => {
+    continueProject(next);
     setPreserveRouteViewport(Boolean(options.preserveRouteViewport));
     if (!options.preserveMapDraft && ((next.project?.id ?? null) !== editingRouteProjectIdRef.current || options.freshImport)) {
       setPendingImportDraft(false);
@@ -381,8 +392,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const nextPatternBasis = patternRequestBasis(next);
     const patternBasisChanged = destinationPatternBasisRef.current !== nextPatternBasis;
     const initialState = projectIdRef.current === undefined;
-    const projectChanged =
-      !initialState && projectIdRef.current !== nextProjectId;
+    const projectChanged = !initialState && projectIdRef.current !== nextProjectId;
     const syncCalculationInputs =
       options.syncCalculationInputs || initialState || projectChanged;
     if (syncCalculationInputs || patternBasisChanged) {
@@ -419,7 +429,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         !syncCalculationInputs &&
         current?.project &&
         next.project &&
-        current.project.id === next.project.id
+        (current.project.id === next.project.id || current.project.id === next.continuedFrom)
       ) {
         const derivedArrivalSections = options.syncDerivedArrival
           ? new Map(
@@ -725,6 +735,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const applyCommittedFailure = (reason: unknown) => {
     if (reason instanceof ApplicationError && reason.committedState &&
         (reason.committedState.project?.id === projectIdRef.current ||
+          (reason.committedState.continuedFrom && reason.committedState.continuedFrom === projectIdRef.current) ||
           (reason.details.operation === "confirmRoute" && projectIdRef.current === null))) {
       // Retain raw UI drafts while advancing canonical recovery and its storage token.
       const newRoute = reason.details.operation === "confirmRoute";
@@ -1459,6 +1470,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             setError((current) => current === DRAFT_AUTOSAVE_FAILURE ? null : current);
           } else if (request.projectId === projectIdRef.current) {
             // Publish committed status while retaining section and arrival edits made during the write.
+            continueProject(next);
             const derived = request.arrivalInputToSync === undefined ? undefined
               : next.project?.sections.find(section => section.phase === "VISUAL_ARRIVAL");
             const syncAltitude = derived && altitudeInputsRef.current[derived.id]?.trim() === request.arrivalInputToSync;
@@ -2242,7 +2254,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
   return (
     <div className="app-shell">
-      <AccountSyncControl onErrorsChange={setSyncErrors} onErrorChange={setSyncError} notificationsManaged sync={application.sync} onBeforeResolve={() => {
+      <AccountSyncControl onErrorsChange={setSyncErrors} onErrorChange={setSyncError} notificationsManaged sync={application.sync} onBeforeResolve={conflictId => {
+        if (conflictId && conflictId !== projectIdRef.current) return true;
         if (!confirmDiscardMapDraft()) return false;
         syncResolutionGeneration.current = workChanges.capture();
         return true;
@@ -2253,10 +2266,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         }).catch(() => {
           if (phase) setState(current => current && { ...current, storageWarning: current.storageWarning ?? projectListReadError });
         }).finally(() => { if (phase === "received") setReceivedListChecked(true); });
-      }} onResolved={async id => {
+      }} onResolved={async (id, conflictId) => {
         const epoch = lifecycle.current;
         const generation = syncResolutionGeneration.current;
-        const active = () => mounted.current && !sessionDiscarded.current && epoch === lifecycle.current;
+        const active = () => mounted.current && !sessionDiscarded.current && epoch === lifecycle.current
+          && (!conflictId || conflictId === projectIdRef.current);
         if (!active() || !workChanges.isCurrent(generation)) return;
         cancelPendingRecalculation();
         await discardPendingDraftAutosave();

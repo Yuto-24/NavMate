@@ -3,6 +3,7 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository, type LocalProjectRecord } from "../src/localProjectRepository";
 import { deletionState, type SyncMutation, type SyncProject } from "../src/accountSync";
+import { LocalApplication } from "../src/localApplication";
 import { AccountSyncController } from "../src/accountSyncController";
 import { ApplicationError } from "../src/application";
 import type { Project } from "../src/types";
@@ -838,5 +839,58 @@ test("#652 idle status reads and cross-tab Undo", async () => {
     Date.now = now;
     writer?.dispose();
     viewer.dispose();
+  }
+});
+
+for (const account of [false, true]) test(`moves autosave to last edited tab and allows manual save (account=${account})`, async () => {
+  const factory = new IDBFactory(), remote = new Remote();
+  function tab(name: string) {
+    const repository = account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+    let working: any = { project: { ...record(undefined, false).draft, name } };
+    const app = new LocalApplication(() => repository, () => ({
+      async request<T>(operation: string, input?: any) {
+        if (operation === "bootstrap") working = input;
+        if (operation === "adoptSavedProject") working = input.working;
+        if (operation === "updateProject") working.project.name = input.name;
+        return { project: structuredClone(working.project), workingRecovery: structuredClone(working) } as T;
+      }, dispose() {},
+    }));
+    const sync = async () => { if (repository instanceof AccountProjectRepository) await remote.sync(repository); };
+    const edit = async (name: string) => {
+      const result = await app.updateProject({ name } as any);
+      await sync();
+      return result.workingRecovery!;
+    };
+    return { app, repository, edit, sync };
+  }
+  const a = tab("A"), b = tab("B");
+  const original = await a.edit("A");
+  const second = (await b.app.updateProject({ name: "B" } as any)).workingRecovery!;
+  if (b.repository instanceof AccountProjectRepository) {
+    const [batch] = await b.repository.pending();
+    await b.repository.markSending(batch);
+    expect((await remote.commit(batch)).committed).toBe(true);
+    await b.repository.receive([...remote.rows.values()]);
+    await b.repository.acknowledge(batch);
+  }
+  const restored = tab("restored");
+  await restored.app.bootstrap(original);
+  await restored.app.updateSea({} as any);
+  expect((await b.repository.list()).projects.map(r => r.id)).toEqual([second.project!.id]);
+  const resumed = await restored.edit("A2");
+  expect((await b.repository.list()).projects.map(r => r.id)).toEqual([resumed.project!.id]);
+  expect((await b.repository.read(resumed.project!.id)).draft.name).toBe("A2");
+  await expect(a.edit("stale A")).rejects.toBeInstanceOf(ApplicationError);
+  expect((await b.repository.list()).projects.map(r => r.id)).toEqual([resumed.project!.id]);
+  await b.app.saveProject("B saved");
+  await b.sync();
+  expect((await restored.repository.list()).projects.map(r => r.name).sort()).toEqual(["B saved", "Latest"]);
+  await restored.app.saveProject("A saved");
+  await restored.sync();
+  expect((await b.repository.list()).projects.map(r => r.name).sort()).toEqual(["A saved", "B saved"]);
+  if (b.repository instanceof AccountProjectRepository) {
+    expect((await b.repository.status()).conflicts).toEqual([]);
+    expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.record.draft.name).sort())
+      .toEqual(["A saved", "B saved"]);
   }
 });

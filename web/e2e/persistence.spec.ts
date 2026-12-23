@@ -20,7 +20,7 @@ async function records(page: Page): Promise<any[]> {
     open.onsuccess = () => {
       const tx = open.result.transaction("projects");
       const read = tx.objectStore("projects").getAll();
-      tx.oncomplete = () => { open.result.close(); resolve(read.result); };
+      tx.oncomplete = () => { open.result.close(); resolve(read.result.filter(row => !row.replacedToken || row.draft)); };
       tx.onabort = () => reject(tx.error);
     };
   }), database);
@@ -304,6 +304,38 @@ test("Latest replacement, promotion, opening another Project and explicit delete
   await expect.poll(async () => (await working(page)).project).toBeNull();
 });
 
+test("moves autosave to last edited tab and allows manual save", { tag: "@local-main" }, async ({ page, context }) => {
+  await context.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
+  const other = await context.newPage();
+  await start(page); await confirm(page, "FTD"); await calculate(page);
+  const original = (await working(page)).project.id;
+  await start(other); await confirm(other);
+  const b = (await working(other)).project.id;
+  await other.getByRole("button", { name: "経路を編集", exact: true }).click();
+  const points = other.getByRole("list", { name: "経路リスト" }).locator("li");
+  await points.last().getByRole("button").click();
+  const draft = await points.allTextContents();
+  expect(draft.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await records(page)).map(row => row.id)).toEqual([b]);
+  await page.reload();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  expect((await working(page)).project.id).toBe(original);
+  expect((await records(page)).map(row => row.id)).toEqual([b]);
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("78"); await fuel.blur();
+  await expect.poll(async () => (await records(page)).map(row => row.draft.total_usable_fuel_gal)).toEqual([78]);
+  await save(other, "B");
+  expect(await points.allTextContents()).toEqual(draft);
+  await save(page, "A");
+  const rows = await records(page);
+  expect(rows.map(row => row.checkpoint.name).sort()).toEqual(["A", "B"]);
+  const a = rows.find(row => row.checkpoint.name === "A");
+  expect(a.checkpoint.total_usable_fuel_gal).toBe(78);
+  expect(a.lastCalculation.project.id).toBe(a.id);
+  expect(a.lastCalculation.outcome.project_id).toBe(a.id);
+  await other.close();
+});
+
 test("quota evicts only Weather cache, preserves last good records, and notifies failure", { tag: "@local-manual" }, async ({ page }) => {
   await openCalculatedProject(page); await save(page, "Safe");
   const before = (await records(page))[0];
@@ -417,7 +449,7 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   await expect.poll(async () => (await records(other)).length).toBe(0);
 });
 
-for (const edit of ["navlog", "pattern"] as const) {
+for (const edit of ["navlog", "pattern", "continued-navlog"] as const) {
 test(`failed updateAndRecalculate (${edit}) commits session recovery and can autosave after reload`, { tag: "@local-manual" }, async ({ page }) => {
   // Fail inside Python calculation, after the real update has committed its validated draft.
   await page.route("**/assets/local.worker-*.js", async route => {
@@ -435,32 +467,47 @@ def _fail_recalculation(*args, **kwargs):
 local_application.app._calculate_outcome = _fail_recalculation
 `) });
   });
-  await openCalculatedProject(page); await save(page, "Failure recovery");
+  const continued = edit === "continued-navlog";
+  if (continued) {
+    await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
+    await openCalculatedProject(page, { ...calculatedRecord(), checkpoint: null });
+  } else {
+    await openCalculatedProject(page); await save(page, "Failure recovery");
+  }
   const before = (await records(page))[0];
-  const field = () => edit === "navlog"
+  if (continued) await put(page, [{ id: before.id, replacedToken: before.token }]);
+  const field = () => edit !== "pattern"
     ? page.locator(".nav-log-table").getByLabel(/手動TAS$/).first()
     : page.getByLabel("今回採用する場周経路高度");
-  const value = edit === "navlog" ? "120" : "1400";
+  const value = edit !== "pattern" ? "120" : "1400";
   await field().fill(value);
-  const failureNotice = edit === "navlog"
+  await field().blur();
+  const failureNotice = edit !== "pattern"
     ? page.locator(".nav-log-edit-status")
     : page.locator("#app-notification-region").getByRole("alert");
   await expect(failureNotice).toContainText("Injected calculation failure");
   const failed = (await records(page))[0];
   expect(failed.token).not.toBe(before.token);
   expect(failed.draft.sections).not.toEqual(before.draft.sections);
-  expect(failed.lastCalculation).toEqual(before.lastCalculation);
+  const expectedCalculation = structuredClone(before.lastCalculation);
+  if (continued) {
+    expect(failed.id).not.toBe(before.id);
+    expectedCalculation.project.id = expectedCalculation.outcome.project_id = failed.id;
+  }
+  expect(failed.lastCalculation).toEqual(expectedCalculation);
   await expect.poll(async () => (await working(page)).durableToken).toBe(failed.token);
   expect((await working(page)).project).toEqual(failed.draft);
   await expect(field()).toHaveValue(value);
   await page.reload();
   await expect(field()).toHaveValue(value);
   expect((await working(page)).durableToken).toBe(failed.token);
-  await page.getByLabel("FUEL gal", { exact: true }).fill("72");
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await fuel.fill("72");
+  await fuel.blur();
   await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(72);
   const after = (await records(page))[0];
   expect(after.token).not.toBe(failed.token);
-  expect(after.lastCalculation).toEqual(before.lastCalculation);
+  expect(after.lastCalculation).toEqual(expectedCalculation);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 }
