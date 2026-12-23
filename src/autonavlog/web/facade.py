@@ -1971,10 +1971,17 @@ class AutoNavLogWebApplication:
         show_last = last is not None and evaluation is not None and any(
             item.effective_severity == IssueSeverity.BLOCKER for item in evaluation.effective_issues
         )
+        current_issues = [] if session.outcome is None else session.outcome.issues
         displayed_outcome = (
             last.outcome.model_copy(update={
                 "status": evaluation.status,
-                "issues": [] if session.outcome is None else session.outcome.issues,
+                "issues": [
+                    issue for issue in current_issues
+                    if issue.code != "VARIATION_DATE_OUT_OF_RANGE" or issue in last.outcome.issues
+                ] + [
+                    issue for issue in last.outcome.issues
+                    if issue.code == "VARIATION_DATE_OUT_OF_RANGE" and issue not in current_issues
+                ],
                 "rjfm_departure_guidance": (
                     None if session.outcome is None else session.outcome.rjfm_departure_guidance
                 ),

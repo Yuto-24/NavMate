@@ -2950,13 +2950,21 @@ class CalculationService:
                 else (),
             )
             adopted_distance = distance_value.adopted()
+            planned_altitude = (
+                arrival_altitude_ft_msl
+                if (
+                    segment.phase == FlightPhase.VISUAL_ARRIVAL
+                    and arrival_altitude_ft_msl is not None
+                )
+                else section.planned_altitude_ft_msl
+            )
             is_vor_first_leg = departure_vor is not None and segment.source_index == 0
             variation_decision = None
             vor_variation = None
             try:
                 variation_decision = variation_for_leg(
                     geometry.start.latitude_deg, geometry.start.longitude_deg,
-                    geometry.section.planned_altitude_ft_msl, project.flight_date,
+                    planned_altitude, project.flight_date,
                 )
                 if departure_vor is not None and segment.source_index == 0:
                     origin_gap = geodesic_leg(
@@ -3402,14 +3410,6 @@ class CalculationService:
                 manual_wind_speed = None
                 wind_state = ValueState.AUTO if usable_destination_wind else ValueState.FIXED_RULE
 
-            planned_altitude = (
-                arrival_altitude_ft_msl
-                if (
-                    segment.phase == FlightPhase.VISUAL_ARRIVAL
-                    and arrival_altitude_ft_msl is not None
-                )
-                else section.planned_altitude_ft_msl
-            )
             planned_altitude_metadata: dict[str, Any] = {"source": "PROJECT_INPUT"}
             if segment.phase == FlightPhase.VISUAL_ARRIVAL and arrival_altitude is not None:
                 planned_altitude_metadata = {

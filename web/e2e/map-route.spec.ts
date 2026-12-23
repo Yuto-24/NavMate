@@ -659,6 +659,26 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
   await expect(page.getByRole("checkbox", { name: "VOR Tracking Mode" })).toBeDisabled();
   const pattern = page.getByLabel("今回採用する場周経路高度", { exact: true });
   await expect(pattern).toHaveValue("1500");
+  const vrep = page.getByLabel(/のVREP通過高度$/);
+  await expect(vrep).toHaveValue("2600");
+  await page.evaluate(key => {
+    const saved = JSON.parse(sessionStorage.getItem(key)!);
+    const project = saved.working.project;
+    const plan = project.metadata.ui_state.arrival_plan;
+    plan.selected_pattern_altitude_ft_msl = null;
+    plan.selected_pattern_altitude_source = null;
+    saved.form.destinationPatternAltitudeFtMsl = "";
+    saved.form.totalUsableFuelGal = "";
+    const last = project.sections.at(-1);
+    last.planned_altitude_ft_msl = 3000;
+    saved.projectDraft.sections.at(-1).planned_altitude_ft_msl = 3000;
+    saved.altitudeInputs[last.id] = "3000";
+    sessionStorage.setItem(key, JSON.stringify(saved));
+  }, artifactSessionKey);
+  await page.reload();
+  await expect(pattern).toHaveValue("1500", { timeout: 60_000 });
+  await expect(vrep).toHaveValue("2600");
+  await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("");
   await page.getByLabel("気象モード").selectOption("FTD");
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   const date = page.getByLabel("DATE", { exact: true });

@@ -910,6 +910,42 @@ def test_national_pattern_and_legacy_project(local, destination, expected):
     assert manual["selected_pattern_altitude_source"] == "MANUAL"
 
 
+@pytest.mark.parametrize("first, retry", [
+    ("2026-09-11", "2030-01-01"), ("2030-01-01", "2026-09-11"),
+])
+def test_blocked_recalculation_keeps_displayed_variation_notice(local, first, retry):
+    state = json.loads(local.dispatch("confirmRoute", {
+        **payload([point("RJCC", airport="RJCC"), point("VREP", 42.72, 143.05),
+                   point("RJCB", airport="RJCB")]),
+        "flight_date": first,
+    }))
+    previous = json.loads(local.dispatch("calculate"))["outcome"]
+    project = state["project"]
+    failed = json.loads(local.dispatch("updateAndRecalculate", {
+        **{key: INPUT["confirm"][key] for key in (
+            "departure_time_jst", "weather_mode", "ftd_weather", "default_variation_deg_east",
+        )},
+        "flight_date": retry,
+        "total_usable_fuel_gal": 90,
+        "selected_pattern_altitude_ft_msl": 1500,
+        "visual_reporting_point_node_id": project["route_nodes"][1]["id"],
+        "sections": [
+            {"section_id": section["id"], "planned_altitude_ft_msl": 9000 if i == 0 else 2000}
+            for i, section in enumerate(project["sections"])
+        ],
+    }))
+    assert any(i["code"] == "DESCENT_CRUISE_CAS_SOURCE_UNAVAILABLE" and i["severity"] == "BLOCKER"
+               for i in failed["outcome"]["issues"])
+    assert failed["outcome"]["sections"] == previous["sections"]
+
+    def notices(outcome):
+        return [i for i in outcome["issues"] if i["code"] == "VARIATION_DATE_OUT_OF_RANGE"]
+
+    assert bool(notices(previous)) == (first == "2030-01-01")
+    assert bool(notices(failed["workingRecovery"]["outcome"])) == (retry == "2030-01-01")
+    assert notices(failed["outcome"]) == notices(previous)
+
+
 def test_duplicate_cp_rejected_before_add_or_edit_is_committed(local):
     state = json.loads(local.dispatch("confirmRoute", payload([
         point("RJCC", airport="RJCC"), point("VREP", 42.72, 143.05),

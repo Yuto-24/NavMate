@@ -271,7 +271,9 @@ def test_inbound_operational_profile_preserves_physical_route_and_uses_formula(
             abs=1e-9,
         )
         variation = variation_for_leg(
-            start.latitude_deg, start.longitude_deg, physical.planned_altitude_ft_msl,
+            start.latitude_deg, start.longitude_deg,
+            target_altitude if result.phase == FlightPhase.VISUAL_ARRIVAL
+            else physical.planned_altitude_ft_msl,
             project.flight_date,
         ).degrees_east
         assert result.variation_deg_east.adopted() == pytest.approx(variation, abs=1e-9)

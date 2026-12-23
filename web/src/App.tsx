@@ -20,7 +20,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, X } from "lucide-react";
 import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
-import { readSession, writeSession, clearSession, RECOVERY_FAILED, emptyCheckPointDraft, projectDraft, restoreProjectDraft } from "./applicationSession";
+import { readSession, writeSession, clearSession, RECOVERY_FAILED, emptyCheckPointDraft, projectDraft, restoreArrivalInputs, restoreProjectDraft } from "./applicationSession";
 import { hasProjectInputChanges, sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from "./applicationSession";
 import { routeImportInput } from "./fileInput";
@@ -575,6 +575,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       if (!application.checkpointLoads) legacyCheckpoint.current = next.workingCheckpoint ?? null;
       applyState(next);
       if (restored) {
+        if (next.project) restored = restoreArrivalInputs(restored, next.project);
         // Canonical project remains the validated Application snapshot; raw UI values stay separate.
         if (next.project && restored.projectDraft) {
           setState({ ...next, project: restoreProjectDraft(next.project, restored.projectDraft) });
