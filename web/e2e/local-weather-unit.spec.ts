@@ -374,6 +374,6 @@ test(`missing regional WX can reuse ${kyushuOnly ? "Kyushu" : "national"} legacy
   expect(result.stations[0]?.levels[0]?.rh).toBe(32);
   expect(result.stations[1]?.levels[0]?.rh).toBe(kyushuOnly ? undefined : 42.8);
   expect(result.stations.slice(2)).toEqual([{ levels: [] }]);
-  expect(result.errors).toContain("WX_OUTSIDE_COVERAGE");
+  expect(result.errors).toEqual(kyushuOnly ? ["WX_OUTSIDE_COVERAGE", "WX_OUTSIDE_COVERAGE"] : ["WX_OUTSIDE_COVERAGE"]);
 });
 }

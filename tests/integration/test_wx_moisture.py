@@ -261,3 +261,20 @@ def test_legacy_kyushu_window_preserves_covered_station_in_mixed_route():
     covered, outside = json.loads(sample(0, 2))
     assert any(level["rh"] is not None for level in covered["levels"])
     assert outside == {"levels": []}
+
+
+
+def test_legacy_window_checks_pressure_grid_boundary_not_only_surface():
+    from jma_gpv_weather import MsmPreparedData
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    pressure = {key: (values[:-1, :], lat[:-1, :], lon[:-1, :])
+                for key, (values, lat, lon) in fixture.pressure.items()}
+    payload = MsmPreparedData(fixture.selection, fixture.surface, pressure,
+                              fixture.source_hashes).to_bytes()
+    edge = float(next(iter(fixture.surface.values()))[1][-1, 0])
+    sample = prepare_window("MSM", RUN, payload, hashlib.sha256(payload).hexdigest(),
+                            [STATION, {**STATION, "latitude": edge}])
+    covered, outside = json.loads(sample(0, 2))
+    assert any(level["rh"] is not None for level in covered["levels"])
+    assert outside == {"levels": []}

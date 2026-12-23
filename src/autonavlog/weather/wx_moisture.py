@@ -87,15 +87,24 @@ def prepare_window(
         selected, requirements, available_runs=(data.selection,), prepared_data=data
     )
 
+    legacy_grids = None
+    if model == "MSM" and region is None:
+        legacy_grids = []
+        for records in (data.surface, data.pressure):
+            if records:
+                _, lat, lon = next(iter(records.values()))
+                legacy_grids.append((float(lat.min()), float(lat.max()),
+                                     float(lon.min()), float(lon.max())))
+
     def sample(start: int, end: int) -> str:
         samples = []
         for station in parsed[start:end]:
-            if model == "MSM" and region is None:
-                _, lat, lon = next(iter(data.surface.values()))
-                if not (lat.min() <= station.latitude <= lat.max()
-                        and lon.min() <= station.longitude <= lon.max()):
-                    samples.append({"levels": []})
-                    continue
+            if legacy_grids is not None and not all(
+                south <= station.latitude <= north and west <= station.longitude <= east
+                for south, north, west, east in legacy_grids
+            ):
+                samples.append({"levels": []})
+                continue
             samples.append(sample_station(forecast, station))
         return json.dumps(samples, allow_nan=False)
 
