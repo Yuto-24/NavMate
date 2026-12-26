@@ -64,7 +64,9 @@ DPS 1.4.0（12/3）§§3・8・9 によると、更新は AIRAC 28 日周期で�
 
 `python -m scripts.reference.diff_airports BEFORE AFTER` を実行する。引数には 2 つのディレクトリを指定する。同じ `dataset_id` を持ち、`id` が ICAO と一致する完全な参照 pack（`reference-manifest.json` と 3 CSV、既存の `open_pack` による検査を含む）が対象である。P2005 の配信データを直接入力することはできない。
 
-出力 JSON の `changes` には、座標・標高の追加・変更・削除と出典が出力される。`changes_sha256` はその出力部分を再照合するためのハッシュである。`other_fields` には名前・出典・場周高度などの変更列名が出力される。`csv_representation_only` は行順や表記などバイトのみが変更された場合を示す。
+出力 JSON の `changes` には、座標・標高の追加・変更・削除と出典が出力される。`other_fields` には名前・出典・場周高度などの変更列名が出力される。`csv_representation_only` は行順や表記などバイトのみが変更された場合を示す。
+
+`changes_sha256` は、出力から読み取った `changes` の値（オブジェクト）だけを対象に再照合するためのハッシュである。`encoded` による直列化では、Python の `json.dumps` に `ensure_ascii=False`、`sort_keys=True`、`separators=(",", ":")`、`allow_nan=False` を指定する。続いて末尾に LF 1 個を付加して UTF-8 にエンコードし、そのバイト列から SHA-256 の 16 進表記を求める。表示用の `indent=2` で整形された JSON をそのままハッシュしても一致しない。
 
 ### PR 準備の確認事項
 
