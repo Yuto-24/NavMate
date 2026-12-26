@@ -1,4 +1,5 @@
-import { Button, Dialog, IconButton } from "./ui";
+import { tcaSectors } from "../tca";
+import { Button, Dialog, Disclosure, IconButton } from "./ui";
 import { devSharedMode, localMode } from "../executionMode";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -47,6 +48,17 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
         <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
         <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
         {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
+        {localMode && <Disclosure title="TCA（一部収録）の収録範囲">
+          <p>{new Set(tcaSectors.map(s => s.area)).size}区域{tcaSectors.length}区画を破線で参考表示しています。どの区域も外周全体は未収録です。鹿児島TCAは鹿児島・宮崎の各管制圏と各特別管制区の直上4区画のみです。関西・仙台・東京・那覇は未収録です。</p>
+          <p>NOTAM・実際の運用状況は未反映</p>
+          <p>出典：国土交通省航空局 AIP Japan（GEN 3.3・AD 2・ENR）を加工</p>
+          {tcaSectors.map(({ area, sector, lower, upper, below, hours, chart, effective }) => (
+            <p key={area + sector}>
+              <strong>{area} {sector}　{below && <>{below[0].toLocaleString("ja-JP")}–{below[1].toLocaleString("ja-JP")} ft・</>}{lower.toLocaleString("ja-JP")}–{upper.toLocaleString("ja-JP")} ft</strong>
+              <br />{hours}<br />{chart}｜発効 {effective}
+            </p>
+          ))}
+        </Disclosure>}
       </details>
       {unreleased && <div role="tablist" className="information-tabs">
         {([ ["history", "お知らせ"], ["unreleased", "未リリース"] ] as const).map(([id, label]) => <Button
