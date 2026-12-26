@@ -153,6 +153,38 @@ test("betaUsers permission-denied keeps account signed in", async () => {
   });
 });
 
+for (const timing of ["before cache write", "after cache write"]) test(`re-reads beta grant on marker replacement ${timing} without publishing false or late grant`, async () => {
+  await withBetaAccount(async ({ user, provider, cache }) => {
+    const published: (boolean | undefined)[] = [];
+    let reads = 0;
+    const first = provider(async () => {
+      if (++reads === 1) {
+        const [key] = cache.keys();
+        const replace = () => cache.set(key, crypto.randomUUID());
+        if (timing === "before cache write") replace();
+        else {
+          const set = cache.set.bind(cache);
+          cache.set = (key, value) => {
+            cache.set = set;
+            set(key, value);
+            replace();
+            return cache;
+          };
+        }
+      }
+      return true;
+    });
+    first.subscribe(() => {
+      const state = first.getState();
+      if (state.account) published.push(state.betaEnabled);
+    });
+    await first.signInWith(async () => user);
+    expect(published).toEqual([true]);
+    expect(reads).toBe(2);
+    expect(cache.size).toBe(2);
+  });
+});
+
 for (const cached of [false, true]) test(`delayed positive response cannot restore another tab's revoked cached beta grant after offline restart (cached=${cached})`, async () => {
   await withBetaAccount(async ({ user, cache, online, provider }) => {
     const started = Promise.withResolvers<void>();
@@ -179,13 +211,14 @@ for (const cached of [false, true]) test(`delayed positive response cannot resto
   });
 });
 
-test("prevents a delayed lookup write from restoring beta access after another tab revokes it", async () => {
+for (const writeFails of [false, true]) test(`prevents a delayed lookup write from restoring beta access after another tab revokes it (writeFails=${writeFails})`, async () => {
   await withBetaAccount(async ({ user, cache, online, provider }) => {
     const other = provider(async () => false);
     const current = provider(async () => {
       const set = cache.set.bind(cache);
       cache.set = (key, value) => {
         (other as any).accept(null);
+        if (writeFails) throw new DOMException("", "QuotaExceededError");
         return set(key, value);
       };
       return true;

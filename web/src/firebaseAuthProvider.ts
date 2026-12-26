@@ -82,7 +82,7 @@ export class FirebaseAuthProvider implements AuthProvider {
     };
     const key = this.betaKey;
     let marker = stored(key);
-    const previous = marker && stored(`${key}.${marker}`);
+    let previous = marker && stored(`${key}.${marker}`);
     if (previous && previous !== owner) {
       this.clearBeta();
       marker = null;
@@ -92,29 +92,33 @@ export class FirebaseAuthProvider implements AuthProvider {
       marker = crypto.randomUUID();
       try { localStorage.setItem(key, marker); } catch { marker = null; }
     }
-    const grantKey = `${key}.${marker}`;
-    let enabled: boolean;
-    try { enabled = await this.readBeta(email); }
-    catch (error) {
-      if (!navigator.onLine || ["unavailable", "deadline-exceeded"].includes(codeOf(error) ?? ""))
-        return previous === owner && stored(key) === marker && stored(grantKey) === owner;
-      return undefined;
-    }
-    assertCurrent();
-    if (!marker) return enabled;
-    if (stored(key) !== marker) return false;
-    if (!enabled) {
-      this.clearBeta();
-      return false;
-    }
-    try {
-      localStorage.setItem(grantKey, owner);
-      if (stored(key) !== marker) {
-        localStorage.removeItem(grantKey);
-        return false;
+    for (;;) {
+      const grantKey = `${key}.${marker}`;
+      let enabled: boolean;
+      try { enabled = await this.readBeta(email); }
+      catch (error) {
+        if (!navigator.onLine || ["unavailable", "deadline-exceeded"].includes(codeOf(error) ?? ""))
+          return previous === owner && stored(key) === marker && stored(grantKey) === owner;
+        return undefined;
       }
-    } catch {}
-    return true;
+      assertCurrent();
+      if (!marker) return enabled;
+      let current = stored(key);
+      if (current === marker) {
+        if (!enabled) {
+          this.clearBeta();
+          return false;
+        }
+        try { localStorage.setItem(grantKey, owner); } catch {}
+        current = stored(key);
+        if (current === marker) return true;
+        try { localStorage.removeItem(grantKey); } catch {}
+      }
+      if (!current) return false;
+      marker = current;
+      previous = stored(`${key}.${marker}`);
+      if (previous && previous !== owner) return false;
+    }
   }
 
   async start() {
