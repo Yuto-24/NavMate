@@ -331,3 +331,27 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   await expectNavLogPaperGrid(page);
   await table.screenshot({ path: info.outputPath("short-names.png") });
 });
+
+test("#57 updates UI palette live when system color scheme changes", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openCalculatedProject(page);
+  const header = page.locator(".app-header");
+  const mapPicker = page.getByLabel("背景地図");
+  const fixedCell = page.locator(".nav-leg-detail-row .route-from-cell").first();
+  const fuel = page.locator(".fuel-plan-table .fuel-gray").first();
+  await expect(header).toHaveCSS("background-color", "rgb(24, 31, 39)");
+  await expect(mapPicker).toHaveCSS("color-scheme", "dark");
+  await expect(fixedCell).toHaveCSS("background-color", "rgb(24, 31, 39)");
+  await expect(fuel).toHaveCSS("background-color", "rgb(23, 51, 50)");
+
+  await openInformation(page);
+  const dialog = page.getByRole("dialog", { name: "お知らせ", exact: true });
+  await expect(dialog).toHaveCSS("background-color", "rgb(34, 43, 54)");
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const element of [header, mapPicker, fixedCell, dialog]) {
+    await expect(element).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
+  await expect(fuel).toHaveCSS("background-color", "rgb(223, 228, 232)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(dialog).toHaveCSS("background-color", "rgb(34, 43, 54)");
+});

@@ -71,15 +71,15 @@ button.button-large {
   font-size: 14px;
 }
 
-.primary-button { color: #ffffff; background: var(--brand-900); border: 1px solid var(--brand-900); }
+.primary-button { color: #ffffff; background: var(--primary-fill); border: 1px solid var(--primary-fill); }
 .primary-button:hover:not(:disabled) { background: var(--brand-800); }
-.secondary-button { color: var(--brand-950); background: #ffffff; border: 1px solid #7d92a5; }
+.secondary-button { color: var(--brand-950); background: var(--surface); border: 1px solid var(--dark-border, #7d92a5); }
 .secondary-button:hover:not(:disabled) { background: var(--slate-100); }
-.primary-button:disabled, .secondary-button:disabled, .danger-button:disabled { color: #8e9aa5; background: #e8edf1; border-color: #c9d1d8; opacity: 1; }
+.primary-button:disabled, .secondary-button:disabled, .danger-button:disabled { color: var(--dark-disabled, #8e9aa5); background: var(--disabled-bg); border-color: var(--disabled-line); opacity: 1; }
 
 input, select, textarea {
   color: var(--brand-950);
-  background: #ffffff;
+  background: var(--panel);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
 }
@@ -89,16 +89,16 @@ input, select, textarea {
   font-variant-numeric: tabular-nums;
   padding: 4px var(--field-padding);
 }
-.ui-input[readonly] { background: var(--band); color: #243b35; border-color: transparent; }
+.ui-input[readonly] { background: var(--band); color: var(--dark-text, #243b35); border-color: transparent; }
 .ui-input:not([aria-invalid="true"]):focus-visible {
   outline: 2px solid var(--brand-900);
   outline-offset: 1px;
 }
 textarea { width: 100%; padding: 12px; line-height: 1.55; resize: vertical; }
-input:disabled, select:disabled { color: #657789; background: #edf1f4; }
+input:disabled, select:disabled { color: var(--dark-disabled, #657789); background: var(--dark-panel, #edf1f4); }
 
 .danger-button { color: var(--red-700); background: var(--red-50); border: 1px solid var(--red-700); }
-.danger-button:hover:not(:disabled) { background: #fde3e0; }
+.danger-button:hover:not(:disabled) { background: var(--dark-error-bg, #fde3e0); }
 
 .ui-checkbox {
   width: var(--checkbox-size);
@@ -117,7 +117,7 @@ input:disabled, select:disabled { color: #657789; background: #edf1f4; }
 }
 
 .secondary-button.orange-outline:hover:not(:disabled) {
-  background: #fff4ec;
+  background: var(--dark-warning-bg, #fff4ec);
 }
 
 .action-button:not(:disabled) { background: #c2410c; border-color: #c2410c; }
@@ -127,7 +127,7 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   min-height: var(--header-control-size);
 }
 .icon-button-header, .icon-button-map {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--slate-300);
   flex: none;
 }
@@ -151,8 +151,8 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   min-height: var(--import-control-height);
   padding: 0 5px;
   gap: 2px;
-  background: #fff;
-  color: #294c44;
+  background: var(--surface);
+  color: var(--dark-text, #294c44);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   font-size: 11px;
@@ -166,7 +166,7 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
 .button-import .file-picker-drop-description { color: inherit; font-size: 10px; font-weight: 400; }
 
 .icon-button[data-tone="primary"] {
-  background: var(--brand-900);
+  background: var(--primary-fill);
   color: white;
   border: 2px solid white;
   border-radius: 4px;
@@ -182,5 +182,13 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   color: var(--brand-900);
 }
 
-.button-clock { border:0; border-radius:var(--radius-sm); background:#e8eeeb; color:#34544b; font-size:inherit; line-height:1; padding:0 14px; }
-.button-clock[aria-pressed=true] { background:#d4e7df; color:#194e3f; }
+.button-clock { border:0; border-radius:var(--radius-sm); background:var(--dark-hover, #e8eeeb); color:var(--dark-text, #34544b); font-size:inherit; line-height:1; padding:0 14px; }
+.button-clock[aria-pressed=true] { background:var(--dark-selected, #d4e7df); color:var(--dark-text, #194e3f); }
+
+@media screen and (prefers-color-scheme: dark) {
+  .action-button:not(:disabled) { color: var(--surface); background: #e07a2f; border-color: #e07a2f; }
+  button.action-button:hover:not(:disabled) { background: #ec8f49; border-color: #ec8f49; }
+  .secondary-button.orange-outline:not(:disabled) { color: #e07a2f; border-color: currentColor; }
+  .button-map, .icon-button-map { background: var(--overlay); }
+  input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+}
