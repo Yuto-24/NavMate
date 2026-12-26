@@ -14,6 +14,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [スクロール中の位置測定と時計の停止](../testing.md#スクロール中の位置測定と時計の停止): PR #489・#517。位置の同時測定と固定時刻からの時計制御。停止先はテスト上限より先、処理中のWorker期限より手前に置く。
 - [同期済み Project の個別復旧](../account_sync.md#端末内の1件を再取得する)（#621）。架空データで同版スキップによる読込不能の継続を確認。復旧後の一覧更新を別件の送信完了まで待つと、送信失敗で警告が残る。実機で最初に端末レコードが読めなくなった原因は未特定。
 - [同期テストのSEA保存待ち](../testing.md#browser-worker-count): PR #493・#517。地形の自動保存が別端末との意図しない競合を生む。外部地形をfixtureに固定し、SEA保存後に引き渡す。集約失敗や操作timeoutは個別jobのtraceと書込内容で切り分ける。
+- [#369 MSFS 2020 機体制御の調査](../evidence/issue-369/README.md) では WTG1000 の FLC や VS 作動時に現在値を再設定する挙動を模擬試験のみで確認しており、送信順序の有効性は MSFS 上で未検証である。
 - [DESCENT時間とGoogle Earth受入](../testing.md#descent時間とgoogle-earth受入issue-173): #173。時間不足だけでなく超過も検証し、RJFM帰路の保存運用時間と一般EOCのsnap例外を維持する。数値・KML構造検証とEarth実表示受入を分ける。
 - [EOC高度連続性とsnap時間差](../testing.md#eocの高度連続性とsnap時間差issue-470): #470。前段の実効CRUISE時間による高度到達と、snapによる描画時間差を分離。旧Goldenの高度不連続、保存済みsnap根拠の照合、30秒以内の描画補正の検証境界。
 - [再利用イメージのPython Reference版ずれ](../testing.md#再利用イメージの-python-reference-と-local-wheel): Issue #418。PYTHONPATHだけではdistribution metadataは更新されず、古い版番号が計算fingerprintに入る。Local wheelと現行パッケージを揃える。旧環境での変更前UIの失敗だけから既存不具合と断定しない。
