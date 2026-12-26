@@ -42,7 +42,7 @@
   gap: 0 6px;
   min-height: var(--point-height);
   padding: 0;
-  color: #162420;
+  color: var(--heading);
 }
 
 .planning-pane .timeline-node::after {
@@ -79,7 +79,7 @@
   top: -2px;
   height: calc(var(--point-height) / 2 + 2px);
   width: 10px;
-  background: #ffffff;
+  background: var(--surface);
   z-index: 1;
   pointer-events: none;
 }
@@ -97,7 +97,7 @@
   font-size: 0;
   background: var(--brand-900);
   border: 0;
-  box-shadow: 0 0 0 3px #ffffff;
+  box-shadow: 0 0 0 3px var(--surface);
   border-radius: 50%;
   z-index: 2;
 }
@@ -196,7 +196,7 @@
 .planning-pane .timeline-node-altitude .arrival-airport-reference strong {
   font-size: 11px;
   font-weight: 600;
-  color: #162420;
+  color: var(--heading);
 }
 
 .planning-pane .timeline-node-altitude .arrival-altitude-help {
@@ -208,7 +208,7 @@
 
 .planning-pane .timeline-leg {
   position: relative;
-  background: #ffffff;
+  background: var(--surface);
   border: 0;
   border-radius: var(--radius-sm);
   padding: 2px 0 2px calc(var(--kind-column) + 6px);
@@ -224,7 +224,7 @@
   width: 6px;
   height: 6px;
   transform: rotate(45deg);
-  background: #ffffff;
+  background: var(--surface);
   border: solid var(--brand-900);
   border-width: 0 2px 2px 0;
   pointer-events: none;
@@ -318,7 +318,7 @@
 
 .planning-pane .timeline-altitude .altitude-candidate-select:has(+ .altitude-unit-input) {
   background-color: var(--amber-100);
-  border-color: #b9b9b9;
+  border-color: var(--dark-border, #b9b9b9);
 }
 
 .planning-pane .timeline-approach {
@@ -327,7 +327,7 @@
 }
 
 .planning-pane .timeline-leg-metrics {
-  color: #364c45;
+  color: var(--control-text);
   font-size: 11px;
   gap: 3px 10px;
 }
