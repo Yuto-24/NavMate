@@ -4,7 +4,7 @@ import { draftPointName, routeEndpointName, routeNodeName } from "../src/routePo
 import type { RouteNode } from "../src/types";
 import { checkPointRuler } from "../src/checkPointRuler";
 import { planningMapMaxZoom, planningRoutePaths } from "../src/planningRouteGeometry";
-import { canConfirmMapDraft, moveMapRoutePoint, nextWaypointName, validMapDraft, routeDraftFromProject } from "../src/mapRouteDraft";
+import { canConfirmMapDraft, canRenameDraftPoint, moveMapRoutePoint, nextWaypointName, validMapDraft, routeDraftFromProject } from "../src/mapRouteDraft";
 const airport = { id: "a", name: "RJFM", latitude_deg: 31.8, longitude_deg: 131.4, airport_id: "RJFM" };
 test("route occurrences, endpoint constraints and waypoint numbering", () => {
   const wp = { ...airport, id: "b", name: "WP7", airport_id: null };
@@ -13,6 +13,14 @@ test("route occurrences, endpoint constraints and waypoint numbering", () => {
   expect(canConfirmMapDraft([airport, wp])).toBe(false);
   expect(canConfirmMapDraft([airport, { ...airport, id: "c" }])).toBe(true);
   expect(validMapDraft([airport, wp, { ...airport, id: "c" }])).toBe(true);
+  expect(canRenameDraftPoint([airport, wp], 0)).toBe(false);
+  expect(canRenameDraftPoint([airport, wp], 1)).toBe(true);
+  expect(canRenameDraftPoint([airport, airport], 1)).toBe(false);
+  expect(canRenameDraftPoint([airport, airport, wp], 1)).toBe(true);
+  expect(validMapDraft([airport, { ...wp, user_name: "🛩".repeat(100) }])).toBe(true);
+  for (const user_name of [" ", "点".repeat(101), 1]) {
+    expect(validMapDraft([airport, { ...wp, user_name }])).toBe(false);
+  }
   expect(nextWaypointName([airport, wp])).toBe("WP8");
   expect(validMapDraft([airport, airport])).toBe(false);
   expect(validMapDraft([wp, airport])).toBe(false);

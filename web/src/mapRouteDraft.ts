@@ -4,6 +4,7 @@ export interface MapRoutePoint {
   id: string;
   original_node_id?: string;
   name: string;
+  user_name?: string;
   name_source?: "GENERATED" | "IMPORTED";
   latitude_deg: number;
   longitude_deg: number;
@@ -17,6 +18,8 @@ export function validMapDraft(value: unknown): value is MapRoutePoint[] {
     if (!point || typeof point !== "object" || typeof point.id !== "string" || ids.has(point.id) ||
         (point.original_node_id !== undefined && typeof point.original_node_id !== "string") ||
         (point.name_source !== undefined && point.name_source !== "GENERATED" && point.name_source !== "IMPORTED") ||
+        (point.user_name !== undefined && (typeof point.user_name !== "string" ||
+          !point.user_name.trim() || [...point.user_name].length > 100)) ||
         typeof point.name !== "string" || !point.name.trim() ||
         (point.name.length > 100 && !point.original_node_id && point.name_source !== "IMPORTED") ||
         !Number.isFinite(point.latitude_deg) || Math.abs(point.latitude_deg) > 90 ||
@@ -33,6 +36,10 @@ export function validMapDraft(value: unknown): value is MapRoutePoint[] {
 }
 export function canConfirmMapDraft(points: MapRoutePoint[]): boolean {
   return points.length >= 2 && Boolean(points[0]?.airport_id && points.at(-1)?.airport_id);
+}
+
+export function canRenameDraftPoint(points: MapRoutePoint[], index: number): boolean {
+  return index > 0 && index < points.length && (index < points.length - 1 || !points[index]!.airport_id);
 }
 
 export function isIntermediatePoint(points: MapRoutePoint[], index: number): boolean {

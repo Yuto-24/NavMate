@@ -619,6 +619,47 @@ test("unsubmitted pasted KML stays in the current screen", { tag: "@local-manual
   await expect(page.getByRole("button", { name: "貼り付けたKMLの編集を続ける" })).toHaveCount(0);
 });
 
+test("#172 saves a draft name without changing the route or calculation", { tag: "@map-detail" }, async ({ page }) => {
+  await calculated(page);
+  const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+  await edit.click();
+  const strip = page.getByRole("list", { name: "経路リスト" });
+  const row = strip.locator("li").nth(1);
+  await expect(row).toBeVisible();
+  const before = (await snapshot(page)).working;
+  await row.getByRole("button", { name: /の名前を変更$/ }).click();
+  const input = page.getByRole("dialog").getByLabel("地点名", { exact: true });
+  await input.fill("訓練地点");
+  await input.press("Enter");
+  await expect.poll(async () => (await snapshot(page)).mapRouteDraft[1].user_name).toBe("訓練地点");
+  expect((await snapshot(page)).working.project).toEqual(before.project);
+  await page.reload();
+  await expect(row).toContainText("訓練地点");
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(edit).toBeVisible();
+  const after = (await snapshot(page)).working;
+  const nodes = before.project.route_nodes;
+  expect(after.project.route_nodes).toEqual([nodes[0], { ...nodes[1], name: "訓練地点", name_source: "USER" }, ...nodes.slice(2)]);
+  expect(after.project.sections).toEqual(before.project.sections);
+  expect(after.project.id).toBe(before.project.id);
+  expect(after.outcome.summary).toEqual(before.outcome.summary);
+  await expect(page.locator(".nav-log-table").first()).toContainText("訓練地点");
+  await openProjectMenu(page);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  await page.evaluate(key => sessionStorage.removeItem(key), key);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  await page.getByLabel("保存済み", { exact: true }).selectOption(before.project.id);
+  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await expect(page.locator(".nav-log-table").first()).toContainText("訓練地点");
+  const menu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
+  if (await menu.getAttribute("aria-expanded") === "true") await menu.click();
+  await edit.click();
+  await expect(row).toContainText("訓練地点");
+});
+
 for (const width of [1100, 1440]) {
   test(`confirmed route draft reload, cancel and reconfirm at ${width}px`, { tag: "@local-main" }, async ({ page }) => {
     test.setTimeout(360_000);

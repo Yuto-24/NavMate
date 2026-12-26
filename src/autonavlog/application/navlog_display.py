@@ -66,12 +66,11 @@ def reproject_route_node_labels(
     project: Project,
     outcome: CalculationOutcome,
     *,
-    node_id: UUID,
-    previous_name: str,
+    previous_names: dict[UUID, str],
 ) -> CalculationOutcome:
     """Refresh route-node labels without touching calculated values.
 
-    Only the node being renamed is reprojected. Node IDs are carried only by
+    Only renamed nodes are reprojected. Node IDs are carried only by
     physical endpoints. Derived RCA/EOC and CP markers intentionally have no
     route-node identity. The old name is retained as the exact prefix guard so
     a user-entered slash is never mistaken for a derived-label separator.
@@ -79,17 +78,16 @@ def reproject_route_node_labels(
 
     if outcome.project_id != project.id:
         raise ValueError("calculation outcome belongs to a different project")
-    node = next((item for item in project.route_nodes if item.id == node_id), None)
-    if node is None:
+    names = {node.id: node.name for node in project.route_nodes if node.id in previous_names}
+    if names.keys() != previous_names.keys():
         raise ValueError("renamed route node is not in the project")
 
     def label(current: str, endpoint_node_id: UUID | None) -> str:
-        if endpoint_node_id != node_id or not current:
+        if endpoint_node_id is None or endpoint_node_id not in names or not current:
             return current
-        if current == previous_name:
-            return node.name
-        if current.startswith(f"{previous_name} / "):
-            return f"{node.name}{current[len(previous_name):]}"
+        previous_name = previous_names[endpoint_node_id]
+        if current == previous_name or current.startswith(f"{previous_name} / "):
+            return names[endpoint_node_id] + current[len(previous_name):]
         return current
 
     sections = [

@@ -1,4 +1,4 @@
-import { ArrowUpDown, Trash2 } from "lucide-react";
+import { ArrowUpDown, Pencil, Trash2 } from "lucide-react";
 import { Button, IconButton } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
@@ -8,7 +8,7 @@ import { clusterCandidates, referenceAirports, referencePoints, type ReferencePo
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
 import type { AirportOption, RouteNode } from "../types";
-import { canConfirmMapDraft, isIntermediatePoint, type MapRoutePoint } from "../mapRouteDraft";
+import { canConfirmMapDraft, canRenameDraftPoint, isIntermediatePoint, type MapRoutePoint } from "../mapRouteDraft";
 
 const airportColors = new Map([
   ["RJFS", "#c54710"], ["RJFF", "#2053b6"], ["RJFU", "#7425a2"],
@@ -61,12 +61,14 @@ export interface MapRouteBuilderProps {
   onReference: (reference: ReferencePointSnapshot) => void;
   onPoint: (latitude: number, longitude: number) => void;
   onNamedPoint: (name: string, latitude: number, longitude: number) => void;
+  originalNodes?: ReadonlyMap<string, RouteNode>;
+  onEditName: (id: string, name: string, trigger: HTMLButtonElement) => void;
   onMove: (id: string, offset: -1 | 1) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
   onConfirm: () => void;
 }
-export function MapDraftLayers({ points, airports, busy, onAirport, onReference, onPoint, onNamedPoint }: MapRouteBuilderProps) {
+export function MapDraftLayers({ points, originalNodes, airports, busy, onAirport, onReference, onPoint, onNamedPoint }: MapRouteBuilderProps) {
   const [zoom, setZoom] = useState<number | null>(null);
   const map = useMapEvents({
     zoomend: () => setZoom(map.getZoom()),
@@ -99,7 +101,16 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
   })));
   // Selected reference markers use the saved selection, even if the master has changed.
   const selected = new Map<string, Candidate>();
-  for (const point of points) {
+  const customLabels = new Map<string, string[]>();
+  for (const [index, point] of points.entries()) {
+    const original = originalNodes?.get(point.original_node_id ?? "");
+    const label = point.user_name ?? (original?.name_source === "USER" ? original.name : undefined);
+    const markerId = point.airport_id ? `airport:${point.airport_id}` : point.reference_snapshot?.reference_id;
+    if (markerId && label && canRenameDraftPoint(points, index)) {
+      const labels = customLabels.get(markerId) ?? [];
+      labels.push(label);
+      customLabels.set(markerId, labels);
+    }
     if (point.reference_snapshot) {
       const reference = point.reference_snapshot;
       selected.set(reference.reference_id, { id: reference.reference_id, latitude: point.latitude_deg, longitude: point.longitude_deg,
@@ -113,6 +124,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
   const renderPoint = (candidate: Candidate) => {
     const { airport, reference, routePoint } = candidate;
     const title = routePoint ? "小丸" : airport ? `空港 ${airport.icao} ${airport.name}` : `VREP ${reference!.name} ${reference!.name_ja}`;
+    const customLabel = customLabels.get(candidate.id)?.join(" / ");
     const icon = candidateIcon(airport ? "airport" : "vrep", selectedIds.has(candidate.id), candidate.codes);
     return <Marker key={candidate.id} icon={icon}
       position={[candidate.latitude, candidate.longitude]} title={title}
@@ -122,7 +134,9 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
         else if (points.length > 0 && routePoint) onNamedPoint("小丸", candidate.latitude, candidate.longitude);
         else if (points.length > 0 && reference) onReference(reference);
       } }}>
-      <Tooltip>{routePoint ? "小丸" : airport ? `${airport.icao} ${airport.name}` : `${reference!.name} ${reference!.name_ja}`}</Tooltip>
+      {customLabel
+        ? <Tooltip key="custom" className="route-map-label" permanent>{customLabel}</Tooltip>
+        : <Tooltip key="catalog">{routePoint ? "小丸" : airport ? `${airport.icao} ${airport.name}` : `${reference!.name} ${reference!.name_ja}`}</Tooltip>}
     </Marker>;
   };
   return <>
@@ -131,7 +145,7 @@ export function MapDraftLayers({ points, airports, busy, onAirport, onReference,
     {points.filter(point => !point.airport_id && !point.reference_snapshot).map(point => <CircleMarker key={point.id}
       center={[point.latitude_deg, point.longitude_deg]} radius={6} interactive={false}
       pathOptions={{ color: "#173b5e", fillColor: "white", fillOpacity: 1 }}>
-      <Tooltip className="route-map-label" permanent>{point.name}</Tooltip>
+      <Tooltip className="route-map-label" permanent>{point.user_name ?? point.name}</Tooltip>
     </CircleMarker>)}
     {groups.map(group => group.length === 1 ? renderPoint(group[0]!) : <Marker key={group.map(point => point.id).join("|")}
       position={[group.reduce((sum, point) => sum + point.latitude, 0) / group.length, group.reduce((sum, point) => sum + point.longitude, 0) / group.length]}
@@ -149,8 +163,9 @@ export function RouteDraftHeading() {
   return <div className="draft-mobile-heading"><h2>経路</h2><p>地図で経路を作成</p></div>;
 }
 
-export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
-  const names = points.map(point => draftPointName(point, originalNodes?.get(point.original_node_id ?? "")));
+export function RouteStrip({ originalNodes, points, busy, onRemove, onEditName, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
+  const names = points.map((point, index) => point.user_name && canRenameDraftPoint(points, index)
+    ? point.user_name : draftPointName(point, originalNodes?.get(point.original_node_id ?? "")));
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"
     : "地図をクリックし、経路を作成してください";
@@ -159,7 +174,8 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onCl
     <p>{instruction}</p>
     <ol className="route-strip" aria-label="経路リスト">
       {points.map((point, index) => {
-        const name = names[index];
+        const name = names[index]!;
+        const editLabel = `${index + 1}番目の地点「${name}」の名前を変更`;
         const last = index === points.length - 1;
         const role = index === 0 ? "FROM" : last ? (point.airport_id ? "TO" : null) : index + 1;
         return <li className="timeline-stop" key={point.id}>
@@ -167,7 +183,15 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onCl
             <small className="timeline-node-kind">{role}</small>
             <div className="route-point-content">
               <span className="point-index" aria-hidden="true" />
-              <div className="route-name-display"><strong>{name}</strong></div>
+              <div className="route-name-display">
+                <strong>{name}</strong>
+                {canRenameDraftPoint(points, index) &&
+                  <IconButton tone="muted" className="route-name-edit" disabled={busy}
+                    aria-label={editLabel} title={editLabel}
+                    onClick={event => onEditName(point.id, name, event.currentTarget)}>
+                    <Pencil aria-hidden="true" size={15} />
+                  </IconButton>}
+              </div>
             </div>
             {index > 0 && <div className="timeline-actions">
               <IconButton tone="danger" disabled={busy} onClick={() => onRemove(point.id)}

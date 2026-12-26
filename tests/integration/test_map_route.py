@@ -120,6 +120,30 @@ def test_map_route_planning_calculation_and_hydration(local, import_candidate):
     assert restored["project"]["id"] == project["id"]
     assert restored["outcome"] == calculated["outcome"]
 
+    rename = edit_payload(restored["project"])
+    rename["map_points"][1]["user_name"] = points[1]["name"] + " / 北"
+    rename["map_points"][2]["user_name"] = "訓練地点2"
+    renamed = json.loads(local.dispatch("confirmRoute", rename))
+    assert renamed["readiness"]["calculationIsCurrent"]
+    assert renamed["project"]["sections"] == restored["project"]["sections"]
+    assert renamed["outcome"]["summary"] == calculated["outcome"]["summary"]
+    for index, name in [(1, points[1]["name"] + " / 北"), (2, "訓練地点2")]:
+        original = restored["project"]["route_nodes"][index]
+        assert renamed["project"]["route_nodes"][index] == {
+            **original, "name": name, "name_source": "USER",
+        }
+        assert any(
+            row["to_node_id"] == original["id"] and row["to_name"].startswith(name)
+            for row in renamed["outcome"]["display_rows"]
+        )
+
+    recovery = renamed["workingRecovery"]
+    assert recovery["last_calculation"] == calculated["workingRecovery"]["last_calculation"]
+    for outcome in (recovery["outcome"], recovery["last_calculation"]["outcome"]):
+        reopened = json.loads(local.dispatch("bootstrap", {**recovery, "outcome": outcome}))
+        assert reopened["outcome"] == renamed["outcome"]
+        assert reopened["workingRecovery"]["last_calculation"] == recovery["last_calculation"]
+
 
 def test_direct_airports_and_repeated_airport_occurrences(local):
     state = json.loads(
@@ -671,6 +695,41 @@ def test_route_edit_keeps_reference_occurrences_and_departure_origin(local, depa
     assert changed["route_nodes"][1:3] == project["route_nodes"][1:3]
     assert changed["route_nodes"][-2]["reference_snapshot"] == selected["reference_snapshot"]
     assert len({node["id"] for node in changed["route_nodes"]}) == len(changed["route_nodes"])
+
+
+def test_draft_names_follow_occurrences_and_keep_reference_snapshots(local):
+    selected = reference_point()
+    initial = json.loads(local.dispatch("confirmRoute", payload([
+        point("FROM", airport="RJFM"), selected, {**selected, "user_name": "  訓練地点  "},
+        {**point("RJFO", airport="RJFO"), "user_name": "通過空港"},
+        point("TO", airport="RJFS"),
+    ])))
+    project = initial["project"]
+    nodes = project["route_nodes"]
+    assert nodes[1]["name"] == selected["name"]
+    assert nodes[2]["name"] == "訓練地点"
+    assert nodes[2]["name_source"] == "USER"
+    assert nodes[2]["reference_snapshot"] == selected["reference_snapshot"]
+    assert nodes[3]["name"] == "通過空港"
+    edit = edit_payload(project)
+    points = edit["map_points"]
+    for index in (1, 2):
+        points[index]["reference_snapshot"] = selected["reference_snapshot"]
+    points[1]["user_name"] = "別名"
+    points[1], points[2] = points[2], points[1]
+    changed = json.loads(local.dispatch("confirmRoute", edit))
+    restored = json.loads(local.dispatch("bootstrap", changed["workingRecovery"]))
+    after = restored["project"]["route_nodes"]
+    assert after[1] == {**nodes[2], "sequence": 1}
+    assert after[2] == {**nodes[1], "sequence": 2, "name": "別名", "name_source": "USER"}
+
+
+@pytest.mark.parametrize("index,name", [(0, "始点"), (-1, "終点"), (1, "   "), (1, "点" * 101)])
+def test_invalid_draft_rename(index, name):
+    points = [point("FROM", airport="RJFM"), reference_point(), point("TO", airport="RJFO")]
+    points[index]["user_name"] = name
+    with pytest.raises(ValueError):
+        ConfirmRouteRequest.model_validate(payload(points))
 
 
 def test_route_edit_preserves_user_renamed_reference_snapshot(local):
