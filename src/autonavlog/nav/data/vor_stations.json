@@ -416,6 +416,272 @@
       "variation_source": "AD 2.19 VOR declination (8°W/2016)",
       "source_file": "RJOB__AD2_20260806.pdf",
       "source_page": 7
+    },
+    {
+      "identifier": "MBE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2024)",
+      "source_file": "RJAF__AD2_20260611.pdf",
+      "source_page": 10
+    },
+    {
+      "identifier": "OBE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2022)",
+      "source_file": "RJCB__AD2_20261029.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "CHE",
+      "variation_west_deg": 10.0,
+      "variation_source": "AD 2.19 VOR declination (10°W/2020)",
+      "source_file": "RJCC__AD2_20260806.pdf",
+      "source_page": 22
+    },
+    {
+      "identifier": "HWE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2014)",
+      "source_file": "RJCH__AD2_20260806.pdf",
+      "source_page": 13
+    },
+    {
+      "identifier": "TCE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2022)",
+      "source_file": "RJCK__AD2_20260122.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "TBE",
+      "variation_west_deg": 10.0,
+      "variation_source": "AD 2.19 VOR declination (10°W/2024)",
+      "source_file": "RJCM__AD2_20261126.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "NSE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2019)",
+      "source_file": "RJCN__AD2_20260319.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "WKE",
+      "variation_west_deg": 10.0,
+      "variation_source": "AD 2.19 VOR declination (10°W/2016)",
+      "source_file": "RJCW__AD2_20261029.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "IKE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2021)",
+      "source_file": "RJDB__AD2_20260806.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "MVE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2016)",
+      "source_file": "RJEB__AD2_20260806.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "AWE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2018)",
+      "source_file": "RJEC__AD2_20260319.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "ORE",
+      "variation_west_deg": 10.0,
+      "variation_source": "AD 2.19 VOR declination (10°W/2019)",
+      "source_file": "RJEO__AD2_20260319.pdf",
+      "source_page": 6
+    },
+    {
+      "identifier": "RSE",
+      "variation_west_deg": 10.0,
+      "variation_source": "AD 2.19 VOR declination (10°W/2019)",
+      "source_file": "RJER__AD2_20260709.pdf",
+      "source_page": 6
+    },
+    {
+      "identifier": "CBE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2019)",
+      "source_file": "RJGG__AD2_20261029.pdf",
+      "source_page": 30
+    },
+    {
+      "identifier": "ONC",
+      "variation_west_deg": 5.0,
+      "variation_source": "AD 2.19 VOR declination (5°W/2014)",
+      "source_file": "RJKB__AD2_20261201.pdf",
+      "source_page": 6
+    },
+    {
+      "identifier": "SZE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2022)",
+      "source_file": "RJNS__AD2_20261126.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "TOE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2011)",
+      "source_file": "RJNT__AD2_20260806.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "NTE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2017)",
+      "source_file": "RJNW__AD2_20251225.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "MRE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2022)",
+      "source_file": "RJSA__AD2_20260319.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "YTE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2016)",
+      "source_file": "RJSC__AD2_20250612.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "FKE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2020)",
+      "source_file": "RJSF__AD2_20260903.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "HPE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2023)",
+      "source_file": "RJSI__AD2_20261029.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "UWE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2013)",
+      "source_file": "RJSK__AD2_20261029.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "GTC",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2022)",
+      "source_file": "RJSN__AD2_20260319.pdf",
+      "source_page": 11
+    },
+    {
+      "identifier": "ODE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2015)",
+      "source_file": "RJSR__AD2_20261126.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "SDE",
+      "variation_west_deg": 8.0,
+      "variation_source": "AD 2.19 VOR declination (8°W/2010)",
+      "source_file": "RJSS__AD2_20260806.pdf",
+      "source_page": 14
+    },
+    {
+      "identifier": "YSE",
+      "variation_west_deg": 9.0,
+      "variation_source": "AD 2.19 VOR declination (9°W/2023)",
+      "source_file": "RJSY__AD2_20260806.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "HCE",
+      "variation_west_deg": 7.0,
+      "variation_source": "AD 2.19 VOR declination (7°W/2022)",
+      "source_file": "RJTH__AD2_20251002.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "OSE",
+      "variation_west_deg": 7.0,
+      "variation_source": "AD 2.19 VOR declination (7°W/2017)",
+      "source_file": "RJTO__AD2_20261001.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "MOE",
+      "variation_west_deg": 7.0,
+      "variation_source": "AD 2.19 VOR declination (7°W/2024)",
+      "source_file": "RJTQ__AD2_20260611.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "NHC",
+      "variation_west_deg": 5.0,
+      "variation_source": "AD 2.19 VOR declination (5°W/2014)",
+      "source_file": "ROAH__AD2_20261001.pdf",
+      "source_page": 27
+    },
+    {
+      "identifier": "IGE",
+      "variation_west_deg": 4.0,
+      "variation_source": "AD 2.19 VOR declination (4°W/2012)",
+      "source_file": "ROIG__AD2_20260903.pdf",
+      "source_page": 8
+    },
+    {
+      "identifier": "KXC",
+      "variation_west_deg": 6.0,
+      "variation_source": "AD 2.19 VOR declination (6°W/2021)",
+      "source_file": "ROKJ__AD2_20260401.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "MDE",
+      "variation_west_deg": 5.0,
+      "variation_source": "AD 2.19 VOR declination (5°W/2014)",
+      "source_file": "ROMD__AD2_20261126.pdf",
+      "source_page": 6
+    },
+    {
+      "identifier": "MJC",
+      "variation_west_deg": 4.0,
+      "variation_source": "AD 2.19 VOR declination (4°W/2013)",
+      "source_file": "ROMY__AD2_20260903.pdf",
+      "source_page": 9
+    },
+    {
+      "identifier": "SJE",
+      "variation_west_deg": 5.0,
+      "variation_source": "AD 2.19 VOR declination (5°W/2022)",
+      "source_file": "RORS__AD2_20260416.pdf",
+      "source_page": 7
+    },
+    {
+      "identifier": "YRE",
+      "variation_west_deg": 6.0,
+      "variation_source": "AD 2.19 VOR declination (6°W/2023)",
+      "source_file": "RORY__AD2_20261201.pdf",
+      "source_page": 6
+    },
+    {
+      "identifier": "YNE",
+      "variation_west_deg": 5.0,
+      "variation_source": "AD 2.19 VOR declination (5°W/2019)",
+      "source_file": "ROYN__AD2_20260401.pdf",
+      "source_page": 7
     }
   ]
 }

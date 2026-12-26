@@ -54,7 +54,7 @@ from autonavlog.application.rjfm_inbound_plan import (
 from autonavlog.application.rjfm_inbound_service import build_rjfm_inbound_guidance
 from autonavlog.application.sea import SeaUpdate, apply_sea, prune_sea, sea_plan
 from autonavlog.application.vertical_profile import project_vertical_profile
-from autonavlog.domain.airport_vor import AIRPORT_VORS
+from autonavlog.domain.airport_vor import AIRPORT_VORS, NAV_LOG_AIRPORT_VORS
 from autonavlog.domain.calculation import CalculationOutcome, Issue, SectionResult
 from autonavlog.domain.enums import (
     AdoptedSource,
@@ -2063,8 +2063,10 @@ class AutoNavLogWebApplication:
                 {
                     "id": airport.id,
                     "icao": airport.icao,
+                    "hasDepartureVor": airport.id in AIRPORT_VORS,
                     "vorIdentifier": (
-                        AIRPORT_VORS[airport.id].identifier if airport.id in AIRPORT_VORS else None
+                        NAV_LOG_AIRPORT_VORS[airport.id].identifier
+                        if airport.id in NAV_LOG_AIRPORT_VORS else None
                     ),
                     "name": airport.name,
                     "latitudeDeg": airport.latitude_deg,
@@ -2501,12 +2503,29 @@ class AutoNavLogWebApplication:
         distance, _, _, airport = ranked[0]
         return airport, distance
 
+    def _departure_vor_airport(self, coordinate: tuple[float, float]) -> Any | None:
+        for airport_id, vor in AIRPORT_VORS.items():
+            if coordinate == (vor.latitude_deg, vor.longitude_deg):
+                return self.reference_catalog.airports.get(airport_id)
+        return None
+
+    def _match_departure_airport(
+        self, coordinate: tuple[float, float],
+    ) -> tuple[Any, float] | None:
+        match = self._nearest_airport_within_5_nm(coordinate)
+        if match is not None:
+            return match
+        airport = self._departure_vor_airport(coordinate)
+        if airport is None:
+            return None
+        return airport, self._distance_to_airport(coordinate, airport)
+
     def _airports_for_route_endpoints(
         self,
         departure_coordinate: tuple[float, float],
         destination_coordinate: tuple[float, float],
     ) -> tuple[Any, Any]:
-        departure_match = self._nearest_airport_within_5_nm(departure_coordinate)
+        departure_match = self._match_departure_airport(departure_coordinate)
         destination_match = self._nearest_airport_within_5_nm(destination_coordinate)
         if departure_match is None or destination_match is None:
             missing = []
@@ -2724,7 +2743,9 @@ class AutoNavLogWebApplication:
             )
         departure_gap = self._distance_to_airport(start, departure)
         destination_gap = self._distance_to_airport(end, destination)
-        if departure_gap > 5 or destination_gap > 5:
+        if destination_gap > 5 or (
+            departure_gap > 5 and self._departure_vor_airport(start) != departure
+        ):
             raise WebApplicationError(
                 "ROUTE_AIRPORT_ENDPOINT_MISMATCH",
                 "KML端点は選択空港の5 NM以内にしてください。",
@@ -3302,7 +3323,7 @@ class AutoNavLogWebApplication:
             departure_match = None
             destination_match = None
             if isinstance(coordinates, list) and coordinates:
-                departure_match = self._nearest_airport_within_5_nm(
+                departure_match = self._match_departure_airport(
                     (float(coordinates[0][0]), float(coordinates[0][1]))
                 )
                 destination_match = self._nearest_airport_within_5_nm(
