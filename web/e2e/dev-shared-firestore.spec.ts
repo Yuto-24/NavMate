@@ -1,3 +1,4 @@
+import { checkBetaRules } from "./helpers/betaUsers";
 import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase/app";
 import { collection, connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc, terminate } from "firebase/firestore";
@@ -14,6 +15,9 @@ function client(provider = "anonymous") {
   return { db, projects, repository: new FirestoreSyncRepository(db, "", () => {}, undefined, projects),
     close: async () => { await terminate(db); await deleteApp(app); } };
 }
+
+test("allows verified signed-in Google owner to get own betaUsers doc and denies list, writes, unverified emails, and cross-user reads",
+  async () => checkBetaRules(8089));
 
 test("different anonymous visitors share the dev workspace with CAS and durable deletion", async () => {
   const a = client(), b = client(), google = client("google.com");

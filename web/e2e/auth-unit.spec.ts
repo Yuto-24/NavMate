@@ -24,6 +24,215 @@ test("internal account identity is stable across devices/Firebase UIDs and indep
   await expect(googleAccount({ ...user("a", "a"), providerData: [] })).rejects.toThrow();
 });
 
+async function withBetaAccount(run: (fixture: {
+  user: User; auth: Auth; online: { onLine: boolean }; cache: Map<string, string>;
+  provider: (read: (email: string) => Promise<boolean>) => FirebaseAuthProvider;
+}) => Promise<void>) {
+  const online = { onLine: true };
+  const cache = new Map<string, string>();
+  const user = { email: "Pilot@example.test", emailVerified: true, getIdToken: async () => "synthetic",
+    providerData: [{ providerId: "google.com", uid: "pilot" }] } as unknown as User;
+  const auth = { currentUser: user, app: { options: { projectId: "demo-autonavlog-sync" } },
+    async signOut() { this.currentUser = null; } } as unknown as Auth;
+  const provider = (read: (email: string) => Promise<boolean>) => new FirebaseAuthProvider(auth,
+    async () => ({ accountId: "generation-1", deleting: false }),
+    async (_user, _id, onDeleting) => { onDeleting(); }, read);
+  const globals = { navigator: online, localStorage: {
+    getItem: (key: string) => cache.get(key) ?? null,
+    setItem: (key: string, value: string) => cache.set(key, value),
+    removeItem: (key: string) => cache.delete(key),
+  } };
+  const previous = Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  try {
+    for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+    await run({ user, auth, online, cache, provider });
+  } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+}
+
+test("retains confirmed grant across temporary failures and offline restarts, and revokes on disable", async () => {
+  await withBetaAccount(async ({ user, online, cache, provider }) => {
+    let reads = 0;
+    const read = async (email: string) => {
+      expect(email).toBe("pilot@example.test");
+      if (++reads === 2) throw { code: "unavailable" };
+      return reads === 1;
+    };
+    const first = provider(read);
+    await first.signInWith(async () => user);
+    expect(first.getState().betaEnabled).toBe(true);
+    await first.refresh();
+    expect(first.getState().betaEnabled).toBe(true);
+    online.onLine = false;
+    const restored = provider(read);
+    await (restored as any).accept(user);
+    expect(restored.getState().betaEnabled).toBe(true);
+    expect(reads).toBe(2);
+    online.onLine = true;
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(false);
+    expect(restored.getState().account?.account_id).toBe("generation-1");
+    expect(cache.size).toBe(0);
+    online.onLine = false;
+    const revoked = provider(read);
+    await (revoked as any).accept(user);
+    expect(revoked.getState().betaEnabled).toBe(false);
+    expect(cache.size).toBe(0);
+  });
+});
+
+test("clears local state on changed or unverified email", async () => {
+  await withBetaAccount(async ({ user, online, cache, provider }) => {
+    for (const change of [{ email: "other@example.test" }, { emailVerified: false }]) {
+      const current = provider(async () => true);
+      online.onLine = true;
+      await (current as any).accept(user);
+      expect(current.getState().betaEnabled).toBe(true);
+      online.onLine = false;
+      const previous = { email: user.email, emailVerified: user.emailVerified };
+      Object.assign(user, change);
+      await current.refresh();
+      expect(current.getState().betaEnabled).toBe(false);
+      expect(cache.size).toBe(0);
+      Object.assign(user, previous);
+    }
+  });
+});
+
+test("invalidates local grant and drops late reads on logout, account switch, and account deletion", async () => {
+  for (const action of ["signOut", "switch", "deleteAccount", "external"]) {
+    await withBetaAccount(async ({ auth, user, cache, provider, online }) => {
+      const started = Promise.withResolvers<void>();
+      const pending = Promise.withResolvers<boolean>();
+      let reads = 0;
+      const current = provider(async () => {
+        if (++reads === 1) return true;
+        started.resolve();
+        return pending.promise;
+      });
+      await (current as any).accept(user);
+      expect(current.getState().betaEnabled).toBe(true);
+      const refresh = current.refresh();
+      await started.promise;
+      if (action === "switch" || action === "external") {
+        online.onLine = false;
+        const other = action === "external" ? null : { ...user, providerData: [{ providerId: "google.com", uid: "other" }] };
+        Object.assign(auth, { currentUser: other });
+        const switching = (current as any).accept(other);
+        expect(cache.size).toBe(0);
+        await switching;
+      } else if (action === "signOut") await current.signOut();
+      else await current.deleteAccount();
+      expect(current.getState().betaEnabled).toBeFalsy();
+      expect(cache.size).toBe(0);
+      pending.resolve(true);
+      await refresh;
+      expect(current.getState().betaEnabled).toBeFalsy();
+      expect(cache.size).toBe(0);
+    });
+  }
+});
+
+test("betaUsers permission-denied keeps account signed in", async () => {
+  await withBetaAccount(async ({ provider, user }) => {
+    let denied = false;
+    const current = provider(async () => {
+      if (denied) throw { code: "permission-denied" };
+      return true;
+    });
+    await current.signInWith(async () => user);
+    expect(current.getState().betaEnabled).toBe(true);
+    denied = true;
+    await current.refresh();
+    expect(current.getState().account?.account_id).toBe("generation-1");
+    expect(current.getState().notice).toBeUndefined();
+  });
+});
+
+for (const timing of ["before cache write", "after cache write"]) test(`re-reads beta grant on marker replacement ${timing} without publishing false or late grant`, async () => {
+  await withBetaAccount(async ({ user, provider, cache }) => {
+    const published: (boolean | undefined)[] = [];
+    let reads = 0;
+    const first = provider(async () => {
+      if (++reads === 1) {
+        const [key] = cache.keys();
+        const replace = () => cache.set(key, crypto.randomUUID());
+        if (timing === "before cache write") replace();
+        else {
+          const set = cache.set.bind(cache);
+          cache.set = (key, value) => {
+            cache.set = set;
+            set(key, value);
+            replace();
+            return cache;
+          };
+        }
+      }
+      return true;
+    });
+    first.subscribe(() => {
+      const state = first.getState();
+      if (state.account) published.push(state.betaEnabled);
+    });
+    await first.signInWith(async () => user);
+    expect(published).toEqual([true]);
+    expect(reads).toBe(2);
+    expect(cache.size).toBe(2);
+  });
+});
+
+for (const cached of [false, true]) test(`delayed positive response cannot restore another tab's revoked cached beta grant after offline restart (cached=${cached})`, async () => {
+  await withBetaAccount(async ({ user, cache, online, provider }) => {
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<boolean>();
+    const first = provider(async () => { started.resolve(); return pending.promise; });
+    let enabled = true;
+    const second = provider(async () => enabled);
+    if (cached) await second.signInWith(async () => user);
+    const delayed = first.refresh();
+    await started.promise;
+    if (!cached) await second.signInWith(async () => user);
+    expect(second.getState().betaEnabled).toBe(true);
+    enabled = false;
+    await second.refresh();
+    expect(cache.size).toBe(0);
+    pending.resolve(true);
+    await delayed;
+    expect(first.getState().betaEnabled).toBe(false);
+    expect(cache.size).toBe(0);
+    online.onLine = false;
+    const restored = provider(async () => true);
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(false);
+  });
+});
+
+for (const writeFails of [false, true]) test(`prevents a delayed lookup write from restoring beta access after another tab revokes it (writeFails=${writeFails})`, async () => {
+  await withBetaAccount(async ({ user, cache, online, provider }) => {
+    const other = provider(async () => false);
+    const current = provider(async () => {
+      const set = cache.set.bind(cache);
+      cache.set = (key, value) => {
+        (other as any).accept(null);
+        if (writeFails) throw new DOMException("", "QuotaExceededError");
+        return set(key, value);
+      };
+      return true;
+    });
+    await current.signInWith(async () => user);
+    expect(current.getState().betaEnabled).toBe(false);
+    expect(cache.size).toBe(0);
+    online.onLine = false;
+    const restored = provider(async () => true);
+    await (restored as any).accept(user);
+    expect(restored.getState().betaEnabled).toBe(false);
+  });
+});
+
 test("account purge removes its namespace and claimed originals while preserving another owner", async () => {
   const factory = new IDBFactory();
   const previousIdb = globalThis.indexedDB;

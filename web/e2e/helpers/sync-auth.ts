@@ -21,7 +21,7 @@ export async function waitForSyncAccount(page: Page, subject: string, timeout = 
 function jwt(subject: string) {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  return `${part({ alg: "none", typ: "JWT" })}.${part({ aud: "demo-autonavlog-sync", iss: "https://securetoken.google.com/demo-autonavlog-sync", sub: `firebase-${subject}`, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } })}.`;
+  return `${part({ alg: "none", typ: "JWT" })}.${part({ aud: "demo-autonavlog-sync", iss: "https://securetoken.google.com/demo-autonavlog-sync", sub: `firebase-${subject}`, email: `${subject}@example.test`, email_verified: true, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } })}.`;
 }
 export async function backend(context: BrowserContext) {
   const state = { failure: "", lookupCount: 0 };

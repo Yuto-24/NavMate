@@ -1,3 +1,4 @@
+import { setBetaUser } from "./helpers/betaUsers";
 import { calculatedRecord } from "./helpers/calculatedProject";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
@@ -55,6 +56,30 @@ async function blockLocalDeletion(page: Page, accountId: string) {
     request.onerror = () => reject(request.error);
   }), accountId);
 }
+test("verifies integrated Firebase SDK sign-in and revocation with synthetic credentials", async ({ page, context }) => {
+  await backend(context);
+  await page.clock.install();
+  const subject = `Beta-${crypto.randomUUID()}`;
+  const email = `${subject.toLowerCase()}@example.test`;
+  await setBetaUser(email, true);
+  await page.goto("/e2e/auth-harness/index.html?sync");
+  await signInSyncAccount(page, subject);
+  await waitForSyncAccount(page, subject);
+  const beta = () => page.evaluate(() => (window as any).authTest.state().betaEnabled);
+  await expect.poll(beta).toBe(true);
+  const generation = await page.evaluate(() => (window as any).authTest.generation());
+  await setBetaUser(email, "true");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(beta).toBe(false);
+  await setBetaUser(email, true);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(beta).toBe(true);
+  await setBetaUser(email, null);
+  await page.clock.fastForward(60_000);
+  await expect.poll(beta).toBe(false);
+  expect(await page.evaluate(() => (window as any).authTest.generation())).toBe(generation);
+});
+
 test("real SDK: fresh device Last Calculation, offline edit, blocking conflict both, delete Undo and account separation", { tag: "@webkit-sync" }, async ({ browser, page, context }) => {
   await backend(context);
   const subject = `sync-${crypto.randomUUID()}`;

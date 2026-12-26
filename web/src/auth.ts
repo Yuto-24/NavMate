@@ -1,7 +1,7 @@
 import { ApplicationError } from "./application";
 
 export interface Account { account_id: string; displayName: string }
-export interface AuthState { account: Account | null; available: boolean; notice?: string; signOutPending?: boolean; deletionPending?: boolean }
+export interface AuthState { account: Account | null; available: boolean; betaEnabled?: boolean; notice?: string; signOutPending?: boolean; deletionPending?: boolean }
 // Authentication is independent of Project storage and future Account Sync.
 export interface AuthProvider {
   getState(): AuthState;
