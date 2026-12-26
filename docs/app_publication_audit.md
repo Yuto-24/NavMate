@@ -61,6 +61,7 @@ Docker layerの再利用はあり得るが、実際のcache hitや各工程の�
 pause後のfresh buildとupload準備ではdeployment IDも固定する。
 `validate_feed`は生成30分以内・catalog寿命6時間・残存2時間以上・現在から24時間coverage・
 7日以内のRun・全NPZのbytes/hash/decode/Runを要求する。planの30分条件だけでは代替できない。
+本書の7日保持の記載は2026-11-08時点の説明として残しています。現行の保持ルールと運用については [MSM feed運用](static_production.md#msm-feedの手動更新) を参照してください。
 
 #### E2E 成功後の成果物検査（v2.9.1）
 
@@ -265,7 +266,98 @@ artifactを取得できない検査を再実行する。今回の一時認証を
 
 アプリ部分だけ再利用してfeedを再生成する案も、現状では統合distの再封入と検証が必要。
 どのE2Eを再実行するかは、変更された入力とテストが保証する契約から決める。
-物理的な配信分離は[Issue #270 アプリとMSMの配信独立化](https://github.com/Yuto-24/NavMate/issues/270)の範囲。
+
+## MSMの配信分離の評価（2026-12-26）
+
+**アプリとMSMの一体配信を維持する。** 直近8回の公開で、静的ビルドは総所要時間の約1.67%、気象以外のファイルは変更容量の1.87%だった。
+
+[Issue #270（MSMデータのアプリ本体からの配信分離の評価）](https://github.com/Yuto-24/NavMate/issues/270) の調査基準は 2026-12-26 UTC の `main` `cb9bd03718a74014cba8d28d7ed196cf928f195f`、アプリ版数 `2.10.2`、`STATIC_APPROVED_SHA` `f969adaf8c325379e156136cfab62cc18863fde4`。
+
+### 直近7日間の実行実績
+
+2026-12-19 13時25分00秒 UTC から 2026-12-26 13時25分00秒 UTC までの7日間に `static-production.yml`（`attempt 1`、期間中はツールの版数混在あり）は79回起動した。内訳は次のとおりである。
+
+- 公開確認完了（`Verify canonical deployment and fresh catalog` 成功）が46回
+- 生成ジョブのスキップが22回（[Run 51934187348](https://github.com/Yuto-24/NavMate/actions/runs/51934187348) など）
+- アップロード前の失敗が11回
+
+Actions runs API とジョブメタデータから集計した所要時間は、公開確認が完了した46回のみを対象として最小 1,240秒、中央値 1,707秒（28分27秒）、最近傍順位法による p95 が 2,213秒、最大 2,217秒だった。この所要時間は Run の `created_at` から `updated_at` までの秒数であり、Run 作成から `preflight` ジョブ開始までの待機時間を含む。
+
+公開成功46回における主要工程の個別中央値は、復元と生成が 711秒、ブラウザ試験や依存関係の導入を含む隔離ビルドとテストが 320.5秒、E2E後の検証・再確認ゲートとステージングの合算が 413.5秒、ゲート込みのアップロードが 65秒、正規URLの公開確認が 47秒である。
+
+### 直近8回の公開差分とビルド比率
+
+同じ承認済みアプリSHAで公開確認まで完了した直近8回について、基準となる直前公開 [Run 51781689087](https://github.com/Yuto-24/NavMate/actions/runs/51781689087) を含む9回分の `release.json` を Wrangler ログ上の URL から取得した。
+パス別の SHA-256 が直前デプロイから変化した新規・更新ファイルを集計した。`freshness.json` 追加前のビルド時点合計と混同しないよう公開済みスナップショットを基準とし、自身を一覧に含めない `release.json` 自体は差分から除外している。
+
+非MSMの変更量は `STATIC_APPROVED_SHA` が同一でも毎回8ファイル・11,661,068 B（8回合計 93,288,544 B）だった。MSM（`weather/msm/` 配下、WXを含む）の8回合計変更量 4,887,930,460 B と比べると、非MSMは変更バイト総量の 1.87% にとどまる。
+
+下表の `build:static` 概算秒数は `build:static` 開始から `test:static-artifact` 開始までの npm タイムスタンプ差であり、気象データの同梱処理を含む。
+
+| Actions Run | 全体（秒） | `build:static` 概算（秒） | MSM変更量（B） | Wrangler 送信（件） | 再利用（件） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [51805568070](https://github.com/Yuto-24/NavMate/actions/runs/51805568070) | 1,419 | 24.13 | 640,072,988 | 170 | 897 |
+| [51824792347](https://github.com/Yuto-24/NavMate/actions/runs/51824792347) | 1,369 | 26.89 | 596,678,001 | 123 | 1,007 |
+| [51847306511](https://github.com/Yuto-24/NavMate/actions/runs/51847306511) | 1,681 | 26.97 | 519,810,216 | 119 | 891 |
+| [51869484996](https://github.com/Yuto-24/NavMate/actions/runs/51869484996) | 1,534 | 23.65 | 642,419,211 | 168 | 842 |
+| [51888534927](https://github.com/Yuto-24/NavMate/actions/runs/51888534927) | 1,705 | 27.02 | 648,025,775 | 170 | 897 |
+| [51907919452](https://github.com/Yuto-24/NavMate/actions/runs/51907919452) | 2,024 | 25.71 | 582,876,261 | 125 | 885 |
+| [51928485880](https://github.com/Yuto-24/NavMate/actions/runs/51928485880) | 1,407 | 24.25 | 525,059,283 | 119 | 891 |
+| [51949641848](https://github.com/Yuto-24/NavMate/actions/runs/51949641848) | 1,703 | 35.76 | 732,988,725 | 174 | 893 |
+
+8回の総所要時間 12,842秒のうち、`build:static` 概算は合計約 214.4秒（1.67%）、隔離ビルドとテスト工程全体は合計 2,372秒（18.47%）だった。分離後も気象データとアプリの互換性検査が必要で、この時間をすべて短縮できるとは限らない。
+
+Wrangler の処理件数は8回合計で新規 1,168件、再利用 7,203件だった。
+
+最終回（[Run 51949641848](https://github.com/Yuto-24/NavMate/actions/runs/51949641848)）の `release.json`（SHA-256 `a8be8e2883b785c60322a3df9b8b0c900f9abfde914a262307cbd75a5ed9f53a`、単体 212,079 B）は 1,067ファイル・4,241,310,310 B（うちMSM 893ファイル・4,209,853,049 B）を記録している。直近8回の最大ファイル数は `release.json` 込みで 1,131件、最大単一ファイルは WX NPZ の 20,563,803 B である。
+
+### 失敗の内訳と公開後の挙動
+
+7日間のアップロード前失敗11回はいずれも気象データの取得・検証に関わる工程で起きた。
+
+- 事前確認が9回（新しいRunがなく残り2時間未満または失効が5回、公開済み最新Runの全ファイルを上流で確認できなかったものが3回、[Run 51240607360](https://github.com/Yuto-24/NavMate/actions/runs/51240607360) のタイムアウト1回）
+- 復元と生成での HTTP 520 が1回（[Run 51356624191](https://github.com/Yuto-24/NavMate/actions/runs/51356624191)）
+- 公開直前の上流ファイル一覧の検証失敗が1回（[Run 50554024311](https://github.com/Yuto-24/NavMate/actions/runs/50554024311)）
+
+公開成功同士の `updated_at` 最大間隔は [Run 50601963378](https://github.com/Yuto-24/NavMate/actions/runs/50601963378) から [Run 50709595667](https://github.com/Yuto-24/NavMate/actions/runs/50709595667) までの 17時間11分27秒だった。その途中の 12月20日 20時19分 UTC に実行された `static-monitor`（[Run 50675033313](https://github.com/Yuto-24/NavMate/actions/runs/50675033313)）が 14時31分 UTC 期限の失効を検知した。公開間隔から利用者の計算が停止した時間は判断できない。
+
+公開前の失敗では既存配布がそのまま維持される。公開後の確認失敗では配信先がすでに切り替わっている可能性があるため、自動では切り戻さない。
+
+### 測定の限界と無料枠の条件
+
+今回の集計には次の限界がある。
+
+- 所要時間には Run 作成から `preflight` ジョブ開始までの待機時間が含まれ、Run が作成されるより前の遅延は測定対象外となる
+- Wrangler の実転送バイト数やブラウザへの配信トラフィック量は未計測
+- 過去の個別デプロイ URL は時間経過で失効する場合がある
+- Cloudflare 実アカウントの契約枠・実績・残量（[Issue #281（無料枠と課金状態の無人監視）](https://github.com/Yuto-24/NavMate/issues/281)）は未確認である
+
+公式仕様上の無料枠は次のとおりである。
+
+- [Cloudflare Pages の制限](https://developers.cloudflare.com/pages/platform/limits/)における Free プランの上限は 20,000ファイル、1ファイル 25 MiB、月500ビルドであり、今回の最大値はファイル数で上限の5.7%、単一ファイルサイズで78.4%だった
+- [Direct Upload の仕様](https://developers.cloudflare.com/pages/get-started/direct-upload/)からは、CI からの直接アップロードが月500ビルド枠を消費するか否かを断定できない。[無料枠の運用条件](static_production.md#無料枠の運用条件)の計画値は3時間間隔31日の248回にアプリ更新20回を加えた月268回である
+- 静的配信自体は無料・無制限であり、この経路に Functions を加えると [Pages Functions の料金仕様](https://developers.cloudflare.com/pages/functions/pricing/)により Workers Free の日次 100,000件枠を共有する
+- [GitHub Actions の課金仕様](https://docs.github.com/en/billing/concepts/product-billing/github-actions)上、公開リポジトリの標準 `ubuntu-latest` は無料である
+
+### 配信分離の価値と必要な運用要素
+
+配信分離の価値は、11月22日にアプリ側の AIP 検査の不一致でMSM更新が8回停止した事例（[PR #487（AIP不整合による公開阻害への対処）](https://github.com/Yuto-24/NavMate/pull/487)）のようなアプリ固有故障の切り離しと、気象更新時の再ビルド削減にある。なお [PR #717（アプリ配備時の公開済み気象データ再利用）](https://github.com/Yuto-24/NavMate/pull/717) はアプリ配備時に条件を満たす気象データを再利用する。定期MSM更新では引き続きアプリを再ビルドする。
+
+分離後も以下の条件を満たすには、二つの配信先にまたがる運用が必要になる。
+
+- 同一 origin 上の `/weather/msm/` を保つ配信経路
+- アプリ公開と気象更新の独立した承認、承認済みアプリ SHA の固定
+- アプリと予報データ形式の互換性管理
+- `catalog`・NPZ・鮮度情報の一括切替と、Run・ハッシュ・期限・coverage の検証
+- 双方の監視・復旧・切り戻し手順と、追加経路を含む費用管理
+
+今回の失敗11件で止まった気象の取得・検証は分離後も残る。最大のWXファイルも同じ上限の配信先に移すだけでは小さくならない。現時点で運用負荷の増加に見合う改善は確認できなかった。
+
+### 再検討の目安
+
+- 単一ファイルサイズや総ファイル数が無料枠上限へ接近したとき
+- アプリ起因の障害による気象更新の阻害が再発したとき
+- 更新頻度の増加やリポジトリ非公開化などで、CI 時間や配信費用が実運用上の制約になったとき
 
 ## 共通concurrencyで置換できる範囲
 
