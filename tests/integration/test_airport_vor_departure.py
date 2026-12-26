@@ -113,6 +113,38 @@ def test_initial_vor_selection_and_calculation(kind):
         app.close()
 
 
+def test_import_matches_only_exact_departure_vor_beyond_five_nm():
+    app = LocalApplication(ROOT / "data")
+    vor = AIRPORT_VORS["RJFF"]
+    dgc = f"{vor.longitude_deg},{vor.latitude_deg},0"
+    oita = "131.737222,33.479444,0"
+
+    def candidate(start, end):
+        state = json.loads(app.dispatch("importRoute", {
+            "filename": "route.kml",
+            "kml_text": (
+                '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><LineString>'
+                f"<coordinates>{start} 131.62,33.55,0 {end}</coordinates>"
+                "</LineString></Placemark></kml>"
+            ),
+        }))
+        return state["import"]["candidates"][0]
+
+    try:
+        nearby = f"{vor.longitude_deg},{vor.latitude_deg + 0.0001},0"
+        assert candidate(nearby, oita)["departureAirportId"] is None
+        assert candidate(oita, dgc)["destinationAirportId"] is None
+        match = candidate(dgc, oita)
+        assert match["departureAirportId"] == "RJFF"
+        assert match["departureDistanceNm"] == 6.314
+        request = {**INPUT["confirm"], "departure_origin": "VOR"}
+        state = json.loads(app.dispatch("confirmRoute", request))
+        assert state["project"]["departure_airport_id"] == "RJFF"
+        assert state["project"]["route_nodes"][0]["name"] == "DGC"
+    finally:
+        app.close()
+
+
 def test_schema7_loads_as_airport_and_rejects_new_field():
     old = {"state_schema_version": 7}
     state = load_persisted_ui_state(old)
