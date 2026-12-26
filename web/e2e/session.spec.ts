@@ -635,7 +635,7 @@ for (const width of [1100, 1440]) {
     expect((await page.locator(".route-map").boundingBox())!.height).toBeGreaterThanOrEqual(300);
     await expect(page.locator(".nav-log-table")).toBeVisible();
     await expect(page.getByRole("button", { name: "KML/KMZから開始", exact: true })).toHaveCount(0);
-    await strip.locator("li").nth(1).getByRole("button").click();
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
     expect((await snapshot(page)).working.project).toEqual(before.working.project);
     await page.reload();
     await expect(strip.locator("li")).toHaveCount(count - 1);
@@ -646,7 +646,7 @@ for (const width of [1100, 1440]) {
     expect((await snapshot(page)).working.project).toEqual(before.working.project);
     await page.getByRole("button", { name: "経路を編集", exact: true }).click();
     await expect(strip.locator("li")).toHaveCount(count);
-    await strip.locator("li").nth(1).getByRole("button").click();
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(strip).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page)).working.project.route_nodes.length).toBe(count - 1);

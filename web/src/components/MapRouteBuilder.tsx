@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpDown, Trash2 } from "lucide-react";
 import { Button, IconButton } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
@@ -150,6 +150,7 @@ export function RouteDraftHeading() {
 }
 
 export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
+  const names = points.map(point => draftPointName(point, originalNodes?.get(point.original_node_id ?? "")));
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"
     : "地図をクリックし、経路を作成してください";
@@ -158,23 +159,28 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onCl
     <p>{instruction}</p>
     <ol className="route-strip" aria-label="経路リスト">
       {points.map((point, index) => {
-        const name = draftPointName(point, originalNodes?.get(point.original_node_id ?? ""));
-        return <li key={point.id}>
-          <span>{index + 1}. {name}{index === 0 ? " (FROM)" : ""}</span>
-          {index > 0 && <div className="route-point-actions">
-            {isIntermediatePoint(points, index) && <>
-              <IconButton size="map" tone="muted" disabled={busy || !isIntermediatePoint(points, index - 1)}
-                onClick={() => onMove(point.id, -1)} aria-label={`${index + 1}番目の${name}を1つ上へ移動`}>
-                <ChevronUp size={20} aria-hidden="true" />
+        const name = names[index];
+        const last = index === points.length - 1;
+        const role = index === 0 ? "FROM" : last ? (point.airport_id ? "TO" : null) : index + 1;
+        return <li className="timeline-stop" key={point.id}>
+          <div className="timeline-node">
+            <small className="timeline-node-kind">{role}</small>
+            <div className="route-point-content">
+              <span className="point-index" aria-hidden="true" />
+              <div className="route-name-display"><strong>{name}</strong></div>
+            </div>
+            {index > 0 && <div className="timeline-actions">
+              <IconButton tone="danger" disabled={busy} onClick={() => onRemove(point.id)}
+                title="削除" aria-label={`${index + 1}番目の${name}を削除`}>
+                <Trash2 size={16} aria-hidden="true" />
               </IconButton>
-              <IconButton size="map" tone="muted" disabled={busy || !isIntermediatePoint(points, index + 1)}
-                onClick={() => onMove(point.id, 1)} aria-label={`${index + 1}番目の${name}を1つ下へ移動`}>
-                <ChevronDown size={20} aria-hidden="true" />
-              </IconButton>
-            </>}
-            <Button variant="plain" disabled={busy} onClick={() => onRemove(point.id)}
-              aria-label={`${index + 1}番目の${name}を削除`}>削除</Button>
-          </div>}
+            </div>}
+          </div>
+          {isIntermediatePoint(points, index) && isIntermediatePoint(points, index + 1) &&
+            <IconButton className="timeline-swap" tone="muted" disabled={busy} onClick={() => onMove(point.id, 1)}
+              title="上下を入れ替え" aria-label={`${index + 1}番目の${name}と${index + 2}番目の${names[index + 1]}を入れ替え`}>
+              <ArrowUpDown size={18} aria-hidden="true" />
+            </IconButton>}
         </li>;
       })}
     </ol>

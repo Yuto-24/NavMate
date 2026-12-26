@@ -1,10 +1,29 @@
 /* Route timeline: continuous rail, boundary hairlines on WP rows, unified right-edge altitude column */
-.planning-pane .route-timeline {
+.planning-pane :is(.route-timeline, .route-strip) {
   --point-height: 32px;
   --kind-column: 38px;
   --altitude-width: calc(4em + 38px);
   --field-center: calc(var(--field-height) / 2);
   padding: 0;
+}
+
+.planning-pane .route-strip {
+  --point-height: var(--field-height);
+}
+
+.timeline-actions {
+  order: 2;
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 calc(2 * var(--field-height) + var(--control-gap));
+}
+
+.timeline-swap {
+  position: absolute;
+  right: calc(var(--field-height) + var(--control-gap));
+  bottom: 3px;
+  transform: translateY(50%);
+  z-index: 1;
 }
 
 .planning-pane .timeline-stop {
