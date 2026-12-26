@@ -344,8 +344,9 @@ class AutoNavLogWebApplication:
             session.outcome = recovery.outcome
             if (session.project is not None and recovery.last_calculation is not None
                     and recovery.outcome == recovery.last_calculation.outcome):
-                session.outcome = self._restored_route_labels(
-                    session.project, recovery.last_calculation,
+                session.outcome = self._route_labels(
+                    session.project, recovery.last_calculation.project,
+                    recovery.last_calculation.outcome,
                 )
             session.destination_wind = recovery.destination_wind
             if reset_rounding:
@@ -761,7 +762,13 @@ class AutoNavLogWebApplication:
                 node.latitude_deg,
                 node.longitude_deg,
             ):
-                node = original.model_copy(update={"sequence": node.sequence, "role": node.role})
+                if (node.role in {RouteNodeRole.AIRPORT, RouteNodeRole.DESTINATION}
+                        and original.name_source == RouteNodeNameSource.USER):
+                    node = node.model_copy(update={"id": original.id})
+                else:
+                    node = original.model_copy(
+                        update={"sequence": node.sequence, "role": node.role},
+                    )
             elif point.reference_snapshot is not None:
                 snapshot = point.reference_snapshot
                 node.reference_snapshot = snapshot.model_copy(deep=True)
@@ -817,7 +824,10 @@ class AutoNavLogWebApplication:
         self.project_service.set_ui_state(working, state, reconfirmed=True)
         self._apply_departure_origin(working, request.departure_origin)
         self._normalize_planning_route(working)
-        materialized = session.readiness_service.evaluate(working, session.outcome)
+        outcome = session.outcome
+        if outcome is not None:
+            outcome = self._route_labels(working, previous, outcome)
+        materialized = session.readiness_service.evaluate(working, outcome)
         self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
         session.outcome = materialized.outcome
@@ -979,15 +989,13 @@ class AutoNavLogWebApplication:
         self, session: WebSession, project: Project, names: dict[UUID, str],
     ) -> dict[str, Any]:
         working = project.model_copy(deep=True)
-        previous_names = {}
         for node in working.route_nodes:
             if node.id in names:
-                previous_names[node.id] = node.name
                 node.name = names[node.id]
                 node.name_source = RouteNodeNameSource.USER
         outcome = session.outcome
         if outcome is not None:
-            outcome = reproject_route_node_labels(working, outcome, previous_names=previous_names)
+            outcome = self._route_labels(working, project, outcome)
         materialized = session.readiness_service.evaluate(working, outcome)
         self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
@@ -1808,17 +1816,19 @@ class AutoNavLogWebApplication:
             session.restore_warning = "保存済みProjectを安全に復元できませんでした。"
 
     @staticmethod
-    def _restored_route_labels(project: Project, last: WorkingCalculation) -> CalculationOutcome:
-        original = {node.id: node for node in last.project.route_nodes}
+    def _route_labels(
+        project: Project, previous: Project, outcome: CalculationOutcome,
+    ) -> CalculationOutcome:
+        original = {node.id: node for node in previous.route_nodes}
         previous_names = {
             node.id: original[node.id].name
             for node in project.route_nodes
-            if node.name_source == RouteNodeNameSource.USER and node.id in original
-            and node.name != original[node.id].name
+            if node.id in original and node.name != original[node.id].name
+            and RouteNodeNameSource.USER in (node.name_source, original[node.id].name_source)
         }
         if not previous_names:
-            return last.outcome
-        return reproject_route_node_labels(project, last.outcome, previous_names=previous_names)
+            return outcome
+        return reproject_route_node_labels(project, outcome, previous_names=previous_names)
 
     def _restore_project(
         self,
@@ -1866,8 +1876,7 @@ class AutoNavLogWebApplication:
             self._persist_draft(session, project)
         materialized = session.readiness_service.evaluate(
             project,
-            None if session.last_calculation is None
-            else self._restored_route_labels(project, session.last_calculation),
+            None if record is None else self._route_labels(project, record.project, record.outcome),
         )
         if explicit:
             self._set_last_opened(session, project_id)
@@ -2008,8 +2017,11 @@ class AutoNavLogWebApplication:
             item.effective_severity == IssueSeverity.BLOCKER for item in evaluation.effective_issues
         )
         current_issues = [] if session.outcome is None else session.outcome.issues
-        displayed_outcome = (
-            last.outcome.model_copy(update={
+        displayed_outcome = session.outcome
+        if (show_last and last is not None and evaluation is not None
+                and session.project is not None):
+            labels = self._route_labels(session.project, last.project, last.outcome)
+            displayed_outcome = labels.model_copy(update={
                 "status": evaluation.status,
                 "issues": [
                     issue for issue in current_issues
@@ -2025,8 +2037,6 @@ class AutoNavLogWebApplication:
                     None if session.outcome is None else session.outcome.rjfm_inbound_guidance
                 ),
             })
-            if show_last and last is not None and evaluation is not None else session.outcome
-        )
         displayed_wind = (
             last.destination_wind if show_last and last is not None else session.destination_wind
         )

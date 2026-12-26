@@ -3,7 +3,7 @@ import { Button, IconButton } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, type RefObject, useMemo, useState } from "react";
 import { clusterCandidates, referenceAirports, referencePoints, type ReferencePointSnapshot } from "../referencePoints";
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
@@ -62,7 +62,8 @@ export interface MapRouteBuilderProps {
   onPoint: (latitude: number, longitude: number) => void;
   onNamedPoint: (name: string, latitude: number, longitude: number) => void;
   originalNodes?: ReadonlyMap<string, RouteNode>;
-  onEditName: (id: string, name: string, trigger: HTMLButtonElement) => void;
+  renameTarget: { id: string; ref: RefObject<HTMLButtonElement | null> } | null;
+  onEditName: (id: string, name: string) => void;
   onMove: (id: string, offset: -1 | 1) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
@@ -163,9 +164,15 @@ export function RouteDraftHeading() {
   return <div className="draft-mobile-heading"><h2>経路</h2><p>地図で経路を作成</p></div>;
 }
 
-export function RouteStrip({ originalNodes, points, busy, onRemove, onEditName, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
-  const names = points.map((point, index) => point.user_name && canRenameDraftPoint(points, index)
-    ? point.user_name : draftPointName(point, originalNodes?.get(point.original_node_id ?? "")));
+export function RouteStrip({ originalNodes, points, airports, renameTarget, busy, onRemove, onEditName, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
+  const names = points.map((point, index) => {
+    const original = originalNodes?.get(point.original_node_id ?? "");
+    if (canRenameDraftPoint(points, index)) return point.user_name ?? draftPointName(point, original);
+    if (point.airport_id && original?.name_source === "USER") {
+      return airports.find(airport => airport.id === point.airport_id)?.icao ?? point.airport_id;
+    }
+    return draftPointName(point, original);
+  });
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"
     : "地図をクリックし、経路を作成してください";
@@ -188,7 +195,8 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onEditName, 
                 {canRenameDraftPoint(points, index) &&
                   <IconButton tone="muted" className="route-name-edit" disabled={busy}
                     aria-label={editLabel} title={editLabel}
-                    onClick={event => onEditName(point.id, name, event.currentTarget)}>
+                    ref={renameTarget?.id === point.id ? renameTarget.ref : undefined}
+                    onClick={() => onEditName(point.id, name)}>
                     <Pencil aria-hidden="true" size={15} />
                   </IconButton>}
               </div>

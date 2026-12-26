@@ -449,6 +449,29 @@ for (const width of [390, 1440]) {
     });
 }
 
+test("#172 resets the name when a renamed intermediate airport becomes the arrival", { tag: "@map-detail" }, async ({ page }) => {
+  await start(page);
+  await selectAirport(page, "RJFM");
+  await selectAirport(page, "RJFK");
+  await selectAirport(page, "RJFM");
+  const rows = strip(page).locator("li");
+  await rows.nth(1).getByRole("button", { name: /の名前を変更$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "地点名を変更" });
+  await dialog.getByLabel("地点名", { exact: true }).fill("通過空港");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  const confirm = page.getByRole("button", { name: "経路を確定", exact: true });
+  const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+  await confirm.click();
+  await edit.click();
+  await expect(rows.nth(1)).toContainText("通過空港");
+  await rows.last().getByRole("button", { name: /を削除$/ }).click();
+  await expect(rows).toContainText(["RJFM", "RJFK"]);
+  await expect(strip(page).getByRole("button", { name: /の名前を変更$/ })).toHaveCount(0);
+  await confirm.click();
+  await edit.click();
+  await expect(rows).toContainText(["RJFM", "RJFK"]);
+});
+
 test("repeated airport occurrence removal, clear and new-work cancellation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await selectAirport(page, "RJFM");

@@ -2173,10 +2173,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       latitude_deg: latitude, longitude_deg: longitude,
     }]),
     onRemove: (id: string) => setMapRouteDraft(current => current.filter(point => point.id !== id)),
-    onEditName: (id: string, name: string, trigger: HTMLButtonElement) => {
-      renameTrigger.current = trigger;
-      setDraftRename({ id, initial: name, value: name });
-    },
+    renameTarget: draftRename && { id: draftRename.id, ref: renameTrigger },
+    onEditName: (id: string, name: string) => setDraftRename({ id, initial: name, value: name }),
     onMove: (id: string, offset: -1 | 1) => setMapRouteDraft(current => moveMapRoutePoint(current, id, offset)),
     onClear: () => { if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setPendingImportDraft(false); } },
     onConfirm: () => {

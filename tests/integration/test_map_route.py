@@ -34,8 +34,7 @@ def local():
     app.close()
 
 
-@pytest.mark.parametrize("import_candidate", [False, True])
-def test_map_route_planning_calculation_and_hydration(local, import_candidate):
+def calculate_map_route(local, import_candidate):
     # Same physical route as the established KML golden; labels do not drive calculation.
     points = [
         point("FROM", airport="RJFM"),
@@ -105,7 +104,14 @@ def test_map_route_planning_calculation_and_hydration(local, import_candidate):
     assert calculated["outcome"]["summary"] == golden["summary"]
     assert calculated["readiness"]["calculationIsCurrent"]
     assert calculated["workingRecovery"]["last_calculation"] is not None
-    unchanged = json.loads(local.dispatch("confirmRoute", edit_payload(calculated["project"])))
+    return calculated, update
+
+
+@pytest.mark.parametrize("import_candidate", [False, True])
+def test_map_route_planning_calculation_and_hydration(local, import_candidate):
+    calculated, _ = calculate_map_route(local, import_candidate)
+    project = calculated["project"]
+    unchanged = json.loads(local.dispatch("confirmRoute", edit_payload(project)))
     assert unchanged["project"] == calculated["project"]
     assert unchanged["outcome"] == calculated["outcome"]
     assert (unchanged["workingRecovery"]["last_calculation"]
@@ -121,13 +127,13 @@ def test_map_route_planning_calculation_and_hydration(local, import_candidate):
     assert restored["outcome"] == calculated["outcome"]
 
     rename = edit_payload(restored["project"])
-    rename["map_points"][1]["user_name"] = points[1]["name"] + " / 北"
+    rename["map_points"][1]["user_name"] = project["route_nodes"][1]["name"] + " / 北"
     rename["map_points"][2]["user_name"] = "訓練地点2"
     renamed = json.loads(local.dispatch("confirmRoute", rename))
     assert renamed["readiness"]["calculationIsCurrent"]
     assert renamed["project"]["sections"] == restored["project"]["sections"]
     assert renamed["outcome"]["summary"] == calculated["outcome"]["summary"]
-    for index, name in [(1, points[1]["name"] + " / 北"), (2, "訓練地点2")]:
+    for index, name in [(1, project["route_nodes"][1]["name"] + " / 北"), (2, "訓練地点2")]:
         original = restored["project"]["route_nodes"][index]
         assert renamed["project"]["route_nodes"][index] == {
             **original, "name": name, "name_source": "USER",
@@ -143,6 +149,50 @@ def test_map_route_planning_calculation_and_hydration(local, import_candidate):
         reopened = json.loads(local.dispatch("bootstrap", {**recovery, "outcome": outcome}))
         assert reopened["outcome"] == renamed["outcome"]
         assert reopened["workingRecovery"]["last_calculation"] == recovery["last_calculation"]
+
+
+@pytest.mark.parametrize("reorder", [False, True])
+def test_draft_name_in_stale_nav_log_preserves_calculation(local, reorder):
+    calculated, update = calculate_map_route(local, False)
+    project = calculated["project"]
+    edit = edit_payload(project)
+    points = edit["map_points"]
+    points[1]["user_name"] = "訓練地点"
+    if reorder:
+        points[1], points[2] = points[2], points[1]
+    else:
+        update["sections"][0]["planned_altitude_ft_msl"] += 2000
+        local.dispatch("updateProject", update)
+    changed = json.loads(local.dispatch("confirmRoute", edit))
+    assert not changed["readiness"]["calculationIsCurrent"]
+    assert "RECALCULATION_REQUIRED" in {item["code"] for item in changed["readiness"]["issues"]}
+    assert changed["workingRecovery"]["last_calculation"] == (
+        calculated["workingRecovery"]["last_calculation"]
+    )
+    assert changed["outcome"]["summary"] == calculated["outcome"]["summary"]
+    for outcome in (changed["outcome"], changed["workingRecovery"]["outcome"]):
+        assert any(
+            row["to_node_id"] == project["route_nodes"][1]["id"] and row["to_name"] == "訓練地点"
+            for row in outcome["display_rows"]
+        )
+
+
+def test_renamed_intermediate_airport_becomes_arrival(local):
+    project = json.loads(local.dispatch("confirmRoute", payload([
+        point("FROM", airport="RJFM"), {**point("RJFO", airport="RJFO"), "user_name": "通過空港"},
+        point("TO", airport="RJFS"),
+    ])))["project"]
+    via = project["route_nodes"][1]
+    assert via["name"] == "通過空港"
+    edit = edit_payload(project)
+    edit["map_points"].pop()
+    edit["map_points"][-1]["airport_id"] = "RJFO"
+    changed = json.loads(local.dispatch("confirmRoute", edit))["project"]
+    arrival = changed["route_nodes"][-1]
+    assert arrival["name"] == "RJFO"
+    assert arrival["name_source"] == "GENERATED"
+    for field in ("id", "latitude_deg", "longitude_deg"):
+        assert arrival[field] == via[field]
 
 
 def test_direct_airports_and_repeated_airport_occurrences(local):

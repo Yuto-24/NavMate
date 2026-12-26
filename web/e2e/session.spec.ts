@@ -619,6 +619,30 @@ test("unsubmitted pasted KML stays in the current screen", { tag: "@local-manual
   await expect(page.getByRole("button", { name: "貼り付けたKMLの編集を続ける" })).toHaveCount(0);
 });
 
+test("#172 restores focus to the remounted pencil after a rename during startup", { tag: "@map-detail" }, async ({ page, context }) => {
+  test.skip(!isLocal(), "Local startup progress");
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await context.route("**/local/data.zip", async route => { await pending; await route.continue(); });
+  const assets = context.waitForEvent("request", { predicate: req => req.url().endsWith("/local/data.zip") });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const pencil = page.getByRole("button", { name: /の名前を変更$/ });
+  const dialog = page.getByRole("dialog", { name: "地点名を変更" });
+  try {
+    await assets;
+    await selectAirport(page, "RJFM");
+    await clickMapCoordinate(page, 31.95, 131.5);
+    await pencil.click();
+    await dialog.getByLabel("地点名", { exact: true }).fill("訓練地点");
+  } finally {
+    release();
+  }
+  await expect(page.locator("main.app-workspace .route-strip")).toBeVisible({ timeout: 90_000 });
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(pencil).toHaveAccessibleName("2番目の地点「訓練地点」の名前を変更");
+  await expect(pencil).toBeFocused({ timeout: 3000 });
+});
+
 test("#172 saves a draft name without changing the route or calculation", { tag: "@map-detail" }, async ({ page }) => {
   await calculated(page);
   const edit = page.getByRole("button", { name: "経路を編集", exact: true });
