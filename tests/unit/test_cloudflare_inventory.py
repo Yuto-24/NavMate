@@ -28,7 +28,9 @@ class Client:
         self.responses = copy.deepcopy(responses)
         self.calls = []
 
-    def get(self, service, path, query=None):
+    def get(self, service, path, query=None, *, graphql=None):
+        if graphql is not None:
+            raise cf.api.ProbeError("http_403")
         self.calls.append((service, path, query))
         return self.responses.pop(0)
 

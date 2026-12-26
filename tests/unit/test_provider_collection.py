@@ -210,8 +210,12 @@ def test_daily_window_preserves_pacific_dst(date, hours):
     ).total_seconds() == hours * 3600
 
 
+def cache_fragment(client, repository, now):
+    return c.github_cache_configuration(client, c.github_cache_usage(client, repository, now))
+
+
 def test_cache_fragment_does_not_invent_billing_or_shared_allowance():
-    result = c.github_cache(
+    result = cache_fragment(
         Client(
             [
                 {"full_name": "owner/repo", "active_caches_size_in_bytes": 123},
@@ -224,7 +228,7 @@ def test_cache_fragment_does_not_invent_billing_or_shared_allowance():
     assert result["used"] == 123 and result["configured_limit"] == 10 * 1024**3
     assert "billing" not in result and "shared_allowance" not in result
     with pytest.raises(c.api.ProbeError, match="exceeds_free"):
-        c.github_cache(
+        cache_fragment(
             Client(
                 [
                     {"full_name": "owner/repo", "active_caches_size_in_bytes": 0},
@@ -260,7 +264,7 @@ def test_native_fragments_fit_schema_v2_but_cache_without_billing_fails():
     for name in c.METRICS:
         report["metrics"][name] = c.firestore_metric(Client([series(name)]), IDENTITY, name, NOW)
     assert fixture.ops.quota(report, NOW, fixture.SCOPES, collected=True)["status"] == "OK"
-    report["metrics"]["actions_cache_storage_bytes"] = c.github_cache(
+    report["metrics"]["actions_cache_storage_bytes"] = cache_fragment(
         Client(
             [
                 {"full_name": "owner/repo", "active_caches_size_in_bytes": 0},
@@ -294,22 +298,25 @@ def test_collection_summary_does_not_export_native_usage_or_project_identity():
         + [
             {"full_name": "owner/repo", "active_caches_size_in_bytes": 123456789},
             {"max_cache_size_gb": 10},
+            summary(), summary("packages_storage"), summary("actions_cache_storage"),
         ]
     )
     result = c.collect(env, NOW, Client(responses))
     assert {check["status"] for check in result["checks"]} == {
         "fragment_collected_not_complete_report", "missing_or_invalid_scope",
+        "summary_collected_not_quota_evidence",
     }
     assert result["status"] == "BLOCKED"
     assert "123456789" not in json.dumps(result) and "firebase-project" not in json.dumps(result)
     assert "metrics" not in result and "limits_checked_at" not in result
+    assert "SECRET" not in json.dumps(result) and "GB-hr" not in json.dumps(result)
 
 
 @pytest.mark.parametrize("native_repository", [None, True, "another/repo", "owner/another"])
 def test_cache_response_repository_must_match_before_reading_configuration(native_repository):
     client = Client([{"full_name": native_repository, "active_caches_size_in_bytes": 0}])
     with pytest.raises(c.api.ProbeError, match="invalid_cache_repository"):
-        c.github_cache(client, "owner/repo", NOW)
+        cache_fragment(client, "owner/repo", NOW)
     assert len(client.calls) == 1
 
 
@@ -320,4 +327,84 @@ def test_cache_response_repository_comparison_matches_github_case_insensitive_na
             {"max_cache_size_gb": 10},
         ]
     )
-    assert c.github_cache(client, "owner/repo", NOW)["scope"] == "owner/repo"
+    assert cache_fragment(client, "owner/repo", NOW)["scope"] == "owner/repo"
+
+
+GITHUB = {"GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_REPOSITORY": "owner/repo"}
+
+
+def test_cache_configuration_failure_keeps_scoped_usage_and_no_default():
+    class Partial:
+        def get(self, service, path, query=None):
+            if path == "/repos/owner/repo/actions/cache/usage":
+                return {"full_name": "Owner/Repo", "active_caches_size_in_bytes": 123456789}
+            raise c.api.ProbeError("http_402")
+
+    fragments, checks = c.collect_fragments(GITHUB, NOW, Partial())
+    assert fragments["github_cache_usage"]["used"] == 123456789
+    assert "configured_limit" not in fragments["github_cache_usage"]
+    assert "github_cache_configuration" not in fragments
+    statuses = {item["check"]: item["status"] for item in checks}
+    assert statuses["github_cache_configuration"] == "http_402"
+    summary = c.collect(GITHUB, NOW, Partial())
+    assert summary["quota_status"] == "UNKNOWN"
+    assert "123456789" not in json.dumps(summary)
+
+
+def test_storage_gauge_rejects_conflicting_start():
+    response = series("firestore_storage_bytes")
+    point = response["timeSeries"][0]["points"][0]
+    point["interval"]["startTime"] = (NOW - timedelta(minutes=1)).isoformat()
+    with pytest.raises(c.api.ProbeError, match="invalid_metric_interval"):
+        c.firestore_metric(Client([response]), IDENTITY, "firestore_storage_bytes", NOW)
+
+
+def summary(sku="actions_storage"):
+    return {
+        "user": "Owner", "timePeriod": {"year": 2026, "month": 10},
+        "usageItems": [{
+            "sku": sku, "product": sku.split("_")[0].title(), "unitType": "GB-hr",
+            "grossQuantity": 123456789, "grossAmount": 1.25, "discountAmount": 1.25,
+            "netAmount": 0, "private": "SECRET",
+        }],
+    }
+
+
+@pytest.mark.parametrize("sku", ["actions_storage", "packages_storage", "actions_cache_storage"])
+def test_github_billing_uses_utc_scope_and_preserves_native_amounts_only(sku):
+    client = Client([summary(sku)])
+    now = c.timestamp("2026-10-31T23:59:59Z").astimezone(c.ZoneInfo("Asia/Tokyo"))
+    result = c.github_storage_summary(client, "owner/repo", sku, now)
+    query = {"year": 2026, "month": 10, "sku": sku}
+    if sku == "actions_cache_storage":
+        query["repository"] = "owner/repo"
+    assert client.calls == [("github", "/users/owner/settings/billing/usage/summary", query)]
+    assert result["scope"] == query.get("repository", "owner")
+    assert result["unit"] == "GB-hr" and result["grossQuantity"] == 123456789
+    assert result["netAmount"] == 0 and result["discountAmount"] == 1.25
+    assert "shared_allowance" not in result and "SECRET" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r.update(user="another"),
+    lambda r: r.update(timePeriod={"year": 2026, "month": 9}),
+    lambda r: r.update(timePeriod={"year": 2026, "month": 10, "day": 3}),
+    lambda r: r.update(nextPageToken="SECRET"),
+    lambda r: r.update(usageItems=[]),
+    lambda r: r["usageItems"].append(r["usageItems"][0]),
+    lambda r: r["usageItems"][0].update(product="Packages"),
+    lambda r: r["usageItems"][0].update(sku="actions_cache_storage"),
+    lambda r: r["usageItems"][0].update(unitType=" "),
+    lambda r: r["usageItems"][0].update(grossQuantity=-1),
+    lambda r: r["usageItems"][0].update(netAmount=False),
+    lambda r: r["usageItems"][0].update(discountAmount=float("nan")),
+])
+def test_unknown_billing_rows_do_not_mask_other_collections(change):
+    bad = summary()
+    change(bad)
+    client = Client([{}, bad, summary("packages_storage"), summary("actions_cache_storage")])
+    fragments, checks = c.collect_fragments(GITHUB, NOW, client)
+    assert "github_actions_storage_summary" not in fragments
+    assert "github_packages_storage_summary" in fragments
+    assert "github_actions_cache_storage_summary" in fragments
+    assert "SECRET" not in json.dumps(checks)

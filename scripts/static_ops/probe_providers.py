@@ -111,7 +111,10 @@ def strict_json(raw: bytes) -> dict:
 
 
 class Client:
-    def __init__(self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep):
+    def __init__(
+        self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep, public_cache=False,
+    ):
+        self.public_cache = public_cache
         self.env = env
         self.opener = opener or build_opener(NoRedirect)
         self.clock = clock
@@ -137,7 +140,10 @@ class Client:
 
     def get(self, service, path, query=None, *, graphql=None):
         token = self.env.get(TOKEN_ENV[service], "")
-        if not token:
+        if not token and not (
+            self.public_cache and service == "github" and not query
+            and re.fullmatch(r"/repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/actions/cache/usage", path)
+        ):
             raise ProbeError("missing_credential")
         if (
             not path.startswith("/")
@@ -163,11 +169,12 @@ class Client:
         if query:
             url += "?" + urlencode(query)
         headers = {
-            "Authorization": f"Bearer {token}",
             "Accept": "application/json",
             "Cache-Control": "no-cache",
             "User-Agent": "AutoNavLog-ProviderProbe/1.0",
         }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         if service == "github":
             headers.update(Accept="application/vnd.github+json")
             headers["X-GitHub-Api-Version"] = "2026-03-10"
@@ -246,8 +253,9 @@ def utc_observation_time(now):
         raise ProbeError("invalid_observation_time") from None
 
 
-def check_workers(client, account, now):
+def worker_invocations(client, account, now):
     now = utc_observation_time(now)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     query = """query ProbeWorkers($account: string, $start: string, $end: string) {
       viewer { accounts(filter: {accountTag: $account}) {
         workersInvocationsAdaptive(limit: 1,
@@ -261,7 +269,7 @@ def check_workers(client, account, now):
             "query": query,
             "variables": {
                 "account": account,
-                "start": now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
+                "start": start,
                 "end": now.isoformat(),
             },
         },
@@ -289,6 +297,16 @@ def check_workers(client, account, now):
         or (type(requests) is float and not math.isfinite(requests))
     ):
         raise ProbeError("invalid_shape")
+    return {
+        "scope": account,
+        "start": start,
+        "queried_at": now.isoformat(),
+        "requests": requests,
+    }
+
+
+def check_workers(client, account, now):
+    worker_invocations(client, account, now)
     # Invocation analytics does not by itself establish cached/rejected coverage.
     return "reachable_not_evidence"
 

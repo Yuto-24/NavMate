@@ -7,6 +7,7 @@ only exposes fixed status codes. Partial fragments remain in memory, never artif
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from datetime import UTC, datetime, timedelta
@@ -37,11 +38,11 @@ def timestamp(value):
         fail("invalid_timestamp")
     try:
         result = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        fail("invalid_timestamp")
-    if result.tzinfo is None:
-        fail("invalid_timestamp")
-    return result.astimezone(UTC)
+        if result.tzinfo is not None:
+            return result.astimezone(UTC)
+    except (ValueError, OverflowError):
+        pass
+    fail("invalid_timestamp")
 
 
 def integer(value, *, wire_string=False):
@@ -179,6 +180,8 @@ def firestore_metric(client, identity, name, now):
         for point in points:
             interval = point["interval"]
             end = timestamp(interval["endTime"])
+            if storage and "startTime" in interval and timestamp(interval["startTime"]) != end:
+                fail("invalid_metric_interval")
             begin = end if storage else timestamp(interval["startTime"])
             if not query_start <= begin <= end <= now or (not storage and begin == end):
                 fail("invalid_metric_interval")
@@ -218,7 +221,7 @@ def firestore_metric(client, identity, name, now):
     }
 
 
-def github_cache(client, repository, now):
+def github_cache_usage(client, repository, now):
     usage = client.get("github", f"/repos/{repository}/actions/cache/usage")
     native_repository = usage.get("full_name")
     if (
@@ -226,19 +229,11 @@ def github_cache(client, repository, now):
         or native_repository.casefold() != repository.casefold()
     ):
         fail("invalid_cache_repository")
-    configuration = client.get("github", f"/repos/{repository}/actions/cache/storage-limit")
-    used = integer(usage["active_caches_size_in_bytes"])
-    configured = integer(configuration["max_cache_size_gb"]) * 1024**3
-    if not 0 < configured <= 10 * 1024**3:
-        fail("cache_configuration_exceeds_free")
-    # Deliberately incomplete: usage/configuration do NOT establish monthly billing.
     return {
         "observation": "counter",
         "unit": "bytes",
-        "used": used,
+        "used": integer(usage["active_caches_size_in_bytes"]),
         "limit": 10 * 1024**3,
-        "configured_limit": configured,
-        "configuration_source": "GitHub repository cache storage-limit API",
         "observed_at": now.isoformat(),
         "scope": repository,
         "window": "instant",
@@ -246,9 +241,53 @@ def github_cache(client, repository, now):
     }
 
 
+def github_cache_configuration(client, usage):
+    configuration = client.get("github", f"/repos/{usage['scope']}/actions/cache/storage-limit")
+    configured = integer(configuration["max_cache_size_gb"]) * 1024**3
+    if not 0 < configured <= usage["limit"]:
+        fail("cache_configuration_exceeds_free")
+    return {
+        **usage,
+        "configured_limit": configured,
+        "configuration_source": "GitHub repository cache storage-limit API",
+    }
+
+
+def github_storage_summary(client, repository, sku, now):
+    now = api.utc_observation_time(now)
+    owner = repository.split("/")[0]
+    period = {"year": now.year, "month": now.month}
+    query = {**period, "sku": sku}
+    if sku == "actions_cache_storage":
+        query["repository"] = repository
+    response = client.get("github", f"/users/{owner}/settings/billing/usage/summary", query)
+    if response["user"].casefold() != owner.casefold():
+        fail("invalid_billing_owner")
+    window = response["timePeriod"]
+    if window != period or any(type(value) is not int for value in window.values()):
+        fail("invalid_billing_period")
+    rows = api.require_list(response["usageItems"])
+    if len(rows) != 1 or response.get("nextPageToken"):
+        fail("incomplete_billing_summary")
+    row = rows[0]
+    if row["sku"] != sku or row["product"].casefold() != sku.split("_")[0]:
+        fail("invalid_billing_product")
+    unit = row["unitType"]
+    if not isinstance(unit, str) or not unit.strip():
+        fail("invalid_billing_unit")
+    fields = ("grossQuantity", "grossAmount", "discountAmount", "netAmount")
+    amounts = {key: row[key] for key in fields}
+    if any(type(v) not in (float, int) or v < 0 or not math.isfinite(v) for v in amounts.values()):
+        fail("invalid_billing_value")
+    return {
+        "scope": query.get("repository", owner), "period": period, "queried_at": now.isoformat(),
+        "sku": sku, "unit": unit, **amounts,
+    }
+
+
 def collect_fragments(env, now, client=None):
     """Return native fragments in memory for the collection gate, never for export."""
-    client = client or api.Client(env)
+    client = client or api.Client(env, public_cache=True)
     fragments = {}
     checks = []
 
@@ -258,7 +297,7 @@ def collect_fragments(env, now, client=None):
             status = success
         except api.ProbeError as error:
             status = str(error)
-        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
             status = "invalid_shape"
         checks.append({"check": name, "status": status})
 
@@ -278,14 +317,37 @@ def collect_fragments(env, now, client=None):
                 ),
             )
 
-    def cache():
+    def github_repository():
         repository = api.identifier(env, "GITHUB_REPOSITORY", r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
         owner = api.identifier(env, "GITHUB_REPOSITORY_OWNER", r"[A-Za-z0-9-]+")
         if repository.split("/")[0] != owner:
             fail("invalid_scope")
-        return github_cache(client, repository, now)
+        return repository
 
-    run("github_cache_usage_and_configuration", cache)
+    run("github_cache_usage", lambda: github_cache_usage(client, github_repository(), now))
+    if "github_cache_usage" in fragments:
+        run(
+            "github_cache_configuration",
+            lambda: github_cache_configuration(client, fragments["github_cache_usage"]),
+        )
+    else:
+        checks.append({"check": "github_cache_configuration", "status": "missing_verified_cache"})
+    for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
+        run(
+            f"github_{sku}_summary",
+            lambda sku=sku: github_storage_summary(client, github_repository(), sku, now),
+            success="summary_collected_not_quota_evidence",
+        )
+
+    def account():
+        return api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
+
+    run(
+        "cloudflare_worker_invocations",
+        lambda: api.worker_invocations(client, account(), now),
+        success="analytics_collected_not_quota_evidence",
+    )
+
     # Inventory is private supporting material, never a plan or quota metric.
     # Reuse the same request/time budget; no pagination can retry without bound.
     for name, action in (
@@ -294,11 +356,12 @@ def collect_fragments(env, now, client=None):
     ):
         run(
             name,
-            lambda action=action: action(
-                client, api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
-            ),
+            lambda action=action: action(client, account()),
             success="inventory_validated_not_evidence",
         )
+    for check in checks:
+        if check["check"] not in fragments:
+            check["observation"] = "UNKNOWN"
     return fragments, checks
 
 
@@ -306,12 +369,14 @@ def collect(env, now, client=None):
     _, checks = collect_fragments(env, now, client)
     return {
         "status": "BLOCKED",
+        "quota_status": "UNKNOWN",
         "kind": "native_collection_incomplete",
         "attempted_at": now.isoformat(),
         "checks": checks,
         "unresolved_evidence": [
             "cloudflare_free_plans_and_complete_account_usage",
             "firestore_outbound_counter_or_current_three_surface_audit",
+            "github_public_standard_runner",
             "github_storage_sku_and_shared_included_allowance",
             "github_cache_monthly_billing",
             "github_automatic_billing_disabled",
