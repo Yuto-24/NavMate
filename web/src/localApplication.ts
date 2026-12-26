@@ -425,7 +425,7 @@ export class LocalApplication implements AutoNavLogApplication {
       return text;
     });
   }
-  importProject(text: string) {
+  importProject(text: string, beforeSave?: () => Promise<void>) {
     return this.serial(async () => {
       this.assertResolved();
       const { projects, invalid } = await this.request<{ projects: Project[]; invalid: number }>("prepareProjectImport", { text });
@@ -459,7 +459,11 @@ export class LocalApplication implements AutoNavLogApplication {
         });
       }
       const added = additions.length;
-      if (added) await atProjectStage("save", () => this.repository.addImported(additions, listing.savedVersions));
+      if (added) {
+        await beforeSave?.();
+        this.assertActive();
+        await atProjectStage("save", () => this.repository.addImported(additions, listing.savedVersions));
+      }
       return { ...await this.present(state), added, duplicate: projects.length - added, invalid };
     });
   }

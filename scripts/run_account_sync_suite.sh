@@ -15,6 +15,9 @@ case "${1:-}" in
   contracts)
     [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = storage ]; } || exit 2
     npm --prefix web run test:firestore
+    if [ -n "${FIRESTORE_EMULATOR_HOST:-}" ]; then
+      SHARE_TEST_EMULATOR="$FIRESTORE_EMULATOR_HOST" PYTHONPATH=src:. python -m pytest -q tests/unit/test_project_share.py
+    fi
     npm --prefix web run test:storage-upgrade
     if [ "$#" = 1 ]; then
       npm --prefix web run test:migration

@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from autonavlog.domain.project import JST
+from autonavlog.local import LocalApplication
+from autonavlog.local_persistence import migrate_record
+from autonavlog.project_exchange import import_project
+from autonavlog.web.migration_remote import GoogleIdentity
+from autonavlog.web.project_share import ProjectShares, expiry_time, snapshot
+from autonavlog.web.share_api import share_router
+from autonavlog.web.sync_payload import encode_payload
+from scripts.static_ops.migration_firestore import Firestore
+
+ROOT = Path(__file__).resolve().parents[2]
+NOW = int(datetime(2027, 8, 31, 19, tzinfo=JST).timestamp() * 1000) + 121
+
+
+@pytest.fixture
+def calculated():
+    app = LocalApplication(ROOT / "data")
+    try:
+        fixtures = ROOT / "tests/fixtures"
+        app.dispatch("importRoute", {"filename": "test.kml", "kml_text":
+                                      (fixtures / "issue_43_golden.kml").read_text()})
+        inputs = json.loads((fixtures / "issue_117_ftd.json").read_text())["confirm"]
+        app.dispatch("confirmRoute", inputs)
+        update = {key: inputs[key] for key in (
+            "flight_date", "departure_time_jst", "weather_mode", "ftd_weather",
+            "default_variation_deg_east",
+        )}
+        app.dispatch("updateProject", dict(update, total_usable_fuel_gal=90,
+                                           defaults_confirmed=True))
+        app.dispatch("calculate")
+        last = app.session.last_calculation
+        assert last
+        record = migrate_record({
+            "schemaVersion": 2, "id": last.project.id, "token": uuid4(),
+            "draft": last.project.model_copy(deep=True), "checkpoint": None,
+            "lastCalculation": last, "updatedAt": last.project.updated_at,
+        })
+        yield record, app.session.readiness_service
+    finally:
+        app.close()
+
+
+def test_issue_share_url_persists_specified_expiry_datetime():
+    after = datetime(2028, 2, 29, 19, tzinfo=JST)
+    assert expiry_time(NOW, "default") == int(after.timestamp() * 1000) + 121
+    assert expiry_time(NOW, None) is None
+    assert expiry_time(NOW, 10**15) == 10**15
+    for expiry in (NOW - 1, NOW, True):
+        with pytest.raises(ValueError):
+            expiry_time(NOW, expiry)
+
+
+def test_fetch_shared_plan_returns_view_plan_and_navlog(calculated):
+    record, readiness = calculated
+    record.draft.metadata["owner"] = "PRIVATE"
+    last = record.lastCalculation
+    last.forecast_metadata["token"] = "PRIVATE"
+    last.outcome.forecast_provenance["raw"] = "PRIVATE"
+    last.outcome.sections[0].performance_metadata["secret"] = "PRIVATE"
+    public = snapshot(record, readiness)
+    raw = json.dumps(public)
+    assert all(value not in raw for value in (
+        "PRIVATE", "raw_taf", '"revision":', str(record.token), str(record.id),
+    ))
+    assert public["calculation"]["selected_forecast_run_id"] == "ftd-fixed-v1"
+    assert public["calculation"]["display_rows"]
+    recipient = import_project(json.dumps(public["project"]))
+    assert recipient.id != record.id and recipient.revision == 0
+    assert recipient.selected_forecast_run_id is None
+    assert recipient.route_nodes == record.draft.route_nodes
+
+
+def test_issue_share_url_rejects_while_recalculation_or_sync_is_pending(calculated):
+    record, readiness = calculated
+    for change in (
+        lambda r: setattr(r, "lastCalculation", None),
+        lambda r: setattr(r.lastCalculation.outcome, "converged", False),
+        lambda r: setattr(r.lastCalculation.outcome, "display_rows", []),
+        lambda r: setattr(r.draft, "total_usable_fuel_gal", 75),
+        lambda r: setattr(r.lastCalculation.project, "tgl_count", 3),
+        lambda r: setattr(r.draft.route_nodes[1], "latitude_deg", 32.0),
+    ):
+        modified = record.model_copy(deep=True)
+        change(modified)
+        with pytest.raises(ValueError, match="SHARE_RECALCULATE"):
+            snapshot(modified, readiness)
+
+
+@pytest.mark.parametrize("generation", ["v1", "v2"])
+def test_delete_share_url_revokes_link_immediately(calculated, generation):
+    host = os.getenv("SHARE_TEST_EMULATOR")
+    if not host:
+        pytest.skip("SHARE_TEST_EMULATOR")
+    db = Firestore("demo-autonavlog-sync", emulator=host)
+    record, readiness = calculated
+    identity = GoogleIdentity(str(uuid4()), "account_v1_" + "a" * 64)
+    account = identity.account_id if generation == "v1" else f"account_v2_{uuid4()}"
+    owner = f"googleAccounts/{identity.subject}"
+    prefix = owner if generation == "v1" else f"{owner}/generations/{account}"
+
+    class Auth:
+        def verify(self, token):
+            if token == "other":
+                return GoogleIdentity("other", identity.account_id)
+            if token != "publisher":
+                raise ValueError
+            return identity
+
+    now = NOW
+    shares = ProjectShares(db.project, db.request, readiness, lambda: now)
+    app = FastAPI()
+    app.include_router(share_router(shares, Auth()))
+    client = TestClient(app)
+
+    def call(action, auth="publisher", **kwargs):
+        payload = {"action": action, **kwargs}
+        headers = {}
+        if auth:
+            payload["account"] = account
+            headers["Authorization"] = f"Bearer {auth}"
+        return client.post("/project-share", json=payload, headers=headers)
+
+    def read(key):
+        response = call("read", None, key=key)
+        assert response.headers["cache-control"] == "no-store"
+        return response
+
+    def save(value, deletion="ACTIVE", until=None):
+        db.commit([db.put(f"{prefix}/projects/{value.id}", {
+            "id": str(value.id), "schema": 1, "deletion": deletion, "undoUntil": until,
+            "version": str(uuid4()), "revision": 1, "latestDeviceId": None,
+            "baseVersion": None, "payload": encode_payload(value.model_dump_json()),
+        }, create=False)])
+
+    def issue(value, **kwargs):
+        response = call("issue", project=str(value.id), token=str(value.token), **kwargs)
+        assert response.status_code == 200
+        return response.json()["key"]
+
+    db.commit([db.put(owner, {"accountId": account, "state": "ACTIVE", "schema": 1})])
+    params = {"project": str(record.id), "token": str(record.token)}
+    assert call("issue", **params).status_code == 404
+    save(record)
+    assert call("issue", None, **params).status_code == 401
+    assert call("issue", "bad", **params).status_code == 401
+    assert call("issue", "other", **params).status_code == 404
+    assert call("issue", project=str(record.id), token=str(uuid4())).status_code == 409
+    assert call("issue", expiry=NOW, **params).status_code == 409
+    assert read("../invalid").status_code == 404
+    limited = issue(record, expiry=NOW + 2)
+    unlimited = issue(record, expiry=None)
+    revoked = issue(record)
+    assert len(call("list", project=str(record.id)).json()) == 3
+    assert call("revoke", "other", key=revoked).status_code == 404
+    assert read(revoked).status_code == 200
+    assert call("revoke", key=revoked).status_code == 200
+    assert read(revoked).status_code == 404
+    now += 1
+    before = read(limited).json()
+    independent = import_project(json.dumps(before["project"]))
+    record.draft.name = "edited"
+    save(record)
+    assert read(limited).json() == before
+    now += 1
+    assert read(limited).status_code == 404
+    assert read(unlimited).json() == before
+    save(record, "PENDING_DELETE", now + 10000)
+    assert call("purge", project=str(record.id)).status_code == 404
+    save(record)
+    assert read(unlimited).status_code == 200
+    save(record, "PENDING_DELETE", now + 10000)
+    now += 10000
+    assert read(unlimited).status_code == 404
+    assert call("purge", project=str(record.id)).status_code == 200
+    for key in (limited, unlimited, revoked):
+        assert db.get(f"projectShares/{key}") is None
+
+    other = record.model_copy(deep=True)
+    other.id = other.draft.id = uuid4()
+    other.lastCalculation.project.id = other.lastCalculation.outcome.project_id = other.id
+    save(other)
+    keys = [issue(other, expiry=None), issue(other)]
+    assert call("purge").status_code == 404
+    db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
+                      create=False)])
+    assert all(read(key).status_code == 404 for key in keys)
+    assert call("purge").status_code == 200
+    assert call("purge").status_code == 200
+    assert all(db.get(f"projectShares/{key}") is None for key in keys)
+    assert independent.name != record.draft.name
