@@ -1023,7 +1023,7 @@ export function RouteWorkspace({
               </Tooltip>
             </CircleMarker>
           )}
-          {mapBuilder && <MapDraftLayers {...mapBuilder} />}
+          {mapBuilder && <MapDraftLayers {...mapBuilder} originalNodes={nodeById} />}
           <MapViewport storage={airportReview ? airportReviewViewport : viewportStorage} scope={viewportScope} projectId={project?.id ?? null} coordinates={fitCoordinates} preserveViewport={preserveRouteViewport} importFitCoordinates={mapBuilder?.importFitCoordinates} />
           <CheckPointMapPicker active={checkpointPickerActive} onPick={handleMapPick} />
           {!mapBuilder && !project && <FitBounds

@@ -342,6 +342,12 @@ class AutoNavLogWebApplication:
                 None if recovery.project is None else recovery.project.model_copy(deep=True)
             )
             session.outcome = recovery.outcome
+            if (session.project is not None and recovery.last_calculation is not None
+                    and recovery.outcome == recovery.last_calculation.outcome):
+                session.outcome = self._route_labels(
+                    session.project, recovery.last_calculation.project,
+                    recovery.last_calculation.outcome,
+                )
             session.destination_wind = recovery.destination_wind
             if reset_rounding:
                 self._reset_rounding_mode(session)
@@ -648,6 +654,9 @@ class AutoNavLogWebApplication:
                         node.name = snapshot.name
                         node.name_source = RouteNodeNameSource.GENERATED
                         node.source = f"REFERENCE:{snapshot.reference_id}"
+                    if point.user_name is not None:
+                        node.name = point.user_name
+                        node.name_source = RouteNodeNameSource.USER
             state = PersistedUiState(
                 reference_data_snapshot=ReferenceDataSnapshot(
                     departure_airport=departure,
@@ -723,6 +732,15 @@ class AutoNavLogWebApplication:
                 )
             )
         ):
+            names = {
+                node.id: point.user_name
+                for node, point in zip(ordered_previous, request.map_points, strict=True)
+                if point.user_name is not None and (
+                    point.user_name != node.name or node.name_source != RouteNodeNameSource.USER
+                )
+            }
+            if names:
+                return self._save_route_names(session, previous, names)
             return self.present(session)
         working = previous.model_copy(deep=True, update={"route_nodes": [], "sections": []})
         working.departure_airport_id = departure.id
@@ -744,13 +762,22 @@ class AutoNavLogWebApplication:
                 node.latitude_deg,
                 node.longitude_deg,
             ):
-                node = original.model_copy(update={"sequence": node.sequence, "role": node.role})
+                if (node.role in {RouteNodeRole.AIRPORT, RouteNodeRole.DESTINATION}
+                        and original.name_source == RouteNodeNameSource.USER):
+                    node = node.model_copy(update={"id": original.id})
+                else:
+                    node = original.model_copy(
+                        update={"sequence": node.sequence, "role": node.role},
+                    )
             elif point.reference_snapshot is not None:
                 snapshot = point.reference_snapshot
                 node.reference_snapshot = snapshot.model_copy(deep=True)
                 node.name = snapshot.name
                 node.name_source = RouteNodeNameSource.GENERATED
                 node.source = f"REFERENCE:{snapshot.reference_id}"
+            if point.user_name is not None:
+                node.name = point.user_name
+                node.name_source = RouteNodeNameSource.USER
             nodes.append(node)
         old_sections = {(leg.from_node_id, leg.to_node_id): leg for leg in previous.sections}
         sections = []
@@ -797,7 +824,10 @@ class AutoNavLogWebApplication:
         self.project_service.set_ui_state(working, state, reconfirmed=True)
         self._apply_departure_origin(working, request.departure_origin)
         self._normalize_planning_route(working)
-        materialized = session.readiness_service.evaluate(working, session.outcome)
+        outcome = session.outcome
+        if outcome is not None:
+            outcome = self._route_labels(working, previous, outcome)
+        materialized = session.readiness_service.evaluate(working, outcome)
         self._persist_materialized_draft(session, materialized)
         session.project = materialized.project
         session.outcome = materialized.outcome
@@ -953,25 +983,25 @@ class AutoNavLogWebApplication:
                     "出発・到着空港の表示名は変更できません。",
                     status_code=409,
                 )
-            working = session.project.model_copy(deep=True)
-            working_node = next(item for item in working.route_nodes if item.id == node_id)
-            previous_name = working_node.name
-            working_node.name = name
-            working_node.name_source = RouteNodeNameSource.USER
-            outcome = session.outcome
-            if session.outcome is not None:
-                outcome = reproject_route_node_labels(
-                    working,
-                    session.outcome,
-                    node_id=working_node.id,
-                    previous_name=previous_name,
-                )
-            materialized = session.readiness_service.evaluate(working, outcome)
-            self._persist_materialized_draft(session, materialized)
-            session.project = materialized.project
-            session.outcome = materialized.outcome
-            session.readiness = materialized.evaluation
-            return self.present(session)
+            return self._save_route_names(session, session.project, {node_id: name})
+
+    def _save_route_names(
+        self, session: WebSession, project: Project, names: dict[UUID, str],
+    ) -> dict[str, Any]:
+        working = project.model_copy(deep=True)
+        for node in working.route_nodes:
+            if node.id in names:
+                node.name = names[node.id]
+                node.name_source = RouteNodeNameSource.USER
+        outcome = session.outcome
+        if outcome is not None:
+            outcome = self._route_labels(working, project, outcome)
+        materialized = session.readiness_service.evaluate(working, outcome)
+        self._persist_materialized_draft(session, materialized)
+        session.project = materialized.project
+        session.outcome = materialized.outcome
+        session.readiness = materialized.evaluation
+        return self.present(session)
 
     def update_and_calculate(
         self,
@@ -1785,6 +1815,21 @@ class AutoNavLogWebApplication:
             session.readiness = None
             session.restore_warning = "保存済みProjectを安全に復元できませんでした。"
 
+    @staticmethod
+    def _route_labels(
+        project: Project, previous: Project, outcome: CalculationOutcome,
+    ) -> CalculationOutcome:
+        original = {node.id: node for node in previous.route_nodes}
+        previous_names = {
+            node.id: original[node.id].name
+            for node in project.route_nodes
+            if node.id in original and node.name != original[node.id].name
+            and RouteNodeNameSource.USER in (node.name_source, original[node.id].name_source)
+        }
+        if not previous_names:
+            return outcome
+        return reproject_route_node_labels(project, outcome, previous_names=previous_names)
+
     def _restore_project(
         self,
         session: WebSession,
@@ -1831,7 +1876,7 @@ class AutoNavLogWebApplication:
             self._persist_draft(session, project)
         materialized = session.readiness_service.evaluate(
             project,
-            None if record is None else record.outcome,
+            None if record is None else self._route_labels(project, record.project, record.outcome),
         )
         if explicit:
             self._set_last_opened(session, project_id)
@@ -1972,8 +2017,11 @@ class AutoNavLogWebApplication:
             item.effective_severity == IssueSeverity.BLOCKER for item in evaluation.effective_issues
         )
         current_issues = [] if session.outcome is None else session.outcome.issues
-        displayed_outcome = (
-            last.outcome.model_copy(update={
+        displayed_outcome = session.outcome
+        if (show_last and last is not None and evaluation is not None
+                and session.project is not None):
+            labels = self._route_labels(session.project, last.project, last.outcome)
+            displayed_outcome = labels.model_copy(update={
                 "status": evaluation.status,
                 "issues": [
                     issue for issue in current_issues
@@ -1989,8 +2037,6 @@ class AutoNavLogWebApplication:
                     None if session.outcome is None else session.outcome.rjfm_inbound_guidance
                 ),
             })
-            if show_last and last is not None and evaluation is not None else session.outcome
-        )
         displayed_wind = (
             last.destination_wind if show_last and last is not None else session.destination_wind
         )

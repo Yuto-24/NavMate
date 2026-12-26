@@ -67,7 +67,7 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(strip(page)).toBeVisible();
   await expect.poll(crossesMidpoint).toBe(true);
-  await strip(page).locator("li").nth(1).getByRole("button").click();
+  await strip(page).locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
   await expect.poll(crossesMidpoint).toBe(false);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャンセル", exact: true }).click();
