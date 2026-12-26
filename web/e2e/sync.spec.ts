@@ -462,7 +462,7 @@ test("#180 syncs an unconfirmed project draft route across two devices with the 
     expect(restored.routeDraft).toEqual(points);
     expect(restored.draft.route_nodes).toEqual(record.draft.route_nodes);
     expect(restored.lastCalculation.outcome.project_id).toBe(record.id);
-    await strip.locator("li").nth(1).getByRole("button").click();
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
     await expect.poll(async () => (await read()).routeDraft).toEqual([points[0], ...points.slice(2)]);
     second.once("dialog", dialog => dialog.accept());
     await second.getByRole("button", { name: "キャンセル", exact: true }).click();
