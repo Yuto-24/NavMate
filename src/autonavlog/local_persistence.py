@@ -9,13 +9,19 @@ from uuid import UUID
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     SerializerFunctionWrapHandler,
     field_serializer,
+    model_serializer,
     model_validator,
 )
 
 from autonavlog.domain.project import Project
-from autonavlog.web.models import WorkingCalculation
+from autonavlog.web.models import MapRoutePoint, WorkingCalculation
+
+
+class DraftRoutePoint(MapRoutePoint):
+    id: str = Field(min_length=1)
 
 
 class LocalProjectRecord(BaseModel):
@@ -25,8 +31,24 @@ class LocalProjectRecord(BaseModel):
     token: UUID
     checkpoint: Project | None
     draft: Project
+    routeDraft: list[DraftRoutePoint] | None = Field(default=None, max_length=500)
     lastCalculation: WorkingCalculation | None
     updatedAt: datetime
+
+    @model_serializer(mode="wrap", when_used="json")
+    def serialize_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.routeDraft is None:
+            payload.pop("routeDraft", None)
+        elif "routeDraft" in payload:
+            for point, raw in zip(self.routeDraft, payload["routeDraft"], strict=True):
+                if point.original_node_id is None:
+                    raw.pop("original_node_id", None)
+                if "name_source" not in point.model_fields_set:
+                    raw.pop("name_source", None)
+                if "reference_snapshot" not in point.model_fields_set:
+                    raw.pop("reference_snapshot", None)
+        return payload
 
     @field_serializer("lastCalculation", mode="wrap", when_used="json")
     def serialize_last_calculation(
@@ -44,6 +66,19 @@ class LocalProjectRecord(BaseModel):
     def validate_identity(self) -> LocalProjectRecord:
         if self.draft.id != self.id:
             raise ValueError("draft identity mismatch")
+        if self.routeDraft:
+            if not self.routeDraft[0].airport_id:
+                raise ValueError("Draft route is missing a departure airport.")
+            if len({point.id for point in self.routeDraft}) != len(self.routeDraft):
+                raise ValueError("Draft route contains duplicate waypoint IDs.")
+            remaining = {node.id for node in self.draft.route_nodes}
+            for point in self.routeDraft:
+                if point.original_node_id is not None:
+                    if point.original_node_id not in remaining:
+                        raise ValueError(
+                            "Draft route references an unregistered or duplicate original waypoint."
+                        )
+                    remaining.remove(point.original_node_id)
         if self.checkpoint is not None and (
             self.checkpoint.id != self.id or self.checkpoint.revision != self.draft.revision
         ):

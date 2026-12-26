@@ -84,6 +84,7 @@ export interface AutoNavLogApplication {
   acknowledge(key: string, checked: boolean): Promise<ApplicationSnapshot>;
   calculate(onProgress?: ProgressListener, options?: CalculationOptions, cancellation?: CalculationCancellation): Promise<ApplicationSnapshot>;
   saveProject(name: string): Promise<ApplicationSnapshot>;
+  saveRouteDraft?(projectId: string, points: import("./mapRouteDraft").MapRoutePoint[] | null): Promise<ApplicationSnapshot>;
   loadProject(projectId: string, options?: LoadProjectOptions): Promise<ApplicationSnapshot | null>;
   deleteProject(projectId: string): Promise<ApplicationSnapshot>;
   newWork(): Promise<void>;

@@ -169,6 +169,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     editingRouteProjectIdRef.current = id;
     updateEditingRouteProjectId(id);
   };
+  const openRouteDraft = (loaded: WebState) => {
+    setMapRouteDraft(loaded.routeDraft ?? []);
+    setEditingRouteProjectId(loaded.routeDraft ? loaded.project?.id ?? null : null);
+  };
   const [legacyRouteInput, setLegacyRouteInput] = useState(false);
   const [pendingImportDraft, setPendingImportDraft] = useState(false);
   const [importFitCoordinates, setImportFitCoordinates] = useState<[number, number][] | null>(null);
@@ -2022,6 +2026,38 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
   const liveOpenChanges = useRef(hasOpenChanges);
   liveOpenChanges.current = hasOpenChanges;
+  const hasDurableRouteDraft = state?.routeDraft !== undefined;
+  useEffect(() => {
+    if (!editingRouteProjectId || !hasDurableRouteDraft || !application.saveRouteDraft) return;
+    const epoch = lifecycle.current;
+    const active = () => lifecycle.current === epoch && !sessionDiscarded.current
+      && editingRouteProjectIdRef.current === editingRouteProjectId;
+    void application.saveRouteDraft(editingRouteProjectId, mapRouteDraft).then(next => {
+      if (!active()) return;
+      recordOperationError("route-draft", null);
+      if (next.continuedFrom?.includes(editingRouteProjectId)) {
+        applyState(next);
+        return;
+      }
+      setState(current => current?.project?.id === editingRouteProjectId ? {
+        ...current, workingRecovery: next.workingRecovery, routeDraft: next.routeDraft,
+        savedProjects: next.savedProjects, unavailableProjects: next.unavailableProjects,
+        storageWarning: next.storageWarning,
+      } : current);
+    }).catch(reason => {
+      if (active()) recordOperationError("route-draft", reason instanceof Error ? reason.message : DRAFT_AUTOSAVE_FAILURE);
+    });
+  }, [application, editingRouteProjectId, hasDurableRouteDraft, mapRouteDraft]);
+  const cancelRouteDraft = async () => {
+    if (!confirmDiscardMapDraft()) return;
+    if (editingRouteProjectId && hasDurableRouteDraft && application.saveRouteDraft) {
+      const saved = await runTask(() => application.saveRouteDraft!(editingRouteProjectId, null),
+        { errorKey: "route-draft", apply: next => applyState(next) });
+      if (!saved) return;
+    }
+    setMapRouteDraft([]);
+    setEditingRouteProjectId(null);
+  };
   const handleLoad = async () => {
     if (!selectedProjectId || busy || loadingProjectRef.current) return;
     if (!application.checkpointLoads && hasRouteChanges() && !window.confirm("作成中の変更を破棄しますか？")) return;
@@ -2060,8 +2096,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     loadingProjectRef.current = false;
     setLoadingProject(false);
     if (!loaded) return;
-    setMapRouteDraft([]);
-    setEditingRouteProjectId(null);
+    openRouteDraft(loaded);
     setNotice(
       loaded.outcome
         ? loaded.readiness.calculationIsCurrent
@@ -2290,9 +2325,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           if (next?.savedProjects.some(project => project.id === id)) {
             const loaded = await application.loadProject(id, { restoreDraft: true });
             if (active() && loaded) {
-              setMapRouteDraft([]);
-              setEditingRouteProjectId(null);
               applyState(loaded, { syncCalculationInputs: true });
+              openRouteDraft(loaded);
               setRadReciprocal(true);
             }
           } else {
@@ -2379,9 +2413,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           notamVorUse={notamVorUse}
           onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
-          {editingRouteProjectId && <Button variant="secondary" disabled={busy} onClick={() => {
-            if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
-          }}>キャンセル</Button>}
+          {editingRouteProjectId && <Button variant="secondary" disabled={busy} onClick={cancelRouteDraft}>キャンセル</Button>}
           {!editingRouteProjectId && <>
           {pastedKml && !pasteOpen && <Button variant="secondary" onClick={() => setPasteOpen(true)}>貼り付けたKMLの編集を続ける</Button>}
           {pendingKmz && !kmzOpen && <Button variant="secondary" onClick={() => setKmzOpen(true)}>KMZからの選択を続ける</Button>}

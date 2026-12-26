@@ -6,10 +6,11 @@ import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
 import type { AutoNavLogApplication, CalculationOptions, CalculationCancellation, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
 import { sameProjectContent, sameProjectDraft } from "./projectLoad";
+import { validMapDraft, type MapRoutePoint } from "./mapRouteDraft";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
 import { StartupProgressStore } from "./startupProgress";
-import type { LocalProjectRepository, LocalProjectRecord, ReplacedLatest, LocalProjectRepositoryFactory } from "./localProjectRepository";
+import { unavailableProject, type LocalProjectRepository, type LocalProjectRecord, type ReplacedLatest, type LocalProjectRepositoryFactory } from "./localProjectRepository";
 
 function savedRecovery(record: LocalProjectRecord, project = record.draft): WorkingRecovery {
   const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
@@ -31,6 +32,7 @@ export class LocalApplication implements AutoNavLogApplication {
   readonly startup = new StartupProgressStore();
   readonly checkpointLoads = true;
   workingCheckpoint: Project | null = null;
+  private workingRouteDraft?: MapRoutePoint[];
   sync?: import("./accountSync").AccountSyncControl;
   private active = true;
   private tafCache = new Map<string, TafAcquisition>();
@@ -130,9 +132,12 @@ export class LocalApplication implements AutoNavLogApplication {
       // A newer edit can supersede the first response before React adopts its ID.
       if (this.session) state.continuedFrom = stagedSources(this.session, state.project.id) ?? state.continuedFrom;
       const token = this.tokens.get(state.project.id) ?? null;
+      if (this.workingRouteDraft) state.routeDraft = this.workingRouteDraft;
       state.workingRecovery.durableToken = token;
       if (token && this.repository.captureWorking) {
         state.workingRecovery.repositoryRecovery = await this.repository.captureWorking(state.project.id, token);
+      } else if (token && this.workingRouteDraft) {
+        state.workingRecovery.repositoryRecovery = { routeDraft: this.workingRouteDraft };
       }
     }
 
@@ -149,7 +154,8 @@ export class LocalApplication implements AutoNavLogApplication {
     state.storageWarning = undefined;
     return state;
   }
-  private async persist(state: WebState, name?: string, background = false): Promise<WebState> {
+  private async persist(state: WebState, name?: string, background = false,
+    routeDraft: MapRoutePoint[] | null = this.workingRouteDraft ?? null): Promise<WebState> {
     const project = state.workingRecovery?.project;
     const savingAutomaticName = name !== undefined && (name.trim().slice(0, 60) || "route") === project?.name;
     if (project?.metadata.project_name_auto === true
@@ -203,7 +209,7 @@ export class LocalApplication implements AutoNavLogApplication {
       const record: LocalProjectRecord = {
         schemaVersion: 2, id: draft.id, token: crypto.randomUUID(),
         draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
-        lastCalculation, updatedAt,
+        ...(routeDraft && { routeDraft }), lastCalculation, updatedAt,
       };
       let sessionCandidates: ReplacedLatest[] | undefined;
       if (expected && this.session && (resume || stagedSources(this.session, id))) {
@@ -225,6 +231,7 @@ export class LocalApplication implements AutoNavLogApplication {
     if (!record) return this.present(state);
     const continued = record.id !== id;
     this.workingCheckpoint = record.checkpoint;
+    this.workingRouteDraft = record.routeDraft;
     this.tokens.set(record.id, record.token);
     if (name !== undefined || continued) {
       state = await this.request<WebState>("adoptSavedProject", {
@@ -287,6 +294,7 @@ export class LocalApplication implements AutoNavLogApplication {
         throw error;
       }
       if (operation === "importRoute") return this.present(state);
+      if (operation === "confirmRoute") this.workingRouteDraft = undefined;
       progress?.({ percent: 90, message: "計算結果を反映しています。" });
       try {
         const wind = state.destinationWind;
@@ -355,15 +363,19 @@ export class LocalApplication implements AutoNavLogApplication {
           }
         }
       }
-      const { durableToken, repositoryRecovery: _repository, ...working } = recovery ?? {};
+      const { durableToken, repositoryRecovery, ...working } = recovery ?? {};
       if (recovery) await this.repository.restoreWorking?.(recovery);
       this.workingCheckpoint = null;
+      this.workingRouteDraft = undefined;
       if (recovery?.project && durableToken) {
         this.tokens.set(recovery.project.id, durableToken);
         // Recovery can outlive its durable row. Preserve the working session in that case.
         const record = await (this.repository.readWorking?.(recovery.project.id, durableToken)
           ?? this.repository.read(recovery.project.id, false)).catch(() => null);
         this.workingCheckpoint = record?.token === durableToken ? record.checkpoint : null;
+        const prior = (repositoryRecovery as { routeDraft?: unknown } | undefined)?.routeDraft;
+        this.workingRouteDraft = record?.token === durableToken ? record.routeDraft
+          : validMapDraft(prior) ? prior : undefined;
       }
       const state = await this.request<WebState>("bootstrap", recovery ? working : undefined);
       if (from && continuation && recovery?.project && recovery.project.id !== from) {
@@ -466,6 +478,16 @@ export class LocalApplication implements AutoNavLogApplication {
   saveProject(name: string) {
     return this.serial(async () => { this.assertResolved(); return this.persist(await this.request<WebState>("state"), name); });
   }
+  saveRouteDraft(projectId: string, points: MapRoutePoint[] | null) {
+    return this.serial(async () => {
+      this.assertResolved();
+      const state = await this.request<WebState>("state");
+      if (state.workingRecovery?.project?.id !== projectId) throw new ApplicationError(
+        "別のタブでプロジェクトが保存されています。開き直してください。", "PROJECT_REVISION_CONFLICT");
+      if (sameProjectContent(this.workingRouteDraft ?? null, points)) return this.present(state);
+      return this.persist(state, undefined, false, points);
+    });
+  }
   loadProject(projectId: string, options: LoadProjectOptions = {}) {
     this.tafGeneration++;
     return this.serial(async () => {
@@ -474,6 +496,7 @@ export class LocalApplication implements AutoNavLogApplication {
       const previous = await this.request<WebState>("state");
       const selected = options.restoreDraft ? record.draft : record.checkpoint ?? record.draft;
       const storedChanges = !sameProjectDraft(record.draft, selected);
+      if (storedChanges && record.routeDraft) throw unavailableProject(projectId);
       if (options.confirmDiscard && !options.confirmDiscard(selected, storedChanges, record.draft)) return null;
       const hasLegacyReferences = [record.draft, record.checkpoint].some(project =>
         project?.route_nodes.some(node => node.reference_snapshot && !("format" in node.reference_snapshot.source)));
@@ -502,6 +525,7 @@ export class LocalApplication implements AutoNavLogApplication {
         throw error;
       }
       this.workingCheckpoint = prepared.checkpoint;
+      this.workingRouteDraft = prepared.routeDraft;
       this.tokens.set(record.id, opened.token);
       return this.present(state);
     });
@@ -515,6 +539,7 @@ export class LocalApplication implements AutoNavLogApplication {
       await this.repository.delete(projectId, expected ?? null);
       this.tokens.delete(projectId);
       if (state.project?.id === projectId) {
+        this.workingRouteDraft = undefined;
         return this.present(await this.request<WebState>("bootstrap", { version: 1, project: null,
           outcome: null, destination_wind: null, import_result: null, import_filename: null }));
       }
@@ -528,6 +553,7 @@ export class LocalApplication implements AutoNavLogApplication {
       // still terminates the worker; only this same-account boundary retains Pyodide.
       if (this.client) await this.request("newWork");
       this.workingCheckpoint = null;
+      this.workingRouteDraft = undefined;
       this.tokens.clear();
       this.listedTokens.clear();
     });

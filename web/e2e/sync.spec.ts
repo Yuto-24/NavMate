@@ -1,3 +1,4 @@
+import { routeDraftFromProject } from "../src/mapRouteDraft";
 import { calculatedRecord } from "./helpers/calculatedProject";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
@@ -426,5 +427,49 @@ test("#465 legacy CUT payload is rederived after real SDK sync", async ({ browse
     await start(second, subject); await open(second, "Legacy CUT route");
     await expect(second.locator(".nav-leg-heading-row .nav-log-cut-cell")).toHaveText(expected);
     expect(await second.locator(".nav-log-cut-cell").allTextContents()).not.toContain("999");
+  } finally { await other.close(); }
+});
+
+test("#180 syncs an unconfirmed project draft route across two devices with the project payload", async ({ browser, page, context }) => {
+  await backend(context);
+  const subject = `route-${crypto.randomUUID()}`;
+  await start(page, subject);
+  const record = calculatedRecord("ftd-with-terrain");
+  await openAccountCalculation(page, record);
+  const points = routeDraftFromProject(record.draft, []);
+  points.splice(1, 1);
+  await page.evaluate(async ({ id, points }) => {
+    await (window as any).authTest.contexts.at(-1).saveRouteDraft(id, points);
+  }, { id: record.id, points });
+  await expect.poll(() => page.evaluate(async id => {
+    const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+    return rows.some((row: any) => row.id === id && row.routeDraft && !row.sync.dirty);
+  }, record.id)).toBe(true);
+
+  const other = await browser.newContext();
+  try {
+    await backend(other);
+    const second = await other.newPage();
+    await start(second, subject);
+    await open(second, record.checkpoint.name);
+    const strip = second.getByRole("list", { name: "経路リスト" });
+    await expect(strip.locator("li")).toHaveCount(points.length);
+    const read = () => second.evaluate(async id => {
+      const app = (window as any).authTest.contexts.at(-1);
+      return await app.repository.read(id, false);
+    }, record.id);
+    const restored = await read();
+    expect(restored.routeDraft).toEqual(points);
+    expect(restored.draft.route_nodes).toEqual(record.draft.route_nodes);
+    expect(restored.lastCalculation.outcome.project_id).toBe(record.id);
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
+    await expect.poll(async () => (await read()).routeDraft).toEqual([points[0], ...points.slice(2)]);
+    second.once("dialog", dialog => dialog.accept());
+    await second.getByRole("button", { name: "キャンセル", exact: true }).click();
+    await expect(strip).toHaveCount(0);
+    const cancelled = await read();
+    expect(cancelled.routeDraft).toBeUndefined();
+    expect(cancelled.draft).toEqual(restored.draft);
+    expect(cancelled.lastCalculation).toEqual(restored.lastCalculation);
   } finally { await other.close(); }
 });

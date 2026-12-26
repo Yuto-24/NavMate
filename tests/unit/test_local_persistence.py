@@ -152,3 +152,32 @@ def test_original_airport_coordinate_metadata_is_validated_when_present():
         ValidationError, match="invalid coordinates: web_original_destination_coordinate"
     ):
         migrate_record(original)
+
+
+def test_unconfirmed_route_round_trip_preserves_work_and_calculation():
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/schema4/ftd.json"
+    saved = migrate_record(json.loads(fixture.read_text())).model_dump(mode="json")
+    assert "routeDraft" not in saved
+    project = saved["draft"]
+    node = min(project["route_nodes"], key=lambda item: item["sequence"])
+    start = {
+        "id": "start", "original_node_id": node["id"], "name": node["name"],
+        "airport_id": project["departure_airport_id"],
+        "latitude_deg": node["latitude_deg"], "longitude_deg": node["longitude_deg"],
+    }
+    point = {
+        "id": "wp-1", "name": "WP1", "airport_id": None, "name_source": "GENERATED",
+        "latitude_deg": 32, "longitude_deg": 131,
+    }
+    for points in ([], [start], [start, point]):
+        payload = {**saved, "routeDraft": points}
+        assert json.loads(migrate_record(payload).model_dump_json()) == payload
+
+    for invalid in (
+        [point], [start, start], [start, {**start, "id": "second"}],
+        [{**start, "original_node_id": str(uuid4())}],
+        [start, {**point, "latitude_deg": 95}], [start, {**point, "focus": True}],
+        [start, *({**point, "id": str(i)} for i in range(500))],
+    ):
+        with pytest.raises(ValidationError):
+            migrate_record({**saved, "routeDraft": invalid})

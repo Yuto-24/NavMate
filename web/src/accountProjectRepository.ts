@@ -141,7 +141,7 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     const row = current?.token === token && (!current.sync || deletionState(current.sync.value) === "ACTIVE")
       ? current : this.loaded.get(id);
     if (!row || row.token !== token || !row.sync) return undefined;
-    return { accountId: this.context!.account_id, token, checkpoint: row.checkpoint,
+    return { accountId: this.context!.account_id, token, checkpoint: row.checkpoint, routeDraft: row.routeDraft,
       baseVersion: row.sync.baseVersion, baseRevision: row.sync.baseRevision };
   }
   async restoreWorking(recovery: WorkingRecovery) {
@@ -152,11 +152,11 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       (!repositoryRecovery || current.sync.baseVersion === (repositoryRecovery as { baseVersion?: unknown }).baseVersion)) {
       this.loaded.set(project.id, current); return;
     }
-    const base = repositoryRecovery as { accountId?: string; token?: string; checkpoint?: LocalProjectRecord["checkpoint"]; baseVersion?: string | null; baseRevision?: number } | undefined;
+    const base = repositoryRecovery as Awaited<ReturnType<AccountProjectRepository["captureWorking"]>>;
     if (!base || base.accountId !== this.context!.account_id || base.token !== durableToken ||
       !(base.baseVersion === null || typeof base.baseVersion === "string") || base.checkpoint === undefined || !Number.isSafeInteger(base.baseRevision)) return;
     const record = await this.validate({ schemaVersion: 2, id: project.id, token: durableToken,
-      draft: project, checkpoint: base.checkpoint, lastCalculation: recovery.last_calculation ?? null,
+      draft: project, checkpoint: base.checkpoint, routeDraft: base.routeDraft, lastCalculation: recovery.last_calculation ?? null,
       updatedAt: project.updated_at });
     this.context!.assertActive();
     const row = this.row(record);
