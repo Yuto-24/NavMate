@@ -48,6 +48,16 @@ test("Latest replacement, promotion, saved draft and explicit open are atomic", 
   expect((await repository.list()).projects.map(row => row.id)).toEqual(["new"]);
 });
 
+test("#721 quota recovery reads earlier tokens and skips unrelated broken markers", async () => {
+  const local = repo(), saved = record("continued"), token = crypto.randomUUID();
+  await local.write(saved, null, true);
+  await rawPut({ id: "broken", replacedToken: "old", recovery: "invalid" });
+  await rawPut({ ...saved, resumeFrom: token });
+  expect(await local.readContinuation(saved.id, token)).toEqual(saved);
+  await rawPut({ id: saved.id, replacedToken: saved.token, recovery: { ...saved, resumeFrom: token } });
+  expect(await local.readContinuation(saved.id, token)).toEqual(saved);
+});
+
 test("quota retries after weather eviction; failed replacement retains all previous data", async () => {
   let evictions = 0;
   const repository = repo(async () => { evictions++; });
@@ -192,7 +202,7 @@ test("missing-token existing data is not equivalent to an absent Project for a n
 });
 
 
-for (const existingVersion of [1, 2]) for (const account of [null, "compat-account"]) {
+for (const existingVersion of [1, 2, 3]) for (const account of [null, "compat-account"]) {
   test(`DB ${existingVersion} retains Saved, Latest and calculation for ${account ?? "anonymous"}`, async () => {
     const name = account ? `${LOCAL_DATABASE}.${account}` : LOCAL_DATABASE;
     const saved = record("compat-saved", true), latest = record("compat-latest");
@@ -220,7 +230,7 @@ for (const existingVersion of [1, 2]) for (const account of [null, "compat-accou
     const reopened = new IndexedDbProjectRepository(validate, async () => {}, () => factory, context);
     expect(await reopened.read(saved.id)).toEqual(changed);
     expect(await reopened.read(latest.id)).toEqual(latest);
-    expect(LOCAL_DATABASE_VERSION).toBe(3);
+    expect(LOCAL_DATABASE_VERSION).toBe(4);
     await new Promise<void>((resolve, reject) => {
       const open = factory.open(name, existingVersion);
       open.onerror = () => { expect(open.error?.name).toBe("VersionError"); resolve(); };

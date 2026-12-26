@@ -50,6 +50,12 @@ export interface VorColumn {
   automaticStationIdentifier?: string;
   automaticSelectionKey?: string;
 }
+export interface SessionContinuation {
+  id: string;
+  token: string;
+  next: WorkingRecovery;
+  previous?: WorkingRecovery;
+}
 export interface ApplicationSession {
   editingRouteProjectId?: string | null;
   pendingImportDraft?: boolean;
@@ -61,6 +67,8 @@ export interface ApplicationSession {
   nodeNameDraft: NodeNameDraft;
   version: 1;
   working: WorkingRecovery;
+  continuation?: SessionContinuation;
+  recoveryKey?: string;
   form: PlanningForm;
   altitudeInputs: Record<string, string>;
   navLogDrafts: NavLogEditDrafts;
@@ -151,10 +159,63 @@ export function readSession(platform: PlatformCapabilities["session"]): { sessio
     return { failed: true };
   }
 }
+// A render can still publish the predecessor while the IndexedDB transaction is
+// in flight. Keep its candidate in the same tab/account slot until the ID advances.
+const staged = new WeakMap<KeyValueStorage, { continuation: SessionContinuation; sources: string[] }>();
+export function restoreContinuation(storage: KeyValueStorage, source: SessionContinuation, next: WorkingRecovery) {
+  staged.set(storage, { continuation: { id: source.id, token: source.token, next }, sources: [source.id] });
+}
+export function stagedSources(storage: KeyValueStorage, projectId: string) {
+  const pending = staged.get(storage);
+  return pending?.continuation.next.project?.id === projectId ? pending.sources : undefined;
+}
+export function stageContinuation(storage: KeyValueStorage, id: string, token: string, next: WorkingRecovery) {
+  // While the UI still shows the predecessor, keep the last committed candidate
+  // alongside the pending write. A failed attempt must not become the fallback.
+  const pending = staged.get(storage);
+  const previous = [pending?.continuation.next, pending?.continuation.previous].find(
+    candidate => candidate?.project?.id === id && candidate.durableToken === token);
+  const source = pending && previous ? pending : undefined;
+  const continuation = source
+    ? { id: source.continuation.id, token: source.continuation.token, next, previous }
+    : { id, token, next };
+  const sources = source?.sources ?? [id];
+  staged.set(storage, { continuation, sources: next.project?.id !== id && !sources.includes(id) ? [...sources, id] : sources });
+  let persisted: SessionContinuation | undefined;
+  let recoveryKey: string | undefined;
+  try {
+    const raw = storage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const session = decodeSession(raw);
+    if (session.working.project?.id !== continuation.id || session.working.durableToken !== continuation.token) return;
+    persisted = session.continuation;
+    recoveryKey = session.recoveryKey;
+    storage.setItem(SESSION_KEY, JSON.stringify({ ...session, continuation }));
+    if (next.project && next.durableToken) return [{ id: next.project.id, token: next.durableToken }];
+  } catch {
+    if (!persisted && typeof recoveryKey === "string" && recoveryKey) {
+      return [{ id: continuation.id, token: continuation.token, recoveryKey }];
+    }
+    if (previous && persisted?.id === continuation.id && persisted.token === continuation.token) {
+      return [persisted.next, persisted.previous].flatMap(candidate =>
+        candidate?.project?.id && candidate.durableToken ? [{ id: candidate.project.id, token: candidate.durableToken }] : []);
+    }
+  }
+}
+
 export function writeSession(session: ApplicationSession, storage: KeyValueStorage): boolean {
-  try { storage.setItem(SESSION_KEY, JSON.stringify(session)); return true; }
+  try {
+    const pending = staged.get(storage)?.continuation;
+    const keep = pending && pending.id === session.working.project?.id && pending.token === session.working.durableToken;
+    // Two tabs can start from the same project and token. Bind recovery before the first successor write.
+    const recoveryKey = session.working.durableToken ? crypto.randomUUID?.() : undefined;
+    storage.setItem(SESSION_KEY, JSON.stringify({ ...session, recoveryKey, ...(keep && { continuation: pending }) }));
+    if (!keep) staged.delete(storage);
+    return true;
+  }
   catch { return false; }
 }
 export function clearSession(storage: KeyValueStorage): void {
   storage.removeItem(SESSION_KEY);
+  staged.delete(storage);
 }

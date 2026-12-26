@@ -154,14 +154,30 @@ def classify(operator, sha: str, current: str, *, verify=source_records) -> dict
             continue
         matches.append(kind)
     if declared(operator, sha, current):
-        if matches or database_version(operator, sha) != database_version(operator, current):
+        if matches:
             return {**result,
                     "reason": "No-conversion declaration conflicts with detected migration"}
+        writer_changed = database_version(operator, sha) != database_version(operator, current)
+        if writer_changed:
+            try:
+                operator.schema_shape(sha, current, app.TAB_RECOVERY)
+            except app.Blocked as error:
+                return {**result, "reason": str(error)}
         try:
             evidence = verify(operator, sha, current)
         except (app.Blocked, source_ci.Unavailable) as error:
             return {**result,
                     "reason": f"Existing Project readback check failed or missing: {error}"}
+        if writer_changed:
+            return {
+                **result,
+                "route": "MANUAL_LOCAL",
+                "kind": app.TAB_RECOVERY,
+                "evidence": evidence,
+                "required_checks": ["old_to_new", "old_writer_fenced", "storage_sync_roundtrip"],
+                "reason": "IndexedDB 3 to 4 and optional eoc_one_minute require manual migration",
+                "next_step": "Use WSL prepare with --schema-transition and three reviewed reports",
+            }
         return {**result, "route": "AUTOMATIC", "kind": "no-conversion", "evidence": evidence,
                 "reason": "Old Project readback verified for normal routing"}
     if not matches:

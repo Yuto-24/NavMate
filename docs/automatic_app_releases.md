@@ -22,6 +22,7 @@ PRでの表示には公開権限がありません。VERSION更新後のRelease 
 | --- | --- |
 | `AUTOMATIC` | Rules・indexes・IndexedDB版が同じで、Project schema が不変、または変換不要の宣言と読み戻し検証が一致。従来どおりGitHub Releaseを作成し、自動公開へ進みます。 |
 | `MANUAL` | 同一Rules・indexesの下で、既知のAIP出典拡張とIndexedDB 2→3に一致。Release作成を保留し、[GitHub上の移行証跡と承認](schema_transition.md#github上の移行証跡と承認)へ進みます。 |
+| `MANUAL_LOCAL` | IndexedDB 3→4 の複数タブ保護と、既定値が `true` の任意項目 `eoc_one_minute` の追加だけが対象です。Rules・indexes が不変で、変換不要の宣言が新旧の Project schema に一致し、旧版データの読み戻しに成功した場合に限り、[WSL での手動移行](schema_transition.md#複数タブの自動保存と手動公開)に進みます。 |
 | `BLOCKED` | 不明な差分、API取得失敗、本番との不一致、または自動証跡の未対応パターン。公開せず個別判断へ回します。 |
 
 v2.2.2からv2.3.1・v2.3.2への固定移行と、v2.6.0専用の手動操作は現行Actionsから削除しました。通常の再配備や現行の移行手順は変更していません。手動画面の既定の `replay-release` は、既存のRelease IDを指定しない限り公開しません。

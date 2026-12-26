@@ -54,6 +54,7 @@ VARIABLES = (
     "STATIC_APPROVED_SHA",
     "STATIC_AUTOMATION_ENABLED",
 )
+TAB_RECOVERY = "tab-recovery-writer-fence"
 COMPATIBILITY = (
     "firebase/firestore.rules",
     "firebase/firestore.indexes.json",
@@ -720,7 +721,8 @@ class Operator:
     def schema_shape(self, sha: str, current: str, kind: str) -> None:
         """Recognize an existing migration contract; this is not evidence or approval."""
         require(kind in ("reference-snapshot-writer-fence", "forecast-model-selection",
-                         "aip-reference-source-writer-fence"), "Unsupported schema contract")
+                         "aip-reference-source-writer-fence", TAB_RECOVERY),
+                "Unsupported schema contract")
         forecast = kind == "forecast-model-selection"
         aip = kind == "aip-reference-source-writer-fence"
         schema = "data/schemas/project.schema.json"
@@ -728,6 +730,22 @@ class Operator:
         try:
             before = json.loads(self.git("show", f"{current}:{schema}"))
             after = json.loads(self.git("show", f"{sha}:{schema}"))
+            if kind == TAB_RECOVERY:
+                from scripts.static_ops import release_preflight
+
+                require(self.rules_transition is None
+                        and all(self.source_digest(current, name) == self.source_digest(sha, name)
+                                for name in COMPATIBILITY[:2])
+                        and release_preflight.database_version(self, current) == 3
+                        and release_preflight.database_version(self, sha) == 4
+                        and release_preflight.declared(self, sha, current),
+                        "Tab recovery requires the declared DB3 to DB4 transition")
+                addition = after["properties"].pop("eoc_one_minute")
+                require(fingerprint(addition) == fingerprint({
+                            "type": "boolean", "default": True, "title": "Eoc One Minute"})
+                        and fingerprint(before) == fingerprint(after),
+                        "Only the optional EOC setting is supported with tab recovery")
+                return
             if forecast:
                 version = {"const": 4, "default": 4, "title": "Schema Version", "type": "integer"}
                 require(fingerprint(before["properties"]["schema_version"]) == fingerprint(version)
@@ -841,11 +859,12 @@ class Operator:
         require(isinstance(record, dict), "Invalid schema transition record")
         forecast = record.get("kind") == "forecast-model-selection"
         aip = record.get("kind") == "aip-reference-source-writer-fence"
+        tabs = record.get("kind") == TAB_RECOVERY
         require(
             type(record.get("schema_version")) is int and record["schema_version"] == 1
             and record.get("kind") in (
                 "reference-snapshot-writer-fence", "forecast-model-selection",
-                "aip-reference-source-writer-fence")
+                "aip-reference-source-writer-fence", TAB_RECOVERY)
             and record.get("sha") == sha and record.get("current_sha") == current
             and record.get("tooling_sha") == self.git("rev-parse", "HEAD")
             and record.get("project") == variables["VITE_FIREBASE_PROJECT_ID"]
@@ -854,7 +873,7 @@ class Operator:
             and record.get("direction") == "old-to-new"
             and record.get("recovery") == "forward-fix; preserve Project data"
             and type(record.get("database_version")) is int
-            and record["database_version"] == (3 if aip else 2),
+            and record["database_version"] == (4 if tabs else 3 if aip else 2),
             "Schema transition identity, configuration or one-way recovery mismatch",
         )
         schema = "data/schemas/project.schema.json"
@@ -895,7 +914,7 @@ class Operator:
             require(0 < len(content) <= 8 * 1024 * 1024 and content.strip()
                     and digest(content) == reference["sha256"],
                     "Schema compatibility evidence changed or missing")
-            if forecast or aip:
+            if forecast or aip or tabs:
                 # A hash alone cannot prevent retargeting an old report to another
                 # app/tooling/configuration. The reviewer pins these inside each report.
                 try:
@@ -921,12 +940,15 @@ class Operator:
         schema = release_preflight.SCHEMA
         if (self.source_digest(sha, schema) != self.source_digest(current, schema)
                 and not transition and release_preflight.declared(self, sha, current)):
-            require(not schema_transition,
-                    "Conversion declaration conflicts with reviewed migration")
             route = release_preflight.classify(self, sha, current)
-            require(route["route"] == "AUTOMATIC", route["reason"])
-            schema_transition = {"kind": route["kind"], "current_sha": current,
-                                 "source_ci": route["evidence"]}
+            if schema_transition:
+                require(schema_transition["record"]["kind"] == TAB_RECOVERY
+                        and route["route"] == "MANUAL_LOCAL" and route["kind"] == TAB_RECOVERY,
+                        "Conversion declaration conflicts with reviewed migration")
+            else:
+                require(route["route"] == "AUTOMATIC", route["reason"])
+                schema_transition = {"kind": route["kind"], "current_sha": current}
+            schema_transition["source_ci"] = route["evidence"]
         self.schema_receipt = schema_transition
         for path in COMPATIBILITY:
             if transition and path == "firebase/firestore.rules":

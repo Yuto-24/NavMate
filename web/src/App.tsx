@@ -106,11 +106,11 @@ function inboundPoint(latitude: number | null | undefined, longitude: number | n
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
 }
 
-function patternRequestBasis(next: WebState): string | null {
+function patternRequestBasis(next: WebState, projectId = next.project?.id): string | null {
   const project = next.project;
   if (!project) return null;
   return [
-    project.id,
+    projectId,
     project.destination_airport_id,
     project.route_nodes.map((node) => node.id + ":" + node.sequence).join(","),
     project.metadata.ui_state?.arrival_plan?.visual_reporting_point_node_id ?? "",
@@ -293,6 +293,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const navLogEditPendingRef = useRef(false);
   const navLogDraftsRef = useRef<NavLogEditDrafts>({});
   const projectIdRef = useRef<string | null | undefined>(undefined);
+  const projectGenerationRef = useRef(0);
   const legacyCheckpoint = useRef<Project | null>(null);
   const canonicalProjectRef = useRef<Project | null>(null);
   const draftAutosaveGenerationRef = useRef(0);
@@ -309,6 +310,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     selectedPatternAltitudeFtMsl?: number,
     invalidFallbackProject?: Project,
     committedProject?: Project,
+    continuedFrom?: string[],
   ) => UpdateProjectInput>(() => { throw new Error("プロジェクトがありません。"); });
 
   const endpointName = useMemo(() => routeEndpointName(state?.project?.route_nodes ?? []), [state?.project?.route_nodes]);
@@ -362,11 +364,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   const continueProject = (next: WebState) => {
-    if (!next.continuedFrom || !next.project || next.continuedFrom !== projectIdRef.current) return;
+    const current = projectIdRef.current;
+    if (!current || !next.project || !next.continuedFrom?.includes(current)) return;
     const id = next.project.id;
-    if (editingRouteProjectIdRef.current === next.continuedFrom) setEditingRouteProjectId(id);
+    if (editingRouteProjectIdRef.current === current) setEditingRouteProjectId(id);
     const queued = draftAutosaveQueuedRef.current;
-    if (queued?.projectId === next.continuedFrom) queued.projectId = id;
+    if (queued?.projectId === current) queued.projectId = id;
     setSelectedProjectId(id);
     projectIdRef.current = id;
   };
@@ -402,6 +405,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       setCalculationInputsAreLocallyCurrent(true);
     }
     if (projectChanged) {
+      projectGenerationRef.current += 1;
       cancelPendingRecalculation();
       setVorColumns([]);
       setRadReciprocal(true);
@@ -429,7 +433,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         !syncCalculationInputs &&
         current?.project &&
         next.project &&
-        (current.project.id === next.project.id || current.project.id === next.continuedFrom)
+        (current.project.id === next.project.id || next.continuedFrom?.includes(current.project.id))
       ) {
         const derivedArrivalSections = options.syncDerivedArrival
           ? new Map(
@@ -558,7 +562,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       let failed = recovery.failed;
       let next: WebState;
       try {
-        next = await application.bootstrap(restored?.working);
+        next = await application.bootstrap(restored?.working, restored?.continuation, restored?.recoveryKey);
       } catch (reason) {
         if (!restored || !(reason instanceof ApplicationError) ||
             !["VALIDATION_FAILED", "SESSION_RECOVERY_INVALID", "PROJECT_NOT_FOUND"].includes(reason.code)) throw reason;
@@ -576,7 +580,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }
       if (!application.checkpointLoads) legacyCheckpoint.current = next.workingCheckpoint ?? null;
       applyState(next);
-      if (restored) {
+      if (restored) setVorColumns(restored.vorColumns);
+      if (restored && next.continuedFrom && next.project) {
+        // The old form belongs to the predecessor.
+        if (restored.editingRouteProjectId && next.continuedFrom.includes(restored.editingRouteProjectId)) {
+          setEditingRouteProjectId(next.project.id);
+          setMapRouteDraft(restored.mapRouteDraft ?? []);
+        }
+      } else if (restored) {
         // Canonical project remains the validated Application snapshot; raw UI values stay separate.
         if (next.project && restored.projectDraft) {
           setState({ ...next, project: restoreProjectDraft(next.project, restored.projectDraft) });
@@ -600,7 +611,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         navLogDraftsRef.current = restored.navLogDrafts;
         setNavLogDrafts(restored.navLogDrafts);
         setCalculationInputsAreLocallyCurrent(restored.calculationInputsAreLocallyCurrent);
-        setVorColumns(restored.vorColumns);
         setCheckPointDraft(restored.checkPointDraft);
         setNodeNameDraft(restored.nodeNameDraft);
         setPastedKml(restored.pastedKml);
@@ -735,7 +745,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const applyCommittedFailure = (reason: unknown) => {
     if (reason instanceof ApplicationError && reason.committedState &&
         (reason.committedState.project?.id === projectIdRef.current ||
-          (reason.committedState.continuedFrom && reason.committedState.continuedFrom === projectIdRef.current) ||
+          (projectIdRef.current && reason.committedState.continuedFrom?.includes(projectIdRef.current)) ||
           (reason.details.operation === "confirmRoute" && projectIdRef.current === null))) {
       // Retain raw UI drafts while advancing canonical recovery and its storage token.
       const newRoute = reason.details.operation === "confirmRoute";
@@ -1260,12 +1270,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     selectedPatternAltitudeFtMsl?: number,
     invalidFallbackProject?: Project,
     committedProject?: Project,
+    continuedFrom?: string[],
   ): UpdateProjectInput => {
     if (!state?.project) throw new Error("プロジェクトがありません。");
     const project = committedProject ?? state.project;
     const inputs = committedProject ? formFromProject(project, form, state.airports) : form;
     const payloadSections = sectionOverrides ?? project.sections;
-    const fallbackProject = invalidFallbackProject?.id === project.id ? invalidFallbackProject : undefined;
+    const fallbackProject = (invalidFallbackProject?.id === project.id || continuedFrom?.includes(project.id))
+      ? invalidFallbackProject : undefined;
     const canonicalSections = new Map(
       (fallbackProject ?? project).sections.map((section) => [section.id, section]),
     );
@@ -1448,6 +1460,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 undefined,
                 undefined,
                 next.project,
+                undefined,
+                next.continuedFrom,
               );
               if (JSON.stringify(queued.payload) === JSON.stringify(request.payload)) {
                 draftAutosaveQueuedRef.current = null;
@@ -1679,7 +1693,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               requestGeneration !== destinationPatternGenerationRef.current ||
               calculationGeneration !== calculationInputGenerationRef.current ||
               requestBasis !== destinationPatternBasisRef.current ||
-              patternRequestBasis(next) !== requestBasis
+              (patternRequestBasis(next) !== requestBasis &&
+                !next.continuedFrom?.some(id => patternRequestBasis(next, id) === requestBasis))
             ) return;
             applyState(next, { syncCalculationInputs: true });
             const resolvedError = operationErrorsRef.current["destination-pattern"];
@@ -2423,7 +2438,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           })}
           onEditRoute={state.project && !buildingRoute ? () => {
             if (busy) return;
-            const projectId = state.project!.id;
+            const projectGeneration = projectGenerationRef.current;
             cancelPendingRecalculation();
             invalidateDestinationPatternRequests();
             void runTask(async () => {
@@ -2431,7 +2446,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               return await flushDraftAutosave(true);
             }, { errorKey: "edit-route", apply: saved => {
               const project = canonicalProjectRef.current;
-              if (!saved || project?.id !== projectId) return;
+              if (!saved || !project || project.id !== projectIdRef.current || projectGeneration !== projectGenerationRef.current) return;
               setMapRouteDraft(routeDraftFromProject(project, state.airports));
               setEditingRouteProjectId(project.id);
             } });

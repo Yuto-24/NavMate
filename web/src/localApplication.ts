@@ -1,4 +1,6 @@
-import { atProjectStage } from "./projectStorageDiagnostics";
+import { restoreContinuation, stageContinuation, stagedSources, type SessionContinuation } from "./applicationSession";
+import type { KeyValueStorage } from "./platform";
+import { atProjectStage, invalidProjectRecord } from "./projectStorageDiagnostics";
 import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
@@ -7,7 +9,14 @@ import { sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
 import { StartupProgressStore } from "./startupProgress";
-import type { LocalProjectRepository, LocalProjectRecord, LocalProjectRepositoryFactory } from "./localProjectRepository";
+import type { LocalProjectRepository, LocalProjectRecord, ReplacedLatest, LocalProjectRepositoryFactory } from "./localProjectRepository";
+
+function savedRecovery(record: LocalProjectRecord, project = record.draft): WorkingRecovery {
+  const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
+  return { version: 1, project,
+    outcome: last?.outcome ?? null, destination_wind: last?.destination_wind ?? null,
+    last_calculation: record.lastCalculation, import_result: null, import_filename: null };
+}
 
 const calculationPhaseMessages = {
   weather: "気象データを準備しています。",
@@ -71,7 +80,7 @@ export class LocalApplication implements AutoNavLogApplication {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(createRepository: LocalProjectRepositoryFactory,
     private readonly createClient: () => ApplicationClient = () => new LocalClient(),
-    readonly auth?: AuthProvider) {
+    readonly auth?: AuthProvider, private readonly session?: KeyValueStorage) {
     this.repository = createRepository(record => this.request<LocalProjectRecord>("validateRecord", record), undefined,
       (record, copyId) => this.request<LocalProjectRecord>("prepareSyncResolution", { record, copy_id: copyId ?? null }));
   }
@@ -118,6 +127,8 @@ export class LocalApplication implements AutoNavLogApplication {
   }
   private async present(state: WebState): Promise<WebState> {
     if (state.workingRecovery && state.project) {
+      // A newer edit can supersede the first response before React adopts its ID.
+      if (this.session) state.continuedFrom = stagedSources(this.session, state.project.id) ?? state.continuedFrom;
       const token = this.tokens.get(state.project.id) ?? null;
       state.workingRecovery.durableToken = token;
       if (token && this.repository.captureWorking) {
@@ -159,6 +170,13 @@ export class LocalApplication implements AutoNavLogApplication {
     const current = working.project;
     const id = current.id;
     const expected = this.tokens.get(id) ?? null;
+    const savedWorking = (record: LocalProjectRecord) => {
+      const { durableToken: _token, repositoryRecovery: _repository, ...recovery } = working;
+      return { ...recovery, project: record.draft, ...(record.id !== id && {
+        outcome: recovery.outcome && { ...recovery.outcome, project_id: record.id },
+        last_calculation: record.lastCalculation,
+      }) };
+    };
     const write = async (resume: boolean) => {
       const draft = structuredClone(current);
       const existing = expected && !resume
@@ -187,8 +205,12 @@ export class LocalApplication implements AutoNavLogApplication {
         draft, checkpoint: name !== undefined ? structuredClone(draft) : existing?.checkpoint ?? null,
         lastCalculation, updatedAt,
       };
+      let sessionCandidates: ReplacedLatest[] | undefined;
+      if (expected && this.session && (resume || stagedSources(this.session, id))) {
+        sessionCandidates = stageContinuation(this.session, id, expected, { ...savedWorking(record), durableToken: record.token });
+      }
       await this.repository.write(record, resume ? null : expected, !record.checkpoint,
-        resume && expected ? { id, token: expected } : undefined);
+        resume && expected ? { id, token: expected } : undefined, sessionCandidates);
       return record;
     };
     const record = await atProjectStage("save", async () => {
@@ -205,15 +227,11 @@ export class LocalApplication implements AutoNavLogApplication {
     this.workingCheckpoint = record.checkpoint;
     this.tokens.set(record.id, record.token);
     if (name !== undefined || continued) {
-      const { durableToken: _token, repositoryRecovery: _repository, ...recovery } = working;
       state = await this.request<WebState>("adoptSavedProject", {
-        working: { ...recovery, project: record.draft, ...(continued && {
-          outcome: recovery.outcome && { ...recovery.outcome, project_id: record.id },
-          last_calculation: record.lastCalculation,
-        }) }, rounding_mode: state.roundingMode ?? true,
+        working: savedWorking(record), rounding_mode: state.roundingMode ?? true,
       });
       if (continued) {
-        state.continuedFrom = id;
+        state.continuedFrom = [id];
         this.tokens.delete(id);
       }
     }
@@ -300,9 +318,43 @@ export class LocalApplication implements AutoNavLogApplication {
       }
     });
   }
-  bootstrap(recovery?: WorkingRecovery) {
+  bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation, recoveryKey?: string) {
     this.tafGeneration++;
     return this.serial(async () => {
+      // Only a committed successor (or its exact replacement marker) proves the
+      // write finished. A failed transaction or explicit delete supplies neither.
+      const from = recovery?.project?.id;
+      const readContinuation = (id: string, token: string, key?: string) =>
+        this.repository.readContinuation?.(id, token, key).catch(error => {
+          if (invalidProjectRecord(error)) return undefined;
+          throw error;
+        });
+      if (from && recovery?.durableToken && !continuation && typeof recoveryKey === "string" && recoveryKey) {
+        const saved = await readContinuation(from, recovery.durableToken, recoveryKey);
+        if (saved && saved.id !== from) {
+          const next = { ...savedRecovery(saved), durableToken: saved.token };
+          continuation = { id: from, token: recovery.durableToken, next };
+          recovery = next;
+        }
+      } else if (from && recovery?.durableToken && continuation?.id === from && continuation.token === recovery.durableToken) {
+        for (const candidate of [continuation.next, continuation.previous]) {
+          const id = candidate?.project?.id, token = candidate?.durableToken;
+          if (!id || !token || id === from) continue;
+          const current = await this.repository.read(id, false).catch(error => {
+            if (error instanceof ApplicationError && error.code === "LOCAL_PROJECT_UNAVAILABLE") return null;
+            throw error;
+          });
+          if (current?.token === token || await this.repository.wasReplaced?.(id, token)) {
+            recovery = candidate;
+            break;
+          }
+          const saved = await readContinuation(id, token);
+          if (saved) {
+            recovery = { ...savedRecovery(saved), durableToken: saved.token };
+            break;
+          }
+        }
+      }
       const { durableToken, repositoryRecovery: _repository, ...working } = recovery ?? {};
       if (recovery) await this.repository.restoreWorking?.(recovery);
       this.workingCheckpoint = null;
@@ -314,6 +366,10 @@ export class LocalApplication implements AutoNavLogApplication {
         this.workingCheckpoint = record?.token === durableToken ? record.checkpoint : null;
       }
       const state = await this.request<WebState>("bootstrap", recovery ? working : undefined);
+      if (from && continuation && recovery?.project && recovery.project.id !== from) {
+        state.continuedFrom = [from];
+        if (this.session) restoreContinuation(this.session, continuation, recovery);
+      }
       this.startup.update({ stage: "projects", percent: 90 });
       const presented = await this.present(state); // never select or write durable work during session hydration
       this.assertActive();
@@ -430,10 +486,7 @@ export class LocalApplication implements AutoNavLogApplication {
       }
       const opened = !sameProjectContent(prepared.draft, project) ? { ...prepared, draft: structuredClone(project),
         token: crypto.randomUUID(), updatedAt: new Date().toISOString() } : prepared;
-      const last = record.lastCalculation as { outcome: WorkingRecovery["outcome"]; destination_wind: WorkingRecovery["destination_wind"] } | null;
-      const recovery: WorkingRecovery = { version: 1, project,
-        outcome: last?.outcome ?? null, destination_wind: last?.destination_wind ?? null,
-        last_calculation: record.lastCalculation, import_result: null, import_filename: null };
+      const recovery = savedRecovery(record, project);
       let state: WebState;
       try {
         state = await this.request<WebState>("bootstrap", recovery);

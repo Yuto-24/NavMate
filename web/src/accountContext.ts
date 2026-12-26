@@ -44,7 +44,7 @@ export function createAccountContext(platform: PlatformCapabilities, auth?: Auth
       return await anonymous.claimAnonymous?.(account_id) ?? [];
     });
     return repository;
-  }, undefined, auth);
+  }, undefined, auth, scopedPlatform.session.storage);
   application.sync = sync;
   return { application, platform: scopedPlatform, dispose() {
     active = false;

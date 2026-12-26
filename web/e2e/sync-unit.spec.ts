@@ -3,6 +3,8 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository, type LocalProjectRecord } from "../src/localProjectRepository";
 import { deletionState, type SyncMutation, type SyncProject } from "../src/accountSync";
+import { decodeSession, emptyCheckPointDraft, writeSession } from "../src/applicationSession";
+import { initialPlanningForm } from "../src/forms";
 import { LocalApplication } from "../src/localApplication";
 import { AccountSyncController } from "../src/accountSyncController";
 import { ApplicationError } from "../src/application";
@@ -893,4 +895,345 @@ for (const account of [false, true]) test(`moves autosave to last edited tab and
     expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.record.draft.name).sort())
       .toEqual(["A saved", "B saved"]);
   }
+});
+
+test("#720 a v3 receipt cannot erase the replacement before acknowledgement", async () => {
+  const factory = new IDBFactory(), a = repo("A", factory).repository, remote = new Remote();
+  const original = record(undefined, false), other = record(undefined, false);
+  await a.write(original, null, true);
+  await remote.sync(a);
+  await a.write(other, null, true);
+  const [batch] = await a.pending();
+  expect(await a.markSending(batch!)).toBe(true);
+  await remote.commit(batch!);
+  await new Promise<void>((resolve, reject) => {
+    const open = factory.open("autonavlog.projects.account-a", 3);
+    open.onerror = () => { expect(open.error?.name).toBe("VersionError"); resolve(); };
+    open.onsuccess = () => { open.result.close(); reject(Error("v3 writer still active")); };
+  });
+  const reopened = repo("A", factory).repository;
+  await reopened.receive([...remote.rows.values()]);
+  expect(await reopened.wasReplaced(original.id, original.token)).toBe(true);
+  const saved = record();
+  await reopened.write(saved, null, false, original);
+  await expect(reopened.write(record(), null, false, original)).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
+  expect(await reopened.read(saved.id)).toEqual(saved);
+});
+
+test("#722 retiring two active Latest in one conflict group keeps both deletions", async () => {
+  const local = repo("A").repository, other = repo("B").repository, remote = new Remote();
+  const a = record(undefined, false), b = record(undefined, false), c = record(undefined, false);
+  await local.write(a, null, true);
+  await remote.sync(local);
+  await remote.sync(other);
+  await local.write(b, null, true);
+  await other.delete(a.id, a.token);
+  await remote.sync(other);
+  await other.undo(a.id);
+  await remote.sync(other);
+  await local.receive([...remote.rows.values()]);
+  await local.resolve(a.id, "remote");
+  await local.write(c, null, true);
+  expect((await local.list()).projects.map(row => row.id)).toEqual([c.id]);
+  const batches = await local.pending();
+  expect(batches).toHaveLength(1);
+  expect(batches[0]!.filter(m => m.value.deletion === "DELETED").map(m => m.value.id).sort()).toEqual([a.id, b.id].sort());
+  await remote.sync(local);
+  expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id)).toEqual([c.id]);
+});
+
+test("#722 unsent A to B to A keeps the old deletion and new Latest in one retryable commit", async () => {
+  const factory = new IDBFactory(), a = repo("A", factory).repository, remote = new Remote();
+  const other = repo("other").repository, untouched = record(undefined, false), saved = record();
+  const original = record(undefined, false), b = record(undefined, false), resumed = record(undefined, false);
+  await other.write(untouched, null, true);
+  await remote.sync(other);
+  await a.write(saved, null, false);
+  await a.write(original, null, true);
+  await remote.sync(a);
+  await a.write(b, null, true);
+  const [obsolete] = await a.pending();
+  await a.write(resumed, null, true, original);
+  expect(await a.markSending(obsolete!)).toBe(false);
+  const batches = await a.pending();
+  expect(batches).toHaveLength(1);
+  expect(await a.markSending(batches[0]!)).toBe(true);
+  await remote.sync(other);
+  expect(await other.read(original.id)).toEqual(original);
+  // Interrupt again after the cloud transaction, before local acknowledgement.
+  expect((await remote.commit(batches[0]!)).committed).toBe(true);
+  await remote.sync(other);
+  expect(await other.read(resumed.id)).toEqual(resumed);
+  const reopened = repo("A", factory).repository;
+  await remote.sync(reopened);
+  await remote.sync(reopened);
+  expect(await reopened.pending()).toEqual([]);
+  expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id).sort())
+    .toEqual([saved.id, untouched.id, resumed.id].sort());
+  expect(await reopened.wasReplaced(b.id, b.token)).toBe(true);
+});
+
+test("#722 a conflict on an earlier deletion holds the replacement until resolution", async () => {
+  const local = repo("A").repository, other = repo("B").repository, remote = new Remote();
+  const a = record(undefined, false), b = record(undefined, false), c = record(undefined, false);
+  await local.write(a, null, true);
+  await remote.sync(local);
+  await remote.sync(other);
+  await local.write(b, null, true);
+  await local.write(c, null, true);
+  await other.write(edit(a, "remote"), a.token, true);
+  await remote.sync(other);
+  await remote.sync(local);
+  expect(await local.pending()).toEqual([]);
+  expect(await local.read(c.id)).toEqual(c);
+  expect(remote.rows.has(c.id)).toBe(false);
+  await local.resolve(a.id, "local");
+  const batches = await local.pending();
+  expect(batches).toHaveLength(1);
+  expect(batches[0]!.map(m => m.value.id).sort()).toEqual([a.id, b.id, c.id].sort());
+  await remote.sync(local);
+  expect([...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id)).toEqual([c.id]);
+});
+
+for (const account of [false, true]) for (const scenario of [
+  "normal", "quota", "new id", "other writer", "initial quota", "transient quota", "staged overwrite", ...(account ? ["remote update"] : []),
+])
+test(`#721 recover the last committed successor before render (account=${account}, ${scenario})`, async () => {
+  const quota = !["normal", "staged overwrite", "transient quota"].includes(scenario);
+  const factory = new IDBFactory();
+  const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+  const local = open(), a = record(undefined, false);
+  const working = { version: 1 as const, project: a.draft, durableToken: a.token, outcome: null,
+    import_result: null, import_filename: null, destination_wind: null, last_calculation: null };
+  let raw = "", full = false;
+  const storage = { getItem: () => raw, setItem: (_: string, value: string) => {
+    if (full) throw new DOMException("full", "QuotaExceededError");
+    raw = value;
+  }, removeItem: () => { raw = ""; } };
+  const snapshot = { version: 1 as const, working, form: initialPlanningForm(), altitudeInputs: {}, navLogDrafts: {},
+    vorColumns: [], checkPointDraft: emptyCheckPointDraft(), nodeNameDraft: { id: null, name: "" }, projectDraft: null,
+    calculationInputsAreLocallyCurrent: true, pastedKml: "", projectName: "", selectedProjectId: "", pendingKmz: null, selectedKmzDocument: "" };
+  const client = () => {
+    let state: any;
+    return {
+      async request<T>(operation: string, input?: any) {
+        if (operation === "bootstrap") state = structuredClone(input);
+        if (operation === "adoptSavedProject") state = structuredClone(input.working);
+        if (operation === "updateAndRecalculate") {
+          state.project.name = input.name;
+          state.outcome = { project_id: state.project.id, altitude: input.name };
+          state.last_calculation = structuredClone({ project: state.project, outcome: state.outcome });
+        }
+        return structuredClone({ project: state.project, workingRecovery: state }) as T;
+      }, dispose() {},
+    };
+  };
+  const reload = async (tab = new LocalApplication(open, client)) => {
+    const session = decodeSession(raw);
+    return (await tab.bootstrap(session.working, session.continuation, session.recoveryKey)).workingRecovery!;
+  };
+  await local.write(a, null, true);
+  const app = new LocalApplication(() => local, client, undefined, storage);
+  await app.bootstrap(working);
+  writeSession(snapshot, storage);
+  await open().write(record(undefined, false), null, true);
+  const update = (name: string) => app.updateAndRecalculate({ name } as any);
+  full = scenario === "initial quota" || scenario === "transient quota";
+  const first = (await update("1300")).workingRecovery!;
+  if (full) {
+    expect(decodeSession(raw).continuation).toBeUndefined();
+    expect(await reload()).toMatchObject(first);
+    const original = raw;
+    writeSession(snapshot, { ...storage, setItem: (_, value) => { raw = value; } });
+    expect((await reload()).project!.id).toBe(a.id);
+    raw = original;
+  }
+  expect(first.project!.id).not.toBe(a.id);
+  full = quota;
+  if (scenario === "new id") {
+    const fresh = { ...storage };
+    const reopened = new LocalApplication(open, client, undefined, fresh);
+    const recovered = await reload(reopened);
+    expect(writeSession({ ...snapshot, working: recovered }, fresh)).toBe(false);
+    await open().write(record(undefined, false), null, true);
+    const response = await reopened.updateAndRecalculate({ name: "1400" } as any);
+    expect(response.continuedFrom).toEqual([a.id, first.project!.id]);
+    const continued = response.workingRecovery!;
+    expect(continued.project!.id).not.toBe(first.project!.id);
+    expect(await reload()).toMatchObject(continued);
+    const latest = (await reopened.updateAndRecalculate({ name: "1500" } as any)).workingRecovery!;
+    expect(await reload()).toMatchObject(latest);
+    expect(await open().readContinuation(a.id, first.durableToken!)).toBeUndefined();
+    await open().delete(latest.project!.id, latest.durableToken!);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
+  const committed = ({ project, durableToken, outcome, last_calculation }: typeof first) =>
+    ({ project, durableToken, outcome, last_calculation });
+  if (scenario === "transient quota") {
+    expect(writeSession(snapshot, storage)).toBe(true);
+    const saved = await open().read(first.project!.id);
+    await open().write(edit(saved, "1800"), saved.token, true);
+    expect(await reload()).toMatchObject(committed(first));
+    return;
+  }
+  const second = (await update("1400")).workingRecovery!;
+  expect(second.project!.id).toBe(first.project!.id);
+  expect(second.durableToken).not.toBe(first.durableToken);
+  writeSession(snapshot, storage); // The UI is still displaying A.
+  if (quota && scenario !== "initial quota") expect(decodeSession(raw).continuation?.next.durableToken).toBe(first.durableToken);
+  let expected = committed(second);
+  expect(await reload()).toMatchObject(expected);
+  const reader = open(), saved = await reader.read(second.project!.id);
+  expect(saved).not.toHaveProperty("resumeFrom");
+  await reader.open(saved);
+  if (scenario === "remote update" && local instanceof AccountProjectRepository) {
+    const device = repo("B").repository, remote = new Remote();
+    await remote.sync(local);
+    await remote.sync(device);
+    const other = edit(await device.read(saved.id), "1800");
+    await device.write(other, saved.token, true);
+    await remote.sync(device);
+    await remote.sync(local);
+    expect(await local.read(saved.id)).toEqual(other);
+    expect(await reload()).toMatchObject(expected);
+    await device.delete(other.id, other.token);
+    await remote.sync(device);
+    await remote.sync(local);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
+  if (scenario === "other writer" || scenario === "staged overwrite") {
+    const other = edit(saved, "1800");
+    other.lastCalculation = null;
+    await reader.write(other, saved.token, true);
+    expect(await reload()).toMatchObject(expected);
+    expect(await reader.read(other.id)).toEqual(other);
+    await reader.delete(other.id, other.token);
+    expect((await reload()).project!.id).toBe(a.id);
+    return;
+  }
+  local.write = async () => { throw new ApplicationError("failed", "LOCAL_STORAGE_FAILED"); };
+  await expect(update("1500")).rejects.toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  expect(await reload()).toMatchObject(expected);
+  if (quota) {
+    const fresh = { ...storage };
+    const reopened = new LocalApplication(open, client, undefined, fresh);
+    const recovered = await reload(reopened);
+    expect(recovered).toMatchObject(second);
+    expect(writeSession({ ...snapshot, working: recovered }, fresh)).toBe(false);
+    expect((await open().read(second.project!.id)).token).toBe(second.durableToken);
+    expected = committed((await reopened.updateAndRecalculate({ name: "1600" } as any)).workingRecovery!);
+    expect(expected.project!.name).toBe("1600");
+    expect(expected.project!.id).toBe(second.project!.id);
+    expect(await reload()).toMatchObject(expected);
+  }
+  const other = record(undefined, false);
+  await open().write(other, null, true);
+  await open().delete(other.id, other.token);
+  // Deleting the other tab's Latest must not invalidate this tab's own work.
+  const restored = new LocalApplication(open, client);
+  expect(await reload(restored)).toMatchObject(expected);
+  expect((await open().list()).projects).toEqual([]);
+  await restored.saveProject("Recovered");
+  const { projects } = await open().list();
+  expect(projects.map(row => row.name)).toEqual(["Recovered"]);
+  expect(projects[0]!.id).not.toBe(other.id);
+  await expect(open().read(other.id)).rejects.toMatchObject({ code: "LOCAL_PROJECT_UNAVAILABLE" });
+});
+
+for (const account of [false, true]) test(`#721 quota recovery stays bound to this tab and commit (account=${account})`, async () => {
+  const factory = new IDBFactory();
+  const local = account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+  const first = record(undefined, false), second = edit(first, "1400"), third = edit(second, "1500");
+  await local.write(first, null, true);
+  const candidates = [{ id: first.id, token: first.token }];
+  await local.write(second, first.token, true, undefined, candidates);
+  await local.write(third, second.token, true, undefined, candidates);
+  expect(await local.readContinuation(first.id, first.token)).toEqual(third);
+  expect(await local.readContinuation(first.id, "unrelated")).toBeUndefined();
+  if (local instanceof AccountProjectRepository) {
+    expect((await local.pending()).flat().find(m => m.value.id === first.id)?.value.record).toEqual(third);
+  }
+  await local.delete(third.id, third.token);
+  expect(await local.readContinuation(first.id, first.token)).toBeUndefined();
+});
+
+for (const account of [false, true]) test(`#721 only the committed continuation recovers across another replacement (account=${account})`, async () => {
+  const factory = new IDBFactory(), remote = new Remote();
+  const open = () => account ? repo("same", factory).repository : new IndexedDbProjectRepository(validate, undefined, () => factory);
+  const local = open();
+  const sync = async () => { if (local instanceof AccountProjectRepository) await remote.sync(local); };
+  const a = record(undefined, false), b = record(undefined, false), latest = record(undefined, false);
+  const recovery = (row: LocalProjectRecord) => ({
+    version: 1 as const, durableToken: row.token, project: row.draft, last_calculation: row.lastCalculation,
+    import_result: null, import_filename: null, outcome: null, destination_wind: null,
+  });
+  const session = recovery(a);
+  const pending = { id: a.id, token: a.token, next: recovery(latest) };
+  const reload = async (candidate = pending, previous = session) => {
+    const app = new LocalApplication(() => open(), () => {
+      let working: any;
+      return {
+        async request<T>(operation: string, input?: any) {
+          if (operation === "bootstrap") working = input;
+          if (operation === "adoptSavedProject") working = input.working;
+          return { project: working.project, workingRecovery: structuredClone(working) } as T;
+        }, dispose() {},
+      };
+    });
+    return { app, state: await app.bootstrap(previous, candidate) };
+  };
+  await local.write(a, null, true);
+  await sync();
+  await local.write(b, null, true);
+  // A candidate by itself must not advance the session before the commit.
+  expect((await reload()).state.project).toEqual(a.draft);
+  latest.lastCalculation = { project: latest.draft, outcome: { project_id: latest.id } };
+  pending.next = recovery(latest);
+  await local.write(latest, null, true, a);
+  await sync();
+  expect((await reload({ ...pending, token: "different" })).state.project).toEqual(a.draft);
+  expect((await reload()).state.project).toEqual(latest.draft);
+  const nextB = record(undefined, false);
+  await local.write(nextB, null, true, b);
+  await sync();
+  const first = await reload(), retry = await reload();
+  expect(first.state.workingRecovery).toMatchObject(pending.next);
+  expect((await local.list()).projects.map(row => row.id)).toEqual([nextB.id]);
+  await first.app.saveProject("A");
+  await expect(retry.app.saveProject("duplicate")).rejects.toBeInstanceOf(ApplicationError);
+  expect((await local.list()).projects.map(row => row.name).sort()).toEqual(["A", "Latest"]);
+  expect((await reload()).state.project).toEqual(a.draft);
+  await local.delete(nextB.id, nextB.token);
+  const deleted = { id: b.id, token: b.token, next: recovery(nextB) };
+  const reloadDeleted = async () => expect((await reload(deleted, recovery(b))).state.project).toEqual(b.draft);
+  await reloadDeleted();
+  if (local instanceof TestAccountRepository) {
+    const tombstone = await local.stored(nextB.id);
+    tombstone.sync.value.undoUntil = 0;
+    await local.seed(tombstone);
+    await sync();
+    expect(await local.wasReplaced(nextB.id, nextB.token)).toBe(false);
+    await reloadDeleted();
+  }
+});
+
+test("#722 replay the outstanding A edit before retiring A and activating its successor", async () => {
+  const a = repo("A").repository, remote = new Remote();
+  const first = record(undefined, false), b = record(undefined, false), resumed = record(undefined, false);
+  await a.write(first, null, true);
+  await remote.sync(a);
+  const edited = edit(first, "A before interruption");
+  await a.write(edited, first.token, true);
+  const [sent] = await a.pending();
+  expect(await a.markSending(sent!)).toBe(true);
+  await a.write(b, null, true);
+  await a.write(resumed, null, true, edited);
+  const active = () => [...remote.rows.values()].filter(row => row.deletion === "ACTIVE").map(row => row.id);
+  await remote.sync(a);
+  expect(active()).toEqual([first.id]);
+  await remote.sync(a);
+  expect(active()).toEqual([resumed.id]);
+  expect(await a.pending()).toEqual([]);
 });
