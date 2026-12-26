@@ -155,9 +155,10 @@ def test_umk_physical_navlog_groups_rjfm_through_omaru_with_direct_parent_course
     assert parent.tc.effective_value == pytest.approx(
         expected_direct.initial_true_course_deg
     )
-    assert parent.variation.effective_value == pytest.approx(7.0)
+    variation = outcome.sections[0].variation_deg_east.adopted()
+    assert parent.variation.effective_value == pytest.approx(variation)
     assert parent.mc.effective_value == pytest.approx(
-        (expected_direct.initial_true_course_deg + 7.0) % 360.0
+        (expected_direct.initial_true_course_deg + variation) % 360.0
     )
     assert parent.wind.state == DisplayCellState.BLANK
     assert parent.wca.state == DisplayCellState.BLANK

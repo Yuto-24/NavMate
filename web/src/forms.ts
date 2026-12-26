@@ -58,10 +58,6 @@ export function destinationAirportForCandidate(
   return airportForCandidateEndpoint(candidate, airports, "destination");
 }
 
-export function variationForDeparture(airport: AirportOption | undefined): number {
-  return airport && airport.latitudeDeg < 32 ? 7 : 8;
-}
-
 export function departureOriginForAirport(
   form: PlanningForm,
   airport: Pick<AirportOption, "id" | "vorIdentifier"> | null | undefined,
@@ -183,7 +179,7 @@ export function initialPlanningForm(airports: AirportOption[] = []): PlanningFor
     destinationAirportId: "",
     destinationPatternAltitudeFtMsl: "",
     totalUsableFuelGal: "90",
-    variationDegEast: variationForDeparture(departure),
+    variationDegEast: 0,
     runUpIncluded: true,
     noseFairingEnabled: false,
     airConditioningEnabled: true,

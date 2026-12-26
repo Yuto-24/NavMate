@@ -156,7 +156,7 @@ def test_national_airports_are_route_endpoints_without_inventing_pattern_altitud
     )["project"]
     assert (created["departure_airport_id"], created["destination_airport_id"]) == ("RJCC", "RJCH")
     initial = created["metadata"]["ui_state"]
-    assert initial["arrival_plan"]["selected_pattern_altitude_ft_msl"] is None
+    assert initial["arrival_plan"]["selected_pattern_altitude_ft_msl"] == 1100
     destination = initial["reference_data_snapshot"]["destination_airport"]
     assert destination["pattern_altitude_ft_msl"] is None
     edited = application.confirm_route(
@@ -175,7 +175,7 @@ def test_national_airports_are_route_endpoints_without_inventing_pattern_altitud
     assert edited["route_nodes"][0]["id"] == created["route_nodes"][0]["id"]
     assert edited["destination_airport_id"] == "RJSS"
     arrival = edited["metadata"]["ui_state"]["arrival_plan"]
-    assert arrival["selected_pattern_altitude_ft_msl"] is None
+    assert arrival["selected_pattern_altitude_ft_msl"] == 1000
 
 
 def _update_request(project: object, *, fuel_gal: float) -> UpdateProjectRequest:

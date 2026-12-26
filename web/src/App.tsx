@@ -20,7 +20,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, X } from "lucide-react";
 import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
-import { readSession, writeSession, clearSession, RECOVERY_FAILED, emptyCheckPointDraft, projectDraft, restoreProjectDraft } from "./applicationSession";
+import { readSession, writeSession, clearSession, RECOVERY_FAILED, emptyCheckPointDraft, projectDraft, restoreArrivalInputs, restoreProjectDraft } from "./applicationSession";
 import { hasProjectInputChanges, sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from "./applicationSession";
 import { routeImportInput } from "./fileInput";
@@ -42,7 +42,6 @@ import {
   usableFuelGal,
   validDepartureTimeJst,
   validFlightDate,
-  variationForDeparture,
 } from "./forms";
 import type { PlanningForm } from "./forms";
 import {
@@ -88,7 +87,6 @@ interface DraftSaveRequest {
   waiters: DraftSaveWaiter[];
 }
 
-const ROUTE_EDITOR_VREP_REASON = "経路画面で指定したVREP計画高度";
 const DRAFT_AUTOSAVE_FAILURE = "プロジェクトを自動保存できませんでした。入力内容は画面に保持されています。";
 
 function calculationBlocked(state: WebState) {
@@ -588,6 +586,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           setMapRouteDraft(restored.mapRouteDraft ?? []);
         }
       } else if (restored) {
+        if (next.project) restored = restoreArrivalInputs(restored, next.project);
         // Canonical project remains the validated Application snapshot; raw UI values stay separate.
         if (next.project && restored.projectDraft) {
           setState({ ...next, project: restoreProjectDraft(next.project, restored.projectDraft) });
@@ -731,9 +730,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         departureOrigin: departureOriginForAirport(current, departure),
         destinationAirportId,
         destinationPatternAltitudeFtMsl,
-        variationDegEast: departure
-          ? variationForDeparture(departure)
-          : current.variationDegEast,
       };
     });
   }, [form.candidateKey, state]);
@@ -1093,7 +1089,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       route_use_confirmed: true, use_penultimate_as_vrep: true,
       flight_date: defaults.flightDate, departure_time_jst: defaults.departureTimeJst,
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
-      total_usable_fuel_gal: 90, default_variation_deg_east: from && from.latitudeDeg < 32 ? 7 : 8,
+      total_usable_fuel_gal: 90, default_variation_deg_east: 0,
     }), "経路を確定しました。飛行計画を入力してください。", { syncCalculationInputs: true, preserveRouteViewport: true });
     if (confirmed?.project) { setMapRouteDraft([]); setEditingRouteProjectId(null); focusPlanning(); }
   };
@@ -1235,8 +1231,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             ...arrival,
             altitude_mode: "MANUAL_NON_STANDARD_ENTRY" as const,
             manual_vrep_altitude_ft_msl: safeChanges.planned_altitude_ft_msl ?? null,
-            manual_override_reason:
-              arrival.manual_override_reason ?? ROUTE_EDITOR_VREP_REASON,
           }
         : arrival;
       return {

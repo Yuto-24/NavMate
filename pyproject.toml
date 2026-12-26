@@ -48,6 +48,7 @@ where = ["src"]
 autonavlog = [
   "py.typed",
   "nav/data/*.json",
+  "nav/data/WMM2025.COF",
   "web/static/*",
   "web/static/assets/*",
 ]

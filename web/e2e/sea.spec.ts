@@ -272,7 +272,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.name,
     artifactSessionKey)).toBe("SEA pending");
-  await fuel.fill("88");
+  await fuel.fill("1");
   await recalculate();
   // Editing inputs can retire the earlier acquisition. Whether the pending
   // icon survives is not the contract; a late result must not undo the edit.
@@ -284,13 +284,13 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
       calculatedFuel: working.outcome?.fuel_plan?.total_usable_gal,
     };
   }, artifactSessionKey);
-  const expectedCalculation = { name: "SEA pending", fuel: 88, calculatedFuel: 88 };
+  const expectedCalculation = { name: "SEA pending", fuel: 1, calculatedFuel: 1 };
   await expect.poll(persistedCalculation).toEqual(expectedCalculation);
   releaseRetry();
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   await expect(first.locator(".sea-loading-icon")).toHaveCount(0);
   await expect(first).toHaveAttribute("data-display-text", display);
-  await expect(fuel).toHaveValue("88");
+  await expect(fuel).toHaveValue("1");
   await expect.poll(persistedCalculation).toEqual(expectedCalculation);
   await expect(cautionPanel).toHaveCount(0);
   await expect(page.locator(".sea-reference-note")).toHaveCount(partial ? 1 : 0);
@@ -337,9 +337,21 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(cautionPanel).toHaveCount(1);
   await expect(page.locator(".nav-log-focus-target + .rjfm-inbound-guidance")).toBeVisible();
   const tableToFooter = partial
-    ? ".nav-log-scroll + .sea-reference-note + .sea-caution-panel + .nav-log-footer"
-    : ".nav-log-scroll + .sea-caution-panel + .nav-log-footer";
-  await expect(page.locator(`.nav-log-section > ${tableToFooter} .fuel-plan-section`)).toBeVisible();
+    ? ".nav-log-scroll + .sea-reference-note + .nav-log-footer"
+    : ".nav-log-scroll + .nav-log-footer";
+  await expect(page.locator(`.nav-log-section > ${tableToFooter} > .sea-caution-panel`)).toBeVisible();
+  await expect(cautionPanel).toHaveAccessibleName("巡航高度が自動SEA未満");
+  await expect(page.locator(".fuel-plan-heading .fuel-shortage")).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 1000 });
+  const desktop = await cautionPanel.evaluate(panel => {
+    const note = panel.getBoundingClientRect();
+    const fuel = document.querySelector(".fuel-plan-section")!.getBoundingClientRect();
+    const terrain = document.querySelector(".sea-panel")!.getBoundingClientRect();
+    return note.left > fuel.right && note.top === fuel.top && note.bottom <= terrain.top
+      && note.left === terrain.left && note.right === terrain.right;
+  });
+  expect(desktop).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const rows = page.locator(".sea-caution");
   const highSeaCells = page.locator(`.nav-log-sea-cell[data-display-text="${partial ? "11000*" : "11000"}"]`);
   const highSeaCount = await highSeaCells.count();
@@ -347,13 +359,16 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(rows).toHaveCount(highSeaCount);
   await expect(cautionPanel.locator(".sea-caution")).toHaveCount(highSeaCount);
   await expect(rows).toHaveText(Array.from({ length: highSeaCount }, () =>
-    /^.+ → .+：Caution — 巡航高度（2500 ft）が自動SEA（11000 ft）を下回っています。$/));
+    /^.+ → .+ 巡航 2500 ft < SEA 11000 ft$/));
   expect(new Set(await rows.allTextContents()).size).toBe(highSeaCount);
   if (partial) {
     await page.setViewportSize({ width: 390, height: 844 });
     const fits = await cautionPanel.evaluate(panel => {
       const { left, right } = panel.getBoundingClientRect();
-      return left >= 0 && right <= document.documentElement.clientWidth && panel.scrollWidth <= panel.clientWidth;
+      const log = document.querySelector(".nav-log-scroll")!.getBoundingClientRect();
+      const fuel = document.querySelector(".fuel-plan-section")!.getBoundingClientRect();
+      return left === log.left && right === log.right && panel.scrollWidth <= panel.clientWidth
+        && panel.getBoundingClientRect().bottom <= fuel.top;
     });
     expect(fits).toBe(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -372,12 +387,12 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     const texts = await page.evaluate(() => (window as any).__seaPngTexts as string[]);
     expect(texts).toContain("11000*");
     expect(texts.join("")).toContain("実際のSEAは表示値より高い可能性があります。");
-    expect(texts.join("")).not.toContain("Caution");
+    expect(texts.join("")).not.toMatch(/Caution|燃料不足|巡航高度が自動SEA未満/);
   }
   const altitude = page.locator(".nav-log-table").getByRole("spinbutton", { name: /計画高度$/ }).first();
   await altitude.fill("3500");
   // The NAV LOG editor commits on blur. The existing caution still applies to the committed altitude.
-  await expect(rows.first()).toContainText("自動SEA（11000 ft）");
+  await expect(rows.first()).toContainText("巡航 2500 ft < SEA 11000 ft");
   await altitude.blur();
   await expect(cautionPanel).toHaveCount(0);
   // This short route has no valid RCA/EOC at 3,500 ft. A stale reference

@@ -27,7 +27,6 @@ from autonavlog.domain.planning import (
     AirportSelection,
     CheckPointSelection,
     MasterReference,
-    PatternAltitudeValidationStatus,
     PointSelection,
     ReferenceDataSnapshot,
     Sha256Hex,
@@ -111,11 +110,6 @@ class ReferenceCatalog:
             raise ReferenceDataError(
                 f"selected reference row is unavailable: {error.args[0]}"
             ) from error
-        if (
-            destination.pattern_altitude_validation_status
-            != PatternAltitudeValidationStatus.VERIFIED
-        ):
-            raise ReferenceDataError("destination pattern altitude is not verified")
         return ReferenceDataSnapshot(
             departure_airport=departure,
             destination_airport=destination,

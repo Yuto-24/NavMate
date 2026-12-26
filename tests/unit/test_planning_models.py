@@ -196,9 +196,9 @@ def test_arrival_result_rejects_tampered_derived_values() -> None:
         )
 
 
-def test_arrival_plan_manual_mode_requires_altitude_and_reason() -> None:
+def test_arrival_plan_manual_mode_requires_altitude_only() -> None:
     node_id = uuid4()
-    with pytest.raises(ValidationError, match="requires altitude and reason"):
+    with pytest.raises(ValidationError, match="requires altitude"):
         ArrivalPlan(
             visual_reporting_point_node_id=node_id,
             altitude_mode=ArrivalAltitudeMode.MANUAL_NON_STANDARD_ENTRY,
@@ -207,7 +207,6 @@ def test_arrival_plan_manual_mode_requires_altitude_and_reason() -> None:
         visual_reporting_point_node_id=node_id,
         altitude_mode=ArrivalAltitudeMode.MANUAL_NON_STANDARD_ENTRY,
         manual_vrep_altitude_ft_msl=2200,
-        manual_override_reason="Direct Base",
     )
     assert plan.manual_vrep_altitude_ft_msl == 2200
 

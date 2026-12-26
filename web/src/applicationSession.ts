@@ -44,6 +44,35 @@ export function restoreProjectDraft(project: Project, draft: ProjectDraft): Proj
     } },
   };
 }
+
+export function restoreArrivalInputs(session: ApplicationSession, project: Project): ApplicationSession {
+  const previous = session.working.project?.metadata?.ui_state?.arrival_plan;
+  const pattern = project.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl;
+  if (!previous || previous.selected_pattern_altitude_ft_msl != null || pattern == null) return session;
+
+  const form = { ...session.form, destinationPatternAltitudeFtMsl: String(pattern) };
+  const arrival = [...project.sections].sort((a, b) => a.sequence - b.sequence).at(-1);
+  const oldArrival = session.working.project?.sections?.find(section => section.id === arrival?.id);
+  if (!arrival || oldArrival?.planned_altitude_ft_msl === arrival.planned_altitude_ft_msl) {
+    return { ...session, form };
+  }
+  const { id, planned_altitude_ft_msl } = arrival;
+  const altitude = String(planned_altitude_ft_msl);
+  const { projectDraft, altitudeInputs, navLogDrafts } = session;
+  return {
+    ...session, form,
+    projectDraft: projectDraft && {
+      ...projectDraft,
+      sections: projectDraft.sections.map(section =>
+        section.id === id ? { ...section, planned_altitude_ft_msl } : section),
+    },
+    altitudeInputs: { ...altitudeInputs, [id]: altitude },
+    navLogDrafts: navLogDrafts[id]
+      ? { ...navLogDrafts, [id]: { ...navLogDrafts[id], plannedAltitude: altitude } }
+      : navLogDrafts,
+  };
+}
+
 export interface VorColumn {
   id: number;
   stationIdentifier: string | null;

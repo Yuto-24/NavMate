@@ -107,7 +107,7 @@ def test_oita_west_pattern_override_uses_1300_ft(
     assert computation.result.base_vrep_altitude_ft_msl == 1800
 
 
-def test_unverified_pattern_altitude_blocks_arrival(
+def test_unverified_pattern_altitude_allows_arrival(
     project: Project,
 ) -> None:
     working = project.model_copy(deep=True)
@@ -118,8 +118,8 @@ def test_unverified_pattern_altitude_blocks_arrival(
             validation=PatternAltitudeValidationStatus.UNVERIFIED,
         ),
     )
-    assert computation.result is None
-    assert {issue.code for issue in computation.issues} == {"PATTERN_ALTITUDE_REQUIRED"}
+    assert computation.result is not None
+    assert computation.issues == ()
 
 
 def test_manual_arrival_requires_height_above_airport(
@@ -290,3 +290,10 @@ def test_special_vrep_does_not_apply_outside_rjfm() -> None:
     )
     assert policy.rule == "STANDARD_DISTANCE_RULE"
     assert policy.altitude_ft_msl == 2100
+
+
+@pytest.mark.parametrize("fe, expected", [(449, 1400), (450, 1500), (451, 1500)])
+def test_pattern_altitude_rounds_half_up_before_adding_1000(fe, expected):
+    from autonavlog.application.arrival import automatic_pattern_altitude
+
+    assert automatic_pattern_altitude(fe, None) == expected

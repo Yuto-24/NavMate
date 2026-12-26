@@ -579,6 +579,7 @@ test("Legacy calculation reports progress and focuses the completed NAV LOG", as
 });
 
 test("Legacy NAV LOG displays adopted altitude, variation and wind", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-23T00:00:00Z"));
   await page.goto("/");
   await calculateNavLog(page);
   const firstAltitudeCandidate = await page.locator(".altitude-candidate-select").first().inputValue();
@@ -588,7 +589,7 @@ test("Legacy NAV LOG displays adopted altitude, variation and wind", async ({ pa
   ).toHaveValue(firstAltitudeCandidate);
   const variation = await page.getByRole("columnheader", { name: "VAR", exact: true })
     .evaluate((header: HTMLTableCellElement) => header.cellIndex);
-  await expect(page.locator(".nav-leg-heading-row").first().locator("td").nth(variation)).toHaveText("+7");
+  await expect(page.locator(".nav-leg-heading-row").first().locator("td").nth(variation)).toHaveText("+8");
   const windInputs = firstRow.locator(".nav-log-wind-inputs");
   const windDirectionInput = firstRow.getByLabel(/手動風向$/);
   const windSpeedInput = firstRow.getByLabel(/手動風速$/);
@@ -1339,6 +1340,12 @@ test("a newer planning edit prevents a pending destination recalculation transac
 });
 
 test("edited VREP altitude reaches the calculation request and NAV LOG", async ({ page }) => {
+  await page.route("**/api/account-link", route => route.fulfill({
+    json: { state: "UNLINKED", completed: 0, total: 0, navmateUrl: "https://example.invalid/" },
+  }));
+  await page.route("**/xyz/dem_png/**", route => route.fulfill({
+    contentType: "image/png", path: "e2e/fixtures/terrain/dem-signed.png",
+  }));
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -1350,6 +1357,7 @@ test("edited VREP altitude reaches the calculation request and NAV LOG", async (
   await page.goto("/");
   await importKmlCandidate(page);
   await confirmImportedDraft(page);
+  await page.getByLabel("気象モード").selectOption("FTD");
 
   await expect(page.locator(".timeline-stop[data-node-role=VISUAL_REPORTING_POINT]")).toHaveCount(1);
   const routeAltitudes = page.locator(".timeline-stop:not([data-node-role=VISUAL_REPORTING_POINT]) .table-number-input");
@@ -1369,7 +1377,7 @@ test("edited VREP altitude reaches the calculation request and NAV LOG", async (
   const payload = (await updateRequest).postDataJSON() as Record<string, unknown>;
   expect(payload.arrival_altitude_mode).toBe("MANUAL_NON_STANDARD_ENTRY");
   expect(payload.manual_vrep_altitude_ft_msl).toBe(2100);
-  expect(payload.manual_vrep_reason).toBe("経路画面で指定したVREP計画高度");
+  expect(payload.manual_vrep_reason).toBeNull();
 
   await expect(page.getByLabel("計算済みNAV LOG")).toBeFocused({ timeout: 30_000 });
   const state = await page.evaluate(async () => {
@@ -2793,17 +2801,19 @@ test("Legacy VOR columns use the selected station and route coordinates", async 
 });
 
 test("Legacy NAV LOG applies lesson precision to courses and leg totals", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-23T00:00:00Z"));
   await page.goto("/");
   await calculateNavLog(page, { ftd: true });
   await page.getByRole("radio", { name: "四捨五入", exact: true }).click();
   const firstParent = page.locator(".nav-leg-heading-row").first();
   await expect(firstParent.locator("td:nth-last-child(14)")).toHaveText(/^\d{3}$/);
-  await expect(firstParent.locator("td:nth-last-child(13)")).toHaveText("+7");
+  await expect(firstParent.locator("td:nth-last-child(13)")).toHaveText("+8");
   await expect(firstParent.locator("td:nth-last-child(12)")).toHaveText(/^\d{3}$/);
   const course = await firstParent.locator("td:nth-last-child(14)").textContent();
   const variation = await firstParent.locator("td:nth-last-child(13)").textContent();
   const magneticCourse = await firstParent.locator("td:nth-last-child(12)").textContent();
-  expect((Number(course) + Number(variation) + 360) % 360).toBe(Number(magneticCourse));
+  // MC rounds the sum of the unrounded course and WMM declination.
+  expect([course, variation, magneticCourse]).toEqual(["005", "+8", "012"]);
   await expect(firstParent.locator("td:nth-last-child(8)")).toHaveText(
     /^\d+(?:\.5)? \/ \d+(?:\.5)?$/,
   );

@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from autonavlog.application.arrival import calculate_arrival_altitude, standard_vrep_altitude_ft_msl
+from autonavlog.application.arrival import (
+    automatic_pattern_altitude,
+    calculate_arrival_altitude,
+    standard_vrep_altitude_ft_msl,
+)
 from autonavlog.application.calculation_service import CalculationService
 from autonavlog.application.checkpoints import project_check_points
 from autonavlog.application.navlog_display import (
@@ -63,7 +67,6 @@ from autonavlog.domain.enums import (
 from autonavlog.domain.planning import (
     ArrivalAltitudeMode,
     ArrivalPlan,
-    PatternAltitudeValidationStatus,
     PersistedUiState,
     ReferenceDataSnapshot,
     RjfmCoordinate,
@@ -89,7 +92,7 @@ from autonavlog.importers.kml import (
     waypoint_name_slots_from_line,
 )
 from autonavlog.nav.geodesy import geodesic_leg
-from autonavlog.nav.variation import variation_for_departure_latitude
+from autonavlog.nav.variation import variation_for_leg
 from autonavlog.performance.repository import PerformanceRepository
 from autonavlog.storage.airports import AirportRepository
 from autonavlog.storage.local import RevisionConflictError
@@ -134,7 +137,6 @@ from .models import (
 
 JST = ZoneInfo("Asia/Tokyo")
 RouteEntry = tuple[str, float, float, str, RouteNodeNameSource]
-ROUTE_EDITOR_VREP_REASON = "経路画面で指定したVREP計画高度"
 LOGGER = logging.getLogger(__name__)
 _RJFM_INBOUND_NUMERIC_FIELDS = (
     "raw_turn_point",
@@ -165,7 +167,6 @@ ISSUE_ACTIONS: dict[str, str] = {
     "RECALCULATION_REQUIRED": "現在の入力でNAV LOGを再計算してください。",
     "VISUAL_REPORTING_POINT_REQUIRED": "目的空港直前のVREPを選択してください。",
     "VISUAL_REPORTING_POINT_ROUTE_INVALID": "VREPの位置と到着順序を確認してください。",
-    "ARRIVAL_ALTITUDE_OVERRIDE_REASON_REQUIRED": "変則Entryの高度と理由を入力してください。",
     "FORECAST_UPDATE_AVAILABLE": (
         "更新可能な予報があります。現在の入力条件で再計算して反映してください。"
     ),
@@ -913,6 +914,14 @@ class AutoNavLogWebApplication:
             ]
             working = working.model_copy(update={"visual_references": [*preserved, *replacements]})
             materialized = session.readiness_service.evaluate(working, session.outcome)
+            edited = {str(cp.id) for cp in replacements if existing.get(cp.id) != cp}
+            for effective in materialized.evaluation.effective_issues:
+                issue = effective.issue
+                if issue.code == "CP_ABEAM_DUPLICATED" and (
+                    issue.metadata.get("checkpoint_id") in edited
+                    or edited.intersection(issue.metadata.get("conflicting_checkpoint_ids", ()))
+                ):
+                    raise WebApplicationError(issue.code, issue.message)
             self._persist_materialized_draft(session, materialized)
             session.project = materialized.project
             session.outcome = materialized.outcome
@@ -1385,7 +1394,23 @@ class AutoNavLogWebApplication:
             )
             state = state.model_copy(update={"arrival_plan": arrival_plan})
             project.metadata["ui_state"] = state.model_dump(mode="json")
+        plan = state.arrival_plan
+        snapshot = state.reference_data_snapshot
+        restore_pattern = False
+        if plan and plan.selected_pattern_altitude_ft_msl is None and snapshot:
+            defaults = self._automatic_arrival_plan(
+                plan.visual_reporting_point_node_id, snapshot.destination_airport,
+            )
+            plan = plan.model_copy(update={
+                "selected_pattern_altitude_ft_msl": defaults.selected_pattern_altitude_ft_msl,
+                "selected_pattern_altitude_source": defaults.selected_pattern_altitude_source,
+            })
+            state = state.model_copy(update={"arrival_plan": plan})
+            project.metadata["ui_state"] = state.model_dump(mode="json")
+            restore_pattern = True
         arrival = calculate_arrival_altitude(project, state).result
+        if restore_pattern and arrival and project.sections:
+            project.ordered_sections()[-1].planned_altitude_ft_msl = arrival.adopted_altitude_ft_msl
         inbound_plan = apply_rjfm_inbound_exception(
             project,
             references,
@@ -1946,10 +1971,17 @@ class AutoNavLogWebApplication:
         show_last = last is not None and evaluation is not None and any(
             item.effective_severity == IssueSeverity.BLOCKER for item in evaluation.effective_issues
         )
+        current_issues = [] if session.outcome is None else session.outcome.issues
         displayed_outcome = (
             last.outcome.model_copy(update={
                 "status": evaluation.status,
-                "issues": [] if session.outcome is None else session.outcome.issues,
+                "issues": [
+                    issue for issue in current_issues
+                    if issue.code != "VARIATION_DATE_OUT_OF_RANGE" or issue in last.outcome.issues
+                ] + [
+                    issue for issue in last.outcome.issues
+                    if issue.code == "VARIATION_DATE_OUT_OF_RANGE" and issue not in current_issues
+                ],
                 "rjfm_departure_guidance": (
                     None if session.outcome is None else session.outcome.rjfm_departure_guidance
                 ),
@@ -2382,10 +2414,11 @@ class AutoNavLogWebApplication:
                 end.latitude_deg,
                 end.longitude_deg,
             ).initial_true_course_deg
-            magnetic_course = magnetic_course_deg(
-                true_course,
-                variation_for_departure_latitude(start.latitude_deg).degrees_east,
-            )
+            variation = variation_for_leg(
+                start.latitude_deg, start.longitude_deg,
+                section.planned_altitude_ft_msl, project.flight_date,
+            ).degrees_east
+            magnetic_course = magnetic_course_deg(true_course, variation)
             vfr_cruising_altitude_magnetic_course = operational_magnetic_course_deg(
                 magnetic_course
             )
@@ -2407,9 +2440,7 @@ class AutoNavLogWebApplication:
                     "vfrCruisingAltitudeMagneticCourseDeg": (
                         vfr_cruising_altitude_magnetic_course
                     ),
-                    "variationDegEast": variation_for_departure_latitude(
-                        start.latitude_deg
-                    ).degrees_east,
+                    "variationDegEast": variation,
                     "candidateAltitudesFtMsl": (
                         [] if input_mode == RJFM_INPUT_MODE_UMK_TO_ARITA_FIXED
                         else list(vfr_cruising_altitude_candidates(
@@ -2956,28 +2987,12 @@ class AutoNavLogWebApplication:
         vrep_id: UUID,
         destination: Any,
     ) -> ArrivalPlan:
-        value = destination.pattern_altitude_ft_msl
-        master = (
-            float(value)
-            if value is not None
-            and destination.pattern_altitude_validation_status
-            == PatternAltitudeValidationStatus.VERIFIED
-            else None
-        )
-        selected_pattern = (
-            int(master)
-            if master is not None
-            and master.is_integer()
-            and 100 <= master <= 25_000
-            and int(master) % 100 == 0
-            else None
-        )
         return ArrivalPlan(
             visual_reporting_point_node_id=vrep_id,
-            selected_pattern_altitude_ft_msl=selected_pattern,
-            selected_pattern_altitude_source=(
-                AdoptedSource.AUTOMATIC if selected_pattern is not None else None
+            selected_pattern_altitude_ft_msl=automatic_pattern_altitude(
+                destination.elevation_ft_msl, destination.pattern_altitude_ft_msl
             ),
+            selected_pattern_altitude_source=AdoptedSource.AUTOMATIC,
         )
 
     def _install_route(
@@ -3124,7 +3139,9 @@ class AutoNavLogWebApplication:
                     if selected_pattern is None
                     else (
                         AdoptedSource.AUTOMATIC
-                        if selected_pattern == destination.pattern_altitude_ft_msl
+                        if selected_pattern == automatic_pattern_altitude(
+                            destination.elevation_ft_msl, destination.pattern_altitude_ft_msl
+                        )
                         else AdoptedSource.MANUAL
                     )
                 )
@@ -3171,7 +3188,6 @@ class AutoNavLogWebApplication:
                                 )
                             altitude_mode = ArrivalAltitudeMode.MANUAL_NON_STANDARD_ENTRY
                             manual_vrep_altitude = rounded_route_altitude
-                            manual_vrep_reason = ROUTE_EDITOR_VREP_REASON
             plan = ArrivalPlan(
                 visual_reporting_point_node_id=vrep_id,
                 selected_pattern_altitude_ft_msl=selected_pattern,

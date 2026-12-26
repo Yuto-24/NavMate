@@ -271,8 +271,8 @@ def test_issue_43_golden_kml_physical_legs_and_course_policy(
         "10.0",
     ]
     assert [row.tc.text for row in parent_rows] == ["284", "012", "330", "315"]
-    assert [row.variation.text for row in parent_rows] == ["+7", "+8", "+8", "+8"]
-    assert [row.mc.text for row in parent_rows] == ["291", "020", "338", "323"]
+    assert [row.variation.text for row in parent_rows] == ["+8", "+8", "+8", "+8"]
+    assert [row.mc.text for row in parent_rows] == ["292", "020", "338", "323"]
     for result in golden_outcome.sections:
         tc = result.true_course_deg.adopted()
         variation = result.variation_deg_east.adopted()
@@ -345,7 +345,7 @@ def test_issue_43_golden_display_structure_inheritance_and_destination(
     assert departure_details[0].distance.text == "14.5"
     assert departure_details[0].pa.text == "↗"
     assert departure_details[0].wca.text == "-4"
-    assert departure_details[0].mh.text == "287"
+    assert departure_details[0].mh.text == "288"
     assert departure_details[1].distance.text == "1.5"
     assert departure_details[1].pa.text == "6500"
 

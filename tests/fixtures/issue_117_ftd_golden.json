@@ -92,13 +92,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7,
+        "value": 7.5046551542257225,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 291.42869946167946,
+        "value": 291.93335461590516,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -122,7 +122,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 291.5190915252018,
+        "value": 292.0237466794275,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -222,13 +222,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7,
+        "value": 7.5046551542257225,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 291.42869946167946,
+        "value": 291.93335461590516,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -252,7 +252,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 288.6821328822448,
+        "value": 289.1867880364705,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -352,13 +352,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 8,
+        "value": 7.582071348970882,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 20.190453616841243,
+        "value": 19.772524965812124,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -382,7 +382,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 9.494805589754261,
+        "value": 9.076876938725142,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -482,13 +482,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 8,
+        "value": 7.582071348970882,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 20.190453616841243,
+        "value": 19.772524965812124,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -512,7 +512,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 9.41267231578536,
+        "value": 8.99474366475624,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -612,13 +612,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 8,
+        "value": 7.814102105838301,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 338.1460687175243,
+        "value": 337.9601708233626,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -642,7 +642,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 328.30134775097497,
+        "value": 328.11544985681326,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -742,13 +742,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 8,
+        "value": 7.858439347240865,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 323.2053062109437,
+        "value": 323.06374555818456,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -772,7 +772,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 323.2053062109437,
+        "value": 323.06374555818456,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -893,13 +893,13 @@
         "manual": false
       },
       "variation": {
-        "text": "+7",
+        "text": "+8",
         "state": "DISPLAY_VALUE",
         "reason_code": null,
         "manual": false
       },
       "mc": {
-        "text": "291",
+        "text": "292",
         "state": "DISPLAY_VALUE",
         "reason_code": null,
         "manual": false
@@ -1026,7 +1026,7 @@
         "manual": false
       },
       "mh": {
-        "text": "291",
+        "text": "292",
         "state": "DISPLAY_VALUE",
         "reason_code": null,
         "manual": false
@@ -1135,7 +1135,7 @@
         "manual": false
       },
       "mh": {
-        "text": "288",
+        "text": "289",
         "state": "DISPLAY_VALUE",
         "reason_code": null,
         "manual": false

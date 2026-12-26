@@ -171,6 +171,9 @@ def test_arrival_altitude_flows_through_descent_eoc_weather_and_nav_alt(
     )
     assert visual.planned_altitude_ft_msl.adopted() == 1_500
     assert visual.planned_altitude_ft_msl.automatic_metadata["source"] == "ARRIVAL_ALTITUDE_RULE"
+    for section in outcome.sections:
+        assert (section.variation_deg_east.automatic_metadata["altitude_ft_msl"]
+                == section.planned_altitude_ft_msl.adopted())
     descent = next(section for section in outcome.sections if section.phase == FlightPhase.DESCENT)
     assert descent.performance_metadata["target_altitude_ft_msl"] == 1_500
     assert any(point.type.value == "EOC" for point in outcome.derived_points)

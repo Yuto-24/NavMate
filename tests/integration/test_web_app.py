@@ -344,7 +344,8 @@ async def test_web_route_calculation_save_and_fail_closed_state(
         guidance_variations = [
             item["variationDegEast"] for item in confirmed_state["altitudeGuidance"]["sections"]
         ]
-        assert guidance_variations == [7.0, 8.0, 8.0, 8.0]
+        assert all(7 < value < 8 for value in guidance_variations)
+        assert len(set(guidance_variations)) == 4
         for item in confirmed_state["altitudeGuidance"]["sections"]:
             assert item["vfrCruisingAltitudeMagneticCourseDeg"] == (
                 round_half_up(item["magneticCourseDeg"], 1.0) % 360.0
@@ -421,10 +422,10 @@ async def test_web_route_calculation_save_and_fail_closed_state(
         variations = [
             section["variation_deg_east"] for section in calculated_state["outcome"]["sections"]
         ]
-        assert {item["automatic_value"] for item in variations} == {7.0, 8.0}
+        assert len({item["automatic_value"] for item in variations}) > 1
         assert all(item["adopted_source"] == "AUTOMATIC" for item in variations)
         assert all(
-            item["automatic_metadata"]["rule_version"] == "DEPARTURE_LATITUDE_32N_V1"
+            item["automatic_metadata"]["rule_version"] == "WMM2025_V1"
             for item in variations
         )
         assert all(
@@ -754,7 +755,7 @@ async def test_route_vrep_altitude_edit_drives_calculation_and_survives_reload(
         edited_plan = edited.json()["project"]["metadata"]["ui_state"]["arrival_plan"]
         assert edited_plan["altitude_mode"] == "MANUAL_NON_STANDARD_ENTRY"
         assert edited_plan["manual_vrep_altitude_ft_msl"] == 2100
-        assert edited_plan["manual_override_reason"] == "経路画面で指定したVREP計画高度"
+        assert edited_plan["manual_override_reason"] is None
         assert edited.json()["project"]["sections"][-1]["planned_altitude_ft_msl"] == 2100
 
         manual_state = await completed_calculation(app, client)

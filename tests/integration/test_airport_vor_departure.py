@@ -195,6 +195,7 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
     from autonavlog.domain.enums import VisualReferenceRole
     from autonavlog.domain.project import VisualReference
     from autonavlog.nav.geodesy import geodesic_leg, point_along_leg
+    from autonavlog.nav.variation import variation_for_leg
     from autonavlog.nav.wind_triangle import solve_wind_triangle
 
     app = LocalApplication(ROOT / "data")
@@ -225,15 +226,16 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
         assert any(z["to_name"] == "RCA" for z in zones)
         assert any(z["to_name"] == "CP:ABEAM" for z in zones)
         assert len(zones) >= 3
+        variation = value(zones[0], "variation_deg_east")
         for zone in zones:
-            assert value(zone, "true_course_deg") == pytest.approx(course - 1)
-            assert value(zone, "variation_deg_east") == 8
+            assert value(zone, "true_course_deg") == pytest.approx(course + 7 - variation)
+            assert value(zone, "variation_deg_east") == variation
             assert zone["variation_deg_east"]["automatic_metadata"]["method"] == (
-                "LEG_DEPARTURE_LATITUDE_BAND"
+                "WMM2025"
             )
             assert zone["true_course_deg"]["automatic_metadata"][
                 "vor_tracking_tc_correction_deg"
-            ] == 1
+            ] == pytest.approx(variation - 7)
             assert value(zone, "magnetic_course_deg") == pytest.approx(course + 7)
             radial = geodesic_leg(vor.latitude_deg, vor.longitude_deg,
                                   zone["to_latitude_deg"], zone["to_longitude_deg"])
@@ -248,7 +250,14 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
             )
         later = [z for z in outcome["sections"] if z["section_id"] != first_id]
         assert later
-        assert all(value(z, "variation_deg_east") == 8 for z in later)
+        for zone in later:
+            leg = next(s for s in project.sections if str(s.id) == zone["section_id"])
+            start = project.ordered_nodes()[leg.sequence]
+            expected = variation_for_leg(
+                start.latitude_deg, start.longitude_deg, leg.planned_altitude_ft_msl,
+                project.flight_date,
+            )
+            assert value(zone, "variation_deg_east") == expected.degrees_east
         rows = [r for r in outcome["display_rows"] if r["section_id"] == first_id]
         assert int(rows[0]["mc"]["text"]) == display_mc
         checked = 0
@@ -279,9 +288,9 @@ def test_vor_tc_correction_preserves_manual_route_input_and_physical_wind():
         state = json.loads(app.dispatch("calculate"))
         zone = state["outcome"]["sections"][0]
         assert origin.manual_true_course_deg == 87.5
-        assert value(zone, "true_course_deg") == pytest.approx(86.5)
+        variation = value(zone, "variation_deg_east")
+        assert value(zone, "true_course_deg") == pytest.approx(94.5 - variation)
         assert zone["true_course_deg"]["adopted_source"] == "MANUAL"
-        assert value(zone, "variation_deg_east") == 8
         assert value(zone, "magnetic_course_deg") == pytest.approx(94.5)
         wind = solve_wind_triangle(
             87.5,
@@ -311,9 +320,11 @@ def test_first_leg_eoc_keeps_vor_reference():
         first_id = str(app.session.project.ordered_sections()[0].id)
         zones = [z for z in result["sections"] if z["section_id"] == first_id]
         assert any(z["from_name"] == "EOC" for z in zones)
-        assert all(value(z, "variation_deg_east") == 8 for z in zones)
+        variation = value(zones[0], "variation_deg_east")
+        assert all(value(z, "variation_deg_east") == variation for z in zones)
         assert all(
-            z["true_course_deg"]["automatic_metadata"]["vor_tracking_tc_correction_deg"] == 1
+            z["true_course_deg"]["automatic_metadata"]["vor_tracking_tc_correction_deg"]
+            == pytest.approx(variation - 7)
             for z in zones
         )
     finally:
@@ -339,7 +350,7 @@ def test_unavailable_declination_never_falls_back_to_latitude(problem, monkeypat
         state = json.loads(app.dispatch("calculate"))
         assert any(i["code"] == "VARIATION_UNAVAILABLE" for i in state["outcome"]["issues"])
         first = state["outcome"]["sections"][0]
-        assert value(first, "variation_deg_east") == 8
+        assert first["variation_deg_east"]["automatic_metadata"]["method"] == "WMM2025"
         assert value(first, "magnetic_course_deg") is None
         assert value(first, "magnetic_heading_deg") is None
         assert any(i["severity"] == "BLOCKER" for i in state["outcome"]["issues"])

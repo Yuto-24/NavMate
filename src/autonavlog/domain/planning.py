@@ -349,11 +349,8 @@ class ArrivalPlan(PlanningModel):
                 or self.manual_override_reason is not None
             ):
                 raise ValueError("standard arrival must not contain manual fields")
-        elif (
-            self.manual_vrep_altitude_ft_msl is None
-            or not (self.manual_override_reason or "").strip()
-        ):
-            raise ValueError("manual arrival requires altitude and reason")
+        elif self.manual_vrep_altitude_ft_msl is None:
+            raise ValueError("manual arrival requires altitude")
         return self
 
 
@@ -565,12 +562,10 @@ class ArrivalAltitudeResult(PlanningModel):
                     raise ValueError(f"{key} does not match the arrival rule")
             elif actual_value != expected_value:
                 raise ValueError(f"{key} does not match the arrival rule")
-        expected_pattern_source = (
-            AdoptedSource.AUTOMATIC
-            if selected_pattern == self.pattern_altitude_ft_msl
-            else AdoptedSource.MANUAL
-        )
-        if self.selected_pattern_altitude_source != expected_pattern_source:
+        if (
+            self.selected_pattern_altitude_source == AdoptedSource.AUTOMATIC
+            and selected_pattern != self.pattern_altitude_ft_msl
+        ):
             raise ValueError("selected pattern altitude source does not match the master value")
         if selected_pattern <= self.airport_elevation_ft_msl:
             raise ValueError("selected pattern altitude must be above airport elevation")
@@ -585,8 +580,6 @@ class ArrivalAltitudeResult(PlanningModel):
             if self.manual_override_reason is not None:
                 raise ValueError("standard arrival must not contain a manual reason")
         else:
-            if not (self.manual_override_reason or "").strip():
-                raise ValueError("manual arrival requires a reason")
             if self.adopted_altitude_ft_msl <= self.airport_elevation_ft_msl:
                 raise ValueError("manual arrival altitude must exceed airport elevation")
         return self

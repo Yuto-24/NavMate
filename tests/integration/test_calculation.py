@@ -346,23 +346,18 @@ def test_variation_changes_by_physical_leg_departure_and_ignores_legacy_default(
     )
 
     assert not outcome.blockers
-    source_departures = {
-        str(section.id): legacy.route_nodes[section.sequence].latitude_deg
-        for section in legacy.ordered_sections()
-    }
+    from autonavlog.nav.variation import variation_for_leg
+
     for result in outcome.sections:
-        expected = 8.0 if source_departures[str(result.section_id)] >= 32.0 else 7.0
-        assert result.variation_deg_east.adopted() == expected
+        leg = next(s for s in legacy.sections if s.id == result.section_id)
+        start = legacy.ordered_nodes()[leg.sequence]
+        expected = variation_for_leg(
+            start.latitude_deg, start.longitude_deg, leg.planned_altitude_ft_msl,
+            legacy.flight_date,
+        )
+        assert result.variation_deg_east.adopted() == expected.degrees_east
         assert result.variation_deg_east.adopted_source == AdoptedSource.AUTOMATIC
-        assert result.variation_deg_east.automatic_metadata == {
-            "rule_version": "DEPARTURE_LATITUDE_32N_V1",
-            "method": "LEG_DEPARTURE_LATITUDE_BAND",
-            "departure_latitude_deg": source_departures[str(result.section_id)],
-            "threshold_latitude_deg": 32.0,
-            "threshold_inclusive_side": "NORTH",
-            "selected_band": "NORTH" if expected == 8.0 else "SOUTH",
-            "degrees_east": expected,
-        }
+        assert result.variation_deg_east.automatic_metadata == expected.metadata
 
 
 def test_saved_forecast_run_stays_pinned_until_explicitly_changed(
@@ -2382,8 +2377,9 @@ def test_three_leg_route_calculates_rca_eoc_and_magnetic_course(
     true_course = first_segment.true_course_deg.adopted()
     magnetic_course = first_segment.magnetic_course_deg.adopted()
     assert true_course == pytest.approx(284.0, abs=1.0)
-    assert first_segment.variation_deg_east.adopted() == 7.0
-    assert magnetic_course == pytest.approx((true_course + 7.0) % 360.0)
+    variation = first_segment.variation_deg_east.adopted()
+    assert 7 < variation < 8
+    assert magnetic_course == pytest.approx((true_course + variation) % 360.0)
 
 
 def test_single_descent_leg_uses_its_effective_cruise_prefix(
@@ -2459,6 +2455,7 @@ def test_descent_blocks_when_rca_leaves_no_effective_cruise_zone(
         if issue.code == "DESCENT_CRUISE_CAS_SOURCE_UNAVAILABLE"
     )
     assert blocker.section_id == sections[2].id
+    assert "RCA" in blocker.message and "EOC" in blocker.message
 
 
 @pytest.mark.parametrize("manual_distance_nm", [None, 5.0])

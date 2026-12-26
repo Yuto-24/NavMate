@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from autonavlog.domain.calculation import CalculationOutcome, Issue
 from autonavlog.domain.enums import IssueSeverity
 from autonavlog.domain.planning import (
-    PatternAltitudeValidationStatus,
     PersistedUiState,
     load_persisted_ui_state,
 )
@@ -201,23 +200,6 @@ class ReadinessService:
                         code="PROJECT_STATE_INVALID",
                         severity=IssueSeverity.BLOCKER,
                         message="FROM/TOと保存済み参照snapshotを再確認してください。",
-                    )
-                )
-            if (
-                snapshot.destination_airport.pattern_altitude_validation_status
-                != PatternAltitudeValidationStatus.VERIFIED
-            ):
-                reference.append(
-                    Issue(
-                        code="PATTERN_ALTITUDE_REQUIRED",
-                        severity=IssueSeverity.BLOCKER,
-                        message=("目的空港の実運用場周経路高度を一次資料で検証してください。"),
-                        metadata={
-                            "destination_airport_id": (snapshot.destination_airport.id),
-                            "validation_status": (
-                                snapshot.destination_airport.pattern_altitude_validation_status.value
-                            ),
-                        },
                     )
                 )
         arrival = calculate_arrival_altitude(project, state)
