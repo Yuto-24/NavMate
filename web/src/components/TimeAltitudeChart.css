@@ -1,0 +1,75 @@
+.time-altitude.ui-section {
+  max-width: 1100px;
+  margin: 16px auto;
+}
+
+.time-altitude-sheet {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy-950);
+}
+
+.time-altitude-meta, .time-altitude-sheet footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  overflow-wrap: anywhere;
+}
+
+.time-altitude-meta span:last-child, .time-altitude-sheet footer span:last-child {
+  margin-inline-start: auto;
+}
+
+.time-altitude-sheet footer {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.time-altitude-stale {
+  border: 1px solid var(--amber-700);
+  background: var(--amber-100);
+  font-weight: 700;
+  margin-top: 4px;
+  padding: 2px 8px;
+}
+
+.time-altitude-scroll { overflow-x: auto; margin-top: 8px; }
+.time-altitude-scroll svg { display: block; width: 100%; min-width: 700px; }
+.time-altitude-scroll text { fill: var(--navy-900); font-size: 14px; }
+.time-altitude-scroll line { stroke: var(--slate-200); }
+.time-altitude-marker line { stroke: var(--brand-900); opacity: .6; }
+.time-altitude-marker rect, .time-altitude-marker circle { stroke: var(--brand-900); stroke-width: 2; }
+.time-altitude-marker rect { fill: white; }
+.time-altitude-marker text { font-weight: 650; paint-order: stroke; stroke: white; stroke-width: 4; }
+
+@page time-altitude {
+  size: A5 landscape;
+  margin: 6mm 7mm;
+}
+
+@media print {
+  body:has(.time-altitude), .app-shell:has(> .time-altitude) {
+    page: time-altitude;
+    min-height: 0;
+  }
+
+  body:has(.time-altitude) > :not(#root),
+  .app-shell:has(> .time-altitude) > :not(.time-altitude),
+  .time-altitude .ui-section-heading { display: none; }
+
+  .time-altitude.ui-section { margin: 0; }
+  .time-altitude .ui-section-body { padding: 0; }
+  .time-altitude-sheet {
+    display: flex;
+    flex-direction: column;
+    height: 135mm;
+    break-inside: avoid;
+    print-color-adjust: exact;
+    font-size: 10pt;
+  }
+  .time-altitude-scroll { overflow: visible; flex: 1; min-height: 0; }
+  .time-altitude-scroll svg { min-width: 0; height: 100%; }
+}

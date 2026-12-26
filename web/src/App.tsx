@@ -28,6 +28,7 @@ import { PlatformError, type PlatformCapabilities, type FileContentSource } from
 import type { FileInputProps } from "./BrowserFileInput";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
+import { TimeAltitudeChart } from "./components/TimeAltitudeChart";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
 import {
   candidateFromKey,
@@ -2247,8 +2248,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
   const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
-  const kmlStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
-  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : kmlStale ? kmlCopy.staleNotice : null;
+  const profileStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
+  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : profileStale ? kmlCopy.staleNotice : null;
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2542,7 +2543,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
-                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, kmlStale,
+                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, profileStale,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
@@ -2601,6 +2602,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             この案内は警告のみです。NAV LOGの物理経路・距離・針路は変更されません。
           </p>
         </aside>
+      )}
+
+      {state.outcome && state.verticalProfile && (
+        <TimeAltitudeChart profile={state.verticalProfile} stale={profileStale} version={state.runtime.appVersion} />
       )}
 
       {activeOperation === "calculate" && (
