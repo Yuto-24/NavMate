@@ -20,6 +20,8 @@ export default defineConfig(async ({ mode }) => {
   }
   const testPyodide = local && existsSync("public-local/test-pyodide/pyodide-lock.json");
   return {
+    // Migration tests start Legacy alongside Local. Its optimizer would replace Local's Pyodide bundle.
+    cacheDir: testPyodide ? "node_modules/.vite/test-pyodide" : undefined,
     // The worker first imports Pyodide during sign-in setup. Avoid a cold Vite reload then.
     optimizeDeps: testPyodide ? { include: ["pyodide"] } : undefined,
     define: {

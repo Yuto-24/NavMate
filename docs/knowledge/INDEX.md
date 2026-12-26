@@ -22,6 +22,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [Forecast schema 4 → 5 transition](../forecast_schema_transition.md): Issue #423（2026-11-15 v2.3.2 完了）。旧版生成データ、旧タブとの共存、同一端末 Latest 置換の了承範囲、手動公開の証拠と制約。WSL helper、remote tag照合、受理済み記録を再生成しない運用。
 - [Releaseの期限・受渡し・再実行の知見](../schema431_actions_prepare.md#操作窓を始める前の確認): planとprepared feedの別々の30分条件、取得・レビューの事前準備、v2.3.2の公開結果と検証限界。2026-11-15、tooling `64225b82` / driver `2394d59d`で確認。未実装の改善はリンク先Issueへ。
 - [Independent CI shards](../testing.md#independent-ci-shards) では、旧来の Python 2 分割も計測時間ベースであったが、重いファイル内は分割できず重みの陳腐化も偏りにつながるため、実測と収集照合が重要である。
+- [移行テストの Vite キャッシュ分離](../testing.md#independent-ci-shards)では、Local と Legacy の同時起動時に `pyodide.js` が `504 Outdated Optimize Dep` になる原因と対策を扱う。
 - [CI変更影響と所要時間](../evidence/ci/impact-selection-20261110.md): Issue #421。PR #428を出発点に、2026-11-17の通常PR・main実測、Localと同期本体の律速を確認。Rulesetにci-requiredを登録し再取得済み。同一通常PR差分のHostedは20分43秒→11分05秒、5分未達の律速はPython。独立runnerの生成物依存とcomponent fixtureのreload依存を修正。2026-11-18のmain Run 44239461740は29 job成功、必須checkまで10分09秒・runner合計111分24秒。#459の変更後比較は別途必要（共有検査・Python分配の基準は[分配証跡](../evidence/ci/independent-shards-20261101.md#issue-459-shared-checks-and-current-timings)）。
 - [現行保証とLegacyテストの境界](../testing.md#issue-458-現行保証の担当とlegacy専用テストの廃止): Issue #458。当時は共有facade・数値・移行・予備APIを維持し、旧通常adapter / queueだけを廃止。KML・GSI・同期componentの移管先と、通知・Static回復のCI担当を記録。
 - [Existing evidence](../evidence/)（[2026-11-18 MSM Worker復旧記録](../evidence/issue-123/msm-worker-recovery-2026-11-18.md)を含む）

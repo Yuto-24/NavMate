@@ -738,6 +738,8 @@ Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shar
 `contracts` ジョブでは `Firestore Rules`、`storage-upgrade`、Firestore移行の証跡検査を順に実施する。
 移行テストは `migration-chromium` と `migration-ipad-webkit` に分離し、それぞれのジョブでのみHTTPハーネスを起動する。
 公開時の証跡チェックでは同一attemptにおけるこれら3ジョブと対応ステップの成功を必須とする。
+移行テストで Pyodide を事前最適化するときは、Local と Legacy の Vite キャッシュを分ける。
+[PR #731 の移行テスト](https://github.com/Yuto-24/NavMate/actions/runs/51907658152)では、後から起動した Legacy が Local のキャッシュを置き換え、`pyodide.js` が `504 Outdated Optimize Dep` となり、メニューの表示待ちがタイムアウトした。
 ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。
 `dev-shared` では各テストの前にテスト用エミュレータのFirestoreのみを初期化する。
 そのため `@dev-account-switch` と残りのテストを別々のAuth・Firestoreエミュレータへ分け、各1ワーカーで動かす。
