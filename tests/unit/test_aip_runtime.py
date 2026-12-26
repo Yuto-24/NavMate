@@ -299,3 +299,20 @@ def test_map_reference_is_excluded_from_calculation_archive(tmp_path, normalized
     assert not any(
         path.is_relative_to(ROOT / DATASET) for path in runtime_data_files(ROOT / "data")
     )
+
+
+def test_registered_arp_cross_check_keeps_map_only_airports_separate(normalized):
+    from scripts.reference.diff_airports import compare_arp, read_pack
+
+    output, _, manifest = normalized
+    catalog = read_pack(ROOT / "data/reference/default")
+    catalog.airports["RJDB"] = catalog.airports["RJDB"].model_copy(
+        update={"latitude_deg": 33.7428333333, "longitude_deg": 129.7983333333}
+    )
+    report = compare_arp(catalog, output, manifest)
+    assert set(report["matched"]) == set(catalog.airports)
+    assert len(report["map_only"]) == 127 - len(catalog.airports)
+    assert report["missing_arp"] == []
+    assert report["map"]["effective_date"] == "2026-10-29"
+    assert report["matched"]["RJDB"]["arp"] == pytest.approx((33.749167, 129.785833))
+    assert report["matched"]["RJDB"]["distance_m"] == pytest.approx(1354.66, abs=0.01)
