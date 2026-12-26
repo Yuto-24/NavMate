@@ -58,9 +58,13 @@ def test_restore_only_retained_wind_runs_with_intact_window_inventory(tmp_path, 
     payload = (FIXTURES / "msm.npz").read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     asset = {"run": RUN, "bytes": len(payload), "file": f"{digest}.npz", "sha256": digest}
-    for run, first in [(RUN, 0), (RUN, 12), ("20260911000000", 0)]:
+    for run, first, region in [(RUN, 0, None), (RUN, 12, None), (RUN, 0, 39),
+                               (RUN, 12, 40), ("20260911000000", 0, None)]:
         prefix = f"weather/msm/wx/{run}/{first}/"
-        index = json.dumps({"model": "MSM", "asset": asset}).encode()
+        if region is not None:
+            prefix += f"{region}/"
+        index = json.dumps({"model": "MSM", "asset": asset,
+                            **({"region": region} if region is not None else {})}).encode()
         for name, raw in [("catalog.json", index), (asset["file"], payload)]:
             inventory[prefix + name] = {
                 "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
@@ -76,3 +80,201 @@ def test_restore_only_retained_wind_runs_with_intact_window_inventory(tmp_path, 
     operations.restore_wx("https://example.com", tmp_path)
     assert (tmp_path / "wx" / RUN / "0" / asset["file"]).read_bytes() == payload
     assert not (tmp_path / "wx" / RUN / "12" / "catalog.json").exists()
+    assert (tmp_path / "wx" / RUN / "0" / "39" / asset["file"]).read_bytes() == payload
+    assert not (tmp_path / "wx" / RUN / "12" / "40" / "catalog.json").exists()
+
+
+
+def test_station_regions_cover_hokkaido_and_shared_boundaries():
+    from autonavlog.weather.wx_moisture import station_coverage_json
+
+    stations = [{**STATION, "latitude": lat, "longitude": lon}
+                for lat, lon in [(42.8, 141.7), (42.7, 143.2), (42.8, 143), (0, 0), (32, 131)]]
+    assert json.loads(station_coverage_json(json.dumps(stations))) == [
+        {"region": 39, "legacy": True}, {"region": 40, "legacy": True},
+        {"region": 40, "legacy": True}, {"region": None, "legacy": False},
+        {"region": 16, "legacy": True},
+    ]
+
+
+def test_nationwide_windows_crop_shared_grid_and_query_hokkaido(tmp_path):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    import numpy as np
+    from jma_gpv_weather import MsmPreparedData
+
+    from autonavlog.weather.msm_grid import DOMAIN
+    from scripts.prepare_wx_feed import write_regional_window
+
+    raw = (FIXTURES / "msm.npz").read_bytes()
+    fixture = MsmPreparedData.from_bytes(raw)
+    def records(source, step):
+        lat, lon = np.meshgrid(np.arange(952, 447, -step) / 20,
+                              np.arange(1920, 2401, step) / 16, indexing="ij")
+        return {key: (np.full(lat.shape, float(np.nanmean(values))), lat, lon)
+                for key, (values, _, _) in source.items()}
+
+    full = SimpleNamespace(selection=fixture.selection, source_hashes=fixture.source_hashes,
+                           surface=records(fixture.surface, 1),
+                           pressure=records(fixture.pressure, 2))
+    calls = []
+    def prepare(*args, **kwargs):
+        calls.append((args, kwargs))
+        return full
+    valid = datetime.fromisoformat(STATION["time"])
+    assert write_regional_window(tmp_path, SimpleNamespace(prepare_run=prepare),
+                                 fixture.selection, [valid], 0, DOMAIN) == 0
+    folder = tmp_path / "wx" / RUN / "0"
+    assert len(list(folder.glob("*/catalog.json"))) == 49
+    assert len(calls) == 1
+    legacy = json.loads((folder / "catalog.json").read_text())
+    assert "region" not in legacy
+    asset = legacy["asset"]
+    sample = prepare_window("MSM", RUN, (folder / asset["file"]).read_bytes(),
+                            asset["sha256"], [{**STATION, "latitude": 42.8, "longitude": 141.7}])
+    assert any(level["rh"] is not None for level in json.loads(sample(0, 1))[0]["levels"])
+    for region, lat, lon in [(39, 42.8, 141.7), (40, 42.7, 143.2), (40, 42.8, 143)]:
+        window = folder / str(region)
+        index = json.loads((window / "catalog.json").read_text())
+        assert index["region"] == region and index["model"] == "MSM"
+        assert index["asset"]["run"] == RUN
+        asset = index["asset"]
+        payload = (window / asset["file"]).read_bytes()
+        assert len(payload) == asset["bytes"] <= 25 * 1024**2
+        sample = prepare_window("MSM", RUN, payload, asset["sha256"],
+                                [{**STATION, "latitude": lat, "longitude": lon}], region)
+        [response] = json.loads(sample(0, 1))
+        assert any(level["rh"] is not None for level in response["levels"])
+        with pytest.raises(ValueError, match="region"):
+            prepare_window("MSM", RUN, payload, asset["sha256"], [STATION], region)
+
+    staged = tmp_path / "published"
+    copy_windows(tmp_path, staged, "MSM", {RUN})
+    assert len(list((staged / "wx" / RUN / "0").glob("*/catalog.json"))) == 49
+
+
+def test_regional_windows_reuse_run_and_select_only_requested_records(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from jma_gpv_weather import Bounds, MsmPreparedData
+
+    from scripts import prepare_wx_feed
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    initial = fixture.selection.run_utc
+    early, late = initial + timedelta(hours=3), initial + timedelta(hours=15)
+    records = {(time, "rh"): object() for time in (early, late)}
+    full = SimpleNamespace(surface=records, pressure=records, selection=fixture.selection,
+                           source_hashes=fixture.source_hashes)
+    monkeypatch.setattr(prepare_wx_feed, "crop_records_at_bounds", lambda records, _: records)
+    monkeypatch.setattr(prepare_wx_feed, "crop_records", lambda records, _: records)
+    writes = []
+    monkeypatch.setattr(prepare_wx_feed, "write_payload",
+                        lambda _, model, run, times, first, data, region:
+                        writes.append((first, region, set(data.pressure), set(data.surface))))
+    for first, time in [(0, early), (12, late)]:
+        assert prepare_wx_feed.write_regional_window(
+            tmp_path, None, fixture.selection, [time], first, Bounds(), full
+        ) == 0
+    assert len(writes) == 100
+    assert all(p == s == {(early if first == 0 else late, "rh")}
+               for first, _, p, s in writes)
+
+
+
+def test_pooled_wx_fetch_preserves_size_limit_redirect_and_credentials():
+    import httpx
+
+    from scripts.static_ops.operations import StaticRedirectError, pooled_wx_fetch
+
+    requests = []
+    def reply(request):
+        requests.append(request)
+        if request.url.path == "/redirect":
+            return httpx.Response(302, headers={"location": "https://example.net/"})
+        return httpx.Response(200, stream=httpx.ByteStream(b"1234"),
+                              headers={"set-cookie": "irrelevant=1"})
+
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        assert pooled_wx_fetch(client, "https://example.com/wx", 4) == b"1234"
+        assert pooled_wx_fetch(client, "https://example.com/wx", 4) == b"1234"
+        assert all("cookie" not in r.headers for r in requests)
+        with pytest.raises(ValueError, match="byte budget"):
+            pooled_wx_fetch(client, "https://example.com/wx", 3)
+        with pytest.raises(StaticRedirectError):
+            pooled_wx_fetch(client, "https://example.com/redirect", 4)
+        with pytest.raises(ValueError, match="credential-free"):
+            pooled_wx_fetch(client, "https://user@example.com/wx", 4)
+
+
+@pytest.mark.parametrize("model,regional,explicit,expected", [
+    ("MSM", True, False, "national"), ("MSM", False, False, "default"),
+    ("MSM", True, True, "explicit"), ("MSM", False, True, "explicit"),
+    ("GSM", False, False, "default"), ("GSM", False, True, "explicit"),
+])
+def test_moisture_bounds_follow_regional_msm_wind(tmp_path, monkeypatch,
+                                                  model, regional, explicit, expected):
+    from types import SimpleNamespace
+
+    from jma_gpv_weather import Bounds, MsmPreparedData
+
+    from autonavlog.weather.msm_grid import DOMAIN
+    from scripts import prepare_wx_feed
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    raw = b"fixture"
+    digest = hashlib.sha256(raw).hexdigest()
+    item = {"run": RUN, "file": f"{digest}.npz", "sha256": digest, "bytes": len(raw)}
+    if regional:
+        item["region"] = 39
+    (tmp_path / item["file"]).write_bytes(raw)
+    (tmp_path / "catalog.json").write_text(json.dumps({
+        "schema_version": 1, "generated_at": "2026-09-12T00:00:00Z",
+        "expires_at": "2026-09-12T01:00:00Z", "listings": {}, "assets": [item],
+    }))
+    monkeypatch.setattr(prepare_wx_feed, "MsmPreparedData",
+                        SimpleNamespace(from_bytes=lambda *args, **kwargs: fixture))
+    monkeypatch.setattr(prepare_wx_feed, "GsmPreparedData",
+                        SimpleNamespace(from_bytes=lambda *args, **kwargs: fixture))
+    monkeypatch.setattr(prepare_wx_feed, "MsmClient", lambda cache, bounds: bounds)
+    monkeypatch.setattr(prepare_wx_feed, "GsmClient", lambda cache, bounds: bounds)
+    observed = []
+    monkeypatch.setattr(prepare_wx_feed, "write_regional_window",
+                        lambda root, client, selection, valid, first, bounds, forecast:
+                        observed.append(bounds) or 0)
+    monkeypatch.setattr(prepare_wx_feed, "write_window",
+                        lambda root, model, bounds, *args: observed.append(bounds))
+    custom = Bounds(32, 33, 130, 131)
+    assert prepare_wx_feed.generate(tmp_path, tmp_path, model, {RUN},
+                                    custom if explicit else None) == 0
+    expected_bounds = {"national": DOMAIN, "default": Bounds(), "explicit": custom}[expected]
+    assert observed and all(bounds == expected_bounds for bounds in observed)
+
+
+
+def test_legacy_kyushu_window_preserves_covered_station_in_mixed_route():
+    raw = (FIXTURES / "msm.npz").read_bytes()
+    sample = prepare_window("MSM", RUN, raw, hashlib.sha256(raw).hexdigest(),
+                            [STATION, {**STATION, "latitude": 42.8, "longitude": 141.7}])
+    covered, outside = json.loads(sample(0, 2))
+    assert any(level["rh"] is not None for level in covered["levels"])
+    assert outside == {"levels": []}
+
+
+
+def test_legacy_window_checks_pressure_grid_boundary_not_only_surface():
+    from jma_gpv_weather import MsmPreparedData
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    pressure = {key: (values[:-1, :], lat[:-1, :], lon[:-1, :])
+                for key, (values, lat, lon) in fixture.pressure.items()}
+    payload = MsmPreparedData(fixture.selection, fixture.surface, pressure,
+                              fixture.source_hashes).to_bytes()
+    edge = float(next(iter(fixture.surface.values()))[1][-1, 0])
+    sample = prepare_window("MSM", RUN, payload, hashlib.sha256(payload).hexdigest(),
+                            [STATION, {**STATION, "latitude": edge}])
+    covered, outside = json.loads(sample(0, 2))
+    assert any(level["rh"] is not None for level in covered["levels"])
+    assert outside == {"levels": []}

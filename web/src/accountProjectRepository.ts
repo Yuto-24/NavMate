@@ -1,6 +1,6 @@
 import { atProjectStage, invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
 import { ApplicationError } from "./application";
-import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext, type ReplacedLatest } from "./localProjectRepository";
+import { IndexedDbProjectRepository, type LocalProjectRecord, type LocalAccountContext, type ReplacedLatest, type ResumeFrom } from "./localProjectRepository";
 import { deletionState, type SyncProject, type SyncMutation, type ConflictChoice } from "./accountSync";
 import type { WorkingRecovery } from "./types";
 
@@ -13,6 +13,7 @@ interface SyncMetadata {
   group: string;
   sent?: SyncMutation;
   resolutionCopyId?: string;
+  resumeFrom?: ResumeFrom;
   replacedToken?: string | null;
   importPending?: boolean;
 }
@@ -169,26 +170,47 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
   override async wasReplaced(id: string, token: string) {
     return this.replaced(await this.readRow<Row>(id), token);
   }
+  protected override recoveryFor(raw: unknown) {
+    const row = raw as Row | undefined;
+    if (!row?.sync?.resumeFrom || row.sync.value?.record?.id !== row.id ||
+        (deletionState(row.sync.value) !== "ACTIVE" && !this.replaced(row, row.token))) return;
+    const source = row.sync.resumeFrom;
+    return typeof source === "string"
+      ? { id: row.id, token: source, record: row.sync.value.record }
+      : source.record?.id === row.id ? source : undefined;
+  }
   private discardLatest(store: ProjectWriter, rows: Row[], except: string, group: string) {
+    const merged = new Set<string>();
     for (const row of rows) if (row.id !== except && !row.checkpoint && row.sync &&
       row.sync.value.latestDeviceId === this.deviceId && deletionState(row.sync.value) === "ACTIVE") {
       if (row.sync.conflict) throw conflict();
-      const next = structuredClone(row);
-      next.sync!.replacedToken = row.token;
-      next.sync!.value.deletion = "DELETED";
-      next.sync!.value.version = crypto.randomUUID(); next.sync!.value.revision = next.sync!.baseRevision + 1;
-      next.sync!.dirty = true; next.sync!.group = group;
-      store.put(next);
+      if (row.sync.dirty && row.sync.group !== group) merged.add(row.sync.group);
+      // Update the transaction snapshot so the peer pass cannot restore an ACTIVE row.
+      row.sync.replacedToken = row.token;
+      row.sync.value.deletion = "DELETED";
+      row.sync.value.version = crypto.randomUUID(); row.sync.value.revision = row.sync.baseRevision + 1;
+      row.sync.dirty = true; row.sync.group = group;
+      store.put(row);
+    }
+    // Commit unsent peers (including earlier deletions) with the new Latest.
+    for (const peer of rows) {
+      if (peer.id !== except && peer.sync?.dirty && merged.has(peer.sync.group)) {
+        peer.sync.group = group;
+        store.put(peer);
+      }
     }
   }
-  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest) {
+  async write(record: LocalProjectRecord, expectedToken: string | null, replaceLatest: boolean, predecessor?: ReplacedLatest, sessionCandidates?: ReplacedLatest[]) {
     const valid = await this.validate(record);
     const written = await this.change((store, rows) => {
       if (rows.some(row => row.sync?.conflict)) throw conflict();
       const old = rows.find(row => row.id === record.id);
+      let prior = this.recoveryFor(old);
       if (predecessor) {
         const previous = rows.find(row => row.id === predecessor.id);
         if (!previous?.sync || !this.replaced(previous, predecessor.token) || old || expectedToken !== null) throw conflict();
+        prior = this.recoveryFor(previous);
+        delete previous.sync.resumeFrom;
         previous.sync.replacedToken = null;
         store.put(previous);
       }
@@ -197,6 +219,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const remoteChanged = loaded?.token === expectedToken && (old?.token !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE")) && old?.sync && !old.sync.dirty && loaded.sync?.baseVersion !== old.sync.baseVersion;
       if (!remoteChanged && ((old?.token ?? null) !== expectedToken || (old?.sync && deletionState(old.sync.value) !== "ACTIVE"))) throw conflict();
       const next = this.row(valid, remoteChanged ? loaded : old);
+      const resumeFrom = this.continuationForWrite(valid, sessionCandidates, predecessor ?? old, prior);
+      if (resumeFrom) next.sync!.resumeFrom = resumeFrom;
       if (remoteChanged) next.sync!.conflict = old.sync!.value;
       // Keep earlier atomic local operations in the same remote commit.
       if (old?.sync?.dirty) next.sync!.group = old.sync.group;
@@ -218,6 +242,8 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
       const next = changed ? this.row(valid, old) : old;
       const group = old.sync?.dirty ? old.sync.group : next.sync?.group ?? crypto.randomUUID();
       if (changed) {
+        const prior = this.recoveryFor(old);
+        if (prior) next.sync!.resumeFrom = prior;
         next.sync!.group = group;
         store.put(next);
       }
@@ -304,7 +330,11 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
     const groups = new Map<string, SyncMutation[]>();
     const rows = await this.rows();
     const blocked = new Set(rows.filter(row => row.sync?.conflict || row.sync?.importPending).map(row => row.sync!.group));
+    // Replay in-flight versions before sending any later members of the group.
+    // Otherwise a retried ACTIVE version and its successor can both become Latest.
+    const replaying = new Set(rows.filter(row => row.sync?.sent).map(row => row.sync!.group));
     for (const row of rows) if (row.sync?.dirty && !blocked.has(row.sync.group)) {
+      if (!row.sync.sent && replaying.has(row.sync.group)) continue;
       const group = groups.get(row.sync.group) ?? [];
       group.push(row.sync.sent ?? { expectedVersion: row.sync.baseVersion, value: row.sync.value }); groups.set(row.sync.group, group);
     }
@@ -418,7 +448,10 @@ export class AccountProjectRepository extends IndexedDbProjectRepository {
             store.put({ ...old, sync: { ...old.sync, conflict: value, sent: undefined } });
           }
         } else if (!old || old.sync?.baseVersion !== value.version) {
-          store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value, dirty: false, group: crypto.randomUUID() } });
+          const resumeFrom = old?.sync && deletionState(old.sync.value) === "ACTIVE" && deletionState(value) === "ACTIVE"
+            ? this.recoveryFor(old) : undefined;
+          store.put({ ...value.record, sync: { baseVersion: value.version, baseRevision: value.revision, value,
+            dirty: false, group: crypto.randomUUID(), ...(resumeFrom && { resumeFrom }) } });
         }
       }
       return ids;

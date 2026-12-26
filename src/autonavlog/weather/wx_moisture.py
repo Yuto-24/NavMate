@@ -18,11 +18,12 @@ from jma_gpv_weather import (
     RunId,
     WeatherVariable,
 )
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from autonavlog.application.wx_profile import WxForecastStation
 from autonavlog.domain.weather import ForecastModel
 from autonavlog.weather.local_msm import PreparedAsset
+from autonavlog.weather.msm_regions import REGION_COUNT, region_for
 
 WX_VARIABLES = frozenset(
     {WeatherVariable.PRESSURE_RELATIVE_HUMIDITY, WeatherVariable.ALOFT_TEMPERATURE}
@@ -36,10 +37,31 @@ class MoistureWindow(BaseModel):
     asset: PreparedAsset
     start: AwareDatetime
     end: AwareDatetime
+    region: int | None = Field(default=None, ge=0, lt=REGION_COUNT)
+
+
+def station_coverage_json(stations: str) -> str:
+    from autonavlog.weather.msm_grid import DOMAIN
+
+    legacy = DOMAIN
+
+    def coverage(station: dict[str, Any]) -> dict[str, int | bool | None]:
+        point = WxForecastStation.model_validate(station)
+        try:
+            region = region_for(point.latitude, point.longitude)
+        except ValueError:
+            region = None
+        legacy_covered = (
+            legacy.lat_min <= point.latitude <= legacy.lat_max
+            and legacy.lon_min <= point.longitude <= legacy.lon_max
+        )
+        return {"region": region, "legacy": legacy_covered}
+    return json.dumps([coverage(station) for station in json.loads(stations)])
 
 
 def prepare_window(
-    model: ForecastModel, run: str, payload: bytes, sha256: str, stations: list[dict[str, Any]]
+    model: ForecastModel, run: str, payload: bytes, sha256: str, stations: list[dict[str, Any]],
+    region: int | None = None,
 ) -> Callable[[int, int], str]:
     if model not in {"MSM", "GSM"}:
         raise ValueError("Invalid WX model")
@@ -51,6 +73,13 @@ def prepare_window(
     if str(selected) != run:
         raise ValueError("WX payload Run differs from wind")
     parsed = [WxForecastStation.model_validate(station) for station in stations]
+    if region is not None:
+        if model != "MSM" or not 0 <= region < REGION_COUNT:
+            raise ValueError("Invalid WX region")
+        if any(region_for(s.latitude, s.longitude) != region for s in parsed):
+            raise ValueError("WX stations do not belong to region")
+        from autonavlog.weather.msm_grid import validate_grid
+        validate_grid(data, region)
     if any(station.time.tzinfo is None for station in parsed):
         raise ValueError("WX station time requires a timezone")
     requirements = ForecastRequirements(tuple(s.time for s in parsed), WX_VARIABLES)
@@ -58,10 +87,26 @@ def prepare_window(
         selected, requirements, available_runs=(data.selection,), prepared_data=data
     )
 
+    legacy_grids = None
+    if model == "MSM" and region is None:
+        legacy_grids = []
+        for records in (data.surface, data.pressure):
+            if records:
+                _, lat, lon = next(iter(records.values()))
+                legacy_grids.append((float(lat.min()), float(lat.max()),
+                                     float(lon.min()), float(lon.max())))
+
     def sample(start: int, end: int) -> str:
-        return json.dumps(
-            [sample_station(forecast, station) for station in parsed[start:end]], allow_nan=False
-        )
+        samples: list[dict[str, Any]] = []
+        for station in parsed[start:end]:
+            if legacy_grids is not None and not all(
+                south <= station.latitude <= north and west <= station.longitude <= east
+                for south, north, west, east in legacy_grids
+            ):
+                samples.append({"levels": []})
+                continue
+            samples.append(sample_station(forecast, station))
+        return json.dumps(samples, allow_nan=False)
 
     return sample
 
@@ -90,9 +135,10 @@ def sample_station(forecast: Any, station: WxForecastStation) -> dict[str, Any]:
 
 
 def prepare_window_json(
-    model: ForecastModel, run: str, payload: Any, sha256: str, stations: str
+    model: ForecastModel, run: str, payload: Any, sha256: str, stations: str,
+    region: int | None = None,
 ) -> Callable[[int, int], str]:
-    return prepare_window(model, run, bytes(payload.to_py()), sha256, json.loads(stations))
+    return prepare_window(model, run, bytes(payload.to_py()), sha256, json.loads(stations), region)
 
 
 def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> None:
@@ -101,10 +147,20 @@ def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> N
     import logging
 
     for run in runs:
-        for manifest in (feed / "wx" / run).glob("*/catalog.json"):
-            first = manifest.parent.name
-            if not first.isascii() or not first.isdigit() or int(first) not in range(0, 265, 12):
+        run_folder = feed / "wx" / run
+        manifests = list(run_folder.glob("*/catalog.json"))
+        if model == "MSM":
+            manifests.extend(run_folder.glob("*/*/catalog.json"))
+        for manifest in manifests:
+            parts = manifest.relative_to(run_folder).parts
+            first = parts[0]
+            if first not in {str(hour) for hour in range(0, 265, 12)}:
                 continue
+            region = None
+            if len(parts) == 3:
+                if parts[1] not in {str(index) for index in range(REGION_COUNT)}:
+                    continue
+                region = int(parts[1])
             try:
                 if manifest.resolve() != manifest or manifest.stat().st_size > 4096:
                     raise ValueError("Invalid WX manifest path or size")
@@ -114,6 +170,7 @@ def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> N
                 source = manifest.parent / asset.file
                 if (
                     window.model != model
+                    or window.region != region
                     or asset.run != run
                     or source.is_symlink()
                     or source.stat().st_size != asset.bytes
@@ -124,6 +181,8 @@ def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> N
                 if hashlib.sha256(payload).hexdigest() != asset.sha256:
                     raise ValueError("WX digest mismatch")
                 folder = destination / "wx" / run / first
+                if region is not None:
+                    folder /= str(region)
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / asset.file).write_bytes(payload)
                 (folder / "catalog.json").write_bytes(raw)

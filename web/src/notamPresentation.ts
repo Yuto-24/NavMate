@@ -7,6 +7,7 @@ import type { Project } from "./types";
 export const notamDisplayCopy = {
   coordinate: "本文記載座標（点）",
   textArea: "本文から作図（参考）",
+  completedArea: "補完区域（参考）",
   inferredArea: "共有頂点から方位記号を補った参考区域",
   textLine: "本文の座標線（参考）",
 } as const;
@@ -58,6 +59,16 @@ const isGeometryMetadata = (line: string) =>
   || (!geometryQualifier.test(line) && /^\s*\([A-Z0-9 ,.-]+(?:(?:-SHI|-GUN|-CHO|-MACHI|-MURA|-KEN|-KU)[A-Z0-9 ,.-]*|FACILITY IN [A-Z -]+)\)\s*$/i.test(line))
   || /^\s*\([0-9 A-Z.-]*(?:BFR|BEYOND|AFT) RWY [0-9]{2}[LRC]? THR AND [0-9 A-Z.-]*(?:LEFT|RIGHT)[0-9 A-Z.-]* RCL\)\s*$/i.test(line);
 
+function aircraftException(line: string): boolean {
+  return /^\(\d+\)\s*EXC ACFT IN AIC \d+\/\d{2} ITEM \d+$/i.test(line)
+    || /^\(\d+\)\s*EXC EMERG ACFT WITH PRIOR PERMISSION AT LEAST \d+HR BFR$/i.test(line);
+}
+
+function hasAreaExclusion(text: string): boolean {
+  const exclusion = /\b(?:EXC|EXCEPT|EXCLUD\w*)\b/i;
+  return exclusion.test(text) && text.split(/[\r\n]+/).some(line => exclusion.test(line) && !aircraftException(line.trim()));
+}
+
 // Wrapped rows are metadata only when the complete parenthetical is recognized.
 function geometryMetadataLength(lines: readonly RegExpMatchArray[], start: number): number {
   const safeMetadata = (text: string) => /^\s*CONTACT INFORMATION\s*:\s*NOT AVBL\s*$/i.test(text)
@@ -71,8 +82,7 @@ function geometryMetadataLength(lines: readonly RegExpMatchArray[], start: numbe
     && !/\b(?:AREA|AIRSPACE|RADIUS|EXC|ARC|ALONG|WITHIN|OUTSIDE)\b/i.test(second)) return 2;
   if (/^CHARACTERISTICS\s*:$/i.test(first) && physicalAttributes(second)) return 2;
   // These exceptions apply to aircraft, not to the reported footprint.
-  if (/^\(\d+\)\s*EXC ACFT IN AIC \d+\/\d{2} ITEM \d+$/i.test(first)
-    || /^\(\d+\)\s*EXC EMERG ACFT WITH PRIOR PERMISSION AT LEAST \d+HR BFR$/i.test(first)) return 1;
+  if (aircraftException(first)) return 1;
   const aircraftWithCount = "[A-Z][A-Z0-9-]*[ \\t]+X[ \\t]+[1-9]\\d*";
   const manifest = new RegExp("^(?:\\d+\\.\\s*)?(?:USING )?ACFT\\s*:\\s*" + aircraftWithCount
     + "(?:\\s*,\\s*" + aircraftWithCount + ")*$", "i");
@@ -150,7 +160,7 @@ function position(match: RegExpMatchArray): NotamCoordinate | null {
 type TextPosition = { at: NotamCoordinate; offset: number };
 type TextFootprint =
   | { kind: "reference-line"; positions: TextPosition[] }
-  | { kind: "boundary"; positions: TextPosition[]; excluded: boolean }
+  | { kind: "boundary"; positions: TextPosition[]; excluded: boolean; inferred?: true }
   | { kind: "band" | "circle"; positions: TextPosition[]; radiusM: number };
 
 function coordinateList(text: string, offset: number): TextPosition[] | null {
@@ -219,7 +229,36 @@ function onlyGeometryMetadata(text: string): boolean {
   return true;
 }
 
+function inferredClosingBoundary(text: string): TextPosition[] | null {
+  const last = /[\s,-](\d{4,6}(?:\.\d+)?[NS][ \t]*\d{5,7}(?:\.\d+)?)[ \t]*$/im.exec(text);
+  if (!last) return null;
+  const end = last.index + last[0].length;
+  const tail = text.slice(end);
+  if (tokens().test(tail) || !onlyGeometryMetadata(tail) || geometryQualifier.test(text.slice(0, end))) return null;
+
+  const start = new RegExp(areaStart.source, "im").exec(text.slice(0, last.index));
+  if (!start) return null;
+  const header = text.slice(0, start.index).trim().replace(/\s+/g, " ");
+  const title = /^[A-Z][A-Z0-9 ()\/-]*:$/i;
+  const obstacle = /^[A-Z -]+ EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC FOR RWY \d{2}[LRC]?(?: AND TRANSITIONAL SFC FOR RWY \d{2}[LRC]?\/\d{2}[LRC]?)?$/i;
+  if (header && ((!title.test(header) && !obstacle.test(header)) || shapeDeclaration.test(header)
+    || tokens().test(header) || /\b(?:TOKYO DATUM|RELEASING POINTS?|INCLUD\w*|AREA|AIRSPACE|PSN)\b/i.test(header))) return null;
+
+  const offset = start.index + start[0].length;
+  const head = boundaryHead.exec(text.slice(offset));
+  if (!head) return null;
+  const first = offset + head[0].length;
+  const body = text.slice(first, end).trimEnd();
+  const opening = new RegExp("^" + coordinatePattern, "i").exec(body);
+  const compact = (value: string) => value.replace(/[ \t]/g, "").toUpperCase();
+  if (!opening || compact(opening[0].slice(0, -1)) !== compact(last[1]!)) return null;
+  const positions = coordinateList(body + opening[4], first);
+  return positions && validNotamRings([positions.map(p => p.at)]) ? positions : null;
+}
+
 function textFootprints(text: string): (TextFootprint | "unsupported")[] {
+  const inferred = inferredClosingBoundary(text);
+  if (inferred) return [{ kind: "boundary", positions: inferred, excluded: false, inferred: true }];
   const numbered = numberedBoundaries(text);
   if (numbered) return numbered;
   const lines = [...text.matchAll(/[^\r\n]+/g)];
@@ -370,12 +409,6 @@ function numberedPositions(rows: readonly string[], annotate: boolean): NotamCoo
 
 export function notamObstacleExclusionEnvelope(text: string): NotamGeometry | null {
   const rows = text.trim().split(/\r?\n/).map(row => row.trim()).filter(Boolean);
-  if (/^TREES EXIST\b/i.test(rows[0] ?? "")) {
-    const obstacle = obstacleRing(text);
-    if (!obstacle || !/^TREES EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC FOR RWY \d{2}[LRC]?(?: AND TRANSITIONAL SFC FOR RWY \d{2}[LRC]?\/\d{2}[LRC]?)?$/i.test(obstacle.header)) return null;
-    if (obstacle.tail.trim() && (!/^[ \t]*\r?\n/.test(obstacle.tail) || !onlyGeometryMetadata(obstacle.tail))) return null;
-    return { kind: "polygon", rings: [obstacle.ring] };
-  }
   const start = rows.findIndex(row => /^(?:1[. ]+)?PSN\s*:\s*BOUNDED BY (?:FLW|FOLLOWING) POINTS?\s*:?$/i.test(row));
   if (start < 1 || !/^CRANE EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC\b/i.test(rows[0]!)
     || !rows.slice(1, start).every(row => /^\d{2}[LRC]?\/\d{2}[LRC]?$/.test(row))) return null;
@@ -420,6 +453,35 @@ function activityEnvelope(rows: string[], rescue: boolean): NotamGeometry[] | nu
       || !onlyGeometryMetadata(notes.slice(cut + 1).join("\n"))) return null;
   }
   return [{ kind: "polygon", rings: [ring] }];
+}
+
+function arpAltitudeBoundary(text: string): string | null {
+  const header = /^[ \t]*(?:\d+\.\s*)?FLT ALT\s*:\s*(?=\(1\)\s*WI A RADIUS OF\b)/im.exec(text);
+  if (!header) return null;
+  const parts = text.slice(header.index + header[0].length).trim().replace(/\s+/g, " ").split(/(?=\(\d+\))/);
+  if (parts.length < 2) return null;
+  let airport = "", radius = 0;
+  for (const [i, part] of parts.entries()) {
+    const number = "(" + (i + 1) + ")";
+    if (!part.startsWith(number)) return null;
+    const body = part.slice(number.length).trim();
+    const last = i === parts.length - 1;
+    const heading = last ? /^OTHER AREA /i.exec(body)
+      : /^WI A RADIUS OF (?:BTN (\d+(?:\.\d+)?)\s*NM AND )?(\d+(?:\.\d+)?)\s*NM OF ([A-Z]{4}) ARP /i.exec(body);
+    if (!heading) return null;
+    if (!last) {
+      if (i === 0) airport = heading[3]!.toUpperCase();
+      if (airport !== heading[3]!.toUpperCase() || (i === 0 ? !!heading[1] : Number(heading[1]) !== radius)
+        || !(Number(heading[2]) > radius) || !Number.isFinite(Number(heading[2]))) return null;
+      radius = Number(heading[2]);
+    }
+    const limit = /(?:(?:SR|\d{4})\/(?:\d{4}|SS) )?AT OR BLW \d+\s*FT (?:AMSL|AGL)(?: |$)/iy;
+    limit.lastIndex = heading[0].length;
+    do {
+      if (!limit.test(body)) return null;
+    } while (limit.lastIndex < body.length);
+  }
+  return text.slice(0, header.index).trim();
 }
 
 // A clipped or vertically subdivided horizontal envelope is evidence only
@@ -822,7 +884,7 @@ function referenceBoundaries(text: string): NotamPlace["areas"] | null {
   const header = /^[ \t]*(?:\d+\.\s*)?(?:(?:EXP\s+)?FLT\s+)?(?:AREA|AIRSPACE)\s*:\s*(?=\(1\)\s*BOUNDED|BOUNDED BY|WI THE COORD)/im;
   const start = header.exec(text);
   if (!start || geometryQualifier.test(text.slice(0, start.index)) || tokens().test(text.slice(0, start.index))) return null;
-  const outer = /\b(?:EXC|EXCEPT|EXCLUD\w*)\b/i.test(text);
+  const outer = hasAreaExclusion(text);
   const out: NotamPlace["areas"] = [];
   const lines = text.slice(start.index + start[0].length).trim().split(/\r?\n/).map(s => s.trim());
   let i = 0;
@@ -1012,39 +1074,116 @@ function referencedNumberedAreas(text: string): NotamPlace["areas"] | null {
     ? [{ rings: shape.rings, source: "text", ...(inferredParts.has(i) ? { inferred: true } : {}) }] : []);
 }
 
-// A final token with only its east/west suffix missing can be rendered as
-// the closing vertex only if its numerical position matches the first token.
-function obstacleRing(text: string) {
-  if (!/^TREES EXIST (?:ABV|BLW) (?:APCH|TRANSITIONAL) SFC\b/i.test(text.trim()) || geometryQualifier.test(text)) return null;
-  const starts = [...text.matchAll(/^[ \t]*PSN\s*:\s*BOUNDED BY (?:FLW|FOLLOWING) POINTS?\s*:?\s*/gim)];
-  if (starts.length !== 1 || [...text.matchAll(/\bBOUNDED BY\b/gi)].length !== 1) return null;
-  const start = starts[0]!.index + starts[0]![0].length;
-  const body = /^[0-9NSEW. ,\t\r\n-]+/i.exec(text.slice(start))?.[0].trim();
-  if (!body) return null;
-  const opening = new RegExp("^" + coordinatePattern, "i").exec(body);
-  const last = /\s*-\s*(\d{4,6}[NS][ \t]*\d{5,7})$/i.exec(body);
-  if (!opening || !last
-    || opening[0].slice(0, -1).replace(/[ \t]/g, "").toUpperCase() !== last[1]!.replace(/[ \t]/g, "").toUpperCase()) return null;
-  const complete = body + opening[4];
-  const list = coordinateList(complete, start);
-  if (!list || list.length < 4 || !samePoint(list[0]!.at, list.at(-1)!.at)) return null;
-  const ring = list.map(p => p.at);
-  if (!validNotamRings([ring])) return null;
-  return { ring, header: text.slice(0, starts[0]!.index).trim().replace(/\s+/g, " "),
-    tail: text.slice(start + body.length) };
+type MapReference = NotamPlace & { excludedOuter?: readonly NotamCoordinate[] };
+
+function sameOuterRing(a: readonly NotamCoordinate[], b: readonly NotamCoordinate[]): boolean {
+  if (a.length !== b.length) return false;
+  const n = a.length - 1;
+  const start = b.findIndex(point => samePoint(point, a[0]!));
+  if (start < 0) return false;
+  const step = samePoint(a[1]!, b[(start + 1) % n]!) ? 1 : -1;
+  return a.every((point, i) => samePoint(point, b[(start + n + step * i) % n]!));
 }
 
-// This is a map reference only: the recorded points do not establish an area.
-export function notamReferencePlace(text: string): NotamPlace {
+export function notamMapPlace(notice: NotamCandidate, place: NotamPlace): NotamPlace {
+  const special = /\b(?:RELEASING POINTS?|TOKYO\s+DATUM)\b/i.test(notice.text) || hasAreaExclusion(notice.text);
+  if (!special && (place.areas.length || place.lines.length)) return place;
+  const reference = notamReferencePlace(notice.text);
+  if (!special && !reference.areas.length && (hasNotamLocation(place) || !reference.points.length)) return place;
+  if (notice.location.kind !== "geographic") return reference;
+  return {
+    areas: [...place.areas.filter(area => area.source === "aixm" && !(reference.excludedOuter
+      && area.rings.length === 1 && sameOuterRing(area.rings[0]!, reference.excludedOuter))), ...reference.areas],
+    lines: [...place.lines.filter(line => line.source === "aixm"), ...reference.lines],
+    points: [...place.points.filter(point => !point.original), ...reference.points],
+  };
+}
+
+function wgs84MapText(text: string): string | null {
+  if (!/\bTOKYO\s+DATUM\b/i.test(text)) return text;
+  const labelled = /(?<![\w.])([\d.]+[NS][ \t]*[\d.]+[EW])\s*\(\s*(WGS[ -]?84|TOKYO\s+DATUM)\s*\)/gi;
+  const matches = [...text.matchAll(labelled)];
+  if (!matches.length || matches.length % 2 || matches.length > 128) return null;
+  let result = "", end = 0;
+  for (let i = 0; i < matches.length; i += 2) {
+    const a = matches[i]!, b = matches[i + 1]!;
+    if (!/^\s*[,/]?\s*$/.test(text.slice(a.index! + a[0].length, b.index))) return null;
+    const wgsFirst = /^WGS/i.test(a[2]!);
+    if (wgsFirst === /^WGS/i.test(b[2]!)) return null;
+    const first = coordinateToken.exec(a[1]!), second = coordinateToken.exec(b[1]!);
+    const p = first && position(first), q = second && position(second);
+    if (!p || !q || !(wgs84.Inverse(...p, ...q).s12! <= 1000)) return null;
+    result += text.slice(end, a.index) + (wgsFirst ? a : b)[1]!;
+    end = b.index! + b[0].length;
+  }
+  result += text.slice(end);
+  result = result.replace(/\.\s+(?=(?:AIRSPACE|(?:FLT )?AREA|PSN)\s*:)/gi, ".\n");
+  result = result.replace(/(\d[EW])\s*:?\s*([A-Z-]+(?: [A-Z-]+)* IN [A-Z-]+\.?)\s*$/im,
+    (line, suffix, label) => geometryQualifier.test(label) || shapeDeclaration.test(label) ? line : suffix);
+  return /\b(?:TOKYO\s+DATUM|WGS[ -]?84)\b/i.test(result) ? null : result;
+}
+
+function singleMapShape(text: string): TextFootprint | null {
+  const shapes = textFootprints(text);
+  const shape = shapes[0];
+  if (shapes.length !== 1 || !shape || shape === "unsupported" || shape.kind === "reference-line"
+    || shape.positions.length !== [...textPoints(text)].length) return null;
+  return shape;
+}
+
+function singleMapRing(shape: TextFootprint | null): NotamCoordinate[] | null {
+  if (!shape) return null;
+  if (shape.kind === "circle" && shape.positions.length === 1)
+    return rangeCircle(shape.positions[0]!.at, shape.radiusM);
+  if (shape.kind !== "boundary" || shape.excluded || shape.inferred) return null;
+  const ring = shape.positions.map(p => p.at);
+  return validNotamRings([ring]) ? ring : null;
+}
+
+function mapExclusion(text: string): MapReference | null {
+  const exclusion = /^[ \t]*(?:RMK\s*:\s*)?\(?\s*(?:EXC|EXCEPT|EXCLUDING|EXCLUDED)\b\s*:?\s*/im.exec(text);
+  if (!exclusion) return null;
+  const base = text.slice(0, exclusion.index).trim();
+  const ring = singleMapRing(singleMapShape(base));
+  if (!ring) return null;
+  const tail = text.slice(exclusion.index + exclusion[0].length)
+    .replace(/^(?:(?:THE )?(?:FLW|FOLLOWING) )?AREA\s*:\s*/i, "")
+    .replace(/^AREA\s*:\s*/i, "");
+  const mask = /^(?:BOUNDED BY|RADIUS|WI A RADIUS)\b/i.test(tail) ? singleMapRing(singleMapShape("AREA: " + tail)) : null;
+  if (mask) {
+    const clipped = altitudeReferenceAreas([{ ring, exclude: true, masks: [{ ring: mask }] }]);
+    if (clipped) return { areas: clipped, lines: [], points: [], excludedOuter: ring };
+  }
+  return { areas: [{ rings: [ring], source: "text", outline: true }], lines: [], points: [], excludedOuter: ring };
+}
+
+export function notamReferencePlace(raw: string): MapReference {
+  const text = wgs84MapText(raw);
+  if (!text) return { areas: [], lines: [], points: [] };
   const releases = balloonReleaseRings(text);
   if (releases) return { areas: releases.map(ring => ({ rings: [ring], source: "text" })), lines: [], points: [] };
   const release = /^[ \t]*(?:\d+\.[ \t]*)?RELEASING POINTS?\s*:/im.exec(text);
   if (release) {
-    // Only the launch positions belong on the map, even when FLT AREA is closed.
-    if (/\bTOKYO\s+DATUM\b/i.test(text)) return { areas: [], lines: [], points: [] };
-    const rows = text.slice(release.index + release[0].length).trim().split(/\r?\n/);
-    const end = rows.findIndex(row => !/^\s*(?:[A-Z]\.\s*)?\d+[.0-9]*[NS]/i.test(row));
-    return referencePoints(rows.slice(0, end < 0 ? rows.length : end).join("\n"));
+    const body = text.slice(release.index + release[0].length).trim();
+    const rows = body.split(/\r?\n/);
+    const end = rows.findIndex(row => !/^\s*(?:[A-Z]\.|\(\d+\))?\s*\d+[.0-9]*[NS]/i.test(row));
+    const points = referencePoints(rows.slice(0, end < 0 ? rows.length : end).join("\n")).points;
+    const flight = /^[ \t]*(?:\d+\.\s*)?(?:EXP\s+)?FLT\s+AREA\b/im.exec(body);
+    return flight ? { ...referenceGeometry(body.slice(flight.index)), points } : { areas: [], lines: [], points };
+  }
+  const result = referenceGeometry(text);
+  if (raw !== text && !result.areas.length && !/^[ \t]*PSN\s*:/im.test(text))
+    return { areas: [], lines: [], points: [] };
+  return result;
+}
+
+function referenceGeometry(text: string): MapReference {
+  const excluded = mapExclusion(text);
+  if (excluded) return excluded;
+  const boundary = arpAltitudeBoundary(text);
+  if (boundary && !geometryQualifier.test(boundary) && !/\b(?:RADIUS|INCLUD\w*)\b/i.test(boundary)) {
+    const ring = singleMapRing(singleMapShape(boundary));
+    if (ring) return { areas: [{ rings: [ring], source: "text" }], lines: [], points: [] };
   }
   const compound = compoundReference(text);
   if (compound) {
@@ -1055,18 +1194,20 @@ export function notamReferencePlace(text: string): NotamPlace {
       ...centers.map(at => ({ rings: [rangeCircle(at, radius)], source: "text" as const })),
     ], lines: [], points: [] };
   }
-  const circle = dualDatumAirspace(text);
-  if (circle) return circle.excluded
-    ? { areas: [], lines: [], points: [{ at: circle.at, original: circle.original }] }
-    : { areas: [{ rings: [rangeCircle(circle.at, circle.radiusM)], source: "text" }], lines: [], points: [] };
-  if (/\bTOKYO\s+DATUM\b/i.test(text)) return { areas: [], lines: [], points: [] };
-  const obstacle = obstacleRing(text);
-  if (obstacle) return { areas: [{ rings: [obstacle.ring], source: "text", inferred: true }], lines: [], points: [] };
+  const inferred = inferredClosingBoundary(text);
+  if (inferred) return { areas: [{ rings: [inferred.map(p => p.at)], source: "text", inferred: true }], lines: [], points: [] };
   const arc = minorArcBoundary(text);
   if (arc) return { areas: [{ rings: [arc.ring], source: "text" }], lines: [], points: [] };
   const sections = altitudeSections(text);
   const areas = sections ? altitudeReferenceAreas(sections) : referencedNumberedAreas(text) ?? referenceBoundaries(text);
   if (areas) return { areas, lines: [], points: [] };
+  const shape = singleMapShape(text);
+  if (shape?.kind === "band") {
+    const rings = rangeBand(shape.positions.map(p => p.at), shape.radiusM, 10_000);
+    if (rings.length) return { areas: [{ rings, source: "text", union: true }], lines: [], points: [] };
+  }
+  const ring = singleMapRing(shape);
+  if (ring) return { areas: [{ rings: [ring], source: "text" }], lines: [], points: [] };
   return referencePoints(text);
 }
 
@@ -1136,7 +1277,8 @@ export function notamPlace(notice: NotamCandidate): NotamPlace {
       const geometry: NotamGeometry | null = footprint.kind === "reference-line"
         ? { kind: "line", coordinates: path } : boundaryGeometry(path);
       if (!geometry) continue;
-      if (geometry.kind === "polygon") areas.push({ rings: geometry.rings, source: "text" });
+      if (geometry.kind === "polygon") areas.push({ rings: geometry.rings, source: "text",
+        ...(footprint.kind === "boundary" && footprint.inferred && { inferred: true }) });
       else lines.push({ coordinates: path, source: "text" });
     }
     for (const { offset } of footprint.positions) drawn.add(offset);

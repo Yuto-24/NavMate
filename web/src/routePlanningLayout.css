@@ -272,10 +272,8 @@
 .draft-import-controls .drop-zone>svg,.draft-import-controls .drop-zone>strong,.draft-import-controls .drop-zone>span{display:none}
 .route-workspace.is-route-building .map-route-actions{order:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid #dce4e8}
 .draft-import-controls .button-import { width:100%; margin:0; }
-.file-picker .file-picker-label{color:inherit;font-size:inherit}
 .file-picker .file-picker-drop-description{display:none}
-.draft-import-controls .file-picker .file-picker-drop-description{display:block;color:inherit;font-size:10px;font-weight:400;white-space:nowrap}
-.draft-import-controls>button>span{display:block;white-space:nowrap}
+.draft-import-controls .file-picker .file-picker-drop-description{display:block}
 /* Draft's horizontal import row must not inherit legacy stacked spacing. */
 .draft-import-controls .drop-zone,
 .draft-import-controls .drop-zone + .secondary-button{margin:0}

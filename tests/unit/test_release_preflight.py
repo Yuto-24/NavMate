@@ -182,3 +182,90 @@ def test_no_conversion_cannot_override_recognized_migration(reviewed):
         "after_blob": operator.source_digest(NEW, SCHEMA),
     })
     assert preflight.classify(operator, NEW, OLD)["route"] == "BLOCKED"
+
+
+@pytest.mark.parametrize("reviewed", ["aip-reference-source-writer-fence"], indirect=True)
+@pytest.mark.parametrize("failure", ["old-report", "missing-ci", None])
+def test_tab_recovery_requires_readback_and_separate_review(reviewed, monkeypatch, failure):
+    operator, path, record, sources, variables, calls = reviewed
+    sources[OLD, WRITER] = schema_cases.writer_source(3)
+    sources[NEW, WRITER] = schema_cases.writer_source(4)
+    sources[OLD, SCHEMA] = json.dumps({"properties": {}})
+    addition = {"type": "boolean", "default": True, "title": "Eoc One Minute"}
+    sources[NEW, SCHEMA] = json.dumps({"properties": {"eoc_one_minute": addition}})
+    record.update(kind="tab-recovery-writer-fence", database_version=4,
+                  writer_blob=operator.source_digest(NEW, WRITER))
+
+    def declare():
+        record.update(before_blob=operator.source_digest(OLD, SCHEMA),
+                      after_blob=operator.source_digest(NEW, SCHEMA))
+        sources[NEW, preflight.DECLARATION] = json.dumps({
+            "conversion": "none", "before_blob": record["before_blob"],
+            "after_blob": record["after_blob"],
+        })
+
+    def missing(*_):
+        raise preflight.source_ci.Unavailable("skipped")
+
+    def classify():
+        return preflight.classify(operator, NEW, OLD, verify=lambda *_: {"sha": NEW})
+
+    assert classify()["route"] == "BLOCKED"
+    declare()
+    assert preflight.classify(operator, NEW, OLD, verify=missing)["route"] == "BLOCKED"
+    route = classify()
+    assert route["route"] == "MANUAL_LOCAL" and route["kind"] == record["kind"]
+    assert route["publication_authorized"] is False and route["evidence"] == {"sha": NEW}
+    assert set(route["required_checks"]) == set(record["checks"])
+
+    operator.source_branch = lambda _: "main"
+    original_digest = operator.source_digest
+    operator.source_digest = lambda sha, name: (
+        original_digest(sha, name) if (sha, name) in sources else schema_cases.TOOL
+    )
+
+    ci_calls = []
+
+    def ci(get, sha, *, main_only, records_from):
+        assert sha == NEW and main_only and records_from == OLD
+        ci_calls.append(sha)
+        if failure == "missing-ci":
+            missing()
+        return {"sha": NEW, "run_id": 1}
+
+    monkeypatch.setattr(preflight.source_ci, "require_success", ci)
+    if failure == "old-report":
+        app.write_json(path, record)
+        with pytest.raises(app.Blocked, match="report identity or review mismatch"):
+            operator.compatibility(NEW, OLD, variables)
+        assert not ci_calls and not calls
+        return
+
+    for check in record["checks"].values():
+        report = path.parent / check["record"]["path"]
+        content = json.loads(report.read_text())
+        content["identity"] = {k: v for k, v in record.items() if k != "checks"}
+        app.write_json(report, content)
+        check["record"]["sha256"] = app.digest(report.read_bytes())
+    app.write_json(path, record)
+    if failure == "missing-ci":
+        with pytest.raises(app.Blocked, match="conflicts with reviewed migration"):
+            operator.compatibility(NEW, OLD, variables)
+        assert ci_calls == [NEW] and not calls
+        return
+
+    operator.schema_transition = None
+    with pytest.raises(app.Blocked):
+        operator.compatibility(NEW, OLD, variables)
+    operator.schema_transition = path
+    operator.compatibility(NEW, OLD, variables)
+    assert operator.schema_receipt["record"] == record
+    assert operator.schema_receipt["source_ci"]["run_id"] == 1
+
+    sources[NEW, WRITER] = schema_cases.writer_source(5)
+    assert classify()["route"] == "BLOCKED"
+    sources[NEW, WRITER] = schema_cases.writer_source(4)
+    for extra in ({"required": ["eoc_one_minute"]}, {"title": "unrelated"}):
+        sources[NEW, SCHEMA] = json.dumps({"properties": {"eoc_one_minute": addition}, **extra})
+        declare()
+        assert classify()["route"] == "BLOCKED"

@@ -158,10 +158,16 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
     const pyodide = await (ready ??= initialize());
     if (!current()) return unavailable("WX_STALE");
     if ("moisture" in body) {
-      const result = await acquireMoisture(body, weather[body.model], controller.signal, async (bytes, asset, stations) => {
+      let regions: import("./wxMoisture").WxStationCoverage[] | undefined;
+      if (body.model === "MSM") {
+        const locate = pyodide.runPython("from autonavlog.weather.wx_moisture import station_coverage_json\nstation_coverage_json");
+        try { regions = JSON.parse(locate(JSON.stringify(body.stations))); }
+        finally { locate.destroy(); }
+      }
+      const result = await acquireMoisture(body, weather[body.model], controller.signal, async (bytes, asset, stations, region) => {
         const query = pyodide.runPython("from autonavlog.weather.wx_moisture import prepare_window_json\nprepare_window_json");
         try {
-          const sample = query(body.model, body.run, bytes, asset.sha256, JSON.stringify(stations));
+          const sample = query(body.model, body.run, bytes, asset.sha256, JSON.stringify(stations), region ?? null);
           try {
             const values = [];
             for (let start = 0; start < stations.length; start += 4) {
@@ -173,7 +179,7 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
           } finally { sample.destroy(); }
         }
         finally { query.destroy(); }
-      });
+      }, regions);
       return JSON.stringify(result);
     }
     pyodide.runPython("import json\nfrom autonavlog.local import LocalWxProfileApplication\nwx_application = LocalWxProfileApplication()");

@@ -162,6 +162,8 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   cursor: pointer;
 }
 .button-import:hover:not(:disabled) { background: var(--slate-100); }
+.button-import .file-picker-label { color: inherit; font-size: inherit; }
+.button-import .file-picker-drop-description { color: inherit; font-size: 10px; font-weight: 400; }
 
 .icon-button[data-tone="primary"] {
   background: var(--brand-900);

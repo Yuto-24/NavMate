@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, useId } from "react";
 import { ExternalLink as LinkIcon, LoaderCircle, MapPin } from "lucide-react";
 import { ExternalLink } from "./ExternalLink";
 import { notamPaddedPath, notamSnapshotIsStale, notamSourceUrl, screenNotamSnapshot, type FeedSnapshot, type NotamAcquisition } from "../notamFeed";
-import { explainNotam, hasNotamLocation, isUnrelatedAerodromeNotice, notamBulletinKey, notamReferencePlace, notamShortEnglishHeading, notamPlace, notamDisplayValidity, notamJst, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
+import { explainNotam, hasNotamLocation, isUnrelatedAerodromeNotice, notamBulletinKey, notamMapPlace, notamShortEnglishHeading, notamPlace, notamDisplayValidity, notamJst, outsideAirportTimes, type NotamExportEntry, type NotamPlace } from "../notamPresentation";
 import { outsideTime, type NotamCandidate, type NotamCoordinate, type NotamFlightWindow } from "../notamRoute";
 import type { AirportOption } from "../types";
 import { useNotamFeed } from "../useNotamFeed";
@@ -94,9 +94,11 @@ function useSnapshotClock(expiry: string | undefined) {
 
 function entry(notice: NotamCandidate, acquisition: SnapshotResult, reviewGroup?: Entry["reviewGroup"]): Entry {
   const rowKey = encodeURIComponent(JSON.stringify([notice.id, notice.source?.header, notice.source?.a, notice.source?.d, notice.validity]));
-  return { notice, place: notamPlace(notice), partial: acquisition.kind === "partial",
+  const place = notamPlace(notice);
+  const mapPlace = notamMapPlace(notice, place);
+  return { notice, place, partial: acquisition.kind === "partial",
     retrieved: acquisition.snapshot.retrievedAtUtc, expires: acquisition.snapshot.expiresAtUtc, rowKey, reviewGroup,
-    ...(reviewGroup && { referencePlace: notamReferencePlace(notice.text) }) };
+    referencePlace: reviewGroup || mapPlace !== place ? mapPlace : undefined };
 }
 
 function NotamNotice({ item, sectionId, open, onShow, onToggle }: {
@@ -328,6 +330,8 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
     const visibleAirportNotices = [fromFeed.acquired, toFeed.acquired].flatMap(feed =>
       "snapshot" in feed ? feed.snapshot.notices.filter(notice => !outsideTime(notice.validity, flight)) : []);
     const airportBulletins = new Set(visibleAirportNotices.map(notamBulletinKey));
+    const airportAreas = new Set([...fromItems.located, ...toItems.located]
+      .filter(item => item.place.areas.length).map(item => notamBulletinKey(item.notice)));
     const mapCopyKey = (n: NotamCandidate) => JSON.stringify([notamBulletinKey(n), n.location]);
     // During a flight, a visible airport copy may be stale or outside the
     // departure/arrival time. It must not suppress an exportable FIR notice.
@@ -343,8 +347,10 @@ export function NotamPanel({ endpoint, airports, airportPath, route, flight, dep
         && !isDistantNotamFacility(notice, route, [fromIcao, toIcao], aip, vorUse))
         .map(({ notice }) => entry(notice, state,
           isDistantQNotice(notice, route, [fromIcao, toIcao], aip, vorUse) ? "distant" : notamReviewCategory(notice, route, [fromIcao, toIcao], aip)))
-        // Airport rows do not offer the FIR reference-area overlay.
-        .filter(item => !airportBulletins.has(notamBulletinKey(item.notice)) || item.referencePlace?.areas.length)];
+        .filter(item => {
+          const key = notamBulletinKey(item.notice);
+          return !airportBulletins.has(key) || (item.referencePlace?.areas.length && !airportAreas.has(key));
+        })];
   }, [state, route, flight, fromFeed.acquired, toFeed.acquired, fromItems, toItems, fromIcao, toIcao, aip, vorUse]);
   const reports = useMemo(() => [fromItems, ...(sameAirport ? [] : [toItems]), firItems],
     [fromItems, toItems, sameAirport, firItems]);

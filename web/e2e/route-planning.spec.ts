@@ -23,6 +23,12 @@ for (const width of [390, 820, 1100, 1240, 1241, 1440]) {
     await expect(drop.locator(".file-picker-drop-description")).toBeVisible();
     await expect(drop.locator("strong")).toBeHidden();
     await expect(drop.locator(".file-picker-label")).toHaveCSS("font-size", "11px");
+    await expect(drop.locator(".file-picker-drop-description")).toHaveCSS("font-size", "10px");
+    for (const name of ["経路をクリア", "経路を確定"]) {
+      const button = page.getByRole("button", { name, exact: true });
+      await expect(button).toHaveCSS("min-height", "44px");
+      await expect(button).toHaveCSS("font-size", "14px");
+    }
     // Exercise the same component's non-compact presentation without changing
     // application state; restore Draft before file actions.
     await page.locator(".draft-import-controls").evaluate(el => el.classList.remove("draft-import-controls"));
