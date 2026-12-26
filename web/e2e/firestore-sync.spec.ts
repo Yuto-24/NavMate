@@ -1,3 +1,4 @@
+import { checkBetaRules } from "./helpers/betaUsers";
 import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase/app";
 import { connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, setDoc, terminate } from "firebase/firestore";
@@ -9,6 +10,9 @@ import { AccountSyncController } from "../src/accountSyncController";
 import type { LocalProjectRecord } from "../src/localProjectRepository";
 import type { Project } from "../src/types";
 import type { SyncProject } from "../src/accountSync";
+
+test("allows verified signed-in Google owner to get own betaUsers doc and denies list, writes, unverified emails, and cross-user reads",
+  async () => checkBetaRules(8088));
 
 test("Firestore Rules enforce Google ownership, CAS, atomic batches and irreversible expiry", async () => {
   const subject = `rules-${crypto.randomUUID()}`;

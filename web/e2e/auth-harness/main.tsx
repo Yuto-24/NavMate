@@ -6,7 +6,7 @@ import { initializeFirestore, connectFirestoreEmulator } from "firebase/firestor
 import { createFirestoreSyncRepository } from "../../src/firestoreSyncRepository";
 import { getApp, initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, signInWithCredential } from "firebase/auth";
-import { createFirebaseAuthProvider, googleAccount } from "../../src/firebaseAuthProvider";
+import { createFirebaseAuthProvider, googleAccount, readBetaUser } from "../../src/firebaseAuthProvider";
 import { observeAccountContexts } from "../../src/accountContext";
 import { browserPlatform } from "../../src/browserPlatform";
 import { BrowserFileInput } from "../../src/BrowserFileInput";
@@ -24,7 +24,8 @@ if (syncEnabled) connectFirestoreEmulator(initializeFirestore(initializeApp(conf
   experimentalForceLongPolling: true,
 }), "127.0.0.1", 8088);
 const provider = await createFirebaseAuthProvider(config,
-  syncEnabled ? undefined : async user => ({ accountId: (await googleAccount(user)).account_id, deleting: false }));
+  syncEnabled ? undefined : async user => ({ accountId: (await googleAccount(user)).account_id, deleting: false }),
+  syncEnabled ? readBetaUser : undefined);
 const root = createRoot(document.getElementById("root")!);
 let generation = 0;
 const contexts: any[] = [];

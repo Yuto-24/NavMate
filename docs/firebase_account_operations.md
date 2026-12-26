@@ -38,6 +38,19 @@ firebase deploy --only firestore:rules,firestore:indexes --project YOUR_FIREBASE
 - **Account Deletion co-deployment**: `googleAccounts/{subject}` records and the corresponding Firestore Rules must be deployed together before exposing Account Deletion UI in a Local build.
 - For Rules updates on an active production environment, also follow the `--rules-transition` gate in [static_operations.md](static_operations.md#rulesが異なる更新だけに必要な検証記録).
 
+### Managing `betaUsers` Access
+
+This procedure assumes deployed Rules and a client with lookup enabled. Currently only emulator tests enable it while the permission-denied policy awaits approval.
+
+1. Confirm the target Firebase project in the Firestore console, then create a `betaUsers` document whose ID is the user's lowercase verified Google email with Boolean field `enabled` set to `true` before or after sign-in without rebuilding the app.
+2. Revoke access at any time by deleting that document or setting `enabled` to `false`.
+
+Under the NavMate #617 Firestore Rules, only a signed-in Google user whose verified email matches the document ID can read that document, while all client list queries and writes are denied.
+
+Access is rechecked on sign-in, reconnect, window focus, and every 60 seconds. Only previously confirmed grants remain usable offline during temporary outages, and logout, account switching, or account deletion clears local state without deleting the allowlist document.
+
+Production Rules migration under #619 with `--rules-transition` requires separate approval.
+
 ## 3. Large payload (`gzip-v1:`) rollout and compatibility
 
 - Deploy the NavMate `gzip-v1:` reader/writer **before** enabling an updated Legacy migration server so browser clients can read compressed payloads before Legacy migration can produce them.

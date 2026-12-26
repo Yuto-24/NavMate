@@ -36,6 +36,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == state
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.accountId.matches('account_v1_[0-9a-f]{64}');
     }
+    match /betaUsers/{email} {
+      allow get: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == email;
+      allow list, write: if false;
+    }
     match /googleAccounts/{subject} {
       allow read: if owner(subject);
       allow create: if owner(subject) && request.resource.data.keys().hasOnly(['schema', 'accountId', 'state'])

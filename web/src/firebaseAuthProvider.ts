@@ -1,3 +1,5 @@
+import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
+import { localAccountScope } from "./executionMode";
 import { initializeApp } from "firebase/app";
 import {
   browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, initializeAuth,
@@ -26,6 +28,11 @@ export async function googleAccount(user: User): Promise<Account> {
 const revokedCodes = new Set(["auth/user-disabled", "auth/user-token-expired", "auth/invalid-user-token", "auth/user-not-found"]);
 const codeOf = (error: unknown) => (error as { code?: string })?.code;
 
+export async function readBetaUser(email: string) {
+  const snapshot = await getDocFromServer(doc(getFirestore(), "betaUsers", email));
+  return snapshot.data()?.enabled === true;
+}
+
 export class FirebaseAuthProvider implements AuthProvider {
   private state: AuthState = { account: null, available: true };
   private listeners = new Set<() => void>();
@@ -39,7 +46,76 @@ export class FirebaseAuthProvider implements AuthProvider {
   private timer: ReturnType<typeof setInterval> | undefined;
   constructor(private readonly auth: Auth,
     private readonly resolveAccount: typeof currentAccount = currentAccount,
-    private readonly removeAccount: typeof deleteCurrentAccount = deleteCurrentAccount) {}
+    private readonly removeAccount: typeof deleteCurrentAccount = deleteCurrentAccount,
+    private readonly readBeta?: typeof readBetaUser) {}
+
+  // Keep one cached grant per Firebase project and signed-in account generation, clearing it at auth boundaries.
+  private get betaKey() { return `autonavlog.beta.${localAccountScope(this.auth.app.options.projectId!)}`; }
+  private clearBeta() {
+    if (!this.readBeta) return;
+    try {
+      const marker = localStorage.getItem(this.betaKey);
+      localStorage.removeItem(this.betaKey);
+      if (marker) localStorage.removeItem(`${this.betaKey}.${marker}`);
+    } catch {}
+  }
+  private onStorage = (event: StorageEvent) => {
+    if (event.key !== this.betaKey && event.key !== null) return;
+    if (event.newValue !== null) return;
+    if (this.state.betaEnabled) {
+      this.publish({ ...this.state, betaEnabled: false });
+    }
+  };
+  private async checkBeta(user: User, accountId: string, subject: string, assertCurrent: () => void) {
+    const email = user.emailVerified && user.email?.toLowerCase();
+    if (!this.readBeta) return false;
+    if (!email || email.includes("/")) {
+      this.clearBeta();
+      return false;
+    }
+    const owner = JSON.stringify([subject, accountId, email]);
+    // Local storage keeps one random marker per active lookup session and stores the grant under that marker.
+    // Deleting the marker invalidates any concurrent write to the old key so it cannot restore offline access.
+    const stored = (key: string) => {
+      try { return localStorage.getItem(key); }
+      catch { return null; }
+    };
+    const key = this.betaKey;
+    let marker = stored(key);
+    const previous = marker && stored(`${key}.${marker}`);
+    if (previous && previous !== owner) {
+      this.clearBeta();
+      marker = null;
+    }
+    if (!navigator.onLine) return previous === owner;
+    if (!marker) {
+      marker = crypto.randomUUID();
+      try { localStorage.setItem(key, marker); } catch { marker = null; }
+    }
+    const grantKey = `${key}.${marker}`;
+    let enabled: boolean;
+    try { enabled = await this.readBeta(email); }
+    catch (error) {
+      if (!navigator.onLine || ["unavailable", "deadline-exceeded"].includes(codeOf(error) ?? ""))
+        return previous === owner && stored(key) === marker && stored(grantKey) === owner;
+      return undefined;
+    }
+    assertCurrent();
+    if (!marker) return enabled;
+    if (stored(key) !== marker) return false;
+    if (!enabled) {
+      this.clearBeta();
+      return false;
+    }
+    try {
+      localStorage.setItem(grantKey, owner);
+      if (stored(key) !== marker) {
+        localStorage.removeItem(grantKey);
+        return false;
+      }
+    } catch {}
+    return true;
+  }
 
   async start() {
     await this.auth.authStateReady();
@@ -50,6 +126,7 @@ export class FirebaseAuthProvider implements AuthProvider {
     });
     // SDK token events alone do not actively check revocation. Revalidate on
     // reconnect/focus and periodically; network errors retain the cached account.
+    if (this.readBeta) window.addEventListener("storage", this.onStorage);
     window.addEventListener("online", this.refresh);
     window.addEventListener("focus", this.refresh);
     this.timer = setInterval(this.refresh, 60_000);
@@ -57,7 +134,8 @@ export class FirebaseAuthProvider implements AuthProvider {
   }
   getState = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private publish(state: AuthState) {
+  private publish(state: AuthState, preserveBeta = false) {
+    if (!state.account && !preserveBeta) this.clearBeta();
     this.state = state;
     for (const listener of this.listeners) listener();
   }
@@ -84,7 +162,7 @@ export class FirebaseAuthProvider implements AuthProvider {
     if (!user) {
       // The SDK's initial null event can follow a completed startup logout.
       // Already-anonymous notifications must not erase its deletion/failure notice.
-      if (this.subject === null && !this.state.account) return;
+      if (this.subject === null && !this.state.account) { this.clearBeta(); return; }
       this.subject = null; this.publish({ account: null, available: true }); return;
     }
     if (user !== this.auth.currentUser) return;
@@ -97,14 +175,17 @@ export class FirebaseAuthProvider implements AuthProvider {
     }
     // Close the old context synchronously, before asynchronous ID derivation.
     if (subject !== this.subject) {
+      const initial = this.subject === null;
       this.subject = subject;
-      this.publish({ account: null, available: true });
+      this.publish({ account: null, available: true }, initial);
     }
     let account: Account;
+    let betaEnabled: boolean | undefined;
     try {
       const closeOldContext = () => {
         if (user !== this.auth.currentUser || generation !== this.generation || this.deleting) throw accountBoundaryClosed();
         if (this.state.account) this.publish({ account: null, available: true });
+        else this.clearBeta();
       };
       const assertCurrent = () => {
         if (generation !== this.generation || this.deleting || this.closing || user !== this.auth.currentUser)
@@ -116,6 +197,8 @@ export class FirebaseAuthProvider implements AuthProvider {
           notice: "アカウント削除が途中です。オンラインで削除を再試行してください。", deletionPending: true });
         return;
       }
+      assertCurrent();
+      if (this.readBeta) betaEnabled = await this.checkBeta(user, identity.accountId, subject, assertCurrent);
       account = { account_id: identity.accountId, displayName: user.displayName || "Google アカウント" };
     }
     catch (error) {
@@ -134,7 +217,7 @@ export class FirebaseAuthProvider implements AuthProvider {
       return;
     }
     // Subscriber/render errors are not authentication failures.
-    if (generation === this.generation && user === this.auth.currentUser && !this.closing) this.publish({ account, available: true });
+    if (generation === this.generation && user === this.auth.currentUser && !this.closing) this.publish({ account, available: true, betaEnabled });
   }
   refresh = async () => {
     const user = this.auth.currentUser;
@@ -247,7 +330,9 @@ export class FirebaseAuthProvider implements AuthProvider {
     }
   }
   dispose() {
+    ++this.generation;
     this.unsubscribe();
+    window.removeEventListener("storage", this.onStorage);
     clearInterval(this.timer);
     window.removeEventListener("online", this.refresh);
     window.removeEventListener("focus", this.refresh);
@@ -281,11 +366,11 @@ export async function retainAuthDuringOutage<T>(initialize: () => Promise<T>): P
 }
 
 export async function createFirebaseAuthProvider(config: FirebaseAuthConfig,
-  resolveAccount?: typeof currentAccount) {
+  resolveAccount?: typeof currentAccount, readBeta?: typeof readBetaUser) {
   return retainAuthDuringOutage(async () => {
     const auth = initializeAuth(initializeApp(config), {
       persistence: browserLocalPersistence, popupRedirectResolver: browserPopupRedirectResolver,
     });
-    return new FirebaseAuthProvider(auth, resolveAccount).start();
+    return new FirebaseAuthProvider(auth, resolveAccount, undefined, readBeta).start();
   });
 }
