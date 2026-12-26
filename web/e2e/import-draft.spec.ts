@@ -67,7 +67,11 @@ for (const width of [1100, 1440]) test(`#176 import Draft single route, reload a
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(strip(page)).toBeVisible();
   await expect.poll(crossesMidpoint).toBe(true);
-  await strip(page).locator("li").nth(1).getByRole("button").click();
+  await strip(page).locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
+  await expect.poll(crossesMidpoint).toBe(false);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(crossesMidpoint).toBe(true);
+  await page.keyboard.press("Meta+Shift+z");
   await expect.poll(crossesMidpoint).toBe(false);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャンセル", exact: true }).click();
@@ -186,6 +190,11 @@ test("#176 invalid, cancelled and repeated import preserve the old Draft until a
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("経路候補を読み込みました。地図と記載順を確認してください。", { exact: true })).toBeVisible();
   await expect(strip(page).locator("li").first()).toContainText("RJFK");
+  const replacement = (await snapshot(page)).mapRouteDraft;
+  await page.keyboard.press("Control+z");
+  expect((await snapshot(page)).mapRouteDraft).toEqual(before);
+  await page.keyboard.press("Control+Shift+z");
+  expect((await snapshot(page)).mapRouteDraft).toEqual(replacement);
   expect((await snapshot(page)).working.project).toBeNull();
 });
 
@@ -246,6 +255,13 @@ test("#176 denied Clipboard falls back to manual paste without losing the Draft"
   });
   await page.getByRole("button", { name: "Google Earth からペースト", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  const paste = page.getByRole("textbox", { name: "KML/XML", exact: true });
+  await paste.press("a");
+  await paste.press("Control+z");
+  await expect(paste).toHaveValue("");
+  expect((await snapshot(page)).mapRouteDraft).toEqual(before);
+  await paste.press("Control+y");
+  await expect(paste).toHaveValue("a");
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);
   await page.getByRole("dialog").getByRole("button", { name: "閉じる", exact: true }).click();
   expect((await snapshot(page)).mapRouteDraft).toEqual(before);

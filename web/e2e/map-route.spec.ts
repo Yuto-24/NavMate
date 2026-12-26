@@ -388,14 +388,30 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
 
 test("repeated airport occurrence removal, clear and new-work cancellation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
+  const undo = page.getByRole("button", { name: "経路の編集を1つ戻す" });
+  const redo = page.getByRole("button", { name: "経路の編集をやり直す" });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await expect(page.getByLabel("背景地図")).toBeVisible();
   await selectAirport(page, "RJFM");
+  await zoomMapTo(page, 10);
+  await undo.click();
+  await expect(strip(page).locator("li")).toHaveCount(0);
+  expect(await mapZoom(page)).toBe(10);
+  await redo.click();
+  await expect(strip(page).locator("li")).toHaveCount(1);
   await zoomMapTo(page, 9);
   await pick(page, 31.98, 131.3);
   await selectAirport(page, "RJFM");
   await pick(page, 32.01, 131.3);
   await selectAirport(page, "RJFM");
   await expect(strip(page).locator("li")).toHaveCount(5);
+  const occurrences = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).mapRouteDraft, artifactSessionKey);
+  const five = await occurrences();
   await page.getByRole("button", { name: "3番目のRJFMを削除" }).click();
+  await undo.click();
+  expect(await occurrences()).toEqual(five);
+  await page.keyboard.press("Control+y");
   await expect(strip(page).locator("li")).toHaveCount(4);
   await expect(strip(page).locator("li").last()).toContainText("RJFM");
   page.once("dialog", dialog => dialog.dismiss());
@@ -406,7 +422,20 @@ test("repeated airport occurrence removal, clear and new-work cancellation", { t
   await expect(strip(page).locator("li")).toHaveCount(4);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "経路をクリア" }).click();
-  await expect(strip(page)).toHaveCount(0);
+  await expect(strip(page).locator("li")).toHaveCount(0);
+  await undo.click();
+  await expect(strip(page).locator("li")).toHaveCount(4);
+  await redo.click();
+  await expect(strip(page).locator("li")).toHaveCount(0);
+  await undo.click();
+  await undo.click();
+  expect(await occurrences()).toEqual(five);
+  await selectAirport(page, "RJFM");
+  await expect(redo).toBeDisabled();
+  await page.reload();
+  await expect(strip(page).locator("li")).toHaveCount(6);
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
 });
 
 

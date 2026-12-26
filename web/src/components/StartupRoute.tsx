@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { MapContainer } from "react-leaflet";
 import type { KeyValueStorage } from "../platform";
 import { MapBackground } from "./MapBackground";
+import { DraftHistoryControls } from "./DraftHistoryControls";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { MapViewport } from "./MapViewport";
 
@@ -13,6 +14,7 @@ export function StartupRoute({ builder, storage, scope, children, confirmDisable
     <section className="route-workspace is-route-building">
       <RouteDraftHeading />
       <div id="route-map-frame" className="map-frame">
+        <div className="map-toolbar"><DraftHistoryControls {...builder} /></div>
         <MapContainer center={[31.8772, 131.4486]} zoom={9} maxZoom={19}
           trackResize={false} className="route-map" aria-label="飛行経路地図">
           <MapBackground imagery={false} />

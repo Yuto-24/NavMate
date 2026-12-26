@@ -63,6 +63,8 @@ export interface MapRouteBuilderProps {
   onRemove: (id: string) => void;
   onClear: () => void;
   onConfirm: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 export function MapDraftLayers({ points, airports, busy, onAirport, onReference, onPoint, onNamedPoint }: MapRouteBuilderProps) {
   const [zoom, setZoom] = useState<number | null>(null);

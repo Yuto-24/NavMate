@@ -7,6 +7,7 @@ import { StartupRoute } from "./components/StartupRoute";
 import type { MapAirport } from "./components/MapRouteBuilder";
 import { StartupScreen } from "./components/StartupScreen";
 import { flushSync } from "react-dom";
+import { useMapDraftHistory } from "./useMapDraftHistory";
 import { useNotificationState } from "./useNotificationState";
 import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
@@ -161,7 +162,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     ].filter((id): id is string => !!id);
   }, [state?.project, state?.airports, vorColumns, vorSelection]);
 
-  const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
+  const { mapRouteDraft, setMapRouteDraft, resetMapRouteDraft, onUndo, onRedo } = useMapDraftHistory();
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
   const [editingRouteProjectId, updateEditingRouteProjectId] = useState<string | null>(null);
   const editingRouteProjectIdRef = useRef<string | null>(null);
@@ -386,7 +387,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setPreserveRouteViewport(Boolean(options.preserveRouteViewport));
     if (!options.preserveMapDraft && ((next.project?.id ?? null) !== editingRouteProjectIdRef.current || options.freshImport)) {
       setPendingImportDraft(false);
-      setMapRouteDraft([]);
+      resetMapRouteDraft();
       setEditingRouteProjectId(null);
     }
     const nextProjectId = next.project?.id ?? null;
@@ -583,7 +584,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         // The old form belongs to the predecessor.
         if (restored.editingRouteProjectId && next.continuedFrom.includes(restored.editingRouteProjectId)) {
           setEditingRouteProjectId(next.project.id);
-          setMapRouteDraft(restored.mapRouteDraft ?? []);
+          resetMapRouteDraft(restored.mapRouteDraft ?? []);
         }
       } else if (restored) {
         if (next.project) restored = restoreArrivalInputs(restored, next.project);
@@ -591,7 +592,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         if (next.project && restored.projectDraft) {
           setState({ ...next, project: restoreProjectDraft(next.project, restored.projectDraft) });
         }
-        if (!localMode || restoringRoute) setMapRouteDraft(restored.mapRouteDraft ?? []);
+        if (!localMode || restoringRoute) resetMapRouteDraft(restored.mapRouteDraft ?? []);
         setEditingRouteProjectId(restored.editingRouteProjectId ?? null);
         setLegacyRouteInput(restored.legacyRouteInput ?? false);
         const pendingImport = restored.pendingImportDraft ?? Boolean(!next.project && next.import.candidates.length && !restored.mapRouteDraft?.length);
@@ -600,7 +601,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         const restoredImport = pendingImport ? candidateFromKey(next.import.candidates, restored.form.candidateKey) : null;
         const restoredDraft = restoredImport ? importCandidateToMapDraft(restoredImport, next.airports) : null;
         if (restoredDraft && restoredDraft.status !== "invalid" && validMapDraft(restoredDraft.points)) {
-          setMapRouteDraft(restoredDraft.points);
+          resetMapRouteDraft(restoredDraft.points);
           setPendingImportDraft(false);
         }
         setForm(restored.form);
@@ -745,7 +746,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           (reason.details.operation === "confirmRoute" && projectIdRef.current === null))) {
       // Retain raw UI drafts while advancing canonical recovery and its storage token.
       const newRoute = reason.details.operation === "confirmRoute";
-      if (newRoute) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
+      if (newRoute) { resetMapRouteDraft(); setEditingRouteProjectId(null); }
       applyState(reason.committedState, { syncCalculationInputs: newRoute, preserveRouteViewport: newRoute });
       if (newRoute) focusPlanning(reason.message);
       return true;
@@ -1091,7 +1092,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
       total_usable_fuel_gal: 90, default_variation_deg_east: 0,
     }), "経路を確定しました。飛行計画を入力してください。", { syncCalculationInputs: true, preserveRouteViewport: true });
-    if (confirmed?.project) { setMapRouteDraft([]); setEditingRouteProjectId(null); focusPlanning(); }
+    if (confirmed?.project) { resetMapRouteDraft(); setEditingRouteProjectId(null); focusPlanning(); }
   };
 
   const handleConfirmRoute = async () => {
@@ -2060,7 +2061,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     loadingProjectRef.current = false;
     setLoadingProject(false);
     if (!loaded) return;
-    setMapRouteDraft([]);
+    resetMapRouteDraft();
     setEditingRouteProjectId(null);
     setNotice(
       loaded.outcome
@@ -2153,6 +2154,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const mapBuilder = buildingRoute ? {
     points: importPreview ?? mapRouteDraft, airports: state?.airports ?? __MAP_AIRPORTS__, busy: busy || pendingImportDraft,
     importFitCoordinates: editingRouteProjectId ? null : importFitCoordinates,
+    onUndo, onRedo,
     onAirport: (airport: MapAirport) => setMapRouteDraft(current => [...current, {
       id: crypto.randomUUID(), name: airport.icao, airport_id: airport.id,
       latitude_deg: airport.latitudeDeg, longitude_deg: airport.longitudeDeg,
@@ -2290,7 +2292,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           if (next?.savedProjects.some(project => project.id === id)) {
             const loaded = await application.loadProject(id, { restoreDraft: true });
             if (active() && loaded) {
-              setMapRouteDraft([]);
+              resetMapRouteDraft();
               setEditingRouteProjectId(null);
               applyState(loaded, { syncCalculationInputs: true });
               setRadReciprocal(true);
@@ -2300,7 +2302,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             if (!active()) return;
             const blank = await application.bootstrap();
             if (active()) {
-              setMapRouteDraft([]);
+              resetMapRouteDraft();
               setPendingImportDraft(false);
               setEditingRouteProjectId(null);
               applyState(blank, { syncCalculationInputs: true });
@@ -2380,7 +2382,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           onNotamExport={reportNotams}
           planningPanel={buildingRoute ? <aside className="input-rail map-input-rail" aria-label="経路作成">
           {editingRouteProjectId && <Button variant="secondary" disabled={busy} onClick={() => {
-            if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setEditingRouteProjectId(null); }
+            if (confirmDiscardMapDraft()) { resetMapRouteDraft(); setEditingRouteProjectId(null); }
           }}>キャンセル</Button>}
           {!editingRouteProjectId && <>
           {pastedKml && !pasteOpen && <Button variant="secondary" onClick={() => setPasteOpen(true)}>貼り付けたKMLの編集を続ける</Button>}
@@ -2441,7 +2443,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             }, { errorKey: "edit-route", apply: saved => {
               const project = canonicalProjectRef.current;
               if (!saved || !project || project.id !== projectIdRef.current || projectGeneration !== projectGenerationRef.current) return;
-              setMapRouteDraft(routeDraftFromProject(project, state.airports));
+              resetMapRouteDraft(routeDraftFromProject(project, state.airports));
               setEditingRouteProjectId(project.id);
             } });
           } : undefined}

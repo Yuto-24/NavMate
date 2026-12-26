@@ -115,6 +115,8 @@ test("#564 #530 #422 deferred route confirmation during suspended assets", { tag
     await expect(confirm).toBeEnabled();
     await confirm.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect(confirm).toBeDisabled();
+    await page.keyboard.press("Control+z");
+    await expect(page.locator(".route-strip li")).toHaveCount(3);
     await expect(bar).toBeVisible();
     await expect(page.getByRole("status")).toHaveText("計算用プログラムとデータを読み込んでいます");
     await expect(page.locator(".nav-log-table")).toHaveCount(0);
@@ -171,6 +173,10 @@ test("#530 restoring a calculated session and starting another route keep both t
   await expect(tas).toHaveValue(committedTas);
   await enterImportWorkflow(fresh);
   expect((await snapshot(page)).working.last_calculation).toEqual(previous.working.last_calculation);
+  await expect(fresh.locator(".route-strip li")).toContainText(["RJFM"]);
+  await fresh.keyboard.press("Control+z");
+  await expect(fresh.locator(".route-strip li")).toHaveCount(0);
+  await fresh.keyboard.press("Control+y");
   await expect(fresh.locator(".route-strip li")).toContainText(["RJFM"]);
   expect((await snapshot(fresh)).working.project).toBeNull();
 });
@@ -627,6 +633,8 @@ for (const width of [1100, 1440]) {
     await page.getByRole("button", { name: "経路を編集", exact: true }).click();
     const strip = page.getByRole("list", { name: "経路リスト" });
     await expect(strip).toBeVisible();
+    const undo = page.getByRole("button", { name: "経路の編集を1つ戻す" });
+    await expect(undo).toBeDisabled();
     const before = await snapshot(page);
     const count = before.mapRouteDraft.length;
     const input = (await page.locator(".input-rail").boundingBox())!;
@@ -635,10 +643,13 @@ for (const width of [1100, 1440]) {
     expect((await page.locator(".route-map").boundingBox())!.height).toBeGreaterThanOrEqual(300);
     await expect(page.locator(".nav-log-table")).toBeVisible();
     await expect(page.getByRole("button", { name: "KML/KMZから開始", exact: true })).toHaveCount(0);
-    await strip.locator("li").nth(1).getByRole("button").click();
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
     expect((await snapshot(page)).working.project).toEqual(before.working.project);
     await page.reload();
     await expect(strip.locator("li")).toHaveCount(count - 1);
+    await expect(undo).toBeDisabled();
+    await strip.locator("li").last().getByRole("button", { name: /を削除$/ }).click();
+    await expect(undo).toBeEnabled();
     expect((await snapshot(page)).working.last_calculation).toEqual(before.working.last_calculation);
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "キャンセル", exact: true }).click();
@@ -646,7 +657,8 @@ for (const width of [1100, 1440]) {
     expect((await snapshot(page)).working.project).toEqual(before.working.project);
     await page.getByRole("button", { name: "経路を編集", exact: true }).click();
     await expect(strip.locator("li")).toHaveCount(count);
-    await strip.locator("li").nth(1).getByRole("button").click();
+    await expect(undo).toBeDisabled();
+    await strip.locator("li").nth(1).getByRole("button", { name: /を削除$/ }).click();
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(strip).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page)).working.project.route_nodes.length).toBe(count - 1);

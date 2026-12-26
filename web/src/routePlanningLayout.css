@@ -28,6 +28,11 @@
 .planning-pane-footer:empty { display:none; }
 .planning-pane-footer { flex:none; border-top:1px solid #ccd7dc; background:#f5f8fa; }
 .map-toolbar { position:absolute; top:10px; right:10px; z-index:1000; display:flex; align-items:center; gap:6px; }
+.map-draft-history { display:flex; gap:4px; }
+.map-draft-history .icon-button:disabled { color:#8e9aa5; background:#e8edf1; border-color:#c9d1d8; }
+.is-route-building .map-toolbar { justify-content:flex-end; max-width:calc(100% - 20px); }
+.is-route-building .map-background-picker, .is-route-building .map-background-picker select { min-width:0; }
+.is-route-building .map-frame.is-fullscreen .map-toolbar { max-width:calc(100% - 68px); flex-wrap:wrap; }
 .map-checkpoint-cancel { position:absolute; right:0; top:calc(100% + 10px); }
 @media (max-width: 1060px) {
   .app-shell:has(.map-checkpoint-cancel > button) .app-notification-region { top:auto; bottom:72px; }
@@ -358,10 +363,13 @@
  .draft-mobile-heading p { margin:4px 0 0; font-size:11px; color:#66788a; }
  .route-workspace.is-route-building { --mobile-toolbar-height: 46px; }
  .is-route-building > .map-frame:not(.is-fullscreen) { margin-top:var(--mobile-toolbar-height); }
- .is-route-building > .map-frame:not(.is-fullscreen) .map-toolbar { top:calc(-1 * var(--mobile-toolbar-height)); right:0; left:0; height:var(--mobile-toolbar-height); background:#fff; }
- .is-route-building > .map-frame:not(.is-fullscreen) .map-background-picker { display:flex; align-items:center; gap:8px; }
- .is-route-building > .map-frame:not(.is-fullscreen) .map-background-picker>span { position:static; width:auto; height:auto; clip-path:none; font-size:12px; }
+ .is-route-building > .map-frame:not(.is-fullscreen) .map-toolbar { top:calc(-1 * var(--mobile-toolbar-height)); right:0; left:0; max-width:none; height:var(--mobile-toolbar-height); background:#fff; }
+ .is-route-building > .map-frame:not(.is-fullscreen) .map-background-picker { margin-right:auto; display:flex; align-items:center; gap:8px; }
  .is-route-building .leaflet-top.leaflet-left { top:0; }
+}
+
+@media (380px <= width <= 700px) {
+ .is-route-building > .map-frame:not(.is-fullscreen) .map-background-picker>span { flex:none; position:static; width:auto; height:auto; clip-path:none; font-size:12px; }
 }
 
 .planning-pane .form-grid > .span-two { grid-column:1/-1; }

@@ -5,6 +5,7 @@ import { MapResizeHandle } from "./MapResizeHandle";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
 import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
+import { DraftHistoryControls } from "./DraftHistoryControls";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { formatOperationalMagneticCourse } from "../displayRounding";
 import { MapViewport, routeFitPadding } from "./MapViewport";
@@ -795,6 +796,7 @@ export function RouteWorkspace({
             <circle cx="17" cy="12" r="1.5" fill="currentColor" />
           </Scan>
         </IconButton>}
+        {mapBuilder && <DraftHistoryControls {...mapBuilder} />}
         {mapBuilder && <IconButton size="map" ref={fullscreenButtonRef} className="map-fullscreen-toggle" disabled={busy && !fullscreen} aria-label={fullscreen ? "地図の全画面表示を終了" : "地図を全画面表示"} aria-pressed={fullscreen} onClick={() => setFullscreen(value => !value)}>
           {fullscreen ? <Minimize aria-hidden="true" size={18} /> : <Maximize aria-hidden="true" size={18} />}
         </IconButton>}
