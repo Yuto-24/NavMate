@@ -1,6 +1,6 @@
 import { getApp } from "firebase/app";
 import { getAuth, type User } from "firebase/auth";
-import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
 import { googleAccount } from "./firebaseAuthProvider";
 import { SESSION_KEY } from "./applicationSession";
 import { LOCAL_DATABASE, LOCAL_DATABASE_VERSION } from "./localProjectRepository";
@@ -166,6 +166,14 @@ export async function removeLocalAccount(accountId: string): Promise<void> {
   });
 }
 
+export function beginAccountDeletion(ref: ReturnType<typeof recordRef>, expectedId: string) {
+  return runTransaction(ref.firestore, async transaction => {
+    const current = (await transaction.get(ref)).data() as AccountRecord;
+    if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
+    transaction.update(ref, { state: "DELETING", wbProfile: deleteField() });
+  });
+}
+
 export async function deleteCurrentAccount(user: User, expectedId: string, onDeleting: () => void): Promise<void> {
   if (!navigator.onLine) throw onlineRequired();
   try { await user.getIdToken(true); } catch { throw onlineRequired(); }
@@ -174,11 +182,7 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   const snapshot = await getDocFromServer(ref).catch(() => { throw onlineRequired(); });
   const value = snapshot.data() as AccountRecord | undefined;
   if (!value || value.accountId !== expectedId || value.state === "DELETED") throw new Error("現在のアカウントを確認できません。再ログインしてください。");
-  if (value.state === "ACTIVE") await runTransaction(ref.firestore, async transaction => {
-    const current = (await transaction.get(ref)).data() as AccountRecord;
-    if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
-    transaction.update(ref, { state: "DELETING" });
-  });
+  if (value.state === "ACTIVE") await beginAccountDeletion(ref, expectedId);
   // The server gate is now durable. An interrupted deletion must not reopen
   // this generation from the deleting device's offline cache.
   localStorage.setItem(localKey(user), retired(expectedId));
