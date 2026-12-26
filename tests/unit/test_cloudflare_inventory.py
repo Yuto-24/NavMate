@@ -28,7 +28,9 @@ class Client:
         self.responses = copy.deepcopy(responses)
         self.calls = []
 
-    def get(self, service, path, query=None):
+    def get(self, service, path, query=None, *, graphql=None):
+        if graphql is not None:
+            raise cf.api.ProbeError("http_403")
         self.calls.append((service, path, query))
         return self.responses.pop(0)
 
@@ -214,8 +216,9 @@ def test_timestamp_overflow_is_redacted_and_does_not_abort_other_inventory(value
     fragments, checks = collection.collect_fragments(
         {"CLOUDFLARE_ACCOUNT_ID": ACCOUNT}, NOW, client,
     )
-    assert checks[-2]["status"] == "invalid_inventory_timestamp"
-    assert checks[-1]["status"] == "inventory_validated_not_evidence"
+    statuses = {item["check"]: item["status"] for item in checks}
+    assert statuses["cloudflare_subscriptions_inventory"] == "invalid_inventory_timestamp"
+    assert statuses["cloudflare_pages_inventory"] == "inventory_validated_not_evidence"
     assert "cloudflare_subscriptions_inventory" not in fragments
     assert "cloudflare_pages_inventory" in fragments
     assert value not in json.dumps(checks)
@@ -249,7 +252,9 @@ def test_inventory_collection_cannot_clear_gate_or_export_contracts(monkeypatch,
 
     fragments, checks = collection.collect_fragments(env, NOW, Client(responses()))
     assert len(fragments) == 2
-    assert all(x["status"] == "inventory_validated_not_evidence" for x in checks[-2:])
+    statuses = {item["check"]: item["status"] for item in checks}
+    assert statuses["cloudflare_subscriptions_inventory"] == "inventory_validated_not_evidence"
+    assert statuses["cloudflare_pages_inventory"] == "inventory_validated_not_evidence"
     summary = collection.collect(env, NOW, Client(responses()))
     assert summary["status"] == "BLOCKED"
     monkeypatch.setattr(
@@ -262,3 +267,55 @@ def test_inventory_collection_cannot_clear_gate_or_export_contracts(monkeypatch,
         encoded = json.dumps(output)
         assert all(value not in encoded for value in (ACCOUNT, "SECRET", "subscription-1", "Paid"))
         assert all(key not in output for key in ("plans", "metrics", "limits_checked_at"))
+
+
+@pytest.mark.parametrize("budget", ["requests", "time"])
+def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, budget):
+    env = {
+        "CLOUDFLARE_ACCOUNT_ID": ACCOUNT, "STATIC_CLOUDFLARE_READ_TOKEN": "SECRET",
+        "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "owner",
+        "STATIC_GITHUB_READ_TOKEN": "SECRET",
+    }
+    responses = {
+        "usage": {"full_name": "owner/repo", "active_caches_size_in_bytes": 0},
+        "storage-limit": {"max_cache_size_gb": 10},
+        "subscriptions": page([subscription()]),
+        "projects": page([{"id": "project-1", "name": "project-1"}]),
+        "deployments": page([deployment()]),
+    }
+    elapsed = 0
+    calls = []
+
+    def open_request(request, **kwargs):
+        nonlocal elapsed
+        path = request.full_url.split("?")[0].rsplit("/", 1)[1]
+        calls.append(path)
+        if budget == "time" and path in {"summary", "graphql"}:
+            elapsed = client.deadline
+        response = io.BytesIO(json.dumps(responses.get(path, {})).encode())
+        response.status = 200
+        return response
+
+    client = cf.api.Client(env, opener=SimpleNamespace(open=open_request), clock=lambda: elapsed)
+    if budget == "requests":
+        client.requests = cf.api.MAX_REQUESTS - len(responses)
+    monkeypatch.setattr(gate.native.api, "Client", lambda *args, **kwargs: client)
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: {"status": "OK", "checks": []})
+    monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py"])
+    with pytest.raises(SystemExit) as exit_info:
+        gate.main()
+    assert exit_info.value.code == 1
+    output = capsys.readouterr().out
+    assert "SECRET" not in output
+    result = json.loads(output)
+    assert result["status"] == "BLOCKED" and result["quota_status"] == "UNKNOWN"
+    checks = {item["check"]: item for item in result["collection"]}
+    for name in ("cloudflare_subscriptions_inventory", "cloudflare_pages_inventory"):
+        assert checks[name]["status"] == "inventory_validated_not_evidence"
+    for name in ("github_actions_storage_summary", "github_packages_storage_summary",
+                 "github_actions_cache_storage_summary", "cloudflare_worker_invocations"):
+        assert checks[name]["status"] == "request_budget_exhausted"
+        assert checks[name]["observation"] == "UNKNOWN"
+    assert set(calls[:5]) == set(responses)
+    assert calls[5:] == ([] if budget == "requests" else ["summary"])

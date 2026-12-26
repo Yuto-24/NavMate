@@ -1000,8 +1000,7 @@ Run it only with already authorized read credentials supplied through the enviro
 The tool has no write endpoints, configurable hosts, raw export option, or credential
 CLI arguments. Redirects are rejected, responses are bounded to 8 MiB, requests to 40,
 and the collection time budget to 180 seconds (an in-flight socket read can take up to
-15 additional seconds). No credentials were configured or account APIs probed during
-implementation. Offline fixtures verify transport failure/redaction and negative cases;
+15 additional seconds). Offline fixtures verify transport failure/redaction and negative cases;
 they are not recordings of actual account responses.
 
 ### Cloudflare read-only probe setup and dispatch
@@ -1047,7 +1046,7 @@ token is useful for investigation but does not establish unattended renewal.
 | Firebase billing/plan interpretation | Google defines `billingEnabled=false` as no open billable account; Firebase documents downgrade to Spark when its billing account is unlinked or closed. These establish a technical inference after active Firebase project identity is verified, rather than asking the operator to define Spark semantics. The diagnostic probe reports only the billing flag. The native collector combines that flag with an ACTIVE Firebase project and the explicit free-tier database identity; the resulting Spark fragment is not an all-provider plan report. |
 | Firestore outbound | The inspected Firestore metric reference does not list a monthly outbound-byte counter. That alone is not proof of provider-unobservable status for this project. Check current Firebase Usage, Monitoring and Quotas using approved read access; only their combined, current configuration finding can support the existing exception. Errors/missing series never qualify. |
 | GitHub storage/shared allowance/cache | Use documented billing Usage/Usage Summary and separate cache usage/configuration endpoints; resolve actual SKU/unit/period and complete coverage privately. Net zero does not prove that discounts came from included allowance. The published Budget REST API inspected is organization-scoped, not a verified personal-account spending-control endpoint. No supported personal allowance/control source has been verified yet; this is an unresolved technical/access limitation, not a request for the user to invent one. |
-| Official limits | `verify_limits.py` now checks reviewed current public table columns and affirmative clauses, recording source, retrieval time and content digest only after all sources pass. Live HTML compatibility remains unverified because direct source fetches failed in this environment. Only successful semantic checks may renew `limits_checked_at`; HTTP success or a digest alone is insufficient. Unexpected clauses/values fail closed for review. Parser/source selection is delegated engineering work, not an outstanding user decision. Release-time review and the existing 31-day bound remain. |
+| Official limits | `verify_limits.py` now checks reviewed current public table columns and affirmative clauses, recording source, retrieval time and content digest only after all sources pass. Only successful semantic checks may renew `limits_checked_at`; HTTP success or a digest alone is insufficient. Unexpected clauses/values fail closed for review. Parser/source selection is delegated engineering work, not an outstanding user decision. Release-time review and the existing 31-day bound remain. |
 
 Sources inspected:
 [Cloudflare OpenAPI](https://github.com/cloudflare/api-schemas/blob/main/openapi.json),
@@ -1111,8 +1110,10 @@ Do not widen credentials, upgrade a plan,
 generate traffic, or repeatedly query wider history to turn no-data into zero.
 
 `cloudflare_inventory.py` validates private supporting inventory before any future
-plan/quota mapping. The collector attempts it within the existing shared 40-request /
-180-second budget, after the Firebase/GitHub fragments. It uses only fixed account
+plan/quota mapping. The collector uses a shared budget of 40 requests and 180 seconds.
+After Firebase and the GitHub cache usage and limit queries, it checks Cloudflare
+subscriptions and Pages inventories. The three monthly GitHub summaries and the Workers
+estimate use only the remaining budget. It uses only fixed account
 endpoints. No raw response, contract row, quantity, build configuration or environment
 variable is emitted in the summary. Successful checks say
 `inventory_validated_not_evidence`; they do not fill any schema-v2 plan/metric or
@@ -1147,8 +1148,7 @@ define which retained deployment records equal monthly quota-charged builds, pro
 a verified Pages/Workers product mapping for every subscription, or attest automatic
 billing is disabled. `free`, zero price, `is_contract=false`, an empty subscription
 list, or a reachable endpoint cannot substitute for those missing facts. The gate
-therefore remains BLOCKED. This adapter has offline fixture coverage; additional live
-API calls and operational acceptance have not been performed.
+therefore remains BLOCKED. Full inventory validation has offline fixture coverage only.
 
 `quota(..., publication=True, collected=True)` validates all nine schema-v2 metric
 structures, scopes, periods, freshness and billing constraints before returning the
@@ -1169,6 +1169,16 @@ mappings still block healthy usage-monitor acceptance; periodic manual data entr
 satisfy that gate. Recurring publication still needs separate policy approval and live acceptance. Live failure-notification delivery and
 same-origin rollback/Local retention have already been accepted in #123 and need not
 be repeated for this implementation.
+
+### Free-Tier Monitoring Evidence (2026-12-27 JST, cb9bd037)
+
+Complete unattended collection remains unverified for [#281, free-tier monitoring](https://github.com/Yuto-24/NavMate/issues/281).
+
+- **Cloudflare.** Diagnostics exited `BLOCKED` (`exit 1`) as designed. Existing workflow runs returned `reachable_not_evidence` for [Workers invocations #51985178633](https://github.com/Yuto-24/NavMate/actions/runs/51985178633), [subscriptions #51985270677](https://github.com/Yuto-24/NavMate/actions/runs/51985270677), and [Pages projects #51985335494](https://github.com/Yuto-24/NavMate/actions/runs/51985335494). The [worker settings #51985408584](https://github.com/Yuto-24/NavMate/actions/runs/51985408584) run returned `settings_compatible_not_quota_evidence`. Under [Cloudflare version retention](https://developers.cloudflare.com/changelog/post/2026-11-19-workers-pages-version-retention/), Cloudflare Pages applies default 30-day retention outside the latest 100 deployments and the current deployment. Early-month records can therefore be missing. Per [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), Workers Caching cache hits count toward billing.
+- **GitHub.** Anonymous cache `usage` succeeded. Personal billing `usage` and `usage/summary` calls returned 404 with GitHub CLI guidance to add the `user` scope, and `cache storage-limit` returned 402 requesting a payment method. No scope or payment method was added. Repository secrets contain no dedicated `STATIC_GITHUB_READ_TOKEN`.
+- **Google.** No unattended authentication exists for automated Google checks. The #230 outbound exception requires a current Spark and billing-off finding plus checks of Usage, Monitoring and Quotas.
+
+`verify_limits.py` verified all four official limit pages. Account billing and operational acceptance remain unverified.
 
 ### Native collection implemented so far
 
@@ -1196,23 +1206,23 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   for the verified database. Do not sum observations over time. Preserve the native
   timestamp and require the same 36-hour bound. A missing gauge is not an outbound
   exception.
-- GitHub repository cache: read current active cache bytes, require the native `full_name`
-  to match the configured repository (GitHub names are case-insensitive), then read the
-  configured storage limit. Validate native integers and the existing 10 GiB free ceiling. This fragment deliberately
-  lacks monthly billing evidence. Schema-v2 validation rejects it until separate current
-  cache billing evidence is implemented; instantaneous usage cannot establish accrued
-  charges or the Actions/Packages shared allowance.
+  For [`GAUGE` points](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/TimeSeries),
+  `startTime` is optional. When supplied, it must represent the same UTC instant as
+  `endTime` to [nanosecond precision](https://protobuf.dev/reference/protobuf/google.protobuf/#timestamp).
+  Equivalent timezone offsets and trailing fractional zeros are accepted.
+- The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
+- The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. GitHub cache usage GET requests prioritize authenticated access when a dedicated token is configured and use anonymous access for public repositories only when that token is absent. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
+- The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. Actual units and coverage remain unverified.
 
-The Firestore quota numbers are reviewed constants, **not** a fresh limits review.
-Neither this collector nor its tests renew `limits_checked_at`. The separate `verify_limits.py` implements official-limit semantic checks, but its
-live HTML acceptance remains unverified; a successful fetch, digest, fixture,
-account query or test run must never renew that timestamp by itself. The four Firestore
+Incomplete evidence keeps `status` at `BLOCKED` and `quota_status` at `UNKNOWN`. Failed collection checks preserve fixed reason codes in `status` and report `observation` as `UNKNOWN`.
+
+The Firestore quota numbers are reviewed constants. Neither this collector nor its tests renew `limits_checked_at`. The four Firestore
 fragments have offline integration coverage against the existing schema-v2 validator;
 fixtures do not prove API availability or explicit zero-series coverage on this account.
 
 The full #281 collection implementation is still incomplete: Cloudflare plan/account-total adapters,
 Firestore outbound's current three-surface finding, GitHub accrued SKU/shared allowance
-and billing controls, live limit-verifier acceptance and unattended Google authentication
+and billing controls, and unattended Google authentication
 remain unverified or unsupported. In-memory report assembly, fixed-status audit output,
 and the independent quota-monitor job are implemented. Final validation uses
 the collection completion time, so a provider reset during collection cannot keep an old
@@ -1289,17 +1299,14 @@ Only success across all four sources emits `limits_checked_at`, eight numeric li
 and source URLs/digests. It does not fabricate a static Actions accrued GB-hours limit
 or prove a particular account is within the shared pool. No input/cache/old-report path
 exists. Successful fixtures, HTTP status alone and a hash alone cannot renew anything.
-The current run returned `transport_failed` for all four direct source reads and emitted
-**no timestamp**. Separate documentation research verified the reviewed clauses,
-but is not substituted for this process's failed fetch. Real HTML end-to-end acceptance
-and full-report integration remain pending. The existing monthly/release review contract
+`verify_limits.py` verified all four sources on 2026-12-27 JST. Unattended acceptance remains pending. The existing monthly/release review contract
 and 31-day validation bound are unchanged.
 
 Cloudflare source research also identified
 [`/accounts/{account_id}/billable-usage/info` (v1 Alpha)](https://developers.cloudflare.com/api/resources/billing/subresources/usage/methods/paygo_info/)
-and [`/accounts/{account_id}/billable/usage` (v2 Alpha, Restricted)](https://developers.cloudflare.com/api/resources/billing/subresources/usage/methods/get/).
-The latter documents daily metered records including free-tier usage, but says cost and
-pricing fields are not yet populated. These are candidates for private capability
+and [`/accounts/{account_id}/billable/usage` (v2 Alpha, Restricted)](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
+The latter documents daily metered records including free-tier usage, and omits cost and
+pricing fields on GET. These are candidates for private capability
 investigation after existing read access is established, not implemented quota mappings.
 Actual account eligibility, token support, metric identifiers, zero-record semantics and
 complete current-day/month coverage remain unverified. Do not enable a paid product or

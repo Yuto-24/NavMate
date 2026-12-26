@@ -537,3 +537,15 @@ def test_selected_probe_cannot_read_another_provider_or_billing(name):
 def test_unknown_probe_is_rejected_before_network():
     with pytest.raises(p.ProbeError, match="unknown_check"):
         p.probe(ENV, NOW, only="https://arbitrary.test")
+
+
+def test_only_public_cache_usage_can_be_requested_without_a_token():
+    requests = []
+    api = p.Client({}, opener=client(b"{}", requests).opener, public_cache=True)
+    api.get("github", "/repos/owner/repo/actions/cache/usage")
+    assert requests[0].get_header("Authorization") is None
+    for path in ("/repos/owner/repo/actions/cache/storage-limit",
+                 "/users/owner/settings/billing/usage/summary", "/repos/owner/repo"):
+        with pytest.raises(p.ProbeError, match="missing_credential"):
+            api.get("github", path)
+    assert len(requests) == 1
