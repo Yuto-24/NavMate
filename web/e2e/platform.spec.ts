@@ -424,6 +424,9 @@ test("source links open without an opener and cannot unlock a pending save", { t
     const sources = page.locator(".map-source-details");
     await expect(sources).toContainText("NOTAM・実際の運用状況は未反映");
     await expect(sources).toContainText("鹿児島 RJFM CTR上空　3,001–10,000 ft");
+    await expect(sources).toContainText("どの区域も外周全体は未収録");
+    await expect(sources).toContainText("鹿児島 宮崎PCA直上　2,701–10,000 ft");
+    await expect(sources).toContainText("中部 PCA南P3上下　1,500–1,799 ft・7,001–10,000 ft");
     await expect(sources).toContainText("RJFK AD2-11｜発効 2021-09-09");
     const popup = page.waitForEvent("popup");
     await link.click();

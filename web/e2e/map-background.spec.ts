@@ -244,7 +244,7 @@ for (const width of [390, 1100, 1440]) {
       expect(style.checkbox).toBe(17);
     }
     await expect(tca).toBeChecked();
-    await expect(sectors).toHaveCount(15);
+    await expect(sectors).toHaveCount(34);
     await expect(page.locator(".tca-airspace.leaflet-interactive")).toHaveCount(0);
     await tca.uncheck();
     await expect(sectors).toHaveCount(0);
@@ -280,7 +280,7 @@ for (const width of [390, 1100, 1440]) {
     await expect(tca).not.toBeChecked();
     await tca.check();
     await pca.uncheck();
-    await expect(sectors).toHaveCount(15);
+    await expect(sectors).toHaveCount(34);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
