@@ -50,7 +50,7 @@ from autonavlog.application.rjfm_inbound_plan import (
 from autonavlog.application.rjfm_inbound_service import build_rjfm_inbound_guidance
 from autonavlog.application.sea import SeaUpdate, apply_sea, prune_sea, sea_plan
 from autonavlog.application.vertical_profile import project_vertical_profile
-from autonavlog.domain.airport_vor import AIRPORT_VORS
+from autonavlog.domain.airport_vor import AIRPORT_VORS, NAV_LOG_AIRPORT_VORS
 from autonavlog.domain.calculation import CalculationOutcome, Issue, SectionResult
 from autonavlog.domain.enums import (
     AdoptedSource,
@@ -2031,8 +2031,10 @@ class AutoNavLogWebApplication:
                 {
                     "id": airport.id,
                     "icao": airport.icao,
+                    "hasDepartureVor": airport.id in AIRPORT_VORS,
                     "vorIdentifier": (
-                        AIRPORT_VORS[airport.id].identifier if airport.id in AIRPORT_VORS else None
+                        NAV_LOG_AIRPORT_VORS[airport.id].identifier
+                        if airport.id in NAV_LOG_AIRPORT_VORS else None
                     ),
                     "name": airport.name,
                     "latitudeDeg": airport.latitude_deg,

@@ -125,6 +125,7 @@ def test_schema7_loads_as_airport_and_rejects_new_field():
 
 
 def test_vor_mapping_covers_only_the_airports_in_verified_evidence():
+    from autonavlog.nav.variation import variation_for_departure_vor
     from autonavlog.storage.reference_data import ReferenceDataCatalogRepository
 
     catalog = ReferenceDataCatalogRepository(ROOT / "data/reference").open_pack(
@@ -132,14 +133,70 @@ def test_vor_mapping_covers_only_the_airports_in_verified_evidence():
     )
     evidence = json.loads((ROOT / "docs/evidence/airport-vor-departure.json").read_text())
     assert set(AIRPORT_VORS) == {station["airport_id"] for station in evidence["stations"]}
-    assert set(AIRPORT_VORS) <= set(catalog.airports)
-    assert {"RJCC", "RJTT", "ROAH"}.isdisjoint(AIRPORT_VORS)
+    unsupported = {row["airport_id"] for row in evidence["airport_origin_only"]}
+    assert unsupported.isdisjoint(AIRPORT_VORS)
+    assert set(AIRPORT_VORS) | unsupported == set(catalog.airports)
+    assert {"RJAA", "RJTT", "RJAN"} <= unsupported
+    assert AIRPORT_VORS["RJCC"].identifier == "CHE"
+    assert AIRPORT_VORS["RJCB"].identifier == "OBE"
     for station in evidence["stations"]:
         adopted = AIRPORT_VORS[station["airport_id"]]
         assert adopted.identifier == station["vor_identifier"]
         assert adopted.latitude_deg == station["latitude_deg"]
         assert adopted.longitude_deg == station["longitude_deg"]
         assert adopted.source_revision == station["source_sha256"]
+        assert variation_for_departure_vor(adopted).degrees_east == station["variation_west_deg"]
+
+
+def test_departure_support_does_not_expand_nav_log_airport_columns():
+    app = LocalApplication(ROOT / "data")
+    try:
+        airports = json.loads(app.dispatch("bootstrap", {}))["airports"]
+        assert {a["id"] for a in airports if a["hasDepartureVor"]} == set(AIRPORT_VORS)
+        assert {a["id"] for a in airports if a["vorIdentifier"]} == {
+            "RJFC", "RJFE", "RJFG", "RJFK", "RJFM", "RJFO", "RJFS", "RJFT", "RJFU",
+            "RJOA", "RJOB", "RJOK", "RJOM", "RJOT",
+        }
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize("kind", ["map", "line"])
+def test_kitakyushu_first_leg_tracks_swe_after_reload(kind):
+    from autonavlog.nav.geodesy import geodesic_leg
+
+    app = LocalApplication(ROOT / "data")
+    try:
+        if kind == "map":
+            request = route("RJFR")
+            request["map_points"][1].update(latitude_deg=33.55, longitude_deg=131.62)
+        else:
+            app.dispatch("importRoute", {
+                "filename": "kitakyushu-oita.kml",
+                "kml_text": (
+                    '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><LineString>'
+                    '<coordinates>131.043333,33.840667,0 131.62,33.55,0 131.737222,33.479444,0'
+                    '</coordinates></LineString></Placemark></kml>'
+                ),
+            })
+            request = {**INPUT["confirm"], "departure_origin": "VOR"}
+        app.dispatch("confirmRoute", request)
+        calculated = json.loads(app.dispatch("calculate"))
+        restored = json.loads(app.dispatch("bootstrap", calculated["workingRecovery"]))
+        # RJFR AD 2.19, SWE VOR, 7°W (2019).
+        lat, lon = 33 + 51 / 60 + 23.82 / 3600, 131 + 1 / 60 + 45.84 / 3600
+        crs = geodesic_leg(lat, lon, 33.55, 131.62).initial_true_course_deg + 7
+        for state in (calculated, restored):
+            assert state["readiness"]["calculationIsCurrent"]
+            project = state["project"]
+            assert project["metadata"]["ui_state"]["departure_vor"]["identifier"] == "SWE"
+            origin = project["route_nodes"][0]
+            assert (origin["latitude_deg"], origin["longitude_deg"]) == (lat, lon)
+            first = state["outcome"]["sections"][0]
+            assert (first["from_latitude_deg"], first["from_longitude_deg"]) == (lat, lon)
+            assert value(first, "magnetic_course_deg") == pytest.approx(crs)
+    finally:
+        app.close()
 
 
 @pytest.mark.parametrize("initial_mode", ["AIRPORT", "VOR"])

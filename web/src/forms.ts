@@ -64,10 +64,10 @@ export function variationForDeparture(airport: AirportOption | undefined): numbe
 
 export function departureOriginForAirport(
   form: PlanningForm,
-  airport: Pick<AirportOption, "id" | "vorIdentifier"> | null | undefined,
+  airport: Pick<AirportOption, "id" | "hasDepartureVor"> | null | undefined,
 ): PlanningForm["departureOrigin"] {
   if (!airport) return form.departureOrigin;
-  if (!airport.vorIdentifier) return "AIRPORT";
+  if (!airport.hasDepartureVor) return "AIRPORT";
   if (form.departureOriginExplicit) return form.departureOrigin;
   return airport.id === "RJFM" ? "AIRPORT" : "VOR";
 }
@@ -178,7 +178,7 @@ export function initialPlanningForm(airports: AirportOption[] = []): PlanningFor
     flightDate: tomorrowIso(),
     departureTimeJst: "09:00",
     departureAirportId: departure?.id ?? "",
-    departureOrigin: departure?.vorIdentifier && departure.id !== "RJFM" ? "VOR" : "AIRPORT",
+    departureOrigin: departure?.hasDepartureVor && departure.id !== "RJFM" ? "VOR" : "AIRPORT",
     departureOriginExplicit: false,
     destinationAirportId: "",
     destinationPatternAltitudeFtMsl: "",

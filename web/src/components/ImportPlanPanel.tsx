@@ -178,7 +178,7 @@ export function ImportPlanPanel({
               <div className="tracking">
                 <ModeCheckbox className="departure-vor-option"
                   checked={form.departureOrigin === "VOR"}
-                  disabled={!selectedDeparture?.vorIdentifier}
+                  disabled={!selectedDeparture?.hasDepartureVor}
                   onChange={(event) =>
                     update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
                   }

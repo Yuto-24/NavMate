@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | NAV LOG 計算・表示規則 | [計算規則](calculation_rules.md) | 丸め、VAR/VOR、各 Flight Phase、燃料計画、RJFM 方針、30° CUT・表示規則 |
 | 四捨五入モード | [四捨五入モード](rounding_mode_helpers.md) | 計算・表示への丸め適用、UI 配置根拠、一時設定のライフサイクル・失敗時保持 |
-| 出発 VOR 基準 | [出発位置の VOR Tracking Mode](airport-vor-departure.md) | 出発位置 VOR 追跡モード、対応 14 局、第 1 Leg 磁気基準、保存互換性 |
+| 出発 VOR 基準 | [出発位置の VOR Tracking Mode](airport-vor-departure.md) | 出発位置 VOR 追跡モード、対応局と根拠、第 1 Leg 磁気基準、保存互換性 |
 | RJFM 到着高度 | [RJFM 到着時の特定 VREP 計画高度](rjfm_arrival_vrep_altitudes.md) | RJFM 向け ARITA / SHIRAHAMA の 1,500 ft 自動計画と手動入力優先規則 |
 | RJFM 帰路・延長案内 | [RJFM 帰路補完と西側延長参考案内](rjfm_inbound_guidance.md) | RJFM 帰路補完（UMK/ARITA）、KS4-3 回避境界・安全余裕、参考案内カードの扱い |
 | MAP 経路作成・KML/KMZ | [MAP での経路作成・再編集・KML/KMZ 取込](map_route_builder.md) | MAP 経路作成、確定済み経路の再編集、KML/KMZ 取込・連結規則 |
