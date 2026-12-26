@@ -96,6 +96,7 @@
 | 実 MSM 受入検査 | [実 MSM 受入検査手順](real_msm_acceptance.md) | 実 MSM パッケージとライブ気象取得の受入検査手順 |
 | アプリ公開工程の監査 | [アプリ公開工程の監査](app_publication_audit.md) | 公開工程の重複・排他評価、Pages 履歴通信上限、工程計測境界 |
 | Web UI 実装トークン・参照 | [Web UI 実装トークン・保存キー・検証参照](web-design/tokens_and_implementation.md) | CSS トークン定義、お知らせ保存キー、WebKit/IME 実装注意、UI 検証入口 |
+| AIP 更新の調査（#322） | [空港台帳の照合と SWIM の提供条件](evidence/aip-update-322.md) | 座標差の照合・SWIM の仕様と提供条件・差分確認手順 |
 | WX 雲・湿度技術検証レポート | [WX 雲・湿度プロファイル技術検証（#374）](wx_profile_feasibility.md) | 雲・湿度プロファイルの技術検証結論、容量概算、上流 API 提案（未実装） |
 | 再利用可能な知見 | [再利用知見インデックス](knowledge/INDEX.md) | 知見索引（[運用ルール](knowledge/README.md) / [テンプレート](knowledge/TEMPLATE.md)） |
 

@@ -298,3 +298,61 @@ def test_bundled_default_pack_has_verified_training_airports(
         destination_airport_id="RJFO",
     )
     assert snapshot.destination_airport.pattern_altitude_ft_msl == 1000
+
+
+def test_airport_diff_separates_values_and_other_fields(tmp_path: Path) -> None:
+    from scripts.reference.diff_airports import compare, read_pack
+
+    before = _publish(ReferenceDataCatalogRepository(tmp_path / "before"))
+    after = ReferenceDataCatalogRepository(tmp_path / "after").publish_revision(
+        dataset_id="fixture",
+        revision="r1",
+        airports=[
+            _airport("RJFM", latitude=31.9000001).model_copy(update={"elevation_ft_msl": 21.0}),
+            _airport("RJFK"),
+        ],
+        points=[],
+        check_points=[],
+        activate=False,
+    )
+    report = compare(read_pack(before.root), read_pack(after.root))
+    changes = report["changes"]
+    assert changes["RJFK"]["kind"] == "added"
+    assert changes["RJFO"]["kind"] == "deleted"
+    assert changes["RJFM"]["kind"] == "updated"
+    assert changes["RJFM"]["fields"] == ["elevation_ft_msl", "latitude_deg"]
+    assert changes["RJFM"]["before"]["elevation_ft_msl"] == 20
+    assert changes["RJFM"]["after"]["source_revision"] == "fixture-v1"
+    assert "pattern_altitude" not in json.dumps(changes)
+    assert compare(after, after)["changes"] == {}
+    policy = _publish(
+        ReferenceDataCatalogRepository(tmp_path / "policy"), destination_verified=False
+    )
+    policy.airports["RJFM"].source_revision = "fixture-v2"
+    policy_report = compare(before, policy)
+    assert policy_report["changes"] == {}
+    assert policy_report["other_fields"] == {
+        "RJFM": ["source_revision"],
+        "RJFO": ["pattern_altitude_validation_status"],
+    }
+    assert not policy_report["csv_representation_only"]
+
+
+def test_airport_diff_checks_bytes_and_ignores_csv_formatting(tmp_path: Path) -> None:
+    from scripts.reference.diff_airports import compare, read_pack
+
+    before = _publish(ReferenceDataCatalogRepository(tmp_path))
+    csv = before.root / "airports.csv"
+    header, first, second = csv.read_bytes().splitlines()
+    content = b"\r\n".join([header, second, first.replace(b"31.9,", b"31.900,")])
+    csv.write_bytes(content)
+    with pytest.raises(ReferenceDataError, match="SHA-256"):
+        read_pack(before.root)
+    manifest = before.root / "reference-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    data["tables"][0]["sha256"] = hashlib.sha256(content).hexdigest()
+    manifest.write_text(json.dumps(data))
+    report = compare(before, read_pack(before.root))
+    assert report["csv_representation_only"]
+    assert report["changes_sha256"] == compare(before, before)["changes_sha256"]
+    assert csv.read_bytes() == content
