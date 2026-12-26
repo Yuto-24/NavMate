@@ -1,4 +1,5 @@
-import { Button } from "./ui";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { Button, IconButton } from "./ui";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { draftPointName } from "../routePointDisplay";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
@@ -7,7 +8,7 @@ import { clusterCandidates, referenceAirports, referencePoints, type ReferencePo
 import { CircleMarker, Marker, Polyline, Tooltip, useMapEvents } from "react-leaflet";
 import { divIcon } from "leaflet";
 import type { AirportOption, RouteNode } from "../types";
-import { canConfirmMapDraft, type MapRoutePoint } from "../mapRouteDraft";
+import { canConfirmMapDraft, isIntermediatePoint, type MapRoutePoint } from "../mapRouteDraft";
 
 const airportColors = new Map([
   ["RJFS", "#c54710"], ["RJFF", "#2053b6"], ["RJFU", "#7425a2"],
@@ -60,6 +61,7 @@ export interface MapRouteBuilderProps {
   onReference: (reference: ReferencePointSnapshot) => void;
   onPoint: (latitude: number, longitude: number) => void;
   onNamedPoint: (name: string, latitude: number, longitude: number) => void;
+  onMove: (id: string, offset: -1 | 1) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
   onConfirm: () => void;
@@ -147,7 +149,7 @@ export function RouteDraftHeading() {
   return <div className="draft-mobile-heading"><h2>経路</h2><p>地図で経路を作成</p></div>;
 }
 
-export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
+export function RouteStrip({ originalNodes, points, busy, onRemove, onMove, onClear, onConfirm, children, confirmDisabled, retry }: MapRouteBuilderProps & { originalNodes?: ReadonlyMap<string, RouteNode>; children?: ReactNode; confirmDisabled?: boolean; retry?: ReactNode }) {
   const instruction = points.length
     ? "飛行順に地点を追加し、最後の空港で経路を確定してください。"
     : "地図をクリックし、経路を作成してください";
@@ -159,8 +161,20 @@ export function RouteStrip({ originalNodes, points, busy, onRemove, onClear, onC
         const name = draftPointName(point, originalNodes?.get(point.original_node_id ?? ""));
         return <li key={point.id}>
           <span>{index + 1}. {name}{index === 0 ? " (FROM)" : ""}</span>
-          {index > 0 && <Button variant="plain" disabled={busy} onClick={() => onRemove(point.id)}
-            aria-label={`${index + 1}番目の${name}を削除`}>削除</Button>}
+          {index > 0 && <div className="route-point-actions">
+            {isIntermediatePoint(points, index) && <>
+              <IconButton size="map" tone="muted" disabled={busy || !isIntermediatePoint(points, index - 1)}
+                onClick={() => onMove(point.id, -1)} aria-label={`${index + 1}番目の${name}を1つ上へ移動`}>
+                <ChevronUp size={20} aria-hidden="true" />
+              </IconButton>
+              <IconButton size="map" tone="muted" disabled={busy || !isIntermediatePoint(points, index + 1)}
+                onClick={() => onMove(point.id, 1)} aria-label={`${index + 1}番目の${name}を1つ下へ移動`}>
+                <ChevronDown size={20} aria-hidden="true" />
+              </IconButton>
+            </>}
+            <Button variant="plain" disabled={busy} onClick={() => onRemove(point.id)}
+              aria-label={`${index + 1}番目の${name}を削除`}>削除</Button>
+          </div>}
         </li>;
       })}
     </ol>

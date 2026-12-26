@@ -386,6 +386,40 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(descent.points.at(-1)![2]).toBeCloseTo(arrival * 0.3048, 6);
 });
 
+for (const width of [390, 1440]) {
+  test(`#172 reorders intermediate waypoints up and down by occurrence while keeping FROM and TO fixed at ${width}px`,
+    { tag: "@map-detail" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await start(page);
+      await selectAirport(page, "RJFM");
+      await clickMapCoordinate(page, 31.98, 131.3);
+      await clickMapCoordinate(page, 31.74, 131.54);
+      await selectAirport(page, "RJFM");
+      const rows = strip(page).locator("li");
+      const move = (name: string) => strip(page).getByRole("button", { name, exact: true });
+      const confirm = page.getByRole("button", { name: "経路を確定", exact: true });
+      const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+      const line = page.locator(".planning-route-line").first();
+      await expect(rows).toHaveCount(4);
+      await expect(strip(page).getByRole("button", { name: /へ移動$/ })).toHaveCount(4);
+      await expect(move("2番目のWP1を1つ上へ移動")).toBeDisabled();
+      await expect(move("3番目のWP2を1つ下へ移動")).toBeDisabled();
+      await expect(line).toHaveAttribute("d", /L/);
+      const before = await line.getAttribute("d");
+      await move("2番目のWP1を1つ下へ移動").click();
+      await expect(rows).toContainText(["RJFM", "WP2", "WP1", "RJFM"]);
+      await expect(line).not.toHaveAttribute("d", before!);
+      await confirm.click();
+      await edit.click();
+      await expect(rows).toContainText(["RJFM", "WP2", "WP1", "RJFM"]);
+      await move("3番目のWP1を1つ上へ移動").press("Enter");
+      await expect(rows).toContainText(["RJFM", "WP1", "WP2", "RJFM"]);
+      await confirm.click();
+      await edit.click();
+      await expect(rows).toContainText(["RJFM", "WP1", "WP2", "RJFM"]);
+    });
+}
+
 test("repeated airport occurrence removal, clear and new-work cancellation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await selectAirport(page, "RJFM");

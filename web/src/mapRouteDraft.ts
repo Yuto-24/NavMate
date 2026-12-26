@@ -34,6 +34,21 @@ export function validMapDraft(value: unknown): value is MapRoutePoint[] {
 export function canConfirmMapDraft(points: MapRoutePoint[]): boolean {
   return points.length >= 2 && Boolean(points[0]?.airport_id && points.at(-1)?.airport_id);
 }
+
+export function isIntermediatePoint(points: MapRoutePoint[], index: number): boolean {
+  return index > 0 && index < points.length - 1;
+}
+
+export function moveMapRoutePoint(points: MapRoutePoint[], id: string, offset: -1 | 1): MapRoutePoint[] {
+  const index = points.findIndex(point => point.id === id);
+  const target = index + offset;
+  if (!isIntermediatePoint(points, index) || !isIntermediatePoint(points, target)) return points;
+  const next = points.slice();
+  next[index] = points[target]!;
+  next[target] = points[index]!;
+  return next;
+}
+
 export function nextWaypointName(points: MapRoutePoint[]): string {
   return `WP${1 + points.reduce((max, point) => Math.max(max, Number(/^WP(\d+)$/.exec(point.name)?.[1] ?? 0)), 0)}`;
 }

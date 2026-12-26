@@ -11,7 +11,7 @@ import { useNotificationState } from "./useNotificationState";
 import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
-import { canConfirmMapDraft, validMapDraft, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
+import { canConfirmMapDraft, validMapDraft, moveMapRoutePoint, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
 import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
@@ -2170,6 +2170,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       latitude_deg: latitude, longitude_deg: longitude,
     }]),
     onRemove: (id: string) => setMapRouteDraft(current => current.filter(point => point.id !== id)),
+    onMove: (id: string, offset: -1 | 1) => setMapRouteDraft(current => moveMapRoutePoint(current, id, offset)),
     onClear: () => { if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setPendingImportDraft(false); } },
     onConfirm: () => {
       if (state) void handleConfirmMapRoute();
