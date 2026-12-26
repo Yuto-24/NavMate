@@ -862,3 +862,38 @@ test("#621 a remaining unreadable item has its own warning after retrieval", asy
   expect(refreshed.unavailableProjects).toEqual([{ id: "protected", name: "試用B", canRetrieve: false }]);
   expect(refreshed.storageWarning).toBeUndefined();
 });
+
+test("#180 keeps in-memory draft edits on a revision conflict after reload", async () => {
+  const factory = new IDBFactory();
+  const repository = new IndexedDbProjectRepository(async raw => structuredClone(raw) as any, async () => {}, () => factory);
+  const project = { id: "saved", name: "Saved", revision: 1, metadata: {}, route_nodes: [] } as any;
+  const record = { schemaVersion: 2 as const, id: project.id, token: "before", checkpoint: project, draft: project,
+    lastCalculation: null, updatedAt: "before" };
+  await repository.write(record, null, false);
+  const create = () => {
+    let working: any = { project: null };
+    return new LocalApplication(() => repository, () => ({
+      request: async <T>(operation: string, input?: any) => {
+        if (operation === "bootstrap") working = structuredClone(input);
+        return { ...state, project: working.project, workingRecovery: structuredClone(working) } as T;
+      }, dispose() {},
+    }));
+  };
+  const app = create();
+  await app.loadProject(project.id);
+  const saved = await app.saveRouteDraft(project.id, []);
+  expect(saved.routeDraft).toEqual([]);
+  const other = { ...await repository.read(project.id), token: "other-tab" };
+  await repository.write(other, saved.workingRecovery!.durableToken!, false);
+  const reloaded = create();
+  const restored = await reloaded.bootstrap(saved.workingRecovery);
+  expect(restored.routeDraft).toEqual([]);
+  await expect(reloaded.saveRouteDraft(project.id, null)).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
+  expect(await repository.read(project.id)).toEqual(other);
+  const changed = { ...other, token: "new-route", draft: { ...project, name: "changed" } };
+  await repository.write(changed, other.token, false);
+  await expect(reloaded.loadProject(project.id)).rejects.toMatchObject({ code: "LOCAL_PROJECT_UNAVAILABLE" });
+  expect(await repository.read(project.id)).toEqual(changed);
+  const resolved = await reloaded.loadProject(project.id, { restoreDraft: true });
+  expect(resolved?.routeDraft).toEqual([]);
+});

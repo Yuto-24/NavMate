@@ -631,6 +631,7 @@ export interface UnavailableProject {
 }
 
 export interface WebState {
+  routeDraft?: import("./mapRouteDraft").MapRoutePoint[];
   continuedFrom?: string[];
   unavailableProjects?: UnavailableProject[];
   workingCheckpoint?: Project; // Explicit save returned by Legacy session recovery.

@@ -99,8 +99,9 @@ test("stale remote revision autosaves locally, blocks further edits and keeps bo
   const a = repo("A").repository, b = repo("B").repository, remote = new Remote(), original = record();
   await a.write(original, null, false); await remote.sync(a); await remote.sync(b);
   const aRead = await a.read(original.id), bRead = await b.read(original.id);
-  await a.write(edit(aRead, "remote"), aRead.token, false); await remote.sync(a);
-  await b.write(edit(bRead, "local"), bRead.token, false); await remote.sync(b);
+  const points = [{ id: "from", name: "RJFM", airport_id: "RJFM", latitude_deg: 31.9, longitude_deg: 131.4 }];
+  await a.write({ ...edit(aRead, "remote"), routeDraft: [] }, aRead.token, false); await remote.sync(a);
+  await b.write({ ...edit(bRead, "local"), routeDraft: points }, bRead.token, false); await remote.sync(b);
   expect((await b.status()).conflicts).toHaveLength(1);
   expect((await b.read(original.id)).draft.name).toBe("local");
   await expect(b.write(edit(bRead, "more"), bRead.token, false)).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
@@ -108,6 +109,8 @@ test("stale remote revision autosaves locally, blocks further edits and keeps bo
   const groups = await b.pending(); expect(groups).toHaveLength(1); expect(groups[0]).toHaveLength(2);
   await remote.sync(b);
   expect(remote.rows.get(original.id)?.record.draft.name).toBe("remote");
+  expect(remote.rows.get(original.id)?.record.routeDraft).toEqual([]);
+  expect(remote.rows.get(copyId)?.record.routeDraft).toEqual(points);
   expect(remote.rows.get(copyId)?.record.draft).toMatchObject({ id: copyId, name: "local", revision: 0 });
   expect((await b.status()).conflicts).toHaveLength(0);
 });
@@ -301,6 +304,7 @@ test("another tab's acknowledgement advances the sent base without a false confl
 test("remote tombstone cannot replace the loaded session baseline before reload", async () => {
   const factory = new IDBFactory(), a = repo("A").repository, b = repo("B", factory).repository;
   const remote = new Remote(), original = record();
+  original.routeDraft = [];
   await a.write(original, null, false); await remote.sync(a); await remote.sync(b);
   const loaded = await b.read(original.id), baseline = await b.captureWorking(original.id, loaded.token);
   await a.delete(original.id, original.token); await remote.sync(a); await remote.sync(b);
@@ -309,6 +313,7 @@ test("remote tombstone cannot replace the loaded session baseline before reload"
   await reloaded.restoreWorking({ version: 1, project: loaded.draft, durableToken: loaded.token,
     repositoryRecovery: baseline, last_calculation: loaded.lastCalculation } as any);
   const working = await reloaded.readWorking(original.id, loaded.token);
+  expect(working.routeDraft).toEqual([]);
   await reloaded.write(edit(working, "retained after deletion"), loaded.token, false);
   expect((await reloaded.read(original.id)).draft.name).toBe("retained after deletion");
   expect((await reloaded.status()).conflicts).toHaveLength(1);

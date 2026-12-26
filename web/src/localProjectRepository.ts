@@ -1,5 +1,6 @@
 import { evictWeatherCache } from "./browserStorage";
 import { ApplicationError } from "./application";
+import type { MapRoutePoint } from "./mapRouteDraft";
 import { invalidProjectRecord, reportProjectFailure } from "./projectStorageDiagnostics";
 import type { UnavailableProject, Project, SavedProject, WorkingRecovery } from "./types";
 
@@ -9,6 +10,7 @@ export interface LocalProjectRecord {
   token: string;
   checkpoint: Project | null;
   draft: Project;
+  routeDraft?: MapRoutePoint[];
   lastCalculation: WorkingRecovery["last_calculation"];
   updatedAt: string;
 }
@@ -62,7 +64,7 @@ const rowVersions = (rows: unknown[]) => JSON.stringify(rows.map(raw => {
 }));
 const conflict = () => new ApplicationError(
   "別のタブでプロジェクトが更新または削除されています。編集内容を確認してから開き直してください。", "PROJECT_REVISION_CONFLICT");
-const unavailable = (id: string) => new ApplicationError(
+export const unavailableProject = (id: string) => new ApplicationError(
   "このProjectの保存データを読み込めません。元データは保持されています。", "LOCAL_PROJECT_UNAVAILABLE", { projectId: id });
 
 export class IndexedDbProjectRepository implements LocalProjectRepository {
@@ -270,12 +272,12 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
   }
   async read(id: string) {
     const raw = await this.readRow<AnonymousRow>(id);
-    if (!raw || isReplacement(raw) || raw.claimedAccount) throw unavailable(id);
+    if (!raw || isReplacement(raw) || raw.claimedAccount) throw unavailableProject(id);
     try {
       const record = await this.validate(projectRecord(raw));
       this.context?.assertActive();
       return record;
-    } catch { this.context?.assertActive(); throw unavailable(id); }
+    } catch { this.context?.assertActive(); throw unavailableProject(id); }
   }
   private async latestTokens(except: string) {
     const rows = await this.safe(() => this.transaction("readonly", (_store, rows) => rows));
