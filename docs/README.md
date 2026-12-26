@@ -101,6 +101,7 @@
 
 ## 4. 過去の PoC・互換メモ・証跡・フィクスチャ記録（Agent 向け）
 
+- [Issue #380 MSM 海面更正気圧の実測報告](evidence/issue-380/msm-mslp.md)（W&B 向け MSLP 近似値の検証証跡と上流 API 依頼事項）
 - **文書全体統制の棚卸し（2026-11-18）**: [文書統制棚卸し記録](evidence/documentation-governance-20261118.md)
 - **旧設計メモ互換入口**: [旧設計メモ互換スタブ](../DESIGN.md)（廃止済み・現行仕様正本への誘導のみ）
 - **Pyodide 採用判断と初期基準**: [Pyodide PoC と採用決定](local_calculation_poc.md)、[Pyodide 計算コア固定回帰基準](local_calculation_core.md)
