@@ -1,7 +1,8 @@
 import { Checkbox, Disclosure } from "./ui";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
-import { GeoJSON, Pane } from "react-leaflet";
+import { tcaColors, tcaSectors } from "../tca";
+import { GeoJSON, Pane, Polygon } from "react-leaflet";
 import { aipCategories, type AipLayers } from "../aipAirspace";
 
 function bindRestrictedTooltip(feature: Feature, layer: Layer) {
@@ -26,7 +27,7 @@ function bindRestrictedTooltip(feature: Feature, layer: Layer) {
   layer.bindTooltip(content, { sticky: true });
 }
 
-export function AipAirspaceLayers({ data, hidden, imagery }: { data: AipLayers; hidden: string[]; imagery: boolean }) {
+export function AipAirspaceLayers({ data, hidden, imagery, tcaVisible }: { tcaVisible: boolean; data: AipLayers; hidden: string[]; imagery: boolean }) {
   return <Pane name="aip-airspace" style={{ zIndex: 350, pointerEvents: "none" }}>
     {aipCategories.map(([id, , color, imageryColor]) => {
       const layer = data[id];
@@ -39,10 +40,18 @@ export function AipAirspaceLayers({ data, hidden, imagery }: { data: AipLayers; 
         style={{ className: `aip-airspace aip-${id}`, color: imagery ? imageryColor : color, weight: imagery ? 2.5 : 1.5, opacity: 1, fillOpacity: 0.04 }}
       />;
     })}
+    {tcaVisible && tcaSectors.map(({ area, sector, positions }) => (
+      <Polygon key={area + sector} positions={positions} interactive={false} smoothFactor={0}
+        className="tca-airspace" pathOptions={{
+          color: imagery ? tcaColors.imagery : tcaColors.standard, dashArray: "6 4",
+          weight: imagery ? 2 : 1.75, fillOpacity: imagery ? 0.09 : 0.06,
+        }} />
+    ))}
   </Pane>;
 }
 
-export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaChange, pcaColor, imagery }: {
+export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaChange, pcaColor, tcaVisible, onTcaChange, imagery }: {
+  tcaVisible: boolean; onTcaChange: (visible: boolean) => void;
   data: AipLayers; hidden: string[]; onChange: (id: string) => void;
   pcaVisible: boolean; onPcaChange: (visible: boolean) => void; pcaColor: string; imagery: boolean;
 }) {
@@ -53,6 +62,10 @@ export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaCh
     <div className="aip-layer-options">
       <label>
         <Checkbox swatch={pcaColor} contrast={imagery} checked={pcaVisible} onChange={event => onPcaChange(event.target.checked)} />特別管制区（PCA）
+      </label>
+      <label>
+        <Checkbox swatch={imagery ? tcaColors.imagery : tcaColors.standard} contrast={imagery}
+          checked={tcaVisible} onChange={event => onTcaChange(event.target.checked)} />TCA（一部収録）
       </label>
       {aipCategories.map(([id, label, color, imageryColor]) => <label key={id}>
         <Checkbox swatch={imagery ? imageryColor : color} contrast={imagery} checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}

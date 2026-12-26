@@ -217,6 +217,8 @@ for (const width of [390, 1100, 1440]) {
     await start(page);
     const civil = page.locator(".aip-Civil_training_and_testing_areas");
     const pca = page.getByLabel("特別管制区（PCA）", { exact: true });
+    const tca = page.getByLabel("TCA（一部収録）", { exact: true });
+    const sectors = page.locator(".tca-airspace");
     const summary = page.getByText("空域表示", { exact: true });
     const control = page.locator(".aip-layer-control");
     await expect(control).not.toHaveAttribute("open");
@@ -241,7 +243,12 @@ for (const width of [390, 1100, 1440]) {
       expect(style.select).toBe("none");
       expect(style.checkbox).toBe(17);
     }
-    // Fresh devices show exactly the five requested AIP categories plus PCA.
+    await expect(tca).toBeChecked();
+    await expect(sectors).toHaveCount(15);
+    await expect(page.locator(".tca-airspace.leaflet-interactive")).toHaveCount(0);
+    await tca.uncheck();
+    await expect(sectors).toHaveCount(0);
+    await expect(civil).toHaveCount(132);
     const defaults = ["Civil_training_and_testing_areas", "Approach_control_area_CIVIL", "Approach_control_area_MIL", "Restricted_area_Airspace_restrictions", "Take_off_flight_path_area"];
     for (const [id, label] of aipCategories) {
       await expect(page.getByLabel(label, { exact: true })).toBeChecked({ checked: defaults.includes(id) });
@@ -270,7 +277,10 @@ for (const width of [390, 1100, 1440]) {
     await expectAirspacePane(page, width);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await expect(page.locator(".rjfm-pca-exclusion")).toHaveCount(0);
+    await expect(tca).not.toBeChecked();
+    await tca.check();
     await pca.uncheck();
+    await expect(sectors).toHaveCount(15);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
@@ -290,6 +300,8 @@ for (const width of [390, 1100, 1440]) {
           await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
         });
       }
+      await expect(sectors.first()).toHaveAttribute("stroke-dasharray", "6 4");
+      await expect(tca).toHaveCSS("border-top-color", await sectors.first().evaluate(el => getComputedStyle(el).stroke));
       const boundary = page.locator(".rjfm-pca-boundary");
       await expect(boundary).toHaveAttribute("stroke-width", "1.5");
       await expect(boundary).toHaveCSS("filter", "none");
@@ -307,6 +319,9 @@ for (const width of [390, 1100, 1440]) {
     await expectAirspacePane(page, width);
     await expect(pca).not.toBeChecked();
     await expect(page.locator(".aip-airspace, .pca-airspace")).toHaveCount(0);
+    await expect(tca).toBeChecked();
+    await tca.uncheck();
+    await expect(sectors).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
     await pca.uncheck();
@@ -322,6 +337,7 @@ for (const width of [390, 1100, 1440]) {
     await summary.click();
     await expect(pca).not.toBeChecked();
     await expect(page.locator(".aip-airspace, .pca-airspace")).toHaveCount(0);
+    await expect(sectors).toHaveCount(0);
     await expect(control.getByRole("checkbox", { checked: true })).toHaveCount(0);
     await expectAirspacePane(page, width);
     expect(aipRequests(requests).sort()).toEqual(aipCategories.map(([id]) => id).sort());

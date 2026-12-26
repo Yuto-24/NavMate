@@ -420,6 +420,11 @@ test("source links open without an opener and cannot unlock a pending save", { t
     await page.getByRole("button", { name: /^その他/ }).click();
     await page.getByRole("button", { name: /^お知らせ/ }).click();
     await page.getByText("地図の出典", { exact: true }).click();
+    await page.getByText("TCA（一部収録）の収録範囲", { exact: true }).click();
+    const sources = page.locator(".map-source-details");
+    await expect(sources).toContainText("NOTAM・実際の運用状況は未反映");
+    await expect(sources).toContainText("鹿児島 RJFM CTR上空　3,001–10,000 ft");
+    await expect(sources).toContainText("RJFK AD2-11｜発効 2021-09-09");
     const popup = page.waitForEvent("popup");
     await link.click();
     const reference = await popup;
@@ -526,6 +531,8 @@ test("#312 #502 layer preferences preserve Project and Last Calculation", { tag:
   await expect(page.locator(".aip-Civil_training_and_testing_areas")).toHaveCount(0);
   await page.getByLabel("特別管制区（PCA）", { exact: true }).uncheck();
   await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
+  await page.getByLabel("TCA（一部収録）", { exact: true }).uncheck();
+  await expect(page.locator(".tca-airspace")).toHaveCount(0);
   expect((await snapshot(page)).working).toEqual(before);
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.pca-visible.v1"))).toBe("false");
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.aip-layers.v1")))
