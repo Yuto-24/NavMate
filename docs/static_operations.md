@@ -1110,8 +1110,10 @@ Do not widen credentials, upgrade a plan,
 generate traffic, or repeatedly query wider history to turn no-data into zero.
 
 `cloudflare_inventory.py` validates private supporting inventory before any future
-plan/quota mapping. The collector attempts it within the existing shared 40-request /
-180-second budget, after the Firebase/GitHub fragments. It uses only fixed account
+plan/quota mapping. The collector uses a shared budget of 40 requests and 180 seconds.
+After Firebase and the GitHub cache usage and limit queries, it checks Cloudflare
+subscriptions and Pages inventories. The three monthly GitHub summaries and the Workers
+estimate use only the remaining budget. It uses only fixed account
 endpoints. No raw response, contract row, quantity, build configuration or environment
 variable is emitted in the summary. Successful checks say
 `inventory_validated_not_evidence`; they do not fill any schema-v2 plan/metric or
@@ -1204,7 +1206,10 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   for the verified database. Do not sum observations over time. Preserve the native
   timestamp and require the same 36-hour bound. A missing gauge is not an outbound
   exception.
-  Storage `GAUGE` points require any supplied `startTime` to equal `endTime` per the [Cloud Monitoring TimeSeries reference](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/TimeSeries).
+  For [`GAUGE` points](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/TimeSeries),
+  `startTime` is optional. When supplied, it must represent the same UTC instant as
+  `endTime` to [nanosecond precision](https://protobuf.dev/reference/protobuf/google.protobuf/#timestamp).
+  Equivalent timezone offsets and trailing fractional zeros are accepted.
 - The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
 - The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. GitHub cache usage GET requests prioritize authenticated access when a dedicated token is configured and use anonymous access for public repositories only when that token is absent. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
 - The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. Actual units and coverage remain unverified.

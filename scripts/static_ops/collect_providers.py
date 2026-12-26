@@ -45,6 +45,17 @@ def timestamp(value):
     fail("invalid_timestamp")
 
 
+def storage_instant(value):
+    instant = timestamp(value)
+    match = re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:\.([0-9]{1,9}))?(?:Z|[+-][0-9]{2}:[0-5][0-9])", value,
+    )
+    if not match:
+        fail("invalid_timestamp")
+    return instant, (match[1] or "").ljust(9, "0")[6:]
+
+
 def integer(value, *, wire_string=False):
     if wire_string and isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]{0,18}", value):
         value = int(value)
@@ -179,10 +190,17 @@ def firestore_metric(client, identity, name, now):
         parsed = []
         for point in points:
             interval = point["interval"]
-            end = timestamp(interval["endTime"])
-            if storage and "startTime" in interval and timestamp(interval["startTime"]) != end:
-                fail("invalid_metric_interval")
-            begin = end if storage else timestamp(interval["startTime"])
+            if storage:
+                end_instant = storage_instant(interval["endTime"])
+                if (
+                    "startTime" in interval
+                    and storage_instant(interval["startTime"]) != end_instant
+                ):
+                    fail("invalid_metric_interval")
+                begin = end = end_instant[0]
+            else:
+                begin = timestamp(interval["startTime"])
+                end = timestamp(interval["endTime"])
             if not query_start <= begin <= end <= now or (not storage and begin == end):
                 fail("invalid_metric_interval")
             if set(point["value"]) != {"int64Value"}:
@@ -332,21 +350,9 @@ def collect_fragments(env, now, client=None):
         )
     else:
         checks.append({"check": "github_cache_configuration", "status": "missing_verified_cache"})
-    for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
-        run(
-            f"github_{sku}_summary",
-            lambda sku=sku: github_storage_summary(client, github_repository(), sku, now),
-            success="summary_collected_not_quota_evidence",
-        )
 
     def account():
         return api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
-
-    run(
-        "cloudflare_worker_invocations",
-        lambda: api.worker_invocations(client, account(), now),
-        success="analytics_collected_not_quota_evidence",
-    )
 
     # Inventory is private supporting material, never a plan or quota metric.
     # Reuse the same request/time budget; no pagination can retry without bound.
@@ -359,6 +365,19 @@ def collect_fragments(env, now, client=None):
             lambda action=action: action(client, account()),
             success="inventory_validated_not_evidence",
         )
+
+    for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
+        run(
+            f"github_{sku}_summary",
+            lambda sku=sku: github_storage_summary(client, github_repository(), sku, now),
+            success="summary_collected_not_quota_evidence",
+        )
+    run(
+        "cloudflare_worker_invocations",
+        lambda: api.worker_invocations(client, account(), now),
+        success="analytics_collected_not_quota_evidence",
+    )
+
     for check in checks:
         if check["check"] not in fragments:
             check["observation"] = "UNKNOWN"

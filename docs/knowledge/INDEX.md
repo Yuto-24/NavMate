@@ -4,6 +4,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 
 ## Existing canonical sources
 - Cloudflare の無料枠監視では Pages の原則30日保持（直近100件と現行版を除く）による月初欠落の可能性と Workers Caching の cache hit 課金計上を考慮する（[無料枠の監視記録 #281](../static_operations.md#free-tier-monitoring-evidence-2026-12-27-jst-cb9bd037)）。
+- [無料枠監視の収集](../static_operations.md#native-collection-implemented-so-far)（#745）。参考情報を先に取得すると Cloudflare の診断に必要な通信回数や時間が不足する。Firestore の保存量は同一マイクロ秒内の時刻差も検出する。
 - [タブの復元](../application_contract.md#frontend-application-session--lifecycle-119)の判定根拠となる、Chrome のタブ破棄後再表示で `back_forward` かつ `document.wasDiscarded=true` を検出。経路確定前の5地点は修正前に0地点、修正後に5地点でした。
 - [自動保存中の入力と画面反映前の中断](../testing.md#計算に関係する既存ケースの担当表)（#719）。旧 ID の画面に新 ID の保存結果を渡すときは、入力欄の表示と保存した確定値を分けて検証する。Worker への要求を保留する手動検査で再現できる。
 - [Local MAPのズーム](../../web/src/components/MapViewport.tsx)アニメーションを有効に戻しただけでは、ズーム中にLeaflet 1.9.4の`remove()`を呼んでも250ms後のズーム完了処理が残り、`_leaflet_pos` の例外が発生した。Leaflet更新時は新規とアカウント切替での中断を[#328の回帰試験](../../web/e2e/auth.spec.ts)で再確認する。

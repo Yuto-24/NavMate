@@ -359,6 +359,30 @@ def test_storage_gauge_rejects_conflicting_start():
         c.firestore_metric(Client([response]), IDENTITY, "firestore_storage_bytes", NOW)
 
 
+@pytest.mark.parametrize("start,end,equal", [
+    ("07:01:30.123456788Z", "07:01:30.123456789Z", False),
+    ("07:01:30.123456789Z", "07:01:30.123456000Z", False),
+    ("07:01:30.123456789Z", "16:01:30.123456789+09:00", True),
+    ("07:01:30.123Z", "07:01:30.123000000+00:00", True),
+    ("07:01:30Z", "07:01:30.000Z", True),
+])
+def test_storage_interval_compares_instants_at_nanosecond_precision(start, end, equal):
+    name = "firestore_storage_bytes"
+    response = series(name)
+    interval = response["timeSeries"][0]["points"][0]["interval"]
+    interval.update(startTime=f"2026-10-03T{start}", endTime=f"2026-10-03T{end}")
+    if equal:
+        assert c.firestore_metric(Client([response]), IDENTITY, name, NOW)["used"] == 2
+    else:
+        with pytest.raises(c.api.ProbeError, match="invalid_metric_interval"):
+            c.firestore_metric(Client([response]), IDENTITY, name, NOW)
+
+
+def test_storage_timestamp_rejects_precision_beyond_nanoseconds():
+    with pytest.raises(c.api.ProbeError, match="invalid_timestamp"):
+        c.storage_instant("2026-10-03T07:01:30.1234567891Z")
+
+
 def summary(sku="actions_storage"):
     return {
         "user": "Owner", "timePeriod": {"year": 2026, "month": 10},
