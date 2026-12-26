@@ -1,0 +1,65 @@
+import type { AutoNavLogApplication } from "./application";
+import { devSharedMode, localMode } from "./executionMode";
+import type { CalculationOutcome, Project } from "./types";
+
+export const shareEnabled = import.meta.env?.DEV && localMode && !devSharedMode && location.hostname === "127.0.0.1" &&
+  import.meta.env.VITE_FIREBASE_PROJECT_ID === "demo-autonavlog-sync" &&
+  import.meta.env.VITE_PROJECT_SHARE_EMULATOR === "1";
+
+export type ShareLink = { key: string; expires: number | null };
+export type PublicShare = {
+  format: "navmate.share"; version: 1;
+  project: { format: "navmate.project"; version: 1; inputs: Pick<Project,
+    "name" | "flight_date" | "planned_departure_time_jst" | "route_nodes" | "visual_references" | "weather_mode"> };
+  calculation: Pick<CalculationOutcome, "display_rows" | "selected_forecast_model" |
+    "selected_forecast_run_id" | "summary" | "fuel_plan">;
+};
+
+const validKey = /^[A-Za-z0-9_-]{43}$/;
+const unavailable = "この共有URLは利用できません";
+export const shareUrl = (key: string) => new URL("/#share=" + key, location.origin).href;
+
+async function request(body: object, token?: string) {
+  const response = await fetch("/project-share", {
+    method: "POST", signal: AbortSignal.timeout(15000), cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(response.status === 404 ? unavailable : response.status === 409
+    ? "再計算・同期待ち" : "通信失敗。再試行してください");
+  return response.json();
+}
+
+export async function manageShare(account: string, operation:
+  | { action: "issue"; project: string; token: string; expiry: "default" | number | null }
+  | { action: "list"; project: string }
+  | { action: "revoke"; key: string }
+  | { action: "purge"; project?: string }) {
+  const { getAuth } = await import("firebase/auth");
+  const user = getAuth().currentUser;
+  if (!user || !account) throw new Error("共有URLを発行するには Google アカウントでログインしてください。");
+  const token = await user.getIdToken();
+  if (!token || user !== getAuth().currentUser) throw new Error(unavailable);
+  return request({ ...operation, account }, token);
+}
+
+export async function readShare(key: string): Promise<PublicShare> {
+  if (!validKey.test(key)) throw new Error(unavailable);
+  const value = await request({ action: "read", key });
+  if (value?.format !== "navmate.share" || value.version !== 1 ||
+    value.project?.format !== "navmate.project" || value.project.version !== 1 ||
+    !Array.isArray(value.project.inputs?.route_nodes) || !Array.isArray(value.project.inputs?.visual_references) ||
+    !Array.isArray(value.calculation?.display_rows) || !value.calculation.display_rows.length) throw new Error(unavailable);
+  return value;
+}
+
+export async function importShare(key: string, application: AutoNavLogApplication, signal?: AbortSignal) {
+  if (!application.importProject) throw new Error(unavailable);
+  const { project } = await readShare(key);
+  signal?.throwIfAborted();
+  const text = JSON.stringify(project);
+  return application.importProject(text, async () => {
+    if (JSON.stringify((await readShare(key)).project) !== text) throw new Error(unavailable);
+    signal?.throwIfAborted();
+  });
+}

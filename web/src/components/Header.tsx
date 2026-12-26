@@ -5,7 +5,7 @@ import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Share2, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -33,6 +33,7 @@ interface HeaderProps {
   informationUnread: boolean;
   knownIssuesUnread: boolean;
   onProjectImport?: (file: File) => void;
+  onProjectShare?: () => void;
   onProjectExport?: () => void;
   onInformation: () => void;
   onRecalculate?: () => void;
@@ -65,7 +66,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
+    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport, onProjectShare,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -220,6 +221,10 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               </button>
               {resetsWind && <small id="menu-wind-reset">再計算すると手入力の風は自動に戻ります</small>}
             </div>}
+            {onProjectShare && <button className="more-item exchange-item" type="button" disabled={busy}
+              onClick={() => { closePanel(); onProjectShare(); }}>
+              <Share2 aria-hidden="true" size={18} /><span>共有</span>
+            </button>}
             {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
               onClick={() => { closePanel(); onProjectExport(); }}>
               <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>

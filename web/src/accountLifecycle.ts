@@ -1,6 +1,7 @@
 import { getApp } from "firebase/app";
 import { getAuth, type User } from "firebase/auth";
 import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
+import { manageShare, shareEnabled } from "./projectShare";
 import { googleAccount } from "./firebaseAuthProvider";
 import { SESSION_KEY } from "./applicationSession";
 import { LOCAL_DATABASE, LOCAL_DATABASE_VERSION } from "./localProjectRepository";
@@ -183,6 +184,7 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   // this generation from the deleting device's offline cache.
   localStorage.setItem(localKey(user), retired(expectedId));
   onDeleting();
+  if (shareEnabled) await manageShare(expectedId, { action: "purge" });
   const db = getFirestore(getApp());
   const subject = subjectOf(user);
   const projects = expectedId.startsWith("account_v2_")

@@ -26,6 +26,8 @@ import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from ".
 import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
 import type { FileInputProps } from "./BrowserFileInput";
+import { ShareDialog } from "./components/ProjectShare";
+import { shareEnabled } from "./projectShare";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
@@ -210,6 +212,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -2308,12 +2311,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
+      {shareEnabled && shareOpen && state.project && <ShareDialog key={state.project.id} clipboard={platform.clipboard}
+        account={application.auth?.getState().account?.account_id} project={state.project.id}
+        token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
+          && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
+        onClose={() => setShareOpen(false)} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
         onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
         canCalculate={canCalculate}
         resetsWind={resetsWind}
+        onProjectShare={shareEnabled && state.project ? () => setShareOpen(true) : undefined}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}

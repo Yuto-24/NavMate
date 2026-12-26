@@ -72,7 +72,7 @@ export interface AutoNavLogApplication {
   seaPlan?(): Promise<import("./sea").SeaPlan>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;
   exportProject?(ids: string[]): Promise<string>;
-  importProject?(text: string): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
+  importProject?(text: string, beforeSave?: () => Promise<void>): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
   refreshProjects?(): Promise<ApplicationSnapshot>;
   bootstrap(recovery?: WorkingRecovery, continuation?: SessionContinuation, recoveryKey?: string): Promise<ApplicationSnapshot>;
   importRoute(input: ImportRouteInput): Promise<ApplicationSnapshot>;

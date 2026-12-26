@@ -6,6 +6,8 @@ import "leaflet/dist/leaflet.css";
 import "./app.css";
 import "@fontsource-variable/noto-sans-jp";
 import App from "./App";
+import { ShareBoundary } from "./components/ProjectShare";
+import { shareEnabled } from "./projectShare";
 import { localMode } from "./executionMode";
 import { LegacyMigrationBoundary } from "./components/LegacyAccountControl";
 import { browserPlatform } from "./browserPlatform";
@@ -28,10 +30,10 @@ startApplication(browserPlatform, ({ application, platform }) => {
   if (migrationStartup) application.startup?.restart(true);
   migrationStartup = undefined;
   // Unmount the previous account immediately, including dialogs and pending UI work.
+  const app = <App key={++generation} application={application} platform={platform} FileInput={BrowserFileInput} />;
   flushSync(() => view.render(
-    <StrictMode>{localMode
-      ? <App key={++generation} application={application} platform={platform} FileInput={BrowserFileInput} />
-      : <LegacyMigrationBoundary><App application={application} platform={platform} FileInput={BrowserFileInput} /></LegacyMigrationBoundary>}</StrictMode>,
+    <StrictMode>{shareEnabled ? <ShareBoundary key={generation} application={application}>{app}</ShareBoundary>
+      : localMode ? app : <LegacyMigrationBoundary>{app}</LegacyMigrationBoundary>}</StrictMode>,
   ));
 }, progress => {
   migrationStartup ??= new StartupProgressStore(authenticationProgress);
