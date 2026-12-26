@@ -28,6 +28,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [Existing evidence](../evidence/)（[2026-11-18 MSM Worker復旧記録](../evidence/issue-123/msm-worker-recovery-2026-11-18.md)を含む）
 - [Static browser acceptance](../static_web_browser_acceptance.md#observation-startup-after-reload-2026-11-14): PR #438のiPhone WebKit traceで確認した、reload後のPyodide初期化と結果検証の待機上限の不一致。起動待ちと保存結果の完全一致検証を分ける。起動性能の改善は#422。
 - [起動性能と配布データの境界](../evidence/performance/startup-422-20261118.md): Issue #422。異なる時刻の単純比較を避け、前後を交互に測定。当時は未使用AIP原本の配布除外に合わせ、予備APIのデータ照合対象も揃えた。計算に必要な原本PDFは維持する。統合後はLast Calculationを持つProjectでも再測定。配布前のヘルパー読込は古いインストールと未生成のpackage metadataの両方に依存しないことを確認する。
+- [MSMの配信分離の評価（2026-12-26）](../app_publication_audit.md#msmの配信分離の評価2026-12-26)（直近7日間と8回公開の実測値および無料枠に基づく物理分離見送りの判断と再検討の目安）
 - [App publication audit](../app_publication_audit.md): prepare/publish重複、排他、部分失敗、診断境界。#440で共通の期限表示・確認記録・工程計測を追加。2026-11-15の既存Runのstep計測ではArtifact uploadは2秒／4秒。build-onceは保留。
 - [E2E 成功後の成果物検査](../app_publication_audit.md#e2e-成功後の成果物検査v291): v2.9.1 の公開障害を調査し、湿域データ入りの合成成果物を鮮度情報の追記後に検査すると、台帳のキー順だけで失敗することを再現。
 - [承認済みアプリとAIP検査の配布形式不一致](../app_publication_audit.md#2026-11-22-承認済みアプリとaip検査の配布形式不一致): 2026-11-22観測。旧アプリ自身のテスト成功だけでは、新toolingとの互換性を保証しない。確認済み旧SHAに限定したMSM更新と、新コミットのAIP欠落拒否を検証する。
