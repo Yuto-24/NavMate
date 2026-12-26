@@ -36,7 +36,50 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == state
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.accountId.matches('account_v1_[0-9a-f]{64}');
     }
+    function wbRevision(previous, next) {
+      return next.keys().hasOnly(['revision', 'value']) && next.revision is int
+        && next.revision == (previous == null ? 1 : previous.revision + 1)
+        && next.value is map;
+    }
+    function wbNumber(n) {
+      return n is number && n >= 0 && n - n == 0;
+    }
+    function wbText(s) {
+      return s is string && s.matches('.*[^\\s　].*');
+    }
+    function wbPerson(v) {
+      return v.keys().hasOnly(['name', 'weightLb']) && wbText(v.name)
+        && wbNumber(v.weightLb) && v.weightLb > 0;
+    }
+    function wbShared(kind, id, v) {
+      return (kind == 'aircraft' && id.matches('[A-Z0-9]+(-[A-Z0-9]+)*')
+          && v.keys().hasOnly(['registration', 'emptyWeightLb', 'armIn', 'momentLbIn', 'applicability'])
+          && v.registration == id && wbText(v.applicability)
+          && wbNumber(v.emptyWeightLb) && v.emptyWeightLb > 0
+          && wbNumber(v.armIn) && v.armIn > 0 && wbNumber(v.momentLbIn) && v.momentLbIn > 0)
+        || (kind == 'instructor' && id.matches('[a-zA-Z0-9-]+') && wbPerson(v))
+        || (kind == 'baggage' && id == 'baggage' && v.keys().hasOnly(['fixedLb', 'perPersonLb'])
+          && wbNumber(v.fixedLb) && wbNumber(v.perPersonLb));
+    }
+    function wbMember() {
+      return request.auth != null && 'google.com' in request.auth.token.firebase.identities
+        && wbActive(request.auth.token.firebase.identities['google.com'][0]);
+    }
+    function wbActive(subject) {
+      return owner(subject) && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == 'ACTIVE';
+    }
+    match /wb/{kind}/records/{id} {
+      allow read: if kind in ['aircraft', 'instructor', 'baggage'] && wbMember();
+      allow create: if wbMember() && wbRevision(null, request.resource.data)
+        && wbShared(kind, id, request.resource.data.value);
+      allow update: if wbMember() && wbRevision(resource.data, request.resource.data)
+        && wbShared(kind, id, request.resource.data.value);
+    }
     match /googleAccounts/{subject} {
+      allow update: if owner(subject) && resource.data.state == 'ACTIVE'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wbProfile'])
+        && wbRevision(resource.data.get('wbProfile', null), request.resource.data.wbProfile)
+        && wbPerson(request.resource.data.wbProfile.value);
       allow read: if owner(subject);
       allow create: if owner(subject) && request.resource.data.keys().hasOnly(['schema', 'accountId', 'state'])
         && request.resource.data.schema == 1 && request.resource.data.accountId is string
