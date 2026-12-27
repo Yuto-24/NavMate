@@ -206,7 +206,19 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   if (wbEnabled) {
     await planningWb.click();
     await expect(wbDialog).toContainText("最新の計算結果がありません");
-    await wbDialog.getByLabel("出発 RWY", { exact: true }).fill("09");
+    await expect(wbDialog).not.toContainText("適用情報");
+    await wbDialog.getByLabel("登録記号", { exact: true }).fill("TEST-A");
+    const weight = wbDialog.getByLabel("空虚重量 (lb)", { exact: true });
+    await expect(weight).toBeHidden();
+    await wbDialog.getByText("自重・Momentを手入力").click();
+    await weight.fill("2000");
+    await wbDialog.getByLabel("Moment / 1000", { exact: true }).fill("280");
+    const runway = wbDialog.getByLabel("出発 RWY", { exact: true });
+    await expect(wbDialog).toContainText("RWY 未選択");
+    await runway.fill("27");
+    await wbDialog.getByRole("button", { name: "出発 RWYをクリア" }).click();
+    await expect(runway).toHaveValue("");
+    await runway.fill("09");
     await wbDialog.getByRole("button", { name: "下書きに反映" }).click();
     await expect(wbDialog).toHaveCount(0);
   } else {
@@ -296,6 +308,9 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   if (wbEnabled) {
     await fuelWb.click();
     await expect(wbDialog.getByLabel("出発 RWY", { exact: true })).toHaveValue("09");
+    await wbDialog.getByText("自重・Moment（手動）").click();
+    await expect(wbDialog.getByLabel("空虚重量 (lb)", { exact: true })).toHaveValue("2000");
+    await expect(wbDialog.getByLabel("Moment / 1000", { exact: true })).toHaveValue("280");
     const bof = await page.locator(".fuel-bof small").innerText();
     await expect(wbDialog.locator(".wb-summary")).toContainText("BOF" + bof.replace(" G", " gal"));
     await page.keyboard.press("Escape");

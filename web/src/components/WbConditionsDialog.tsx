@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, X } from "lucide-react";
-import { Button, Dialog, IconButton, Input, Section, Select } from "./ui";
+import { Eraser, RefreshCw, RotateCcw, X } from "lucide-react";
+import { Button, Dialog, Disclosure, IconButton, Input, Section, Select } from "./ui";
 import { buildWbInput, ends, loadWbMasters, readWbEdits, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import { sameProjectContent } from "../projectLoad";
 import type { Project, WebState } from "../types";
@@ -45,8 +45,10 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     return () => { active = false; };
   }, [repository, reload]);
 
-  const { input, invalid } = buildWbInput(state, current, fobGal, masters, edits);
+  const { input, invalid, restorable } = buildWbInput(state, current, fobGal, masters, edits);
   const { aircraft, flight, baggage } = input;
+  const manualAircraft = !!(edits.emptyWeightLb || edits.momentIndex);
+  const missingAircraft = !loading && aircraft.registration.value && aircraft.emptyWeightLb.source === "missing";
   const invalidFuel = fuel !== "" && (!Number.isFinite(+fuel) || +fuel <= 0 || +fuel > 200);
   const dirty = !!fuel || !sameProjectContent(initial ?? {}, edits);
   const close = () => { if (!dirty || window.confirm("未反映の変更を破棄しますか？")) onClose(); };
@@ -56,19 +58,33 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     else delete next[key];
     setEdits(next);
   }
+  function resetButton(key: keyof WbEdits, label: string) {
+    const restore = restorable.has(key);
+    const action = label + (restore ? "を自動値に戻す" : "をクリア");
+    const Icon = restore ? RotateCcw : Eraser;
+    return <IconButton aria-label={action} title={action} onClick={() => edit(key, "")}>
+      <Icon aria-hidden="true" size={16} />
+    </IconButton>;
+  }
   function field(key: keyof WbEdits, label: string, value: WbValue<string | number>, prefix = "") {
     const registration = key === "registration";
     const text = registration || key.endsWith(".name") || key.endsWith(".runway");
+    const placeholder = registration && masters ? "候補を選択または手入力"
+      : key.endsWith(".runway") || key.endsWith(".qnhInHg") ? "手入力" : undefined;
     const error = invalid.includes(key);
     const manual = value.source === "manual";
+    const baggageField = key === "fixedLb" || key === "perPersonLb";
+    const status = key.endsWith(".runway") && value.source === "missing" ? "未選択"
+      : baggageField && value.source === "master" ? "共通マスター"
+      : baggageField && manual ? "手動（このProject）" : sources[value.source];
     const id = "wb-" + key;
     const automatic = value.value ?? "";
     return <div className="wb-field">
-      <label htmlFor={id}>{label} <small>{sources[value.source]}</small></label>
+      <label htmlFor={id}>{label} <small>{status}</small></label>
       <div className="wb-control">
         <Input id={id} aria-label={prefix + label} inputMode={text ? "text" : "decimal"}
           list={registration && masters ? "wb-registrations" : undefined}
-          placeholder={cleared === key ? String(automatic) : registration && masters ? "候補を選択または手入力" : undefined}
+          placeholder={cleared === key ? String(automatic) : placeholder}
           value={edits[key] ?? (cleared === key ? "" : automatic)} aria-invalid={error}
           aria-describedby={error ? id + "-error" : undefined}
           onBlur={() => setCleared(undefined)}
@@ -76,8 +92,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
             setCleared(event.target.value ? undefined : key);
             edit(key, event.target.value);
           }} />
-        {manual && <IconButton aria-label={prefix + label + "を自動値に戻す"} title="自動に戻す"
-          onClick={() => edit(key, "")}><X size={16} /></IconButton>}
+        {manual && resetButton(key, prefix + label)}
       </div>
       {error && <small id={id + "-error"} role="alert">入力形式を確認してください。</small>}
     </div>;
@@ -115,12 +130,15 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
           {masters && <datalist id="wb-registrations">
             {masters.aircraft.map(row => <option key={row.id} value={row.id} />)}
           </datalist>}
-          {field("emptyWeightLb", "空虚重量 (lb)", aircraft.emptyWeightLb)}
-          {field("momentIndex", "Moment / 1000", aircraft.momentIndex)}
-          <span>適用情報<strong>{aircraft.applicability ?? "—"}</strong></span>
         </div>
+        {(missingAircraft || manualAircraft) && <Disclosure title={manualAircraft ? "自重・Moment（手動）" : "自重・Momentを手入力"}>
+          <div className="wb-grid">
+            {field("emptyWeightLb", "空虚重量 (lb)", aircraft.emptyWeightLb)}
+            {field("momentIndex", "Moment / 1000", aircraft.momentIndex)}
+          </div>
+        </Disclosure>}
       </Section>
-      <Section title="搭乗者・手荷物">
+      <Section title="搭乗者">
         <div className="wb-grid">
           {input.occupants.map(({ seat, name, weightLb, occupied }) => {
             const label = seatNames[seat];
@@ -154,11 +172,13 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
             </div>;
           })}
         </div>
+      </Section>
+      <Section title="手荷物">
         <div className="wb-baggage">
-          {field("fixedLb", "固定手荷物 (lb)", baggage.fixedLb)}
-          {field("perPersonLb", "1人あたり手荷物 (lb)", baggage.perPersonLb)}
+          {field("fixedLb", "固定 (lb)", baggage.fixedLb)}
+          {field("perPersonLb", "1人当たり (lb)", baggage.perPersonLb)}
           <span>搭乗人数<strong>{input.occupants.filter(p => p.occupied).length}名</strong></span>
-          <span>手荷物合計<strong>{baggage.totalLb ?? "—"} lb</strong></span>
+          <span>合計<strong>{baggage.totalLb ?? "—"} lb</strong></span>
         </div>
       </Section>
       <Section title="滑走路・気象・QNH">

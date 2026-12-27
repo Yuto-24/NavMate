@@ -99,7 +99,12 @@ test("#381 test_weather_lookup_handles_midnight_date_rollover", () => {
   expect(data.arrival.windKt).toEqual({ value: 0, source: "taf" });
   expect(data.departure.windKt.source).toBe("missing");
   expect(data.departure.oatC.source).toBe("navlog");
-  expect(data.arrival.qnhInHg.value).toBeNull();
+  expect(data.arrival.qnhInHg).toEqual({ value: null, source: "missing" });
+  const gsm = structuredClone(state);
+  gsm.project.selected_forecast_model = gsm.outcome!.selected_forecast_model = "GSM";
+  expect(build(gsm).input.departure.qnhInHg.source).toBe("inapplicable");
+  gsm.readiness.calculationIsCurrent = false;
+  expect(build(gsm).input.departure.qnhInHg.source).toBe("missing");
   for (const patch of [{ taf_valid_to_utc: eta }, { airport_icao: "RJFM" }, { valid_time_utc: null }]) {
     const copy = structuredClone(state);
     Object.assign(copy.destinationWind!, patch);
@@ -115,7 +120,21 @@ test("#381 test_weather_lookup_handles_midnight_date_rollover", () => {
 test("#381 ログイン時はマスター選択で機体・搭乗者値が反映されその後の手動修正が優先されること", () => {
   const state = fixture(), data = masters();
   const edits: WbEdits = { ...selected, "frontLeft.weightLb": "145", "departure.oatC": "-2", fixedLb: "0" };
-  const first = build(state, edits, data).confirmed!;
+  const result = build(state, edits, data);
+  const first = result.confirmed!;
+  expect(result.restorable).toEqual(new Set(["frontLeft.weightLb", "fixedLb", "departure.oatC"]));
+  const saved = { ...edits, emptyWeightLb: "2100", momentIndex: "294", "arrival.runway": "09" };
+  const legacy = build(state, saved, data);
+  expect(legacy.confirmed!.aircraft.emptyWeightLb.value).toBe(2100);
+  expect(legacy.confirmed!.aircraft.momentIndex.value).toBe(294);
+  expect(legacy.restorable.has("momentIndex")).toBe(true);
+  expect(legacy.restorable.has("arrival.runway")).toBe(false);
+  expect(build(state, saved, null).restorable.has("emptyWeightLb")).toBe(false);
+  const local = build(state, {
+    emptyWeightLb: "2100", momentIndex: "294", fixedLb: "0", perPersonLb: "0", "frontLeft.weightLb": "150",
+  }, null);
+  expect(local.confirmed!.aircraft.armIn).toBe(140);
+  expect(local.confirmed!.baggage.totalLb).toBe(0);
   expect(first.aircraft.armIn).toBe(140);
   expect(first.baggage.totalLb).toBe(6);
   expect(first.departure.oatC).toEqual({ value: -2, source: "manual" });

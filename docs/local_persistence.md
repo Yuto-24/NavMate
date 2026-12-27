@@ -42,6 +42,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - `buildWbInput(state, current, fobGal, masters, edits)` は最新の画面状態・燃料・マスター・手修正から 1 飛行分の共通入力を組み立てる。
 
 - `input` は表示用の合成結果（v1）。機体は登録記号から空虚重量・モーメント指数・適用情報（`applicability`）を、座席はプロフィール／教官参照から氏名・重量を、手荷物は固定分・1 人あたり重量を自動追従し、手入力があれば上書きする。空虚アーム（`armIn = momentIndex * 1000 / emptyWeightLb`）と手荷物合計（`totalLb = fixedLb + 搭乗人数 * perPersonLb`）は都度算出する。
+- `buildWbInput` の戻り値 `restorable` は、空欄にすると自動値へ戻る手動入力項目のキー集合を表す表示用データであり、`Project` や `confirmed` には含めない。
 - `invalid` は不正な項目名の配列。不正キーの値は `input` 上で `{ value: null, source: "manual" }` とする。
 - `confirmed`（`WbInput | null`）は有効な飛行値、地上消費前の FOB（`total_usable_fuel_gal`）、発着 ICAO、登録記号、自重と Moment/1000 から求めた Arm、1 名以上の搭乗者全員の体重、手荷物合計が揃い、不正入力がないときに返す。性能入力だけの欠損は許容する。
 
@@ -55,7 +56,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - 飛行値（`flight`）は、画面上で未反映の編集がなく `current` が真、`readiness.calculationIsCurrent`、BLOCKER なし、`outcome` が対象計画かつ `CALCULATION_WARNING` / `READY_FOR_COPY`、計算指紋と `workingRecovery.last_calculation` の一致、予報モデル・run ID の一致、飛行日・ETD・正の ETE・総搭載燃料・地上燃料（`1.5` / `0 gal`）の一致をすべて満たすときのみ採用する。
 - 到着風の TAF 自動補完は、非 FTD モードかつ到着側のみで、`availability === "AVAILABLE"`、対象空港 ICAO 一致、`valid_time_utc === etaUtc`、かつ有効期間内（`taf_valid_from_utc <= etaUtc < taf_valid_to_utc`）の条件をすべて満たすときに限る。変風（`variable_direction`）時の風向は推測せず `missing` とする。出発側の TAF 自動補完は行わない。
 - FTD モード時は飛行値が有効な場合に限り、発着の風を `ftd_weather.surface_wind`、気温を `display_rows`（出発 `PHYSICAL_LEG_SUMMARY` / 到着 `DESTINATION_INFO`）から `ftd` 由来で補完する。非 FTD 時の気温は同 `display_rows` から `navlog` 由来で補完する。
-- 滑走路（`runway`）と QNH（`qnhInHg`）は自動補完を行わない（手入力がなければ `runway` は `missing`、`qnhInHg` は FTD または GSM 予報時に `inapplicable`、それ以外は `missing`）。
+- 滑走路（`runway`）と QNH（`qnhInHg`）は自動補完しない。手動入力がない場合、`runway` は `missing`、`qnhInHg` は `FTD` または有効な飛行値の `flight.model` が `GSM` の場合のみ `inapplicable` とし、それ以外（`GSM` 選択中でも計算無効な場合を含む）は `missing` とする。
 
 #### 後続利用直前の再照合・データ保護
 

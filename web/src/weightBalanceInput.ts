@@ -92,11 +92,16 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
   masters: WbMasters | null, edits: WbEdits) {
   const { project, airports, outcome, destinationWind: taf } = state;
   const invalid = Object.entries(edits).filter(([key, value]) => !validField(key, value)).map(([key]) => key);
+  const restorable = new Set<Field>();
   function field<T extends string | number>(key: Field, auto: T | null | undefined, source: Source,
     parse: (value: string) => T): WbValue<T> {
     const text = edits[key];
-    if (text !== undefined) return { value: invalid.includes(key) ? null : parse(text), source: "manual" };
-    if (auto == null || auto === "" || (typeof auto === "number" && !Number.isFinite(auto))) {
+    const available = auto != null && auto !== "" && (typeof auto !== "number" || Number.isFinite(auto));
+    if (text !== undefined) {
+      if (available) restorable.add(key);
+      return { value: invalid.includes(key) ? null : parse(text), source: "manual" };
+    }
+    if (!available) {
       return { value: null, source: source === "inapplicable" ? source : "missing" };
     }
     return { value: auto, source };
@@ -159,6 +164,6 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
     && validField("registration", registration.value) && armIn !== null && armIn > 0
     && onboard.length && onboard.every(person => person.weightLb.value !== null) && totalLb !== null && !invalid.length
     ? { ...input, flight, fob } : null;
-  return { input, confirmed, invalid };
+  return { input, confirmed, invalid, restorable };
 }
 export type WbInput = NonNullable<ReturnType<typeof buildWbInput>["confirmed"]>;
