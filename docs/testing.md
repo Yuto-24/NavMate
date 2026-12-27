@@ -189,6 +189,19 @@ JS Worker、内部 Python DO、日次予算を予約する SQLite DO をロー�
 [Workers Free の外部通信上限](https://developers.cloudflare.com/workers/platform/limits/#subrequests) と照合する際は、Python DO の1回の実行ごとに Firestore への HTTP 通信を数えます。入口の認証と予算用 DO への内部呼び出しは別に集計します。
 `services/project-share/test_edge.py` は workerd を通して、複数ページにまたがる一覧の順序と、Account 削除時に管理情報と本文が両方消えることを確認します。
 
+### 共有 API と Firestore の認証境界（#320）
+
+上記の workerd 結合テストと同じバンドルを使い、外部接続とソケットのないローカル環境で `FIRESTORE.fetch` の応答処理を検証します。新たな空ディレクトリを作成して次のコマンドを実行します。
+
+```bash
+mkdir "$trial_dir/binding-sql"
+workerd test "$trial_dir/bundle/binding-test.capnp" -d disk="$trial_dir/binding-sql" --pyodide-bundle-disk-cache-dir "$PYODIDE_CACHE"
+```
+
+`test_binding.mjs` で Firestore の応答を模擬します。合成データで取込直前の確認に成功すると、Python DO の `check` が200を返します。401、403、307 を各1回受けた場合は、アプリ側へ503と空の JSON オブジェクト `{}` を返し、提供元の詳細は返しません。HTTP の `Authorization` と `Cookie` が Worker から送られないことも確認します。
+
+[開発用の設定例](../services/project-share/firestore.dev.example.json) は仮のプロジェクト番号を使った [Workload Identity Federation（WIF）](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/) の設定の一部です。Wrangler 4.156.2 は `federated_credentials` を認識せず、4.177.0 のドライランでは認識しました。ローカル試験では実際のトークン交換や Free プランでの動作・費用は確認できません。
+
 ### 共有一覧の必要なページだけを取得（#320）
 
 空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。

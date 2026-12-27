@@ -55,8 +55,41 @@ def prepare(out: Path) -> None:
         kind = "pythonModule" if file.suffix == ".py" else "data"
         modules.append(f"(name={name}, {kind}=embed {name})")
     template = (HERE / "edge.capnp.in").read_text()
-    (out / "edge.capnp").write_text(template.replace("PYTHON_MODULES", ",\n".join(modules)))
+    config = template.replace("PYTHON_MODULES", ",\n".join(modules))
+    (out / "edge.capnp").write_text(config)
+    write_binding_test(out, config)
     print(json.dumps({"files": len(files), "bytes": sum(p.stat().st_size for p in files)}))
+
+
+def write_binding_test(out: Path, config: str) -> None:
+    example = json.loads((HERE / "firestore.dev.example.json").read_text())
+    [credential] = example["federated_credentials"]
+    if (example["vars"]["PROJECT"] != "navmate-6b281"
+            or credential["provider"] != "gcp"
+            or credential["scopes"] != ["https://www.googleapis.com/auth/datastore"]
+            or example["workers_dev"] or example["preview_urls"]):
+        raise ValueError("unexpected binding")
+    shutil.copyfile(HERE / "test_binding.mjs", out / "test_binding.mjs")
+    # The offline test has no sockets, emulator credential or external services.
+    workers, marker, _ = config.partition('    (name = "identity", external')
+    if not marker or "external =" in workers or "sockets =" in workers:
+        raise ValueError("unexpected service layout")
+    workers = workers.replace("demo-autonavlog-sync", example["vars"]["PROJECT"])
+    workers = workers.replace('service = "identity"', 'service = "stub"')
+    workers = workers.replace('service = "emulator"', 'service = "stub"')
+    if f'(name = "{credential["binding"]}", service = "stub")' not in workers:
+        raise ValueError("missing binding")
+    (out / "binding-test.capnp").write_text(workers + '''
+    (name = "stub", worker = (
+      compatibilityDate = "2026-09-16",
+      bindings = [
+        (name = "API", durableObjectNamespace = (className = "ShareAPI", serviceName = "python"))
+      ],
+      modules = [(name = "test_binding.mjs", esModule = embed "test_binding.mjs")]
+    ))
+  ]
+);
+''')
 
 
 if __name__ == "__main__":
