@@ -272,3 +272,68 @@ def test_partial_msm_listing_without_compatible_run_keeps_last_calculation(local
     assert result["error"]["code"] == "WEATHER_RUN_UNAVAILABLE"
     assert result["error"]["message"] == CHECK_DATETIME_MESSAGE
     assert local.session.last_calculation.model_dump(mode="json") == before
+
+
+@pytest.mark.parametrize("pinned, run, eta, departure_pa, arrival_pa", [
+    (False, "20260915210000", "03:50:57.629", 101403.44571036019, 101412.63791714243),
+    (True, "20260915180000", "03:51:00.523", 101368.71670645394, 101408.65748432341),
+])
+def test_wb_mslp_reads_only_the_calculated_run(
+    local, pinned, run, eta, departure_pa, arrival_pa,
+):
+    if pinned:
+        local.session.project.selected_forecast_run_id = run
+        local.session.project.selected_forecast_model = "MSM"
+        local.session.project.descent_rate_fpm = 1000
+    local.begin_weather()
+    requests = []
+    state = resume(local, requests)
+    assert state["outcome"]["selected_forecast_run_id"] == run
+    before = local.dispatch("state")
+    asset = next(r["asset"] for r in requests if r["asset"] and r["asset"]["run"] == run)
+
+    def query(**target):
+        return json.loads(local.dispatch_response("wbMslp", target))
+
+    for airport_id, valid, pa, hours in (
+        ("RJFM", "03:00:00.000", departure_pa, ["03"]),
+        ("RJFS", eta, arrival_pa, ["03", "04"]),
+    ):
+        airport = next(a for a in state["airports"] if a["id"] == airport_id)
+        target = dict(model="MSM", runId=run, airportId=airport_id,
+                      latitudeDeg=airport["latitudeDeg"], longitudeDeg=airport["longitudeDeg"],
+                      validTimeUtc=f"2026-09-16T{valid}Z")
+        assert query(**target) == {
+            **target, "mslpPa": pytest.approx(pa, abs=1e-8), "assetSha256": asset["sha256"],
+            "usedTimesUtc": [f"2026-09-16T{hour}:00:00.000Z" for hour in hours],
+        }
+    assert query(**dict(target, validTimeUtc="2026-09-16T07:00:00.000Z")) == {
+        "reason": "TIME_OUTSIDE_COVERAGE",
+    }
+    assert query(**dict(target, runId="20260915210000" if pinned else "20260915180000")) is None
+    assert query(**dict(target, model="GSM")) is None
+    assert local.dispatch("state") == before
+    local.begin_weather()
+    assert query(**target) is None
+
+
+def test_wb_mslp_uses_the_matching_tile_digest_and_never_requests_another(local):
+    from autonavlog.weather.local_msm import RegionalAsset
+
+    local.begin_weather()
+    state = resume(local, [])
+    client = local.local_weather.clients["MSM"]
+    run = state["outcome"]["selected_forecast_run_id"]
+    original, = client.prepared_tiles[run]
+    miyazaki = RegionalAsset(**original.model_dump(), region=16)
+    other = miyazaki.model_copy(update={"region": 24, "sha256": "a" * 64})
+    client.prepared_tiles[run] = [miyazaki, other]
+    client.prepared_assets[run] = other.sha256
+    airport = next(a for a in state["airports"] if a["id"] == "RJFM")
+    target = dict(model="MSM", runId=run, airportId=airport["id"],
+                  latitudeDeg=airport["latitudeDeg"], longitudeDeg=airport["longitudeDeg"],
+                  validTimeUtc="2026-09-16T03:00:00.000Z")
+    assert json.loads(local.dispatch("wbMslp", target))["assetSha256"] == miyazaki.sha256
+    assert local.dispatch("wbMslp", dict(target, latitudeDeg=36)) == "null"
+    client.prepared_tiles[run] = [other]
+    assert json.loads(local.dispatch_response("wbMslp", target)) == {"reason": "DATA_NOT_PREPARED"}

@@ -31,6 +31,9 @@ type Unavailable = {
   reason: string;
 };
 
+export type WbMslpResult = WbMslpSample | { reason: string } | null;
+export type WbMslpReader = (target: WbMslpTarget) => Promise<WbMslpResult>;
+
 function missing(reason: string): Unavailable {
   return { source: "missing", value: null, reason };
 }
@@ -58,7 +61,7 @@ export function wbMslpTarget(
 }
 
 export function wbQnhHalfUpCandidate(
-  target: WbMslpTarget | Unavailable, sample: WbMslpSample | { reason: string } | null,
+  target: WbMslpTarget | Unavailable, sample: WbMslpResult,
 ) {
   if ("source" in target) return target;
   if (!sample) return missing("MSLP_UNAVAILABLE");

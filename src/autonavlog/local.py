@@ -128,6 +128,7 @@ class LocalWxProfileApplication:
 class LocalApplication:
     def __init__(self, data_root: Path, *, forecast_fixture: Path | None = None) -> None:
         self.local_weather = None if forecast_fixture else LocalForecastWeather()
+        self._wb_calculation: tuple[UUID, str] | None = None
         self._data_root = data_root
         self._forecast_fixture = forecast_fixture
         local_weather = self.local_weather
@@ -210,6 +211,7 @@ class LocalApplication:
         self._temporary.cleanup()
         self._temporary = replacement._temporary
         self.local_weather = replacement.local_weather
+        self._wb_calculation = None
         self.app = replacement.app
         self.session = replacement.session
         return state
@@ -222,6 +224,7 @@ class LocalApplication:
         )
 
     def begin_weather(self) -> None:
+        self._wb_calculation = None
         if self.local_weather is not None:
             self.local_weather.begin()
 
@@ -250,6 +253,26 @@ class LocalApplication:
     def dispatch(self, path: str, body: dict[str, Any] | None = None) -> str:
         """Execute application operations using the existing facade on transient MEMFS."""
         payload = body or {}
+        if path == "wbMslp":
+            project, last = self.session.project, self.session.last_calculation
+            if (self.local_weather is None or project is None or last is None
+                    or self._wb_calculation != (project.id, last.calculation_fingerprint)
+                    or not self.session.readiness
+                    or not self.session.readiness.calculation_is_current
+                    or project.weather_mode != "FORECAST" or payload.get("model") != "MSM"
+                    or project.selected_forecast_model != "MSM"
+                    or project.selected_forecast_run_id != payload.get("runId")
+                    or last.outcome.selected_forecast_run_id != payload.get("runId")
+                    or payload.get("airportId") not in (
+                        project.departure_airport_id, project.destination_airport_id,
+                    )):
+                return "null"
+            airport = self.app.airports.get(payload["airportId"])
+            if (payload.get("latitudeDeg"), payload.get("longitudeDeg")) != (
+                airport.latitude_deg, airport.longitude_deg,
+            ):
+                return "null"
+            return json.dumps(self.local_weather.wb_mslp(payload), allow_nan=False)
         if path == "validateCalculation":
             self.validate_calculation_input(payload)
             return "{}"
@@ -440,6 +463,9 @@ class LocalApplication:
                 ), None)
                 if failure is not None:
                     raise failure
+                last = self.session.last_calculation
+                if last is not None and last is not before["last_calculation"]:
+                    self._wb_calculation = (last.project.id, last.calculation_fingerprint)
             except Exception as error:
                 for field, value in before.items():
                     setattr(self.session, field, value)
