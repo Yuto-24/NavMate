@@ -6,7 +6,9 @@
 
 2026-12-27 JST（NavMate `77e6893b`）の拡大検証（2026 年 16 空港・5,376 対）では、全体の平均絶対差が `0.0341 inHg`（Excel 相当 `34.44 ft`）、最大絶対差が `0.1967 inHg`（`200 ft`、松本 RJAF）だった。詳細は [再現手順](reproduction.md)、[照合表](samples.csv)、[集計](summary.csv) を参照する。
 
-2026-12-28 JST 時点で上流 [#28 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/issues/28) の [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29)（`1db7a7149013beb84a149ccb049a9c2f2ee688db`）に `Pzs` 不要の公開 `MslpQuery` と `MsmPreparedData.query_mslp` が実装され、NavMate `4b09a0a7` でローカル生成した候補 wheel のオフライン検証を完了した。候補 wheel は未公開かつ未採用であり、版とハッシュの固定更新や #381 共通入力・UI・自動入力・依存設定の変更は正式版提供後の別作業として切り離している。
+2026-12-28 JST 時点で上流 [#28 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/issues/28) の [Draft PR #29 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/pull/29) 修正候補（`617a043a9e95f2fa8eb4fdfb128cb065989cd103`）は `Pzs` 不要の公開 `MslpQuery` と `MsmPreparedData.query_mslp` を備え、NavMate `76d2b5b0` 上のオフライン検証で既存挙動の維持、重複出典の遮断、旧正規化キャッシュ誤帰属の解消を確認した。候補 wheel は未公開かつ未採用の状態にとどめている。
+
+版とハッシュの固定更新や #381 共通入力・UI・自動入力・依存設定の変更は正式版提供後の別作業として切り離しており、候補版の実ブラウザと実配信は未検証である。
 
 初回調査（NavMate `cb9bd037`）では、[Issue #380（W&B 専用の MSLP 由来推定 QNH 参考値）](https://github.com/Yuto-24/NavMate/issues/380) に向け、公開 API の仕様を確認し、配信ファイル・原本・観測を比較した。
 
@@ -20,13 +22,13 @@
 
 ## 候補 wheel オフライン検証と実測結果
 
-2026-12-28 JST、NavMate `4b09a0a7` で上流 [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29)（`1db7a7149013beb84a149ccb049a9c2f2ee688db`）由来の未採用候補 wheel と既存 vendor wheel（同名同版 `0.8.0`、MSLP 単独照会なし）をデスクトップ Python 3.12 と Node 24・Pyodide 0.27.7 で比較した。環境と手順の詳細は [再現手順](reproduction.md) を参照。
+2026-12-28 JST、NavMate `76d2b5b0` で既存 vendor wheel（同名同版 `0.8.0`、MSLP 単独照会なし）、上流 [Draft PR #29 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/pull/29) の前回候補（`1db7a7149013beb84a149ccb049a9c2f2ee688db`）、同修正候補（`617a043a9e95f2fa8eb4fdfb128cb065989cd103`）の 3 版をデスクトップ Python 3.12 と Node 24・Pyodide 0.27.7 で比較した。環境と手順の詳細は [再現手順](reproduction.md) を参照。
 
-保存済みの実データ `tests/fixtures/msm-portable` の 2 Run（従来の範囲切出しで `region` 指定なし、全国配信の保証なし）を使い、`LocalApplication` に `workingRecovery` を同じ条件で渡した。最新 21Z と固定 18Z（`descent_rate_fpm=1000`）で正常・`assets` 空・同サイズ先頭バイト破損を比較し、各環境内で新旧の一致 を確認した。
+検証には保存済みの実データ `tests/fixtures/msm-portable` の 2 Run（従来の範囲切出しで `region` 指定なし、全国配信の保証なし）を用い、`LocalApplication` へ `workingRecovery` を同条件で投入した。最新 `21Z` と固定 `18Z`（`descent_rate_fpm=1000`）の正常系、`assets` 空、同サイズ先頭バイト破損を 3 版それぞれで実行した。
 
-正常時の `CalculationOutcome` 全体・`Project`・取得要求列（最新は `catalog` と `21Z`、固定は `catalog`・`18Z`・`21Z` 更新候補で `18Z` 採用）と異常応答（欠損 `WEATHER_PREPARED_UNAVAILABLE`、破損 `WEATHER_PAYLOAD_INTEGRITY_FAILED`、直前成功保持、GSM 切替なし）は完全一致した。
+正常時の `CalculationOutcome` 全体・`Project`・取得要求列（最新は `catalog` と `21Z`、固定は `catalog`・`18Z`・`21Z` 更新候補で `18Z` 採用）と異常応答（欠損 `WEATHER_PREPARED_UNAVAILABLE`、破損 `WEATHER_PAYLOAD_INTEGRITY_FAILED`、直前成功保持、GSM 切替なし）は各環境内で 3 版とも完全一致した。
 
-環境間の既存微小差（`CalculationOutcome` 数値最大絶対差 `9.10e-13` 未満、固定 Run の `fuel` 文字列末尾差）は新旧不変だった。外部気象通信は行わず、候補版の実ブラウザと実配信は未検証である。
+環境間の既存微小差（`CalculationOutcome` 数値最大絶対差 `9.10e-13` 未満、固定 Run の `fuel` 文字列末尾差）は 3 版で不変だった。外部気象通信は行っていない。
 
 同一再生出力の採用秒（#381 相当）からミリ秒 ETA を算出し、`wbMslpTarget` → 公開 `MslpQuery` → `WbMslpSample` → `wbQnhHalfUpCandidate` で 2026-09-15 Run の翌 16 日 UTC 宮崎 `RJFM` → 佐賀 `RJFS` を照会した。W&B 照会単独の取得は発生せず、下表の 4 件は両環境で値・使用時刻・出典が全桁一致し、同じ `29.95` でも Run 別の元 Pa と出典を区別した。
 
@@ -39,7 +41,13 @@
 
 境界系は不一致 Run（`RUN_MISMATCH`）、松本（保存範囲外、`LOCATION_NOT_PREPARED`）、`07` UTC（時間外、`TIME_OUTSIDE_COVERAGE`）、`wx-moisture/msm.npz` の MSLP 未収録（`DATA_NOT_PREPARED`）で理由コードを保持し `missing`/`null` を返し、別 Run の成功結果流用は `TARGET_MISMATCH` とした。
 
-既存 4 ファイル（`test_local_forecast`・`test_msm_continuity`・`test_wx_moisture`・`test_wx_profile`）は旧新各 63 件成功し、上流 `tests/test_mslp.py` は候補 wheel で 22 件成功した（合成の途中欠測・非有限・出典不足等を含む）。
+既存 4 ファイル（`test_local_forecast`・`test_msm_continuity`・`test_wx_moisture`・`test_wx_profile`）は 3 版各 63 件成功し、NavMate の `local-weather-unit.spec.ts` は 21 件成功した。上流 `tests/test_mslp.py` は前回候補と修正候補の双方で 22 件成功した（合成の途中欠測・非有限・出典不足等を含む）。修正候補の上流 `tests/test_mslp_provenance.py` の 11 件（重複系 4 件・キャッシュ 7 件）は前回候補で全件失敗し、修正候補で全件成功した。
+
+出典重複の検証では保存済み 2 Run の複製へ `04 UTC` のみ架空の `Lsurf` 出典を追加した合成条件を用い、重複時と出典を絞った後の両ケースを [`verify.mjs`](verify.mjs) に収録した。前回候補は重複を含む条件で両 Run の到着に `29.95 inHg` を返す。修正候補は `03 UTC` のみを用いる出発の `29.94`・`29.93 inHg` を維持し、`03 UTC` と `04 UTC` を用いる到着のみ値および出典 URL・ハッシュを返さず `SOURCE_UNAVAILABLE` となり、NavMate 側で `missing`・`null` になる。`prepare_run` で出典候補を元の 1 件へ絞って NPZ を保存・再読込した後も同じ挙動になる。
+
+旧正規化キャッシュの検証では別途の合成データを用い、Python 上で前回候補により `00-15` の同名原本 `100100 Pa` を正規化した後、同じキャッシュ上で `seed` により原本のみを `100900 Pa` へ更新した。前回候補の `prepare` は新原本ハッシュへ旧値 `100100 Pa` を誤帰属する。修正候補を別プロセスで同じキャッシュへ適用して再度 `prepare` すると、原本の再取得なしで正規化キャッシュ再構築後と再利用後の双方で新原本ハッシュと `100900 Pa` の一致を確認した。
+
+修正候補を使った Pyodide で W&B 換算まで確認し、旧正規化キャッシュ由来の NPZ で `100100 Pa`（`29.56 inHg`）、再構築した正規化キャッシュ由来の NPZ で `100900 Pa`（`29.80 inHg`）を得た。修正が効くのは生成側であり、既に誤帰属した旧 NPZ は再生成が必要となる。実配信で発生したかは未確認である。
 
 ## 2026-12-27 実測・原本照合と配信容量の確認
 

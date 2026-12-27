@@ -203,19 +203,24 @@ c5cde0c31e93dfed73d46cca9ad82622a89b08c68578dfb7592ea526122da717  samples.csv
 ## 5. 候補 wheel オフライン検証の再現方法
 
 - 使用ツールは Python 3.12（`setuptools` 84.0.0、`wheel` 0.48.0、`build` 1.5.0）と Node 24・Pyodide 0.27.7 で、外部気象通信を行わずテスト用依存はローカルキャッシュとハッシュで確認する。
-- 上流 `1db7a7149013beb84a149ccb049a9c2f2ee688db` をローカル `git archive` と `SOURCE_DATE_EPOCH=315532800` の非隔離ビルドで生成した候補 wheel（`0.8.0`、SHA-256 `93f45304ae3172ba030a45113ea114b8a9c0c3054545edd303ac8b818dabc1c4`）と既存 vendor wheel（同名同版、MSLP 単独照会なし、`f4140bca16272c825ff7e995b7f747d757c472b8e03211cc361faa4d7f341a70`）を比較対象とする。
-- `tests/fixtures/msm-portable` の `catalog` 生成時刻・有効期限だけをテスト用更新し、`scripts/local_reference.py` の `reference_state`（`workingRecovery`）を両 wheel の `LocalApplication` へ同条件で投入する。
-- 両環境で最新 21Z・固定 18Z（`descent_rate_fpm=1000`）の正常・`assets` 空・先頭バイト破損、W&B 4 件と境界系を実行し一致を確認する。
+- 上流 `617a043a9e95f2fa8eb4fdfb128cb065989cd103` をローカル `git archive` と `SOURCE_DATE_EPOCH=315532800` の非隔離ビルドで生成した修正候補 wheel（`0.8.0`、SHA-256 `117e9ed936bdff6e8384a44bdd8e4f2606645999ffc5c68b28227a7db847762b`）、前回候補 `1db7a7149013beb84a149ccb049a9c2f2ee688db` 由来の候補 wheel（同名同版 `0.8.0`、SHA-256 `93f45304ae3172ba030a45113ea114b8a9c0c3054545edd303ac8b818dabc1c4`）、既存 vendor wheel（同名同版 `0.8.0`、MSLP 単独照会なし、`f4140bca16272c825ff7e995b7f747d757c472b8e03211cc361faa4d7f341a70`）の 3 版を比較対象とする。
+- `tests/fixtures/msm-portable` の `catalog` 生成時刻・有効期限だけをテスト用更新し、`scripts/local_reference.py` の `reference_state`（`workingRecovery`）を各 wheel の `LocalApplication` へ同条件で投入する。
+- 両環境で最新 `21Z`・固定 `18Z`（`descent_rate_fpm=1000`）の正常・`assets` 空・先頭バイト破損を 3 版で、W&B 4 件と既存の境界系を両候補で実行し一致を確認する。
+- 下段のコマンドは修正候補の検証用である。末尾の上流 2 ファイル（`tests/test_mslp.py`・`tests/test_mslp_provenance.py`）対象 `pytest` では、対象 wheel を `PYTHONPATH` の先頭に置き、`pytest` が実際にその wheel を読み込んだことを検査する。
 
-[verify.mjs](verify.mjs) は記録済みの ETD・ETA と空港座標を固定し、上流 [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29) のローカル wheel の公開 API を Pyodide で呼び、[NavMate PR #755](https://github.com/Yuto-24/NavMate/pull/755) の TypeScript 関数 `wbMslpTarget` / `wbQnhHalfUpCandidate` の出力と未取得を照合する。記録済みの全体比較とは範囲が異なり、NavMate の再計算全体や Desktop との比較は含まない。
+[`verify.mjs`](verify.mjs) は記録済みの ETD・ETA と空港座標を固定し、上流 [Draft PR #29 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/pull/29) のローカル wheel の公開 API を Pyodide で呼び、[PR #755 W&B の QNH 参考値](https://github.com/Yuto-24/NavMate/pull/755) の TypeScript 関数 `wbMslpTarget`・`wbQnhHalfUpCandidate` の出力と未取得を照合する。さらに保存済み 2 Run の複製へ `04 UTC` だけ架空の `Lsurf` 出典を追加した合成ケースと、`prepare_run` で出典候補を元の 1 件へ絞って NPZ 保存・再読込するケースも収録する。記録済みの全体比較とは範囲が異なり、NavMate の再計算全体や Desktop との比較は含まない。
 
-リポジトリ直下でのオフライン実行には、`1db7a714` を含む上流 checkout パスの `GPV`、Pyodide 0.27.7 本体ファイル・lock・numpy・tzdata wheel が揃う既存 `web/public-local/test-pyodide` 相当の絶対パスローカルキャッシュ `PYODIDE_CACHE`、導入済みの `web/node_modules`、ローカルの `node:24-bookworm-slim` と上記の Python 環境を前提とする。候補 wheel は SHA-256 で固定する。コマンドに取得・配信はなく、`work` は一時生成物だけとする。
+旧キャッシュ単独の追加比較は、[上流修正候補の `tests/test_mslp_provenance.py`](https://github.com/Yuto-24/jma-gpv-weather/blob/617a043a9e95f2fa8eb4fdfb128cb065989cd103/tests/test_mslp_provenance.py) のヘルパ `seed`・`remote`・`prepare`・`QUERY` を用い、前回候補と修正候補の wheel を別プロセスで同じ一時キャッシュへ順に適用する。前回候補プロセスで `00-15` の同名原本 `100100 Pa` を正規化した後に `seed` で原本だけ `100900 Pa` へ更新すると、前回候補の `prepare` は新原本ハッシュへ旧値 `100100 Pa` を誤帰属する。続いて修正候補を別プロセスで同一キャッシュへ適用して再度 `prepare` し、原本の再取得なしで正規化キャッシュ再構築後と再利用後の双方で新原本ハッシュ・`100900 Pa`・`QUERY` 応答が一致することを確認する。Pyodide は NPZ の読取のみで正規化キャッシュを再構築しない。
+
+両候補の `forecast` を `MsmPreparedData.from_forecast(forecast).to_bytes()` で NPZ にして SHA-256 を照合し、修正候補を使った Pyodide で読み込む。続けて Run `20260915090000`・2026-09-16 00 UTC・北緯 30.5 東経 130.5 の MSLP を照会して `wbQnhHalfUpCandidate` で比較する手順を、`verify.mjs` 外の手動確認として実施する。
+
+リポジトリ直下でのオフライン実行には、`617a043`（比較時は `1db7a714` も）を含む上流 checkout パスの `GPV`、Pyodide 0.27.7 本体ファイル・lock・`numpy`・`tzdata` wheel が揃う既存 `web/public-local/test-pyodide` 相当の絶対パスローカルキャッシュ `PYODIDE_CACHE`、導入済みの `web/node_modules`、ローカルの `node:24-bookworm-slim`、上記の Python 環境および導入済みの `pygrib` 等の上流テスト依存を前提とする。候補 wheel は SHA-256 で固定する。コマンドに取得・配信はなく、`work` は一時生成物だけとする。
 
 ```sh
 set -eu
 work=$(mktemp -d)
 mkdir "$work/source" "$work/wheel"
-git -C "$GPV" archive 1db7a7149013beb84a149ccb049a9c2f2ee688db | tar -x -C "$work/source"
+git -C "$GPV" archive 617a043a9e95f2fa8eb4fdfb128cb065989cd103 | tar -x -C "$work/source"
 (cd "$work/source" && SOURCE_DATE_EPOCH=315532800 python -m build --wheel --no-isolation -o "$work/wheel")
 docker run --rm --pull never --network none --user "$(id -u):$(id -g)" \
   -v "$PWD:/repo:ro" -v "$work:/check" -v "$PYODIDE_CACHE:/pyodide:ro" \
@@ -224,4 +229,20 @@ docker run --rm --pull never --network none --user "$(id -u):$(id -g)" \
       --rootDir web/src --outDir /check/ts web/src/weightBalanceQnh.ts
     node docs/evidence/issue-380/verify.mjs /check/wheel/*.whl /check/ts/weightBalanceQnh.js /pyodide
   '
+(
+  cd "$work/source"
+  export PYTHONPATH="$work/wheel/jma_gpv_weather-0.8.0-py3-none-any.whl:$work/source/tests"
+  python - <<'PY'
+import os, pytest, sys
+
+def offline(event, args):
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        raise AssertionError(event)
+
+sys.addaudithook(offline)
+import jma_gpv_weather
+assert jma_gpv_weather.__file__.startswith(os.environ["PYTHONPATH"].split(":")[0] + "/")
+sys.exit(pytest.main(["-q", "tests/test_mslp.py", "tests/test_mslp_provenance.py"]))
+PY
+)
 ```

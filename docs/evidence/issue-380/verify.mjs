@@ -9,7 +9,7 @@ const [wheel, compiled, cache] = process.argv.slice(2);
 const { wbMslpTarget, wbQnhHalfUpCandidate } = createRequire(import.meta.url)(resolve(compiled));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const bytes = readFileSync(wheel);
-assert.equal(sha(bytes), "93f45304ae3172ba030a45113ea114b8a9c0c3054545edd303ac8b818dabc1c4");
+assert.equal(sha(bytes), "117e9ed936bdff6e8384a44bdd8e4f2606645999ffc5c68b28227a7db847762b");
 const lock = JSON.parse(readFileSync("web/node_modules/pyodide/pyodide-lock.json"));
 const packages = ["numpy", "tzdata"];
 for (const name of packages) {
@@ -21,10 +21,35 @@ py.FS.writeFile(basename(wheel), bytes);
 py.globals.set("wheel", basename(wheel));
 py.runPython(`
 import json, sys
-from datetime import datetime, UTC
+from dataclasses import replace
+from datetime import datetime, timedelta, UTC
+from hashlib import sha256
 from pathlib import Path
 sys.path.insert(0, wheel)
 from jma_gpv_weather import Availability, MslpQuery, MsmPreparedData, RunId
+from jma_gpv_weather import ForecastRequirements, MsmClient, WeatherVariable
+
+def overlap(digest, narrow):
+    tile = Path("tile.npz")
+    data = MsmPreparedData.from_bytes(tile.read_bytes(), expected_sha256=digest)
+    start = datetime(2026, 9, 16, 3, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+    hour = (end - data.selection.run_utc) // timedelta(hours=1)
+    original, = (f for f in data.selection.files if f.kind == "Lsurf")
+    name = original.name.replace("00-15", f"{hour:02}-{hour:02}")
+    extra = replace(original, name=name, url="https://fixture.invalid/" + name,
+                    first_hour=hour, last_hour=hour)
+    selection = replace(data.selection, files=(*data.selection.files, extra))
+    data = replace(data, selection=selection, source_hashes={**data.source_hashes, extra.url: "a"*64})
+    if narrow:
+        req = ForecastRequirements((start, end), frozenset({WeatherVariable.SURFACE_TEMPERATURE}))
+        forecast = MsmClient("unused").prepare_run(RunId(selection.run_utc), req,
+            available_runs=(replace(selection, files=(original,)),), prepared_data=data)
+        assert forecast.selection.files == (original,)
+        data = MsmPreparedData.from_forecast(forecast)
+    payload = data.to_bytes()
+    tile.write_bytes(payload)
+    return sha256(payload).hexdigest()
 
 def iso(time):
     return datetime.fromisoformat(time).astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -37,6 +62,8 @@ def query(request, digest):
                                        datetime.fromisoformat(t["validTimeUtc"]), run))
     if result.availability != Availability.AVAILABLE:
         assert not result.values
+        if result.reason_code == "SOURCE_UNAVAILABLE":
+            assert not result.provenance.source_urls and not result.provenance.source_hashes
         return json.dumps({"reason": result.reason_code})
     p = result.provenance
     trace = p.trace
@@ -49,6 +76,7 @@ def query(request, digest):
         mslpPa=result.values["mslp_pa"], assetSha256=digest))
 `);
 const query = py.globals.get("query");
+const overlap = py.globals.get("overlap");
 function candidateFor(target, digest) {
   return wbQnhHalfUpCandidate(target, JSON.parse(query(JSON.stringify(target), digest)));
 }
@@ -87,7 +115,16 @@ for (const [runId, etaUtc, pa, hundredths] of [
       assert.deepEqual(candidateFor({ ...target, ...change }, asset.sha256), { source: "missing", reason, value: null });
     }
   }
+  for (const narrow of [false, true]) {
+    py.FS.writeFile("tile.npz", payload);
+    const digest = overlap(asset.sha256, narrow);
+    const departure = wbMslpTarget(project, flight, "departure", airports[0]);
+    const arrival = wbMslpTarget(project, flight, "arrival", airports[1]);
+    assert.equal(candidateFor(departure, digest).hundredths, hundredths[0]);
+    assert.deepEqual(candidateFor(arrival, digest), { source: "missing", reason: "SOURCE_UNAVAILABLE", value: null });
+  }
 }
+overlap.destroy();
 py.FS.writeFile("tile.npz", readFileSync("tests/fixtures/wx-moisture/msm.npz"));
 const missing = candidateFor({
   model: "MSM", runId: "20260912000000", latitudeDeg: 32, longitudeDeg: 131.1,
