@@ -4,6 +4,8 @@
 
 [#369 機体制御・気象再現](https://github.com/Yuto-24/NavMate/issues/369) の技術調査により [#368 MSFS自動飛行予習](https://github.com/Yuto-24/NavMate/issues/368) に必要な計画・制御・気象の境界を整理したが、MSFS内の飛行追従と動的気象再現はいずれも未実証である。
 
+`FlightSimulator.exe` `1.40.4.0`（Steamビルド `26825002`）稼働中の接続試験は全8回とも `SimConnect_Open` が `0x80004005`（`E_FAIL`）で失敗した。`RECV_OPEN` 未受信のため `Sim` や `Pause_EX1` は未取得で、操縦制御や気象再現も未検証である。2026-12-26の停止時観測（`1.39.12.0`）は負の対照として残し、2026-12-28 01時26分〜02時03分 JST（NavMate `5af2bb11`）の実測を追加した。詳細は[起動後の接続試験](./probes.md#live-1404)を参照。
+
 同じ指示による独立調査 5 件を比較したところ、本体と対象機の利用権を既に持つ環境では Windows x64 外部プロセスと公式 SimConnect の組み合わせが候補となる一方、実測前は許容差も無料の動的気象再現も未確定である点で一致した。
 
 気象再現は、無料の外部公開APIだけで計画通過時刻または位置に応じた風・気温の動的更新を行う手段が未立証である。公式SimConnectの旧気象APIは非推奨であり、標準 `.WPR` プリセットの事前生成や手動切替は要件未達と判定する。ゲーム内JavaScriptリスナー経由の一時プリセット更新を無料候補として抽出したが、実環境への反映遅延や高度別気温の再現性は未検証である。
@@ -12,9 +14,9 @@
 
 ## 検証環境と試験根拠
 
-検証基準日は2026-12-26、対象リポジトリは NavMate `cb9bd03718a74014cba8d28d7ed196cf928f195f` である。ローカル環境で確認した構成要素と根拠を以下に示す。
+更新前の検証基準日は2026-12-26、対象リポジトリは NavMate `cb9bd03718a74014cba8d28d7ed196cf928f195f` である。ローカル環境で確認した構成要素と根拠を以下に示す。
 
-- Windows Steam x64版 `FlightSimulator.exe` 1.39.12.0 の導入を確認した。Steamマニフェストの `buildid` 21580682 と `TargetBuildID` 26825002 が異なり、未取得の更新がある。本体未起動のため購入権の実行時照合や実行時 `TITLE`、SDK版、機体挙動は未確認である。更新先がSU17とは限らないが、[Sim Update 17（1.40.4.0）公式リリースノート](https://www.flightsimulator.com/release-notes-sim-update-17-1-40-4-0-now-available-msfs-2020/) にはSR22Tの自動始動・停止時のミクスチャ位置修正とSimConnectの一部メッセージ停止修正がある。導入版より新しいため今回の未接続原因とはせず、更新後に版と試験を再確認する。
+- Windows Steam x64版 `FlightSimulator.exe` 1.39.12.0 の導入を確認した。Steamマニフェストの `buildid` 21580682 と `TargetBuildID` 26825002 が異なり、未取得の更新があった。本体未起動のため購入権の実行時照合や実行時 `TITLE`、SDK版、機体挙動は未確認である。当時は更新先が未確定だったが、[Sim Update 17（1.40.4.0）公式リリースノート](https://www.flightsimulator.com/release-notes-sim-update-17-1-40-4-0-now-available-msfs-2020/) にはSR22Tの自動始動・停止時のミクスチャ位置修正とSimConnectの一部メッセージ停止修正がある。更新後の実測は[起動後の接続試験](./probes.md#live-1404)を参照。
 - 同梱 `SimConnect.dll`（x64、SHA256 `de5c30fc84ff3d3e2c06d629f23a1736aa20367c56f979eb9414ea708756fd56`）のエクスポート表から `SimConnect_Open`、`SimConnect_AddToDataDefinition`、`SimConnect_RequestDataOnSimObject`、`SimConnect_MapClientEventToSimEvent`、`SimConnect_TransmitClientEvent_EX1`、`SimConnect_WeatherSetObservation` 等の存在を確認した。本体停止中に64bit PowerShellから接続のみを実行し、`0x80004005`（`E_FAIL`、ハンドルなし）が返る負の対照を確認した（本体停止に伴う期待結果でありAPI故障とは断定しない）。[公式SDKリリースノート（0.24.5）](https://docs.flightsimulator.com/html/Introduction/Release_Notes.htm) は文書確認のみである。
 - 機体パッケージ `asobo-aircraft-sr22`（0.2.19、`minimum_game_version` 1.38.2、作成 Working Title Simulations）で、`aircraft.cfg` の `title=SR22T Working Title`、`systems.cfg` の `autopilot_available=1`、`flight_director_available=1`、`autothrottle_available=0`、`use_no_default_bank=1`、`use_no_default_pitch=1`、`panel/PANEL.CFG` の WTG1000 PFD/MFD 構成を確認した。本機は [Premium Deluxe収録機](https://news.xbox.com/en-us/2022/12/07/microsoft-flight-simulator-celebrates-10-million-pilots/) であり、[Sim Update 14（1.35.21.0）](https://www.flightsimulator.com/sim-update-14/) で独自エンジンモデルとPerspective+ NXi相当へ改修されたSR22T G6である。NavMateの [性能表](../../data_provenance.md) が前提とするSR22 G6と性能を同一視できない。必要な権利の既有時は追加課金なしの候補だが、Standard単体や新規導入での無料利用とは断言しない。
 - 計器・UIパッケージ `workingtitle-instruments-g1000`（1.4.2）および `fs-base-ui`（0.1.10）を Node 24.24.0 の模擬環境で静的分析・実行した。

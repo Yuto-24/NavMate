@@ -33,6 +33,91 @@ if ($hr -eq 0) { [Test369.Native]::SimConnect_Close($h) }
 - **検証の限界**
   - 本体停止中の負の対照はDLL呼び出し規約とエラー応答の確認にとどまり、MSFS起動中のパイプ接続、`RECV_OPEN` 受信、機体イベントの実効性を保証しない。本体更新後はDLLハッシュが変わる可能性があるため、版と併せて再記録する。
 
+<a id="live-1404"></a>
+
+### 起動後の接続試験
+
+`FlightSimulator.exe` `1.40.4.0` 稼働中に行った接続試験は、全8回（2設定×各4回）とも `0x80004005`（`E_FAIL`）かつ `HasHandle=False` で失敗した。ローカルの `SimConnect` 名前付きパイプも観測されず、原因と当時の画面状態は不明である。
+
+2026-12-28 01時26分〜02時03分 JST（NavMate `5af2bb11`）に Windows x64 PowerShell で実測し、2026-12-26の停止時観測（`1.39.12.0`）は負の対照として残した。個別時刻を含む観測値は[計測記録](simconnect-1.40.4.0.json)を参照。
+
+試験環境の構成と限界は次のとおりである。
+
+- Steamビルド `26825002` の `FlightSimulator.exe` `1.40.4.0` が同一セッションで稼働していた。01時28分と02時03分にOS応答ならびにDLLの版とSHAを確認し、各接続試行で読み込みDLLパスの一致を確認した。
+- 公式同梱 x64 `SimConnect.dll`（SHA-256 `d681899cb0ccea5cabe2731e2eccd88cae6e46a466e4c3bc2761bfadabd28cd8`）は `FileVersion` と `ProductVersion` が空欄で単体の数値版を特定できない。本体版や `RECV_OPEN` 内の SimConnect 版とは区別する。
+- `asobo-aircraft-sr22`（SR22T `0.2.19`）と `workingtitle-instruments-g1000` `1.4.2` は導入済みだが、選択中かは未確認である。
+- `SimConnect.cfg` なしの環境で、[SimConnect_Open](https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/API_Reference/General/SimConnect_Open.htm) の `ConfigIndex` にローカル指定 `[uint32]::MaxValue` と既定 `0` を新規プロセスごとに分けて各4回実測した。
+- `RECV_OPEN` 未受信のため `Sim` と `Pause_EX1` は未取得である。Ready は判定できず、`Sim=0` の観測には該当しない。
+- 操縦イベント送信・気象変更・UI操作は行っていない。制御・気象再現・許容差はすべて未検証である。
+
+再現時は `FlightSimulator.exe` のある正規Steamインストール先で新しい Windows x64 PowerShell を開き、下記コードを実行する。続けて別の新規プロセスで `$index=[uint32]0` に変えて比較する。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$dll = (Resolve-Path -LiteralPath '.\SimConnect.dll').Path
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $digest = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($dll))) }
+finally { $sha.Dispose() }
+if ($digest.Replace("-", "") -ne "d681899cb0ccea5cabe2731e2eccd88cae6e46a466e4c3bc2761bfadabd28cd8") { throw $dll }
+if (![Environment]::Is64BitProcess) { throw 'x64' }
+Add-Type -Name ReadOnly -Namespace Test369 -MemberDefinition ('
+const string D=@"'+$dll+'";
+[DllImport(D, ExactSpelling=true)]
+public static extern int SimConnect_Open(out IntPtr h, string name, IntPtr wnd, uint msg, IntPtr evt, uint config);
+[DllImport(D, ExactSpelling=true)]
+public static extern int SimConnect_GetNextDispatch(IntPtr h, out IntPtr msg, out uint size);
+[DllImport(D, ExactSpelling=true)]
+public static extern int SimConnect_SubscribeToSystemEvent(IntPtr h, uint id, string name);
+[DllImport(D, ExactSpelling=true)]
+public static extern int SimConnect_RequestSystemState(IntPtr h, uint id, string state);
+[DllImport(D, ExactSpelling=true)]
+public static extern int SimConnect_Close(IntPtr h);')
+$h=[IntPtr]::Zero
+$index=[uint32]::MaxValue
+$hr=[Test369.ReadOnly]::SimConnect_Open([ref]$h,"NavMate369-read",0,0,0,$index)
+"Open=0x{0:X8} HasHandle={1}" -f $hr, ($h -ne [intptr]::Zero)
+[Diagnostics.Process]::GetCurrentProcess().Modules | Where-Object ModuleName -eq 'SimConnect.dll' |
+  ForEach-Object { "SameDLL={0} FileVersion=[{1}] ProductVersion=[{2}]" -f ($_.FileName -eq $dll), $_.FileVersionInfo.FileVersion, $_.FileVersionInfo.ProductVersion }
+if ($hr -ne 0 -or $h -eq [IntPtr]::Zero) { return }
+try {
+  $m=[Runtime.InteropServices.Marshal]
+  $p=[IntPtr]::Zero
+  $n=[uint32]0
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  while ($clock.Elapsed.TotalSeconds -lt 6) {
+    $rc=[Test369.ReadOnly]::SimConnect_GetNextDispatch($h,[ref]$p,[ref]$n)
+    if ($rc -ne 0 -and $rc -ne -2147467259) { throw ('Dispatch=0x{0:X8}' -f $rc) }
+    if ($rc -ne 0) { Start-Sleep -Milliseconds 30; continue }
+    if ($n -lt 12) {throw $n}
+    $id=$m::ReadInt32($p,8)
+    if ($id -eq 2 -and $n -ge 300) {
+      $v=0..7 | ForEach-Object { $m::ReadInt32($p,268+4*$_) }
+      "RECV_OPEN App={0} AppVersion/Build={1} SimConnectVersion/Build={2}" -f $m::PtrToStringAnsi([IntPtr]::Add($p,12),256).Split([char]0)[0],($v[0..3] -join "."),($v[4..7] -join ".")
+      "Subscribe Sim/10=0x{0:X8}" -f [Test369.ReadOnly]::SimConnect_SubscribeToSystemEvent($h,10,"Sim")
+      "Subscribe Pause_EX1/11=0x{0:X8}" -f [Test369.ReadOnly]::SimConnect_SubscribeToSystemEvent($h,11,"Pause_EX1")
+      "Request Sim/12=0x{0:X8}" -f [Test369.ReadOnly]::SimConnect_RequestSystemState($h,12,"Sim")
+    } elseif ($id -eq 4 -and $n -ge 24) {
+      "EVENT id={0} data={1}" -f $m::ReadInt32($p,16),$m::ReadInt32($p,20)
+    } elseif ($id -eq 15 -and $n -ge 20) {
+      "SYSTEM_STATE id={0} integer={1}" -f $m::ReadInt32($p,12),$m::ReadInt32($p,16)
+    } elseif ($id -eq 1 -and $n -ge 24) {
+      "EXCEPTION code={0} send={1} index={2}" -f $m::ReadInt32($p,12),$m::ReadInt32($p,16),$m::ReadInt32($p,20)
+    } elseif ($id -eq 3) { "QUIT"; break }
+    else { "id=$id size=$n" }
+  }
+} finally { "Close=0x{0:X8}" -f [Test369.ReadOnly]::SimConnect_Close($h) }
+```
+
+接続後6秒間に以下の応答を待つ。IDはこの試験用に割り当てた。
+
+- `RECV_OPEN` の本体版と SimConnect 版
+- [SimConnect_SubscribeToSystemEvent](https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/API_Reference/Events_And_Data/SimConnect_SubscribeToSystemEvent.htm) の `Sim`（ID `10`）と `Pause_EX1`（ID `11`）
+- [SimConnect_RequestSystemState](https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/API_Reference/General/SimConnect_RequestSystemState.htm) の `Sim`（ID `12`）
+
+合成バッファで `OPEN`・`EVENT`・`SYSTEM_STATE` の読み出し式のみ別途確認したが、実サーバー応答による成功経路は未検証である。準備完了の判定には接続・`RECV_OPEN`・`Sim=1`（実行）・`Pause_EX1=0`（非停止）に加え、機体・操縦状態・隔離条件の別確認を要する。
+
+再試験時はまず起動画面や更新・ログインの有無を確認する。ワールドマップで SR22T・マルチプレイとライブ交通オフ・固定気象・空中出発地を選び、「飛行」→「Ready to Fly」から操縦席へ入る。そのうえで一時停止中でも再接続の成否を確認し、非停止判定と切り分ける。
+
 ## 2. WTG1000・気象UIパッケージのNode模擬プローブ
 
 手元に導入済みの公式パッケージ（`workingtitle-instruments-g1000` 1.4.2 および `fs-base-ui` 0.1.10）を直接読み取り、Node.js標準の `vm` モック環境のみでイベント送出メソッドへの引数と一時気象プリセット呼び出しを確認する。公式JSファイルのコピーや再配布は行わない。

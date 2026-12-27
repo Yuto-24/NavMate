@@ -1,0 +1,67 @@
+{
+  "observed_at": "2026-12-28T01:28:27+09:00",
+  "steam_build": "26825002",
+  "FlightSimulator": {
+    "ProductVersion": "1,40,4,0",
+    "FileVersion": "1,40,4,0",
+    "process_responding": true,
+    "same_session": true
+  },
+  "SimConnect": {
+    "sha256": "d681899cb0ccea5cabe2731e2eccd88cae6e46a466e4c3bc2761bfadabd28cd8",
+    "bytes": 67072,
+    "FileVersion": "",
+    "ProductVersion": "",
+    "pipe_names_matching_simconnect": 0
+  },
+  "client": {
+    "PowerShell": "5.1.26100.10248",
+    "x64": true,
+    "same_dll_loaded": true
+  },
+  "rechecked_at": "2026-12-28T02:03:55+09:00",
+  "SimConnect_Open": {
+    "attempts": [
+      {
+        "at": "2026-12-28T01:26:56+09:00",
+        "config_index": 4294967295
+      },
+      {
+        "at": "2026-12-28T01:26:57+09:00",
+        "config_index": 0
+      },
+      {
+        "at": "2026-12-28T01:27:50+09:00",
+        "config_index": 4294967295
+      },
+      {
+        "at": "2026-12-28T01:27:50+09:00",
+        "config_index": 0
+      },
+      {
+        "at": "2026-12-28T01:31:22+09:00",
+        "config_index": 4294967295
+      },
+      {
+        "at": "2026-12-28T01:31:23+09:00",
+        "config_index": 0
+      },
+      {
+        "at": "2026-12-28T02:03:55+09:00",
+        "config_index": 4294967295
+      },
+      {
+        "at": "2026-12-28T02:03:56+09:00",
+        "config_index": 0
+      }
+    ],
+    "hresult": "0x80004005",
+    "handle": false
+  },
+  "RECV_OPEN": null,
+  "Sim": null,
+  "Pause_EX1": null,
+  "flight_ready": null,
+  "control_events_sent": 0,
+  "weather_writes": 0
+}
