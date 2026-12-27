@@ -175,6 +175,13 @@ class Client:
         }
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if service == "firebase":
+            project = identifier(
+                self.env, "VITE_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+            )
+            if path != f"/v1beta1/projects/{project}":
+                raise ProbeError("invalid_scope")
+            headers["X-Goog-User-Project"] = project
         if service == "github":
             headers.update(Accept="application/vnd.github+json")
             headers["X-GitHub-Api-Version"] = "2026-03-10"
@@ -371,6 +378,17 @@ def check_billing(client, project):
     return "billing_disabled_not_plan_evidence"
 
 
+def firestore_descriptors(client, project):
+    response = client.get(
+        "monitoring",
+        f"/v3/projects/{project}/metricDescriptors",
+        {"filter": 'metric.type = starts_with("firestore.googleapis.com/")', "pageSize": 100},
+    )
+    if response.get("nextPageToken") or response.get("executionErrors"):
+        raise ProbeError("incomplete_page")
+    return require_list(response.get("metricDescriptors", []))
+
+
 def check_series(client, project, metric, now):
     start = now.astimezone(ZoneInfo("America/Los_Angeles")).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -381,7 +399,7 @@ def check_series(client, project, metric, now):
         {
             "filter": f'metric.type = "firestore.googleapis.com/{metric}" '
             'AND resource.type = "firestore.googleapis.com/Database" '
-            f'AND resource.labels.resource_container = "{project}"',
+            f'AND project = "{project}"',
             "interval.startTime": start.isoformat(),
             "interval.endTime": now.isoformat(),
             "view": "FULL",
@@ -489,17 +507,7 @@ def probe(env, now, client=None, *, only=None):
 
     # Descriptor discovery does not prove outbound counter availability or absence.
     def descriptors():
-        response = client.get(
-            "monitoring",
-            f"/v3/projects/{project()}/metricDescriptors",
-            {
-                "filter": 'metric.type = starts_with("firestore.googleapis.com/")',
-                "pageSize": 100,
-            },
-        )
-        require_list(response.get("metricDescriptors", []))
-        if response.get("nextPageToken"):
-            raise ProbeError("incomplete_page")
+        firestore_descriptors(client, project())
         return "reachable_not_evidence"
 
     run("firestore_metric_descriptors", descriptors)

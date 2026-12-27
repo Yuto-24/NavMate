@@ -423,7 +423,7 @@ def test_firestore_query_uses_current_pacific_day_and_project_filter():
 
     query = parse_qs(urlsplit(requests[0].full_url).query)
     assert query["interval.startTime"] == ["2026-10-03T00:00:00-07:00"]
-    assert 'resource.labels.resource_container = "firebase-project"' in query["filter"][0]
+    assert 'project = "firebase-project"' in query["filter"][0]
     assert query["interval.endTime"] == [NOW.isoformat()]
     assert 'resource.type = "firestore.googleapis.com/Database"' in query["filter"][0]
 
@@ -549,3 +549,15 @@ def test_only_public_cache_usage_can_be_requested_without_a_token():
         with pytest.raises(p.ProbeError, match="missing_credential"):
             api.get("github", path)
     assert len(requests) == 1
+
+
+def test_quota_project_only_for_verified_firebase_request():
+    requests = []
+    c = client(b"{}", requests)
+    c.get("firebase", "/v1beta1/projects/firebase-project")
+    c.get("github", "/repos/owner/repo/actions/cache/usage")
+    assert requests[0].get_header("X-goog-user-project") == "firebase-project"
+    assert not requests[1].has_header("X-goog-user-project")
+    with pytest.raises(p.ProbeError, match="invalid_scope"):
+        c.get("firebase", "/v1beta1/projects/another-project")
+    assert len(requests) == 2

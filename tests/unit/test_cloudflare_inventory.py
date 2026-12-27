@@ -39,7 +39,8 @@ def page(rows, number=1, total=None, total_pages=1):
     return {
         "success": True, "errors": [], "result": copy.deepcopy(rows),
         "result_info": {
-            "page": number, "per_page": cf.PAGE_SIZE, "count": len(rows),
+            "page": number, "per_page": 10 if rows and "name" in rows[0] else cf.PAGE_SIZE,
+            "count": len(rows),
             "total_count": len(rows) if total is None else total, "total_pages": total_pages,
         },
     }
@@ -69,19 +70,20 @@ def subscription():
 
 
 def test_all_project_and_deployment_pages_are_consumed_and_sensitive_fields_dropped():
-    projects = [{"id": f"project-{i}", "name": f"project-{i}"} for i in range(21)]
+    projects = [{"id": f"project-{i}", "name": f"project-{i}"} for i in range(11)]
     projects[0]["deployment_configs"] = {"production": {"env_vars": {"SECRET": "SECRET"}}}
-    responses = [page(projects[:20], total=21, total_pages=2), page(projects[20:], 2, 21, 2)]
+    responses = [page(projects[:10], total=11, total_pages=2), page(projects[10:], 2, 11, 2)]
     records = [deployment("project-0", f"deployment-{i}") for i in range(21)]
     responses += [page(records[:20], total=21, total_pages=2), page(records[20:], 2, 21, 2)]
-    responses += [page([deployment(f"project-{i}")]) for i in range(1, 21)]
+    responses += [page([deployment(f"project-{i}")]) for i in range(1, 11)]
     client = Client(responses)
     result = cf.pages_inventory(client, ACCOUNT)
-    assert len(result["projects"]) == 21
+    assert len(result["projects"]) == 11
     assert len(result["projects"][0]["deployments"]) == 21
     assert not client.responses
     assert all(service == "cloudflare" and query.keys() == {"page", "per_page"}
                for service, _, query in client.calls)
+    assert [call[2]["per_page"] for call in client.calls[:4]] == [10, 10, 20, 20]
     assert client.calls[1][2]["page"] == client.calls[3][2]["page"] == 2
     assert result["coverage"] == "retained_inventory_not_quota"
     output = json.dumps(result)

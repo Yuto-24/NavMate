@@ -83,11 +83,12 @@ def paginated(client, path, normalize, *, per_page=PAGE_SIZE, plan_requests=Fals
         total_pages = integer(info.get("total_pages"))
         if (
             not page <= total_pages
-            or (not plan_requests and total_pages > api.MAX_REQUESTS)
             or counts["per_page"] != per_page
             or not total_pages <= counts["total_count"] <= total_pages * per_page
         ):
             fail("inconsistent_page_metadata")
+        if not plan_requests and total_pages > api.MAX_REQUESTS:
+            fail("request_budget_exhausted")
         snapshot = (counts["total_count"], total_pages, counts["per_page"])
         if expected is not None and snapshot != expected:
             fail("inventory_changed_during_pagination")
@@ -144,7 +145,7 @@ def pages_inventory(client, account):
     """Return retained deployments, including preview/skipped, without counting builds."""
     account = text(account, r"[a-f0-9]{32}")
     path = f"/client/v4/accounts/{account}/pages/projects"
-    projects = paginated(client, path, project)
+    projects = paginated(client, path, project, per_page=10)
     if len({item["name"] for item in projects}) != len(projects):
         fail("duplicate_project_name")
     for item in projects:

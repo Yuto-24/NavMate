@@ -144,7 +144,7 @@ def test_native_delta_sum_and_latest_gauge_keep_provider_observation(name, used)
     assert result["used"] == used
     assert c.timestamp(result["observed_at"]) == NOW
     assert result["scope"] == "firebase-project"
-    assert "resource.labels.resource_container" in client.calls[0][2]["filter"]
+    assert 'project = "firebase-project"' in client.calls[0][2]["filter"]
     assert "resource.labels.project_id" not in client.calls[0][2]["filter"]
     assert "limit" in result
     assert "limits_checked_at" not in result
@@ -432,3 +432,98 @@ def test_unknown_billing_rows_do_not_mask_other_collections(change):
     assert "github_packages_storage_summary" in fragments
     assert "github_actions_cache_storage_summary" in fragments
     assert "SECRET" not in json.dumps(checks)
+
+
+def test_project_id_and_missing_unit_require_matching_descriptor_once_per_collection():
+    responses = [series(name) for name in c.METRICS]
+    descriptors = []
+    for response in responses:
+        row = response["timeSeries"][0]
+        descriptors.append({
+            "type": row["metric"]["type"], "unit": row["unit"],
+            "valueType": row["valueType"], "metricKind": row["metricKind"],
+        })
+        for row in response["timeSeries"]:
+            labels = row["resource"]["labels"]
+            labels["project_id"] = labels.pop("resource_container")
+            del row["unit"]
+    responses.insert(1, {"metricDescriptors": descriptors})
+    client = Client(identity_responses() + responses)
+    fragments, _ = c.collect_fragments(
+        {"VITE_FIREBASE_PROJECT_ID": IDENTITY["project"]}, NOW, client
+    )
+    assert set(c.METRICS) <= fragments.keys()
+    assert sum(path.endswith("/metricDescriptors") for _, path, _ in client.calls) == 1
+
+
+@pytest.mark.parametrize("mutation", ["mixed", "foreign", "wrong_unit", "duplicate", "absent"])
+def test_unbound_or_unverified_metric_cannot_become_a_reference(mutation):
+    response = series()
+    row = response["timeSeries"][0]
+    del row["unit"]
+    descriptors = [{
+        "type": row["metric"]["type"], "metricKind": "DELTA", "valueType": "INT64", "unit": "1"
+    }]
+    labels = row["resource"]["labels"]
+    if mutation == "mixed":
+        labels["project_id"] = IDENTITY["project"]
+    elif mutation == "foreign":
+        del labels["resource_container"]
+        labels["project_id"] = "other"
+    elif mutation == "wrong_unit":
+        descriptors[0]["unit"] = "By"
+    elif mutation == "duplicate":
+        descriptors *= 2
+    else:
+        descriptors.clear()
+    partial = {}
+    with pytest.raises(c.api.ProbeError):
+        c.firestore_metric(Client([response]), IDENTITY, "firestore_deletes", NOW,
+                           descriptors=lambda: descriptors, partial=partial)
+    assert not partial
+
+
+@pytest.mark.parametrize("cause", ["gap", "not_found", "overlap"])
+def test_incomplete_series_stays_unknown_and_only_disjoint_points_have_subtotals(cause):
+    response = series("firestore_reads")
+    rows = response["timeSeries"]
+    if cause == "gap":
+        rows[0]["points"].pop()
+    elif cause == "overlap":
+        points = rows[0]["points"]
+        points[0]["interval"]["startTime"] = points[1]["interval"]["startTime"]
+    else:
+        rows.append(copy.deepcopy(rows[0]))
+        rows[-1]["metric"]["labels"]["type"] = "NOT_FOUND"
+    partial = {}
+    with pytest.raises(c.api.ProbeError):
+        c.firestore_metric(Client([response]), IDENTITY, "firestore_reads", NOW, partial=partial)
+    if cause == "overlap":
+        assert not partial
+    else:
+        assert partial["firestore_reads"]["used"] == (5 if cause == "gap" else 9)
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_billing_rate_limit_allows_only_local_observations(local):
+    class Limited(Client):
+        def get(self, service, path, query=None):
+            if service == "billing":
+                raise c.api.ProbeError("http_429")
+            return super().get(service, path, query)
+
+    active, _, databases = identity_responses()
+    client = Limited([active, databases, *(series(name) for name in c.METRICS)])
+    partial = {} if local else None
+    fragments, checks = c.collect_fragments(
+        {"VITE_FIREBASE_PROJECT_ID": IDENTITY["project"]}, NOW, client, partial=partial
+    )
+    assert not fragments
+    assert all(item["observation"] == "UNKNOWN" for item in checks)
+    if local:
+        assert checks[0]["status"] == "billing_http_429"
+        assert set(partial) == set(c.METRICS)
+        assert partial["firestore_storage_bytes"]["used"] == 2
+    else:
+        assert checks[0]["status"] == "http_429"
+        assert [call[0] for call in client.calls] == ["firebase"]

@@ -91,7 +91,7 @@ def pages(client, service, path, field, query=None):
     fail("request_budget_exhausted")
 
 
-def firebase_identity(client, project, now):
+def firebase_identity(client, project, now, *, local_database=None):
     identity = client.get("firebase", f"/v1beta1/projects/{project}")
     number = identity.get("projectNumber")
     if (
@@ -102,7 +102,13 @@ def firebase_identity(client, project, now):
         or identity.get("name") not in {f"projects/{project}", f"projects/{number}"}
     ):
         fail("invalid_firebase_identity")
-    api.check_billing(client, project)
+    billing_error = None
+    try:
+        api.check_billing(client, project)
+    except api.ProbeError as error:
+        if local_database is None or not str(error).startswith("http_"):
+            raise
+        billing_error = str(error)
     databases = pages(client, "firestore", f"/v1/projects/{project}/databases", "databases")
     # Do not assume (default) is the eligible database or silently ignore another DB.
     if len(databases) != 1:
@@ -119,17 +125,19 @@ def firebase_identity(client, project, now):
         or not re.fullmatch(r"[a-z0-9-]+", database.get("locationId", ""))
     ):
         fail("invalid_free_database")
-    return {
+    verified = {
         "project": project,
         "number": number,
         "database": match[2],
         "location": database["locationId"],
-        "plan": "Spark",
-        "observed_at": now.isoformat(),
     }
+    if billing_error:
+        local_database.update(verified)
+        fail("billing_" + billing_error)
+    return {**verified, "plan": "Spark", "observed_at": now.isoformat()}
 
 
-def firestore_metric(client, identity, name, now):
+def firestore_metric(client, identity, name, now, *, descriptors=None, partial=None):
     metric, limit, label, classes = METRICS[name]
     storage = name == "firestore_storage_bytes"
     project = identity["project"]
@@ -137,9 +145,6 @@ def firestore_metric(client, identity, name, now):
     # Storage is instantaneous, and can legitimately predate today's reset.
     query_start = now - timedelta(hours=36) if storage else start
     aliases = {project, identity["number"], f"projects/{project}", f"projects/{identity['number']}"}
-    scope_filter = " OR ".join(
-        f'resource.labels.resource_container = "{alias}"' for alias in sorted(aliases)
-    )
     rows = pages(
         client,
         "monitoring",
@@ -148,7 +153,7 @@ def firestore_metric(client, identity, name, now):
         {
             "filter": f'metric.type = "firestore.googleapis.com/{metric}" '
             'AND resource.type = "firestore.googleapis.com/Database" '
-            f"AND ({scope_filter}) "
+            f'AND project = "{project}" '
             f'AND resource.labels.database_id = "{identity["database"]}" '
             f'AND resource.labels.location = "{identity["location"]}"',
             "interval.startTime": query_start.isoformat(),
@@ -158,32 +163,46 @@ def firestore_metric(client, identity, name, now):
         },
     )
     groups = {}
+    unit = "By" if storage else "1"
     for row in rows:
         resource = row["resource"]
         labels = resource["labels"]
+        scope = "project_id" if "project_id" in labels else "resource_container"
         if (
             resource["type"] != "firestore.googleapis.com/Database"
-            or set(labels) != {"resource_container", "database_id", "location"}
-            or labels["resource_container"] not in aliases
+            or set(labels) != {scope, "database_id", "location"}
+            or labels[scope] not in ({project} if scope == "project_id" else aliases)
             or labels["database_id"] != identity["database"]
             or labels["location"] != identity["location"]
             or row["metric"]["type"] != f"firestore.googleapis.com/{metric}"
             or row["metricKind"] != ("GAUGE" if storage else "DELTA")
             or row["valueType"] != "INT64"
-            or row["unit"] != ("By" if storage else "1")
+            or ("unit" in row and row["unit"] != unit)
         ):
             fail("invalid_metric_scope_or_type")
+        if "unit" not in row:
+            if descriptors is None:
+                fail("unverified_metric_unit")
+            matches = [d for d in descriptors() if d["type"] == row["metric"]["type"]]
+            if len(matches) != 1 or any(
+                matches[0].get(key) != expected for key, expected in (
+                    ("unit", unit), ("metricKind", row["metricKind"]), ("valueType", "INT64")
+                )
+            ):
+                fail("unverified_metric_unit")
         labels = row["metric"].get("labels", {})
         if set(labels) != ({label} if label else set()):
             fail("unexpected_metric_labels")
         category = labels.get(label) if label else None
-        if category not in classes:
+        if category not in classes and not (
+            partial is not None and name == "firestore_reads" and category == "NOT_FOUND"
+        ):
             fail("unexpected_metric_labels")
         points = api.require_list(row["points"])
         groups.setdefault(category, []).extend(points)
     # Missing operation classes cannot be assumed to have zero usage.
-    if set(groups) != classes:
-        fail("incomplete_operation_classes")
+    incomplete = set(groups) != classes
+    gaps = False
     totals = []
     observations = []
     for points in groups.values():
@@ -215,13 +234,20 @@ def firestore_metric(client, identity, name, now):
         else:
             cursor = start
             for begin, end, _ in parsed:
-                if begin != cursor:
-                    fail("incomplete_daily_coverage")
+                if begin < cursor:
+                    fail("overlapping_metric_interval")
+                gaps |= begin != cursor
                 cursor = end
             totals.append(sum(p[2] for p in parsed))
         observations.append(parsed[-1][1])
-    if len(set(observations)) != 1:
-        fail("inconsistent_observation_period")
+    if incomplete or gaps or len(set(observations)) != 1:
+        if partial is not None and not storage:
+            partial[name] = {"used": sum(totals), "observed_at": max(observations).isoformat()}
+        if "NOT_FOUND" in groups:
+            fail("unexpected_metric_labels")
+        if incomplete:
+            fail("incomplete_operation_classes")
+        fail("incomplete_daily_coverage" if gaps else "inconsistent_observation_period")
     observed = observations[0]
     if not now - timedelta(hours=36) <= observed <= now:
         fail("stale_metric")
@@ -303,15 +329,15 @@ def github_storage_summary(client, repository, sku, now):
     }
 
 
-def collect_fragments(env, now, client=None):
+def collect_fragments(env, now, client=None, *, partial=None):
     """Return native fragments in memory for the collection gate, never for export."""
     client = client or api.Client(env, public_cache=True)
     fragments = {}
     checks = []
 
-    def run(name, action, success="fragment_collected_not_complete_report"):
+    def run(name, action, success="fragment_collected_not_complete_report", *, target=fragments):
         try:
-            fragments[name] = action()
+            target[name] = action()
             status = success
         except api.ProbeError as error:
             status = str(error)
@@ -319,20 +345,42 @@ def collect_fragments(env, now, client=None):
             status = "invalid_shape"
         checks.append({"check": name, "status": status})
 
+    local_database = {} if partial is not None else None
+
     def identity():
         project = api.identifier(env, "VITE_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-        return firebase_identity(client, project, now)
+        return firebase_identity(client, project, now, local_database=local_database)
 
     run("firebase_identity_and_spark", identity)
+    database = fragments.get("firebase_identity_and_spark") or local_database
+    descriptor_rows = None
+    descriptor_failure = None
+
+    def descriptors():
+        nonlocal descriptor_rows, descriptor_failure
+        if descriptor_failure:
+            fail(descriptor_failure)
+        if descriptor_rows is None:
+            try:
+                descriptor_rows = api.firestore_descriptors(client, database["project"])
+            except api.ProbeError as error:
+                descriptor_failure = str(error)
+                raise
+        return descriptor_rows
+
     for name in METRICS:
-        if "firebase_identity_and_spark" not in fragments:
+        if not database:
             checks.append({"check": name, "status": "missing_verified_database"})
         else:
             run(
                 name,
                 lambda name=name: firestore_metric(
-                    client, fragments["firebase_identity_and_spark"], name, now
+                    client, database, name, now,
+                    descriptors=descriptors, partial=partial,
                 ),
+                target=partial if local_database else fragments,
+                success=("unverified_billing" if local_database
+                         else "fragment_collected_not_complete_report"),
             )
 
     def github_repository():
