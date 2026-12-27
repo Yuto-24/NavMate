@@ -58,6 +58,8 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - FTD モード時は飛行値が有効な場合に限り、発着の風を `ftd_weather.surface_wind`、気温を `display_rows`（出発 `PHYSICAL_LEG_SUMMARY` / 到着 `DESTINATION_INFO`）から `ftd` 由来で補完する。非 FTD 時の気温は同 `display_rows` から `navlog` 由来で補完する。
 - 出発 ETD・到着 ETA の予想 RWY を取得済みの [Kyushu WX](https://kyushu-wx.yuto24.com/airports/) から自動入力する（#381、2026-12-28 08:25 JST 本人指定）。実際の使用滑走路と区別するため、予想・出典・対象 JST 日時を表示する。手入力を優先し、自動値があれば「自動値に戻す」で復帰する。Project に保存するのは手動値のみ。宮崎（RJFM）の[滑走路端候補](data_provenance.md#rjfm参照パック)（`09`・`27`）も引き続き選択できる。
 - 試用では有効な最新計算の選択 MSM Run、空港、JST 日付・正時枠が一致する場合に限る。飛行場時系列予報の風は明示された有効区間内（開始を含み終了を含まない）、MSM 単独は対象正時のみ採用する。`runway.source` が `kyushu-wx` の場合は `runwayForecast` に対象時刻・配信枠・Run を含める。未取得、欠測、対象外、FTD、計算無効、Run 不一致の場合は手動値がなければ `missing` とする。新たな配信取得は行わない。
+- 出発（ETD）と到着（ETA）の風向・風速は、予想 RWY と同じ検証済みの Kyushu WX 空港予報から補完する（#381、2026-12-28 の試用フィードバック）。`wind` は磁方位 3 桁と風速（kt）2 桁の `DDDSS` 形式で、`00000` は静穏とする。手動入力、FTD の地上風、有効な到着 TAF を優先し、TAF が変風の場合は風向を補わない。RWY を手動で変更しても風の補完は維持する。
+- #382（Excel）と #750（外部 W&B）では、自動値を Project に保存しないため、画面表示時と出力直前の再検証時に同じ取得済みの空港予報を `kyushuForecast` に渡す。`windFromDeg` と `windKt` はそれぞれ `value` と `source` を保持する。風向は `kyushu-wx` 由来が磁方位、`taf` 由来が真方位。
 - QNH（`qnhInHg`）は自動補完しない。手動入力がない場合は `FTD` または有効な飛行値の `flight.model` が `GSM` の場合のみ `inapplicable` とし、それ以外（`GSM` 選択中でも計算無効な場合を含む）は `missing` とする。
 
 #### 後続利用直前の再照合・データ保護

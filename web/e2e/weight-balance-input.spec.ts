@@ -118,6 +118,61 @@ test("#381 auto-fills predicted departure and arrival RWY from fetched Kyushu WX
   expect(resolve().input.departure.runway.source).toBe("missing");
 });
 
+test("#381 test_prefills_etd_and_eta_wind_from_verified_kyushu_wx_forecast_row", () => {
+  const { state, resolve, snapshot, ete, arrival } = runwayFixture();
+  const auto = resolve().confirmed!;
+  expect(auto.departure.windFromDeg).toEqual({ value: 270, source: "kyushu-wx" });
+  expect(auto.departure.windKt).toEqual({ value: 8, source: "kyushu-wx" });
+  expect(auto.arrival.windFromDeg).toEqual({ value: 110, source: "kyushu-wx" });
+  expect(auto.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
+  expect(auto.flight).toEqual(build(state).confirmed!.flight);
+  expect(resolve(selected, false).input.departure.windKt.source).toBe("missing");
+  ete.manual_override = 1801;
+  expect(resolve().input.arrival.windFromDeg.source).toBe("missing");
+  expect(resolve().input.arrival.windKt.source).toBe("missing");
+  ete.manual_override = 5400;
+  snapshot.forecasts.push({ ...arrival, time: "1400", rwy: "29", wind: "30012" });
+  expect(resolve().confirmed!.arrival).toMatchObject({
+    runway: { value: "29" }, windFromDeg: { value: 300 }, windKt: { value: 12 },
+  });
+});
+
+test("#381 test_preserves_manual_ftd_and_valid_arrival_taf_priority_over_kyushu_wx_wind", () => {
+  const { state, resolve } = runwayFixture();
+  const manual = resolve({ ...selected, "departure.runway": "09", "departure.windFromDeg": "90", "arrival.windKt": "0" });
+  expect(manual.confirmed!.departure.windFromDeg).toEqual({ value: 90, source: "manual" });
+  expect(manual.confirmed!.departure.windKt).toEqual({ value: 8, source: "kyushu-wx" });
+  expect(manual.confirmed!.arrival.windKt).toEqual({ value: 0, source: "manual" });
+  expect(manual.restorable.has("departure.windFromDeg")).toBe(true);
+  expect(manual.restorable.has("arrival.windKt")).toBe(true);
+  const eta = resolve().confirmed!.flight.etaUtc;
+  state.destinationWind = { availability: "AVAILABLE", airport_icao: "RJFS", wind_speed_kt: 3,
+    wind_direction_deg_from: 80, valid_time_utc: eta, taf_valid_from_utc: eta,
+    taf_valid_to_utc: "2026-09-16T05:00:00Z" } as WebState["destinationWind"];
+  expect(resolve().confirmed!.arrival.windFromDeg).toEqual({ value: 80, source: "taf" });
+  expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 3, source: "taf" });
+  state.destinationWind!.variable_direction = true;
+  expect(resolve().confirmed!.arrival.windFromDeg).toEqual({ value: null, source: "missing" });
+  expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 3, source: "taf" });
+  state.destinationWind!.taf_valid_to_utc = eta;
+  expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
+  state.project.weather_mode = "FTD";
+  state.project.ftd_weather = { surface_wind: { direction_deg_from: 30, speed_kt: 5 } } as Project["ftd_weather"];
+  expect(resolve().confirmed!.departure.windFromDeg).toEqual({ value: 30, source: "ftd" });
+  expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 5, source: "ftd" });
+});
+
+test("#381 test_handles_calm_00000_and_preserves_360_degrees", () => {
+  const { resolve, row, arrival } = runwayFixture();
+  row.wind = "00000";
+  arrival.wind = "36009";
+  const auto = resolve().confirmed!;
+  expect(auto.departure.windFromDeg).toEqual({ value: 0, source: "kyushu-wx" });
+  expect(auto.departure.windKt).toEqual({ value: 0, source: "kyushu-wx" });
+  expect(auto.arrival.windFromDeg.value).toBe(360);
+  expect(auto.arrival.windKt.value).toBe(9);
+});
+
 test("#381 prioritizes manual RWY input and restores auto-filled value via reset button (or clears to 未取得 when no auto value)", () => {
   const { resolve, row } = runwayFixture();
   const manual = { ...selected, "departure.runway": "09" };
@@ -141,7 +196,10 @@ test("#381 returns missing (未取得) when calculation is invalid, MSM run mism
     { wind_valid_to: undefined }, { rwy: "11" }, { wind: "" }, { wind: "VRB10" },
   ]) {
     const changed = { ...snapshot, forecasts: [{ ...row, ...patch }] };
-    expect(buildWbInput(state, true, 90, masters(), selected, changed).input.departure.runway.source).toBe("missing");
+    const departure = buildWbInput(state, true, 90, masters(), selected, changed).input.departure;
+    expect(departure.runway.source).toBe("missing");
+    expect(departure.windFromDeg.source).toBe("missing");
+    expect(departure.windKt.source).toBe("missing");
   }
   snapshot.forecasts.push(row);
   expect(resolve().input.departure.runway.value).toBeNull();

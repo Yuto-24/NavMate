@@ -136,7 +136,7 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
     const id = arrival ? project.destination_airport_id : project.departure_airport_id;
     const airport = airports.find(item => item.id === id);
     const eta = flight && Date.parse(flight.etaUtc);
-    const wind = arrival && !ftd && eta !== null && taf?.availability === "AVAILABLE" && taf.airport_icao === airport?.icao
+    const arrivalTaf = arrival && !ftd && eta !== null && taf?.availability === "AVAILABLE" && taf.airport_icao === airport?.icao
       && Date.parse(taf.valid_time_utc ?? "") === eta && Date.parse(taf.taf_valid_from_utc ?? "") <= eta
       && eta < Date.parse(taf.taf_valid_to_utc ?? "") ? taf : null;
     const surface = ftd && flight ? project.ftd_weather?.surface_wind : null;
@@ -144,16 +144,19 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
       item.row_type === (arrival ? "DESTINATION_INFO" : "PHYSICAL_LEG_SUMMARY"));
     const oat = (arrival || row?.phase === "CLIMB") && row?.toat.state === "DISPLAY_VALUE"
       ? row.toat.effective_value : null;
-    const source = ftd ? "ftd" : "taf";
     const forecast = flight && kyushuRunway(kyushuForecast, airport?.icao, project,
       arrival ? flight.etaUtc : project.planned_departure_time_jst);
-    const runway = field(`${end}.runway`, forecast?.runway, "kyushu-wx", String);
+    const runway = field(`${end}.runway`, forecast?.runwayForecast.runway, "kyushu-wx", String);
+    const source = ftd ? "ftd" : arrivalTaf ? "taf" : "kyushu-wx";
+    const windFromDeg = arrivalTaf ? (arrivalTaf.variable_direction ? null : arrivalTaf.wind_direction_deg_from)
+      : surface?.direction_deg_from ?? forecast?.windFromDeg;
+    const windKt = arrivalTaf ? arrivalTaf.wind_speed_kt : surface?.speed_kt ?? forecast?.windKt;
     return {
       icao: airport?.icao ?? null, elevationFt: airport?.elevationFtMsl ?? null,
-      runway, runwayForecast: runway.source === "kyushu-wx" ? forecast : null,
+      runway, runwayForecast: runway.source === "kyushu-wx" && forecast ? forecast.runwayForecast : null,
       oatC: number(`${end}.oatC`, typeof oat === "number" ? oat : null, ftd ? "ftd" : "navlog"),
-      windFromDeg: number(`${end}.windFromDeg`, surface?.direction_deg_from ?? (wind?.variable_direction ? null : wind?.wind_direction_deg_from), source),
-      windKt: number(`${end}.windKt`, surface?.speed_kt ?? wind?.wind_speed_kt, source),
+      windFromDeg: number(`${end}.windFromDeg`, windFromDeg, source),
+      windKt: number(`${end}.windKt`, windKt, source),
       qnhInHg: number(`${end}.qnhInHg`, null, ftd || flight?.model === "GSM" ? "inapplicable" : "missing"),
     };
   }

@@ -79,7 +79,9 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     const manual = value.source === "manual";
     const baggageField = key === "fixedLb" || key === "perPersonLb";
     const status = baggageField && value.source === "master" ? "共通マスター"
-      : baggageField && manual ? "手動（このProject）" : sources[value.source];
+      : baggageField && manual ? "手動（このProject）"
+      : key.endsWith(".windFromDeg") && value.source === "kyushu-wx" ? "予想・Kyushu WX（磁方位）"
+      : sources[value.source];
     const id = "wb-" + key;
     const automatic = value.value ?? "";
     return <div className="wb-field">
@@ -91,7 +93,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
           list={list}
           placeholder={cleared === key ? String(automatic) : placeholder}
           value={edits[key] ?? (cleared === key ? "" : automatic)} aria-invalid={error}
-          aria-describedby={error ? id + "-error" : targetJst ? id + "-source" : undefined}
+          aria-describedby={error ? id + "-error" : value.source === "kyushu-wx" ? id + "-source" : undefined}
           onBlur={() => setCleared(undefined)}
           onChange={event => {
             setCleared(event.target.value ? undefined : key);

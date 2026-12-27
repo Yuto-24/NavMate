@@ -49,5 +49,9 @@ export function kyushuRunway(snapshot: KyushuForecast | undefined, airport: stri
   } else if (row.wind_source !== undefined || row.wind_issue_time !== undefined || row.wind_valid_from !== undefined
     || row.wind_valid_to !== undefined || ms !== hour) return null;
 
-  return { runway: row.rwy, targetJst: jst.slice(0, -1) + "+09:00", time, runUtc: row.model_run_utc };
+  return {
+    runwayForecast: { runway: row.rwy, targetJst: jst.slice(0, -1) + "+09:00", time, runUtc: row.model_run_utc },
+    windFromDeg: Number(row.wind.slice(0, 3)),
+    windKt: Number(row.wind.slice(3)),
+  };
 }
