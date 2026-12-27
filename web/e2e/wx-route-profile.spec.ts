@@ -326,7 +326,7 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   await confirmImportedDraft(page);
   await page.getByLabel("DATE", { exact: true }).fill("2026-12-26");
   await page.getByLabel("ETD JST", { exact: true }).fill("21:30");
-  const altitude = page.getByLabel("RJCC出発Legの計画高度");
+  const altitude = page.getByLabel("CHE出発Legの計画高度", { exact: true });
   await altitude.fill("7500");
   await altitude.blur();
   const chart = page.locator(".wx-profile figure");
