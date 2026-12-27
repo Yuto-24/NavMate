@@ -233,6 +233,35 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alter
 
 試験は失効が間に合わない反例も再現すると成功します。`live` の許可後、D1 の閲覧確定前に元 Project の削除猶予が終わるか Account の削除が始まると、進行中の閲覧で本文を返し、無閲覧期限も延びます。削除通知も次の照会もない場合の本文残存と、旧世代 ID を再利用した場合の共有復活も確認します。出力値は合成データの応答本文のバイト数とローカルの SQL 集計です。
 
+### Firebase Auth 専用 UID と Firestore だけを使う試験（#320）
+
+外部通信のない使い捨て環境だけで実行します。試験中に専用 Emulator 内の Rules を読み込み直すため、他環境は流用できません。
+
+Node 22、firebase-tools 15.10.1、JRE 21 を用意し、Miniflare 5.20261102.0-beta を含む `node_modules` のパスを `NODE_PATH` に、Firestore Emulator 1.20.2 の jar を `FIRESTORE_EMULATOR_JAR` に設定します。
+
+リポジトリルートから空の作業用 `trial_dir` に `firebase.json` を作成し、Auth Emulator を起動します。
+
+```bash
+printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":19099},"ui":{"enabled":false}}}' > "$trial_dir/firebase.json"
+(cd "$trial_dir" && firebase emulators:start --project demo-share-uid --only auth)
+```
+
+別の端末でリポジトリルートから Firestore Emulator を起動します。
+
+```bash
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17832 --project_id demo-share-uid --rules firebase/firestore.rules
+```
+
+両方が起動したら、同じ環境の別端末から実行します。終了後に両方の Emulator を停止し、専用環境を破棄します。
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19099 FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alternatives/worker-uid.test.cjs
+```
+
+Auth Emulator で作成した合成ユーザーの更新トークンから ID トークンを取得し、ローカルの workerd から Firestore Emulator の REST API に接続します。試験用の `worker-uid.rules.inc` を Emulator 内だけで合成します。専用 UID は元 Account や Project を直接取得できず、既存の Python API の認証だけを差し替えると原本取得が拒否されます。
+
+固定期限と元 Project の削除猶予をそれぞれまたいだ閲覧の確定拒否、1,000 件の一覧と削除、既存の共有予算での予約を確認します。専用 UID は所有者の絞り込みなしで共有管理情報を列挙できます。所有者ごとの認可と公開情報の検査は Worker に残ります。匿名閲覧の HTTP API 全体や実サービスの課金額を検証する試験ではありません。
+
 ### 共有一覧の必要なページだけを取得（#320）
 
 空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。
