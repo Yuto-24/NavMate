@@ -35,6 +35,7 @@ async function request(body: object, token?: string) {
 export async function manageShare(account: string, operation:
   | { action: "issue"; project: string; token: string; expiry: "default" | number | null; deleteWithProject: boolean }
   | { action: "list" }
+  | { action: "reconcile"; projects: string[] }
   | { action: "revoke"; key: string }
   | { action: "purge"; project?: string }) {
   if (shareEnabled && import.meta.env.MODE === "share-trial") {

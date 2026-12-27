@@ -4,6 +4,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+from urllib.error import HTTPError
 from uuid import uuid4
 
 import pytest
@@ -15,9 +16,10 @@ from autonavlog.local import LocalApplication
 from autonavlog.local_persistence import migrate_record
 from autonavlog.project_exchange import import_project
 from autonavlog.web.migration_remote import GoogleIdentity
-from autonavlog.web.project_share import IDLE_MS, ProjectShares, expiry_time, snapshot
+from autonavlog.web.project_share import IDLE_MS, expiry_time, snapshot
 from autonavlog.web.share_api import share_router
 from autonavlog.web.sync_payload import encode_payload
+from scripts.share_trial import trial_shares
 from scripts.static_ops.migration_firestore import Firestore
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -125,7 +127,15 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
             return identity
 
     now = NOW
-    shares = ProjectShares(db.project, db.request, readiness, lambda: now)
+    charges = []
+
+    def reserve(*cost):
+        charges.append(cost)
+        return True
+
+    shares = trial_shares(db.project, host, readiness, lambda: now)
+    post = shares.post
+    shares.reserve = reserve
     app = FastAPI()
     app.include_router(share_router(shares, Auth()))
     client = TestClient(app)
@@ -169,9 +179,43 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     idle = issue(record, expiry=None)
     never = issue(record)
     renewed = issue(record, expiry=None)
+    assert db.get(f"projectShares/{never}")["nextCheck"] == NOW + IDLE_MS
+    assert charges[-1][1:3] == (2, 0)
+    assert charges[-1][3] > len(db.get(f"projectSharePayloads/{renewed}")["payload"].encode())
+    charges.clear()
+
+    def due_only(path, body):
+        assert path == ":runQuery"
+        query = body["structuredQuery"]
+        assert query["where"]["fieldFilter"] == {
+            "field": {"fieldPath": "nextCheck"}, "op": "LESS_THAN_OR_EQUAL",
+            "value": {"integerValue": str(now)},
+        }
+        return db.request(path, body)
+
+    shares.post = due_only
+    shares.sweep()
+    assert charges == [(1, 0, 0, 0)]
+    shares.post = post
     now += IDLE_MS - 1
     assert call("check", None, key=idle).json() == {}
+    shares.reserve = lambda reads, writes, deletes, size: not writes
+    assert read(renewed).status_code == 429
+    assert db.get(f"projectShares/{renewed}")["lastViewed"] is None
+    assert call("issue", **params).status_code == 429
+    shares.reserve = reserve
+
+    def abort_once(path, body):
+        if path == ":commit" and body["writes"]:
+            post(":rollback", {"transaction": body["transaction"]})
+            shares.post = post
+            raise HTTPError("http://localhost", 409, "ABORTED", {}, None)
+        return post(path, body)
+
+    shares.post = abort_once
     assert read(renewed).status_code == 200
+    assert shares.post is post
+    assert db.get(f"projectShares/{renewed}")["nextCheck"] == now + IDLE_MS
     links = {row["key"]: row for row in call("list").json()}
     assert links[never]["lastViewed"] is None
     assert links[never]["deleteWithProject"] is True
@@ -205,12 +249,20 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert read(limited).status_code == 404
     assert read(unlimited).json() == before
     save(record, "PENDING_DELETE", now + 10000)
+    assert call("reconcile", "other", projects=[str(record.id)]).status_code == 404
+    assert call("reconcile", None, projects=[str(record.id)]).status_code == 401
+    assert call("reconcile", projects=[str(record.id)]).status_code == 200
+    assert db.get(f"projectShares/{unlimited}")["nextCheck"] == now + 10000
     assert read(unlimited).json() == before
     shares.sweep()
     assert call("purge", project=str(record.id)).status_code == 404
     save(record)
+    now += 10000
+    shares.sweep()
+    assert db.get(f"projectShares/{unlimited}")["nextCheck"] > now
     assert read(unlimited).status_code == 200
     save(record, "PENDING_DELETE", now + 10000)
+    assert call("reconcile", projects=[str(record.id)]).status_code == 200
     last_viewed = now
     now += 9999
 
@@ -223,11 +275,13 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
 
     shares.post = cross_undo_deadline
     assert read(unlimited).status_code == 404
-    shares.post = db.request
+    shares.post = post
     assert now == last_viewed + 10000
     assert db.get(f"projectShares/{unlimited}")["lastViewed"] == last_viewed
     assert read(unlimited).status_code == 404
     assert read(detached).json() == before
+    shares.sweep()
+    assert db.get(f"projectSharePayloads/{unlimited}") is None
     assert call("purge", project=str(record.id)).status_code == 200
     assert [item["key"] for item in call("list").json()] == [detached]
     assert read(detached).json() == before
@@ -240,10 +294,12 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     other.lastCalculation.project.id = other.lastCalculation.outcome.project_id = other.id
     save(other)
     keys = [issue(other, expiry=None, deleteWithProject=False), issue(other)]
+    keys.extend(issue(other) for _ in range(15))
+    assert len(call("list").json()) == len(keys)
     save(other, "DELETED")
-    shares.sweep()
+    assert call("reconcile", projects=[str(other.id)]).status_code == 200
     assert read(keys[0]).status_code == 200
-    assert db.get(f"projectShares/{keys[1]}") is None
+    assert all(db.get(f"projectShares/{key}") is None for key in keys[1:])
     assert call("purge").status_code == 404
     db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
                       create=False)])

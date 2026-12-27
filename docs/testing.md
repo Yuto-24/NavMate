@@ -150,6 +150,17 @@ Firestore Emulator を試用環境と自動テストで同じ project ID のま�
 `tests/unit/test_project_share.py` では試験ごとに異なる `demo-share-` 接頭辞の project ID を割り当てます。
 `SHARE_TEST_EMULATOR` の接続先は loopback に限定し、試験では未閲覧時の発行から 60 日、最終有効閲覧から 60 日、固定期限、閲覧処理中の削除猶予の終了による失効を検証します。
 
+### 共有APIと無料枠の隔離試験
+
+1. 作業ルートで `trial_dir=$(mktemp -d)` を実行する
+2. `workerd test services/project-share/trial.capnp -d sqlite="$trial_dir"` で同時予約と上限超過を検証する。
+3. `workerd serve services/project-share/trial.capnp -d sqlite="$trial_dir"` を起動する（127.0.0.1 のポート 17957 のみ待受）
+4. `scripts/share_trial.py` の `trial_shares` へ、`demo-` で始まる専用ID、ループバックの Firestore Emulator、readiness、ミリ秒時計を渡して `share_router` へ接続する
+5. 新しい試験専用の Emulator を使い、`nextCheck` のない旧試用データは混在させない
+6. 単体テストは予算判定をテスト用の関数に差し替えるため、workerd は不要。環境変数 `SHARE_TEST_EMULATOR` に Emulator の `127.0.0.1:ポート` を設定し、`PYTHONPATH=src:. python -m pytest tests/unit/test_project_share.py` を実行する
+
+SQLite DO は太平洋時間の日付ごとに、読み取り・書き込み・削除と、2文書および標準の単一フィールド索引を含む発行量の見積もりを事前に予約する。検索はページ上限で予約し、失敗分は戻さない。試験用の値は本番の上限や保存容量の残量を示さない。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。
