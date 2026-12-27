@@ -329,7 +329,7 @@ def github_storage_summary(client, repository, sku, now):
     }
 
 
-def collect_fragments(env, now, client=None, *, partial=None):
+def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
     """Return native fragments in memory for the collection gate, never for export."""
     client = client or api.Client(env, public_cache=True)
     fragments = {}
@@ -370,9 +370,29 @@ def collect_fragments(env, now, client=None, *, partial=None):
                 raise
         return descriptor_rows
 
+    if database and daily_quota is not None:
+        run("daily_quota", lambda: daily_quota(client, database["project"], now),
+            success="quota_response_validated")
+
+    def daily_metric(name):
+        value = fragments.get("daily_quota", {}).get(name)
+        if value is None:
+            fail("missing_daily_quota")
+        start = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
+        return {
+            **value, "observation": "counter", "unit": "count", "limit": METRICS[name][1],
+            "scope": database["project"],
+            "source": "Cloud Monitoring serviceruntime.googleapis.com/quota/rate/net_usage",
+            "window": {"start": start.isoformat(), "end": (start + timedelta(days=1)).isoformat()},
+        }
+
     for name in METRICS:
         if not database:
             checks.append({"check": name, "status": "missing_verified_database"})
+        elif daily_quota is not None and name != "firestore_storage_bytes" and (
+            name != "firestore_deletes" or name in fragments.get("daily_quota", {})
+        ):
+            run(name, lambda name=name: daily_metric(name))
         else:
             run(
                 name,

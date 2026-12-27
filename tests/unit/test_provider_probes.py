@@ -561,3 +561,30 @@ def test_quota_project_only_for_verified_firebase_request():
     with pytest.raises(p.ProbeError, match="invalid_scope"):
         c.get("firebase", "/v1beta1/projects/another-project")
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize("change, expected", [
+    ({}, "reachable_not_evidence"),
+    ({"BillingAccountId": "other"}, "invalid_scope"),
+    ({"ConsumedQuantity": False}, "invalid_shape"),
+    ({"ConsumedQuantity": -1}, "invalid_shape"),
+    ({"ConsumedUnit": ""}, "invalid_shape"),
+    ({"x_BillableMetricId": None}, "invalid_shape"),
+])
+def test_single_account_billing_probe_redacts_rows(change, expected):
+    account = ENV["CLOUDFLARE_ACCOUNT_ID"]
+    row = {
+        "BillingAccountId": account, "ConsumedQuantity": 198234, "ConsumedUnit": "Requests",
+        "x_BillableMetricId": "PRIVATE", "ChargePeriodStart": "2026-10-01T00:00:00Z",
+        "ChargePeriodEnd": "2026-10-02T00:00:00Z",
+    }
+    calls = []
+    raw = json.dumps({"success": True, "result": [row, {**row, **change}]}).encode()
+    result = p.probe(ENV, NOW, client(raw, calls), only="cloudflare_billable_usage")
+    assert len(calls) == 1 and calls[0].get_method() == "GET"
+    assert calls[0].full_url == (
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/billable/usage"
+    )
+    assert result["checks"] == [{"check": "cloudflare_billable_usage", "status": expected}]
+    assert result["status"] == "BLOCKED"
+    assert all(x not in json.dumps(result) for x in ("198234", "PRIVATE", account, "SECRET"))

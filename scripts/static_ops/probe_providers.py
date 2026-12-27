@@ -51,6 +51,7 @@ BLOCKERS = [
 ]
 CHECKS = (
     "cloudflare_subscriptions",
+    "cloudflare_billable_usage",
     "cloudflare_pages_projects",
     "cloudflare_worker_invocations",
     "cloudflare_worker_settings",
@@ -247,6 +248,25 @@ def check_cf_list(client, account, suffix):
         raise ProbeError("invalid_shape")
     require_list(response.get("result"))
     # A list is diagnostic only: this probe does not claim complete pagination.
+    return "reachable_not_evidence"
+
+
+def check_billable_usage(client, account):
+    response = client.get("cloudflare", f"/client/v4/accounts/{account}/billable/usage")
+    if response.get("success") is not True:
+        raise ProbeError("invalid_shape")
+    for row in require_list(response.get("result")):
+        if row["BillingAccountId"] != account:
+            raise ProbeError("invalid_scope")
+        quantity = row["ConsumedQuantity"]
+        if (
+            type(quantity) not in (int, float) or quantity < 0
+            or (isinstance(quantity, float) and not math.isfinite(quantity))
+            or any(not isinstance(row[key], str) or not row[key].strip()
+                   for key in ("ConsumedUnit", "x_BillableMetricId", "ChargePeriodStart",
+                               "ChargePeriodEnd"))
+        ):
+            raise ProbeError("invalid_shape")
     return "reachable_not_evidence"
 
 
@@ -490,6 +510,8 @@ def probe(env, now, client=None, *, only=None):
         return repo
 
     run("cloudflare_subscriptions", lambda: check_cf_list(client, cf(), "subscriptions"))
+    if only == "cloudflare_billable_usage":
+        run(only, lambda: check_billable_usage(client, cf()))
     run("cloudflare_pages_projects", lambda: check_cf_list(client, cf(), "pages/projects"))
     run("cloudflare_worker_invocations", lambda: check_workers(client, cf(), now))
     run("cloudflare_worker_settings", lambda: check_worker_settings(client, cf(), now))

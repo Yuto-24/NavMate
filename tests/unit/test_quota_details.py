@@ -157,6 +157,7 @@ def test_private_totals_do_not_expose_identifiers_or_imply_billing():
     }
     out = view.render(NOW, NOW, fragments, [], {}, LIMITS)
     assert "13.5 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
+    assert "明細の純額あり" in out
     assert "80,000 | UNKNOWN | UNKNOWN" in out and "13 件" in out
     assert "UNKNOWN | 500 | UNKNOWN" in out and "728" in out
     assert "SECRET" not in out and "723.8" not in out
@@ -227,3 +228,76 @@ def test_billing_failure_keeps_verified_quota_usage_only(monkeypatch):
     assert "42,222 | 50,000 | UNKNOWN" in out
     assert "Cloud Billing HTTP 429" in out
     assert "Spark" not in out and "80%" not in out and PROJECT not in out
+
+
+@pytest.mark.parametrize("delete_source", ["quota", "operations", "missing"])
+def test_monitor_uses_current_daily_quota_and_storage_with_bounded_reads(
+    monkeypatch, delete_source,
+):
+    from scripts.static_ops import collection_gate as gate
+
+    daily = ["read", "write"]
+    if delete_source == "quota":
+        daily.append("delete")
+    limits = [quota(op, usage=False) for op in daily]
+    for row in limits[1:]:
+        row["points"][0]["value"]["int64Value"] = "20000"
+
+    def database(metric, storage):
+        return {"timeSeries": [{
+            "metric": {"type": f"firestore.googleapis.com/{metric}"},
+            "resource": {"type": "firestore.googleapis.com/Database", "labels": {
+                "project_id": PROJECT, "database_id": "(default)", "location": "nam5",
+            }},
+            "metricKind": "GAUGE" if storage else "DELTA", "valueType": "INT64",
+            "unit": "By" if storage else "1",
+            "points": [{
+                "interval": {"endTime": END} if storage else {"startTime": START, "endTime": END},
+                "value": {"int64Value": "12345678" if storage else "0"},
+            }],
+        }]}
+
+    responses = [
+        {"name": f"projects/{PROJECT}", "projectId": PROJECT, "projectNumber": "123",
+         "state": "ACTIVE"},
+        {"projectId": PROJECT, "billingEnabled": False},
+        {"databases": [{"name": f"projects/{PROJECT}/databases/(default)", "freeTier": True,
+                        "type": "FIRESTORE_NATIVE", "locationId": "nam5"}]},
+        {"unit": "1", "timeSeries": [quota(op, usage=True) for op in daily]},
+        {"unit": "1", "timeSeries": limits},
+    ]
+    if delete_source != "quota":
+        responses.append(database("document/delete_ops_count", False)
+                         if delete_source == "operations" else {})
+    responses.append(database("storage/data_and_index_storage_bytes", True))
+    connection = client(*responses)
+    captured = {}
+
+    def assemble(plans, times, metrics, *args, **kwargs):
+        captured.update(metrics)
+        raise ValueError("incomplete_plan_collection")
+
+    monkeypatch.setattr(gate, "assemble", assemble)
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *a: {"checks": []})
+    result = gate.evaluate({"VITE_FIREBASE_PROJECT_ID": PROJECT}, NOW, client=connection,
+                           clock=lambda: NOW)
+    assert result["status"] == "BLOCKED"
+    assert len(connection.calls) == len(responses) <= 7
+    assert captured["firestore_storage_bytes"]["used"] == 12345678
+    for op in daily:
+        key = f"firestore_{op}s"
+        metric = captured[key]
+        assert metric["scope"] == PROJECT and metric["used"] == 41000
+        assert metric["limit"] == view.verify_limits.LIMITS[key]
+        observed = gate.operations.instant(metric["observed_at"])
+        assert observed == datetime.fromisoformat(END)
+        gate.operations.quota_window(key, metric, NOW, observed)
+        with pytest.raises(ValueError):
+            gate.operations.quota_window(key, metric, NOW + timedelta(days=1), observed)
+    if delete_source == "operations":
+        assert captured["firestore_deletes"]["used"] == 0
+    if delete_source == "missing":
+        assert "firestore_deletes" not in captured
+        assert {"check": "firestore_deletes", "status": "no_data",
+                "observation": "UNKNOWN"} in result["collection"]
+    assert all(value not in str(result) for value in ("41000", "12345678", PROJECT))

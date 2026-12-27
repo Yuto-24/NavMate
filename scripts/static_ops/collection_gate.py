@@ -15,10 +15,11 @@ from datetime import UTC, datetime
 
 try:
     from . import collect_providers as native
-    from . import operations, verify_limits
+    from . import operations, quota_details, verify_limits
 except ImportError:
     import collect_providers as native
     import operations
+    import quota_details
     import verify_limits
 
 
@@ -76,7 +77,9 @@ def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publicat
 
 def evaluate(env, now, *, client=None, limits_client=None, publication=False, clock=None):
     """Attempt independent sources and expose fixed statuses only, even on failure."""
-    fragments, checks = native.collect_fragments(env, now, client)
+    fragments, checks = native.collect_fragments(
+        env, now, client, daily_quota=None if publication else quota_details.firestore_quota,
+    )
     limits = verify_limits.audit(now, limits_client)
     plans = {}
     plan_observations = {}

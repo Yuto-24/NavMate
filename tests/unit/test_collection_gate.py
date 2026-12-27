@@ -151,7 +151,7 @@ def test_no_report_fallback_or_native_data_export(monkeypatch, publication):
 
     monkeypatch.setattr(
         gate.native, "collect_fragments",
-        lambda *args: (
+        lambda *args, **kwargs: (
             {"PRIVATE-owner-data": "SECRET"}, [{"check": "firebase", "status": "no_data"}],
         ),
     )
@@ -180,7 +180,7 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
         seen.append(args[-1])
         return original(**{**data, "now": args[-1]}, **kwargs)
 
-    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args: ({}, []))
+    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
     monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: data["limits"])
     monkeypatch.setattr(gate, "assemble", complete_collection)
     result = gate.evaluate({}, started, clock=lambda: finished, publication=publication)
@@ -192,7 +192,7 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
 
 
 def test_collection_blocks_backwards_evaluation_clock(monkeypatch):
-    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args: ({}, []))
+    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
     monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
     monkeypatch.setattr(gate, "assemble", lambda *args, **kwargs: pytest.fail("clock invalid"))
     assert gate.evaluate({}, NOW, clock=lambda: NOW - timedelta(seconds=1))["status"] == "BLOCKED"

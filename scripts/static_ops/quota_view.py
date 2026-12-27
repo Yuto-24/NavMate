@@ -172,8 +172,11 @@ def render(started, finished, fragments, checks, partial, audit):
         if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
             row(label, None, "期間切替・期限切れ")
         elif summary and summary["unit"].lower() in ("gb-hr", "gb-hours"):
-            row(label, None, "総数量 GB-hours（共有枠・課金状態は未確認）",
+            net = "明細の純額あり" if summary["netAmount"] > 0 else "明細の純額 0"
+            row(label, None, f"総数量 GB-hours / {net}（共有枠・課金抑止は未確認）",
                 summary["grossQuantity"])
+        elif not summary and statuses.get(name) == "http_404":
+            row(label, None, "HTTP 404（権限と対象を確認）")
         else:
             row(label, None, "集計単位・対象範囲が未確認" if summary else reason(name))
     if "artifacts" in fragments and clock_ok:
@@ -199,7 +202,8 @@ def render(started, finished, fragments, checks, partial, audit):
     if not clock_ok or started.date() != finished.date():
         note = "期間切替・期限切れ"
     elif name in fragments:
-        note = f'参考値 呼び出し {fragments[name]["requests"]:,} 件（全リクエスト未確認）'
+        note = (f'参考値 アカウント全体の呼び出し {fragments[name]["requests"]:,} 件'
+                '（全リクエスト未確認）')
     else:
         note = reason(name)
     row(f"Workers ({started:%Y-%m-%d} UTC・件)", "workers_requests", note)

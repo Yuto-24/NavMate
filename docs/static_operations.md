@@ -1007,7 +1007,13 @@ they are not recordings of actual account responses.
 
 For read-only Cloudflare capability checks, store the account-scoped read token (Pages Read, Account Analytics Read, Billing Read; separate from `CLOUDFLARE_PAGES_TOKEN`) in repository **Settings > Secrets and variables > Actions > New repository secret** as `STATIC_CLOUDFLARE_READ_TOKEN`. Never place it in Variables, commit it, or pass it via workflow inputs.
 
-The manual-only `.github/workflows/static-provider-probe.yml` workflow (merged in #232 because GitHub requires `workflow_dispatch` on the default branch) uses repository variable `CLOUDFLARE_ACCOUNT_ID` and has no environment binding, so check for shadowing environment secrets without reading their values. Run it on GitHub-hosted Ubuntu runners with the exact 40-character `reviewed_sha` (verified against `github.sha` before checkout) and target probe (`cloudflare_pages_projects`, `cloudflare_subscriptions`, `cloudflare_worker_invocations`, `cloudflare_worker_settings`, or `cloudflare_pages_target`). Even reachable endpoints return `BLOCKED` and exit 1: this diagnoses capability only and never establishes Free-plan/quota acceptance or prints raw billing rows.
+The manual-only `.github/workflows/static-provider-probe.yml` workflow (merged in #232 because GitHub requires `workflow_dispatch` on the default branch) uses repository variable `CLOUDFLARE_ACCOUNT_ID` and has no environment binding, so check for shadowing environment secrets without reading their values. Run it on GitHub-hosted Ubuntu runners with the exact 40-character `reviewed_sha` (verified against `github.sha` before checkout) and target probe (`cloudflare_pages_projects`, `cloudflare_subscriptions`, `cloudflare_worker_invocations`, `cloudflare_worker_settings`, `cloudflare_pages_target`, or `cloudflare_billable_usage`). Even reachable endpoints return `BLOCKED` and exit 1: this diagnoses capability only and never establishes Free-plan/quota acceptance or prints raw billing rows.
+
+Select `cloudflare_billable_usage` for one [v2 usage GET](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
+The default period is the current month through today. The check verifies the
+account and shape of returned usage records. It emits only a fixed diagnostic
+status. The response does not establish current quota coverage or costs.
+This request runs only when explicitly selected.
 
 References: [GitHub repository secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets),
 [manual workflow/default-branch requirement](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
@@ -1207,8 +1213,12 @@ monitor exits 1 after displaying the results.
   Enabling the separate
   hourly job on main and verifying scheduled execution and
   [notification delivery](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)
-  require operator approval. Check the workflow creator, last cron editor or user
-  who re-enabled the workflow when verifying the recipient.
+  require operator approval. Check GitHub **Settings → Notifications → Actions**
+  for failed workflow notifications. Verify the scheduled actor and the user who
+  last changed the cron schedule or re-enabled the workflow. In **Actions →
+  static-monitor → Summary**, inspect `quota-monitor` separately from the catalog.
+  A skipped job cannot trigger a quota failure notification. Use the private
+  viewer for measurements.
 
 #### Manual quota details
 
@@ -1237,7 +1247,8 @@ never request this mode. It uses separate request budgets for each inventory.
   pagination, IDs and expiry. Current storage cannot establish the owner's shared
   allowance or accrued monthly charges. The viewer also displays gross monthly
   quantities for verified SKU responses with recognized GB-hour units only.
-  It omits billing statements and raw provider fields.
+  It indicates a positive or zero net amount per returned SKU without printing
+  the amount or raw fields. Zero does not prove shared allowance headroom.
 
 **Read-only findings with local credentials, 2026-12-27 JST ([#745](https://github.com/Yuto-24/NavMate/pull/745)).**
 
@@ -1271,8 +1282,12 @@ never request this mode. It uses separate request budgets for each inventory.
   and spend policies also returned 403. The earlier Actions subscription probe
   used a different credential. Check Workers & Pages → Overview and Manage
   Account → Billing → Billable Usage with authorized account access.
-- The local GitHub credential still returned 404 on personal monthly usage and
-  402 on the repository cache limit. Both usage endpoints required the OAuth
+  Account-level `workersOverviewRequestsAdaptiveGroups.count` and
+  `workersInvocationsAdaptive.sum.requests` matched over the same UTC interval.
+  Both measure invocations. Their agreement does not establish coverage of
+  rejected requests.
+- Both Linux and Windows GitHub CLI credentials returned 404 on personal
+  monthly usage. The repository cache limit returned 402 on Linux. Both usage endpoints required the OAuth
   `user` scope in their response headers, with and without month parameters.
   Check personal Billing and licensing → Usage by SKU, Budgets and alerts,
   and repository Settings → Actions → General separately. The
@@ -1296,7 +1311,12 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   marked `freeTier=true`. An assumed default database, missing flags, unreachable
   locations, extra databases, or mismatched identity do not pass. These reads support
   the documented Spark inference, not a claim about every provider's billing controls.
-- Firestore reads/writes/deletes: paginate the current Pacific day's native DELTA
+- In `static-monitor`, `quota-monitor` uses the two [daily quota queries](#manual-quota-details)
+  for the verified Spark project in place of three document activity queries.
+  If the delete series is missing, the third query checks `delete_ops_count`
+  for continuous coverage from Pacific midnight. Missing evidence stays `UNKNOWN`.
+  The storage GAUGE check, request budget and publication path are unchanged.
+- For document activity, paginate the current Pacific day's native DELTA
   series, bind project/database/location, validate kind/type/unit and documented
   operation labels, then sum intervals from midnight **through native `observed_at`**.
   Gaps, overlaps, duplicates, absent operation classes, partial errors and no data fail;
@@ -1407,8 +1427,8 @@ Cloudflare source research also identified
 [`/accounts/{account_id}/billable-usage/info` (v1 Alpha)](https://developers.cloudflare.com/api/resources/billing/subresources/usage/methods/paygo_info/)
 and [`/accounts/{account_id}/billable/usage` (v2 Alpha, Restricted)](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
 The latter documents daily metered records including free-tier usage, and omits cost and
-pricing fields on GET. These are candidates for private capability
-investigation after existing read access is established, not implemented quota mappings.
+pricing fields on GET. The [manual probe](#cloudflare-read-only-probe-setup-and-dispatch)
+checks v2 response shape only.
 Actual account eligibility, token support, metric identifiers, zero-record semantics and
 complete current-day/month coverage remain unverified. Do not enable a paid product or
 assume a missing cost field means zero to obtain or use this source.
