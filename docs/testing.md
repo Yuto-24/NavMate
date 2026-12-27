@@ -894,6 +894,24 @@ Googleアカウント切替の試験は、SEA待機を含む一連の操作の�
   FastAPIが配信するCSP下でDEM宛fetchが発生し、CSP違反がないことをChromiumで確認しました。
   応答は固定fixtureであり、GSI実データの受入とは分けて扱います。
 
+#### SEAの統合受入（Issue #295）
+
+2026年12月27日（JST）時点で、[公開版の識別情報](https://navmate.yuto24.com/release.json) が示す公開版 `v2.10.2`（`f969adaf`）は、同じ版番号の `main`（`cb9bd037`）とは別のコミットです。 [#527 低高度Cautionの配置](https://github.com/Yuto-24/NavMate/issues/527) の [PR #643 表示位置](https://github.com/Yuto-24/NavMate/pull/643) は [v2.9.0の変更履歴](../CHANGELOG.md#290) に掲載され、公開済みです。
+
+注意表示の位置について、現行の [SEA仕様](sea.md) とコードは一致しています。公開版では、主表と注記の下かつ燃料表の上に表示されます。[PR #727 注意表示の再配置](https://github.com/Yuto-24/NavMate/pull/727) を反映した `main` では、縦並びなら同じ位置になり、横並びなら燃料表の右かつ地形再取得の上に並びます。
+
+| 確認項目 | mainでの照合結果 | 根拠・対応テスト |
+| --- | --- | --- |
+| 巡航範囲と境界 | 左右変針で前後両区間が巡航なら、外側扇形内の最高点を両区間に採用して各`2000 ft`とし、片側だけなら扇形を除外して`1100 ft`となることを確認しました。同じLegにEOCを挟む同名CPが2つある例ではCP1とEOCが未確定でCP2が空欄になり、境界に接触するだけの例と巡航がない例も空欄でした。 | [#531 先行評価](https://github.com/Yuto-24/NavMate/pull/531)、[#572 巡航範囲](https://github.com/Yuto-24/NavMate/pull/572)、`test_sea.py`、`sea-display.spec.ts`、`sea.spec.ts` |
+| 幅・換算・欠損 | 左右`3 NM`（`5556 m`）の境界上と`1 cm`内側は計算に含め、`1 cm`外側は除外しました。最高標高`30.48 m`（`100 ft`）はSEA`1100 ft`へ換算し、DEMと有効なKMLの高い方を採用することと、KMLが無い場合や基準不適合の場合の扱いも確認しました。 合成条件で、有効なDEM標高がゼロ件なら海域でも必ず未確定となることを確認しました。全範囲を評価して有効なDEM標高と欠損が混在する場合のみ、原則`*`が付きますが、欠損画素がすべて確認済みの対象海水域にあり、かつSEAが`1000 ft`以上なら`*`は付かないことも確認しました。 | [#411 地形入力](https://github.com/Yuto-24/NavMate/pull/411)、[#482 区間計算](https://github.com/Yuto-24/NavMate/pull/482)、[#500 部分欠損](https://github.com/Yuto-24/NavMate/pull/500)、[#599 海域例外](https://github.com/Yuto-24/NavMate/pull/599)、`test_sea.py`、`terrain-unit.spec.ts`、`terrain-browser.spec.ts` |
+| 表示・PNG・再取得 | 自動計算の値だけを表示し、旧手動値は使いませんでした。PNGにはCanvas描画の`11000*`と注記が出ますが注意は出ません。高度変更で古い注意は消え、再計算後の再取得で`1100*`が`4000*`に変わり、計画高度`2500 ft`の注意を対象区間名と両高度で照合できました。 | [#486 主表統合](https://github.com/Yuto-24/NavMate/pull/486)、[#492 自動値・低高度の注意](https://github.com/Yuto-24/NavMate/pull/492)、`sea-display.spec.ts`、`sea.spec.ts` |
+| 取得失敗と保存復元 | 1タイルがHTTP`503`、残りが`404`の条件で、`503`を未取得、`404`を欠損として区別し検証しました。取得失敗後に保存して新規作成から開き直しても、計画高度・風・ETE・燃料・Last Calculationは変わらず再計算できました。SEAの手入力や高度承認は不要です。 | `sea.spec.ts` |
+| 前提と限界の記載 | 使用データ、対象範囲、障害物の除外、実運航前の原資料との最終照合を明記しています。 | [SEA仕様](sea.md)、[地形入力仕様](terrain_inputs.md) |
+
+両版を別々にローカルでビルドし、ネットワークを遮断したDocker上で、合成経路・FTD・固定DEMを使って `sea.spec.ts` を実行しました（公開タグ版ではPyodideのCDNリクエストをテスト用のローカル応答に置き換えています）。iPadやiPhoneのWebKitプロファイルで確認したのはPNG試験（`navlog-png.spec.ts`）だけです。実機、公開サイトでの操作、実DEMを使った経路全域の確認はまだ行っていません。
+
+手動で再現するときは、現行 `main` で上の [Browser検証の実行入口](#browser検証の実行入口) を準備してから、`npm --prefix web run test:local:full -- sea.spec.ts` を実行します（`@sea-detail` は週次・手動の実行対象であり、PR CIには含まれません）。
+
 #### SEA先行評価と差分再利用（Issue #526）
 
 評価範囲・表示・保存の仕様は[区間別SEA](sea.md)を正本とします。
