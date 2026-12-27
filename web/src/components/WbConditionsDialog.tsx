@@ -5,6 +5,7 @@ import { Button, Dialog, Disclosure, IconButton, Input, Section, Select } from "
 import { buildWbInput, ends, loadWbMasters, readWbEdits, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import { sameProjectContent } from "../projectLoad";
 import type { Project, WebState } from "../types";
+import type { KyushuForecast } from "../kyushuRunway";
 import type { WbRepository } from "../weightBalance";
 import "./WbConditionsDialog.css";
 
@@ -15,15 +16,16 @@ type Props = {
   fobGal: number | null;
   busy: boolean;
   repository?: () => WbRepository;
+  kyushuForecast?: KyushuForecast;
   onApply: (edits: WbEdits, fuel: number | null) => Promise<boolean>;
   onClose: () => void;
 };
 const rjfmRunways = Object.keys(rjfmReference.runway.ends).sort();
 const seatNames = { frontLeft: "前左席", frontRight: "前右席", rearLeft: "後左席", rearRight: "後右席" };
 const sources = { manual: "手動", missing: "未取得", inapplicable: "適用外", profile: "本人", project: "自動",
-  taf: "TAF", navlog: "NAV LOG", master: "マスター", ftd: "FTD" };
+  taf: "TAF", "kyushu-wx": "予想・Kyushu WX", navlog: "NAV LOG", master: "マスター", ftd: "FTD" };
 
-export function WbConditionsDialog({ state, original, current, fobGal, busy, repository, onApply, onClose }: Props) {
+export function WbConditionsDialog({ state, original, current, fobGal, busy, repository, kyushuForecast, onApply, onClose }: Props) {
   const initial = readWbEdits(original);
   const [edits, setEdits] = useState<WbEdits>(initial ?? {});
   const [masters, setMasters] = useState<WbMasters | null>(null);
@@ -47,7 +49,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     return () => { active = false; };
   }, [repository, reload]);
 
-  const { input, invalid, restorable } = buildWbInput(state, current, fobGal, masters, edits);
+  const { input, invalid, restorable } = buildWbInput(state, current, fobGal, masters, edits, kyushuForecast);
   const { aircraft, flight, baggage } = input;
   const manualAircraft = !!(edits.emptyWeightLb || edits.momentIndex);
   const missingAircraft = !loading && aircraft.registration.value && aircraft.emptyWeightLb.source === "missing";
@@ -68,7 +70,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
       <Icon aria-hidden="true" size={16} />
     </IconButton>;
   }
-  function field(key: keyof WbEdits, label: string, value: WbValue<string | number>, prefix = "", list?: string) {
+  function field(key: keyof WbEdits, label: string, value: WbValue<string | number>, prefix = "", list?: string, targetJst?: string) {
     const registration = key === "registration";
     const text = registration || key.endsWith(".name") || key.endsWith(".runway");
     const placeholder = list ? (registration ? "候補を選択または手入力" : "選択/手入力")
@@ -76,19 +78,20 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     const error = invalid.includes(key);
     const manual = value.source === "manual";
     const baggageField = key === "fixedLb" || key === "perPersonLb";
-    const status = key.endsWith(".runway") && value.source === "missing" ? "未選択"
-      : baggageField && value.source === "master" ? "共通マスター"
+    const status = baggageField && value.source === "master" ? "共通マスター"
       : baggageField && manual ? "手動（このProject）" : sources[value.source];
     const id = "wb-" + key;
     const automatic = value.value ?? "";
     return <div className="wb-field">
-      <label htmlFor={id}>{label} <small>{status}</small></label>
+      <label htmlFor={id}>{label} <small id={id + "-source"}>{status}
+        {targetJst && <time dateTime={targetJst}>{targetJst.slice(5, 16).replace("T", " ")} JST</time>}
+      </small></label>
       <div className="wb-control">
         <Input id={id} aria-label={prefix + label} inputMode={text ? "text" : "decimal"}
           list={list}
           placeholder={cleared === key ? String(automatic) : placeholder}
           value={edits[key] ?? (cleared === key ? "" : automatic)} aria-invalid={error}
-          aria-describedby={error ? id + "-error" : undefined}
+          aria-describedby={error ? id + "-error" : targetJst ? id + "-source" : undefined}
           onBlur={() => setCleared(undefined)}
           onChange={event => {
             setCleared(event.target.value ? undefined : key);
@@ -194,7 +197,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
             return <div className="wb-weather" key={end}>
               <strong>{label}（{weather.icao ?? "未設定"}）</strong>
               {field(`${end}.runway`, "RWY", weather.runway, label + " ",
-                weather.icao === rjfmReference.airport.icao ? "wb-rjfm-runways" : undefined)}
+                weather.icao === rjfmReference.airport.icao ? "wb-rjfm-runways" : undefined, weather.runwayForecast?.targetJst)}
               {field(`${end}.oatC`, "OAT (℃)", weather.oatC, label + " ")}
               {field(`${end}.windFromDeg`, "風向 (°)", weather.windFromDeg, label + " ")}
               {field(`${end}.windKt`, "風速 (kt)", weather.windKt, label + " ")}

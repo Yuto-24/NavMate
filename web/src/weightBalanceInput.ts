@@ -1,4 +1,5 @@
 import { buildFuelPlanDisplay } from "./fuelPlanDisplay";
+import { kyushuRunway, type KyushuForecast } from "./kyushuRunway";
 import { validFlightDate } from "./forms";
 import type { Project, WebState } from "./types";
 import type { WbKind, WbRepository, WbRow } from "./weightBalance";
@@ -85,11 +86,11 @@ function flightValues(state: WebState, project: Project, current: boolean) {
     model: outcome.selected_forecast_model, runId: outcome.selected_forecast_run_id };
 }
 
-type Source = "manual" | "project" | "master" | "profile" | "navlog" | "taf" | "ftd" | "missing" | "inapplicable";
+type Source = "manual" | "project" | "master" | "profile" | "navlog" | "taf" | "kyushu-wx" | "ftd" | "missing" | "inapplicable";
 export type WbValue<T> = { value: T | null; source: Source };
 
 export function buildWbInput(state: WebState & { project: Project }, current: boolean, fobGal: number | null,
-  masters: WbMasters | null, edits: WbEdits) {
+  masters: WbMasters | null, edits: WbEdits, kyushuForecast?: KyushuForecast) {
   const { project, airports, outcome, destinationWind: taf } = state;
   const invalid = Object.entries(edits).filter(([key, value]) => !validField(key, value)).map(([key]) => key);
   const restorable = new Set<Field>();
@@ -144,9 +145,12 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
     const oat = (arrival || row?.phase === "CLIMB") && row?.toat.state === "DISPLAY_VALUE"
       ? row.toat.effective_value : null;
     const source = ftd ? "ftd" : "taf";
+    const forecast = flight && kyushuRunway(kyushuForecast, airport?.icao, project,
+      arrival ? flight.etaUtc : project.planned_departure_time_jst);
+    const runway = field(`${end}.runway`, forecast?.runway, "kyushu-wx", String);
     return {
       icao: airport?.icao ?? null, elevationFt: airport?.elevationFtMsl ?? null,
-      runway: field(`${end}.runway`, null, "missing", String),
+      runway, runwayForecast: runway.source === "kyushu-wx" ? forecast : null,
       oatC: number(`${end}.oatC`, typeof oat === "number" ? oat : null, ftd ? "ftd" : "navlog"),
       windFromDeg: number(`${end}.windFromDeg`, surface?.direction_deg_from ?? (wind?.variable_direction ? null : wind?.wind_direction_deg_from), source),
       windKt: number(`${end}.windKt`, surface?.speed_kt ?? wind?.wind_speed_kt, source),

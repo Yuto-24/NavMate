@@ -65,6 +65,7 @@ export interface AutoNavLogApplication {
   readonly checkpointLoads?: boolean;
   readonly workingCheckpoint?: Project | null;
   readonly auth?: AuthProvider;
+  readonly kyushuForecast?: import("./kyushuRunway").KyushuForecast;
   readonly weightBalance?: () => import("./weightBalance").WbRepository;
   readonly sync?: import("./accountSync").AccountSyncControl;
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;

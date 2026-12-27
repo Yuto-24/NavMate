@@ -84,6 +84,79 @@ test("#381 test_wb_result_uses_common_message_for_empty_stale_and_failed", () =>
   }
 });
 
+function runwayFixture() {
+  const state = fixture();
+  state.project.planned_departure_time_jst = "2026-09-16T12:30:00+09:00";
+  const ete = state.outcome!.sections.at(-1)!.cumulative_ete_seconds;
+  ete.adopted_source = "MANUAL";
+  ete.manual_override = 1800;
+  const row = { airport: "RJFM", time: "1200", model_run_utc: "2026-09-15T18:00:00Z",
+    rwy: "27", wind: "27008", wind_source: "aerodrome_forecast", wind_issue_time: "2026-09-15T22:00:00Z",
+    wind_valid_from: "2026-09-16T03:00:00+00:00", wind_valid_to: "2026-09-16T04:00:00+00:00" };
+  const arrival = { airport: "RJFS", time: "1300", model_run_utc: row.model_run_utc, rwy: "11", wind: "11004" };
+  const snapshot = { date_jst: "2026-09-16", forecasts: [row, arrival] };
+  const resolve = (edits = selected, current = true) => buildWbInput(state, current, 90, masters(), edits, snapshot);
+  return { state, row, arrival, ete, snapshot, resolve };
+}
+
+test("#381 auto-fills predicted departure and arrival RWY from fetched Kyushu WX when calculation is valid and MSM run matches", () => {
+  const { state, resolve, snapshot, ete, arrival } = runwayFixture();
+  const auto = resolve().confirmed!;
+  expect(auto.departure.runway).toEqual({ value: "27", source: "kyushu-wx" });
+  expect(auto.departure.runwayForecast?.targetJst).toBe("2026-09-16T12:30:00.000+09:00");
+  expect(auto.arrival.runway).toEqual({ value: "11", source: "kyushu-wx" });
+  expect(auto.arrival.runwayForecast?.targetJst).toBe("2026-09-16T13:00:00.000+09:00");
+  expect(auto.departure.qnhInHg).toEqual(build(state).input.departure.qnhInHg);
+  expect(auto.baggage).toEqual(build(state).input.baggage);
+  expect(readWbEdits(state.project)).toEqual({});
+  ete.manual_override = 1801;
+  expect(resolve().input.arrival.runway.source).toBe("missing");
+  ete.manual_override = 5400;
+  snapshot.forecasts.push({ ...arrival, time: "1400", rwy: "29" });
+  expect(resolve().input.arrival.runway.value).toBe("29");
+  state.project.planned_departure_time_jst = "2026-09-16T13:00:00+09:00";
+  expect(resolve().input.departure.runway.source).toBe("missing");
+});
+
+test("#381 prioritizes manual RWY input and restores auto-filled value via reset button (or clears to 未取得 when no auto value)", () => {
+  const { resolve, row } = runwayFixture();
+  const manual = { ...selected, "departure.runway": "09" };
+  const result = resolve(manual);
+  expect(result.confirmed!.departure.runway).toEqual({ value: "09", source: "manual" });
+  expect(result.confirmed!.departure.runwayForecast).toBeNull();
+  expect(result.restorable.has("departure.runway")).toBe(true);
+  expect(resolve().input.departure.runway.value).toBe("27");
+  row.wind_valid_to = "2026-09-16T03:30:00Z";
+  expect(resolve().input.departure.runway.source).toBe("missing");
+  expect(resolve(manual).restorable.has("departure.runway")).toBe(false);
+  expect(resolve(manual).input.departure.runway.value).toBe("09");
+});
+
+test("#381 returns missing (未取得) when calculation is invalid, MSM run mismatches, airport/date mismatches, data is missing, or mode is FTD", () => {
+  const { state, resolve, snapshot, row } = runwayFixture();
+  expect(resolve(selected, false).input.departure.runway.value).toBeNull();
+  for (const patch of [
+    { airport: "RJFS" }, { time: "1100" }, { model_run_utc: "2026-09-15T21:00:00Z" },
+    { wind_source: "other" }, { wind_issue_time: "" }, { wind_valid_from: "2026-09-16T03:31:00Z" },
+    { wind_valid_to: undefined }, { rwy: "11" }, { wind: "" }, { wind: "VRB10" },
+  ]) {
+    const changed = { ...snapshot, forecasts: [{ ...row, ...patch }] };
+    expect(buildWbInput(state, true, 90, masters(), selected, changed).input.departure.runway.source).toBe("missing");
+  }
+  snapshot.forecasts.push(row);
+  expect(resolve().input.departure.runway.value).toBeNull();
+  snapshot.forecasts.pop();
+  snapshot.date_jst = "2026-09-17";
+  expect(resolve().input.arrival.runway.value).toBeNull();
+  snapshot.date_jst = "2026-09-16";
+  state.project.weather_mode = "FTD";
+  expect(resolve().input.departure.runway.value).toBeNull();
+  expect(resolve().input.arrival.runway.value).toBeNull();
+  state.project.weather_mode = "FORECAST";
+  state.project.selected_forecast_model = state.outcome!.selected_forecast_model = "GSM";
+  expect(resolve().input.departure.runway.value).toBeNull();
+});
+
 test("#381 test_weather_lookup_handles_midnight_date_rollover", () => {
   const state = fixture();
   state.project.planned_departure_time_jst = "2026-09-16T23:55:00+09:00";

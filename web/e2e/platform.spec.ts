@@ -214,7 +214,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     await weight.fill("2000");
     await wbDialog.getByLabel("Moment / 1000", { exact: true }).fill("280");
     const runway = wbDialog.getByLabel("出発 RWY", { exact: true });
-    await expect(wbDialog).toContainText("RWY 未選択");
+    await expect(wbDialog).toContainText("RWY 未取得");
     await expect(runway).toHaveValue("");
     await expect(runway).toHaveAttribute("list", "wb-rjfm-runways");
     expect(await runway.evaluate((el: HTMLInputElement) => Array.from(el.list!.options, o => o.value))).toEqual(["09", "27"]);

@@ -2317,7 +2317,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }} />
       {openWb && wbProject && state.project && wbProject.id === state.project.id &&
         <WbConditionsDialog state={{ ...state, project: state.project }} original={wbProject}
-          repository={application.weightBalance} fobGal={usableFuelGal(form)}
+          repository={application.weightBalance} fobGal={usableFuelGal(form)} kyushuForecast={application.kyushuForecast}
           current={calculationIsCurrent && !hasNavLogEditErrors(navLogEditErrors) &&
             !["pending", "saving", "error"].includes(navLogEditStatus.kind) && !draftAutosaveVersion}
           busy={busy} onClose={() => setWbProject(null)}

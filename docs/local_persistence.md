@@ -39,7 +39,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 
 - `readWbEdits(project)` は未設定なら `{}`、正常時は `WbEdits`、未知バージョンや不正構造・不正値がある場合は `null`（上書き不可の判定用）を返す。
 - `loadWbMasters(repo)` は `WbRepository` から `aircraft` / `profile` / `instructor` / `baggage` の 4 種を並列取得し、`WbMasters` を返す。
-- `buildWbInput(state, current, fobGal, masters, edits)` は最新の画面状態・燃料・マスター・手修正から 1 飛行分の共通入力を組み立てる。
+- `buildWbInput(state, current, fobGal, masters, edits, kyushuForecast?)` は最新の画面状態・燃料・マスター・手修正から 1 飛行分の共通入力を組み立てる。
 
 - `input` は表示用の合成結果（v1）。機体は登録記号から空虚重量・モーメント指数・適用情報（`applicability`）を、座席はプロフィール／教官参照から氏名・重量を、手荷物は固定分・1 人あたり重量を自動追従し、手入力があれば上書きする。空虚アーム（`armIn = momentIndex * 1000 / emptyWeightLb`）と手荷物合計（`totalLb = fixedLb + 搭乗人数 * perPersonLb`）は都度算出する。
 - `buildWbInput` の戻り値 `restorable` は、空欄にすると自動値へ戻る手動入力項目のキー集合を表す表示用データであり、`Project` や `confirmed` には含めない。
@@ -49,14 +49,15 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 #### 単位・時刻系・出典と自動補完の制約
 
 - `flightDate` は飛行日。出発予定時刻 `etdJst`（JST）に最終区間の採用累積秒 `flight.eteSeconds` を加え、`flight.etaUtc`（UTC、ISO 8601）を求める。
-- 修正可能な値は `{ value, source }` を持ち、由来を `manual` / `project` / `master` / `profile` / `navlog` / `taf` / `ftd` / `missing` / `inapplicable` で区別する。未取得や非該当を `0` や推測値で埋めない。
+- 修正可能な値は `{ value, source }` を持ち、由来を `manual` / `project` / `master` / `profile` / `navlog` / `taf` / `kyushu-wx` / `ftd` / `missing` / `inapplicable` で区別する。未取得や非該当を `0` や推測値で埋めない。
 - 単位は重量 `lb`（空虚重量・搭乗者重量は `> 0`、手荷物単価は `>= 0`）、モーメント指数 `momentIndex`（`> 0`）、アーム `in`、燃料 `gal` / `lb`（`6 lb/gal` 換算）、標高 `ft MSL`、気温 `°C`、風向 `°`（`0`〜`360`）、風速 `kt`（`>= 0`）、気圧 `inHg`（正の小数第 2 位まで）、滑走路表記（`01`〜`36` + 任意で `L` / `C` / `R`）とする。
 - #382 Excel および #750 SR22-Weight-Balance への引継ぎにおける BOF は NAV LOG `TIME / FUEL PLAN` 表示値を共通正本とし、`flight.bof` は gal を区間別の丸めを反映した `buildFuelPlanDisplay(outcome).bofGal`、lb を 6 lb/gal 換算値とする（2026-12-28 01:35 JST 本人決定）。計算内部値 `outcome.fuel_plan.bof_gal` は比較・診断用途に限定し、表示不能時の代用には使用しない。
 - [BOF = CLIMB + CRUISE + DESCENT + TGL + ADDITIONAL](calculation_rules.md#燃料計画)。地上消費は一度だけ控除し、RESERVE を BOF に含めない。
 - 飛行値（`flight`）は、画面上で未反映の編集がなく `current` が真、`readiness.calculationIsCurrent`、BLOCKER なし、`outcome` が対象計画かつ `CALCULATION_WARNING` / `READY_FOR_COPY`、計算指紋と `workingRecovery.last_calculation` の一致、予報モデル・run ID の一致、飛行日・ETD・正の ETE・総搭載燃料・地上燃料（`1.5` / `0 gal`）の一致をすべて満たすときのみ採用する。
 - 到着風の TAF 自動補完は、非 FTD モードかつ到着側のみで、`availability === "AVAILABLE"`、対象空港 ICAO 一致、`valid_time_utc === etaUtc`、かつ有効期間内（`taf_valid_from_utc <= etaUtc < taf_valid_to_utc`）の条件をすべて満たすときに限る。変風（`variable_direction`）時の風向は推測せず `missing` とする。出発側の TAF 自動補完は行わない。
 - FTD モード時は飛行値が有効な場合に限り、発着の風を `ftd_weather.surface_wind`、気温を `display_rows`（出発 `PHYSICAL_LEG_SUMMARY` / 到着 `DESTINATION_INFO`）から `ftd` 由来で補完する。非 FTD 時の気温は同 `display_rows` から `navlog` 由来で補完する。
-- 発着空港の ICAO が `RJFM` の場合は、計算前後や FTD を問わず、[同梱の参照資料](data_provenance.md#rjfm参照パック)にある滑走路端（`09`・`27`）を RWY 欄の候補として提示する。使用滑走路の予想や自動選択は行わない。選択・直接入力した値は手動入力として扱い、未選択の `runway` は `missing` とする。
+- 出発 ETD・到着 ETA の予想 RWY を取得済みの [Kyushu WX](https://kyushu-wx.yuto24.com/airports/) から自動入力する（#381、2026-12-28 08:25 JST 本人指定）。実際の使用滑走路と区別するため、予想・出典・対象 JST 日時を表示する。手入力を優先し、自動値があれば「自動値に戻す」で復帰する。Project に保存するのは手動値のみ。宮崎（RJFM）の[滑走路端候補](data_provenance.md#rjfm参照パック)（`09`・`27`）も引き続き選択できる。
+- 試用では有効な最新計算の選択 MSM Run、空港、JST 日付・正時枠が一致する場合に限る。飛行場時系列予報の風は明示された有効区間内（開始を含み終了を含まない）、MSM 単独は対象正時のみ採用する。`runway.source` が `kyushu-wx` の場合は `runwayForecast` に対象時刻・配信枠・Run を含める。未取得、欠測、対象外、FTD、計算無効、Run 不一致の場合は手動値がなければ `missing` とする。新たな配信取得は行わない。
 - QNH（`qnhInHg`）は自動補完しない。手動入力がない場合は `FTD` または有効な飛行値の `flight.model` が `GSM` の場合のみ `inapplicable` とし、それ以外（`GSM` 選択中でも計算無効な場合を含む）は `missing` とする。
 
 #### 後続利用直前の再照合・データ保護

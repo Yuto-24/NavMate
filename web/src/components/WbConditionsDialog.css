@@ -42,6 +42,7 @@
 .wb-seat > label:only-child { grid-column: 1 / -1; }
 .wb-weather { grid-template-columns: minmax(0, 1fr); gap: var(--control-gap); }
 .wb-weather .wb-field { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+.wb-weather time { display: block; white-space: nowrap; }
 .wb-weather [role="alert"] { grid-column: 1 / -1; }
 .wb-field, .wb-seat > label {
   display: grid;
