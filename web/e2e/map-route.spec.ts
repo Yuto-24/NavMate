@@ -386,6 +386,92 @@ test("MAP to Planning and NAV LOG #523 two legs, CP, save/reload and Google Eart
   expect(descent.points.at(-1)![2]).toBeCloseTo(arrival * 0.3048, 6);
 });
 
+for (const width of [390, 1440]) {
+  test(`#172 reorders intermediate waypoints up and down by occurrence while keeping FROM and TO fixed at ${width}px`,
+    { tag: "@map-detail" }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await start(page);
+      await selectAirport(page, "RJFM");
+      await clickMapCoordinate(page, 31.98, 131.3);
+      const swap = strip(page).getByRole("button", { name: /を入れ替え$/ });
+      await clickMapCoordinate(page, 31.74, 131.54);
+      await expect(strip(page).locator("li")).toHaveCount(3);
+      await expect(swap).toHaveCount(0);
+      await selectAirport(page, "RJFM");
+      const rows = strip(page).locator("li");
+      const confirm = page.getByRole("button", { name: "経路を確定", exact: true });
+      const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+      const line = page.locator(".planning-route-line").first();
+      await expect(rows).toHaveCount(4);
+      await expect(swap).toHaveCount(1);
+      await expect(swap).toHaveAccessibleName("2番目のWP1と3番目のWP2を入れ替え");
+      await expect(line).toHaveAttribute("d", /L/);
+      const before = await line.getAttribute("d");
+      const pencils = strip(page).getByRole("button", { name: /の名前を変更$/ });
+      await expect(pencils).toHaveCount(2);
+      const draft = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).mapRouteDraft, artifactSessionKey);
+      const original = await draft();
+      await pencils.first().click();
+      const dialog = page.getByRole("dialog", { name: "地点名を変更" });
+      const input = dialog.getByLabel("地点名", { exact: true });
+      const save = dialog.getByRole("button", { name: "保存" });
+      await expect(input).toHaveValue("WP1");
+      await input.fill("  ");
+      await expect(save).toBeDisabled();
+      await input.fill("点".repeat(101));
+      await expect(save).toBeDisabled();
+      await input.fill(" 北側 ");
+      for (const key of ["Enter", "Escape"]) {
+        await input.dispatchEvent("keydown", { key, isComposing: true });
+        await expect(dialog).toBeVisible();
+      }
+      await save.click();
+      await expect(pencils.first()).toBeFocused();
+      await expect.poll(draft).toEqual([original[0], { ...original[1], user_name: "北側" }, ...original.slice(2)]);
+      await expect(page.locator(".route-map-label").filter({ hasText: "北側" })).toBeVisible();
+      await expect(line).toHaveAttribute("d", before!);
+      await pencils.last().click();
+      await input.fill("取消対象");
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await expect(swap).toHaveAccessibleName("2番目の北側と3番目のWP2を入れ替え");
+      await swap.click();
+      await expect(rows).toContainText(["RJFM", "WP2", "北側", "RJFM"]);
+      await expect(line).not.toHaveAttribute("d", before!);
+      await confirm.click();
+      await edit.click();
+      await expect(rows).toContainText(["RJFM", "WP2", "北側", "RJFM"]);
+      await expect(swap).toHaveAccessibleName("2番目のWP2と3番目の北側を入れ替え");
+      await swap.press("Enter");
+      await expect(rows).toContainText(["RJFM", "北側", "WP2", "RJFM"]);
+      await confirm.click();
+      await edit.click();
+      await expect(rows).toContainText(["RJFM", "北側", "WP2", "RJFM"]);
+    });
+}
+
+test("#172 resets the name when a renamed intermediate airport becomes the arrival", { tag: "@map-detail" }, async ({ page }) => {
+  await start(page);
+  await selectAirport(page, "RJFM");
+  await selectAirport(page, "RJFK");
+  await selectAirport(page, "RJFM");
+  const rows = strip(page).locator("li");
+  await rows.nth(1).getByRole("button", { name: /の名前を変更$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "地点名を変更" });
+  await dialog.getByLabel("地点名", { exact: true }).fill("通過空港");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  const confirm = page.getByRole("button", { name: "経路を確定", exact: true });
+  const edit = page.getByRole("button", { name: "経路を編集", exact: true });
+  await confirm.click();
+  await edit.click();
+  await expect(rows.nth(1)).toContainText("通過空港");
+  await rows.last().getByRole("button", { name: /を削除$/ }).click();
+  await expect(rows).toContainText(["RJFM", "RJFK"]);
+  await expect(strip(page).getByRole("button", { name: /の名前を変更$/ })).toHaveCount(0);
+  await confirm.click();
+  await edit.click();
+  await expect(rows).toContainText(["RJFM", "RJFK"]);
+});
+
 test("repeated airport occurrence removal, clear and new-work cancellation", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   await selectAirport(page, "RJFM");

@@ -80,10 +80,19 @@ for (const width of [1100, 1440]) {
     await expect(vrepSymbol()).toHaveCSS("fill", "rgb(12, 124, 120)");
     await expect(vrep(page).locator(".vrep-inner-ring")).toHaveCSS("stroke", "rgb(255, 255, 255)");
     await expectConcentricMarker(vrep(page), [20, 10, 30, 28]);
+    const last = strip(page).locator("li").last();
+    await last.getByRole("button", { name: /の名前を変更$/ }).click();
+    const rename = page.getByRole("dialog", { name: "地点名を変更" });
+    await rename.getByLabel("地点名", { exact: true }).fill("訓練地点");
+    await rename.getByRole("button", { name: "保存" }).click();
+    await expect(strip(page).locator("li")).toContainText(["RJFM", "一ツ葉", "訓練地点"]);
+    const label = page.locator(".route-map-label").filter({ hasText: "訓練地点" });
+    await expect(label).toBeVisible();
     // Removing one occurrence keeps the symbol filled; removing the last resets it.
-    await strip(page).locator("li").last().getByRole("button").click();
+    await last.getByRole("button", { name: /を削除$/ }).click();
+    await expect(label).toHaveCount(0);
     await expect(vrepSymbol()).toHaveCSS("fill", "rgb(12, 124, 120)");
-    await strip(page).locator("li").last().getByRole("button").click();
+    await last.getByRole("button", { name: /を削除$/ }).click();
     await expect(vrepSymbol()).toHaveCSS("fill", "rgb(255, 255, 255)");
     await vrep(page).click();
     await vrep(page).click();

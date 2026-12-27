@@ -1,4 +1,4 @@
-import { Button, Dialog, IconButton, Select } from "./components/ui";
+import { Button, Dialog, IconButton, Input, Select } from "./components/ui";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
 import { routeEndpointName } from "./routePointDisplay";
@@ -11,7 +11,7 @@ import { useNotificationState } from "./useNotificationState";
 import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
-import { canConfirmMapDraft, validMapDraft, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
+import { canConfirmMapDraft, canRenameDraftPoint, validMapDraft, moveMapRoutePoint, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
 import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
@@ -162,6 +162,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   }, [state?.project, state?.airports, vorColumns, vorSelection]);
 
   const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
+  const [draftRename, setDraftRename] = useState<{ id: string; initial: string; value: string } | null>(null);
+  const renameTrigger = useRef<HTMLButtonElement>(null);
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
   const [editingRouteProjectId, updateEditingRouteProjectId] = useState<string | null>(null);
   const editingRouteProjectIdRef = useRef<string | null>(null);
@@ -1085,7 +1087,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const confirmed = await run(() => application.confirmRoute({
       departure_origin: departureOriginForAirport(form, from),
       edit_project_id: editingRouteProjectId ?? undefined,
-      candidate_kind: "map", map_points: points.map(({ id: _id, ...point }) => point),
+      candidate_kind: "map", map_points: points.map(({ id: _id, user_name, ...point }, index) =>
+        user_name && canRenameDraftPoint(points, index) ? { ...point, user_name } : point),
       route_use_confirmed: true, use_penultimate_as_vrep: true,
       flight_date: defaults.flightDate, departure_time_jst: defaults.departureTimeJst,
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
@@ -2170,6 +2173,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       latitude_deg: latitude, longitude_deg: longitude,
     }]),
     onRemove: (id: string) => setMapRouteDraft(current => current.filter(point => point.id !== id)),
+    renameTarget: draftRename && { id: draftRename.id, ref: renameTrigger },
+    onEditName: (id: string, name: string) => setDraftRename({ id, initial: name, value: name }),
+    onMove: (id: string, offset: -1 | 1) => setMapRouteDraft(current => moveMapRoutePoint(current, id, offset)),
     onClear: () => { if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setPendingImportDraft(false); } },
     onConfirm: () => {
       if (state) void handleConfirmMapRoute();
@@ -2179,6 +2185,41 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }
     },
   } : undefined;
+
+  const trimmedName = draftRename?.value.trim() ?? "";
+  const nameError = !trimmedName ? "地点名を入力してください。"
+    : [...trimmedName].length > 100 ? "地点名は100文字以内で入力してください。" : null;
+  const saveDraftName = () => {
+    if (!draftRename || nameError || !mapBuilder || mapBuilder.busy) return;
+    if (trimmedName !== draftRename.initial) {
+      setMapRouteDraft(current => current.map((point, index) =>
+        point.id === draftRename.id && canRenameDraftPoint(current, index)
+          ? { ...point, user_name: trimmedName } : point));
+    }
+    setDraftRename(null);
+  };
+  const nameDialog = draftRename && mapBuilder && <Dialog open className="compact-modal"
+    labelledBy="draft-name-title" returnFocusRef={renameTrigger} onClose={() => setDraftRename(null)}>
+    <h2 id="draft-name-title">地点名を変更</h2>
+    <label className="field-group"><span>地点名</span>
+      <Input data-modal-autofocus value={draftRename.value}
+        aria-invalid={!!nameError} aria-describedby={nameError ? "draft-name-error" : undefined}
+        onChange={event => setDraftRename({ ...draftRename, value: event.target.value })}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation();
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            saveDraftName();
+          }
+        }} />
+    </label>
+    {nameError && <small id="draft-name-error" className="field-error" role="alert">{nameError}</small>}
+    <div className="modal-actions">
+      <Button variant="secondary" onClick={() => setDraftRename(null)}>取消</Button>
+      <Button variant="primary" disabled={mapBuilder.busy || !!nameError} onClick={saveDraftName}>保存</Button>
+    </div>
+  </Dialog>;
 
   if (!state) {
     const retry = error && <Button variant="secondary" onClick={() => {
@@ -2192,6 +2233,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     }}>起動を再試行</Button>;
     const failure = error && <p role="alert">{error}<br /><code>{bootstrapErrorCode}</code></p>;
     return <StartupLayout savedProjectsStatus={savedProjectsStatus}>
+      {nameDialog}
       {localMode && !restoringRoute && mapBuilder ? <StartupRoute builder={mapBuilder} storage={platform.persistence.values} scope={viewportScope}
         confirmDisabled={Boolean(error)} retry={retry}>
         {failure}
@@ -2614,6 +2656,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         onCancel={() => setPendingImportDraft(false)}
         onConfirm={() => adoptImportCandidate(state, selectedImportCandidate)} />
 
+      {nameDialog}
       <PasteDialog
         open={pasteOpen}
         value={pastedKml}
