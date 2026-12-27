@@ -15,10 +15,12 @@ from urllib.request import Request, build_opener
 try:
     from .freshness import NAME as FRESHNESS_NAME
     from .freshness import check as check_freshness
+    from .msm_app_check import app_digest, prepare
     from .operations import NoRedirect, release
 except ImportError:
     from freshness import NAME as FRESHNESS_NAME
     from freshness import check as check_freshness
+    from msm_app_check import app_digest, prepare
     from operations import NoRedirect, release
 
 ORIGIN = "https://navmate.yuto24.com"
@@ -217,6 +219,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--source", type=Path)
+    parser.add_argument("--msm-check", action="store_true")
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--verify-context", type=Path)
     parser.add_argument("--project", action="store_true")
@@ -230,7 +233,16 @@ def main() -> None:
         if args.source:
             static_sources(args.source)
         if args.app:
-            artifact(args.app, canonical)
+            candidate = artifact(args.app, canonical)
+            if args.msm_check:
+                prepare(args.app / "web/dist-static/release.json", candidate, canonical, os.environ)
+            if args.stage and os.environ.get("MSM_VERIFIED_RELEASE") and (
+                app_digest(candidate) != app_digest(canonical)
+                or candidate.get("msmAppCheck") != canonical.get("msmAppCheck")
+            ):
+                raise ValueError(
+                    "Live app or verification record does not match the reused AIP check"
+                )
         if args.stage:
             upload_context(args.app, args.stage, canonical)
         print(json.dumps({"status": "OK", "gate": "static-only", "commit": sha,

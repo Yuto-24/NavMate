@@ -456,3 +456,24 @@ test("build validates NOTAM inputs and omits inactive keys from release.json", t
     }
   }
 });
+
+test("MSM renewal binds AIP reuse to the checked release and keeps weather gates", t => {
+  const expectedCommit = "a".repeat(40);
+  const scenario = fixture(t, { commit: expectedCommit });
+  const { root, put, seal } = scenario;
+  repackageAip(scenario, aip => { aip.feature_count += 1; });
+  const checksum = () => sha256(readFileSync(join(root, "release.json")));
+  const options = { expectedCommit, verifiedRelease: checksum() };
+  assert.throws(() => checkArtifact(root, { expectedCommit }), /AIP reference/);
+  assert.throws(() => checkArtifact(root, { verifiedRelease: checksum() }), /AIP reference/);
+  assert.equal(checkArtifact(root, options).dirty, false);
+  put("index.html", "changed");
+  assert.throws(() => checkArtifact(root, options), /inventory mismatch/);
+  seal();
+  assert.throws(() => checkArtifact(root, options), /AIP reference/);
+  const catalog = JSON.parse(readFileSync(join(root, "weather/msm/catalog.json")));
+  put("weather/msm/catalog.json", { ...catalog, schema_version: 9 });
+  seal();
+  assert.throws(() => checkArtifact(root, { expectedCommit, verifiedRelease: checksum() }),
+    /MSM catalog format invalid/);
+});
