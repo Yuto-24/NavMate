@@ -47,7 +47,11 @@ async function open(k, encoded) {
   return JSON.parse(Buffer.from(raw).toString());
 }
 
-async function trial(t, split) {
+// Scenario inputs only. The deployment and trial bindings are unchanged.
+const overhead = 16 * 1024;
+const capacity = 256 * 1024 ** 2;
+
+async function trial(t, split, ledger = false) {
   const auth = local("FIREBASE_AUTH_EMULATOR_HOST", 19099);
   const main = database(local("FIRESTORE_EMULATOR_HOST", 17832), "uid");
   const vault = split ? database(local("SHARE_STORE_EMULATOR_HOST", 17932), "vault") : main;
@@ -55,28 +59,57 @@ async function trial(t, split) {
   const storage = await login(split ? local("SHARE_AUTH_EMULATOR_HOST", 19199) : auth);
   assert.notEqual(service.uid, storage.uid);
   for (const uid of [service.uid, storage.uid]) assert.match(uid, /^[\w-]+$/);
-  const payloadRules = fragment("spark-body").replace("__BODY_UID__", storage.uid)
+  const payloadRules = fragment(ledger ? "spark-ledger" : "spark-body")
+    .replace("__CAP__", capacity).replace("__OVERHEAD__", overhead)
+    .replace("__BODY_UID__", storage.uid)
     .replace("__BODY_PROJECT__", vault.project);
   const common = fragment("share-state").replace("__DEMO_UID__", service.uid);
   const marker = "match /databases/{database}/documents {";
   const rules = readFileSync("firebase/firestore.rules", "utf8");
-  await main.rules(rules.replace(marker, marker + "\n" + common + fragment("spark-control")
-    + (split ? "" : payloadRules)));
+  const assembled = rules.replace(marker, marker + "\n" + common + fragment("spark-control")
+    + (ledger ? "" : fragment("spark-pair")) + (split ? "" : payloadRules));
+  await main.rules(assembled);
   if (split) await vault.rules(demoRules(payloadRules));
 
   const mf = new Miniflare(convertV4MiniflareOptions({
     host: "127.0.0.1", port: 0, compatibilityDate: "2026-09-16", modules: true,
     bindings: {
       MAIN: main.base, BODY: vault.base, MAIN_ID: service.token, BODY_ID: storage.token,
-      SHARE_BUDGET: { reads: 4000, writes: 2500, deletes: 500, issuedBytes: 10000000, maxReservedBytes: 100000000 },
+      SHARE_BUDGET: ledger ? { reads: 3600, writes: 2000, deletes: 0, issuedBytes: 10000000 }
+        : { reads: 4000, writes: 2500, deletes: 500, issuedBytes: 10000000, maxReservedBytes: 100000000 },
     },
-    durableObjects: { QUOTA: { className: "ShareQuota", useSQLite: true } },
+    durableObjects: {
+      QUOTA: { className: ledger ? "TrialQuota" : "ShareQuota", useSQLite: true },
+      RECOVERY: { className: "RecoveryPool", useSQLite: true },
+    },
     serviceBindings: {
       CONTROL: { external: { address: "127.0.0.1:17832", http: {} } },
       SNAPSHOT: { external: { address: split ? "127.0.0.1:17932" : "127.0.0.1:17832", http: {} } },
     },
     script: `
       ${readFileSync(__dirname + "/../quota.mjs", "utf8")}
+      export class RecoveryPool extends ShareQuota {
+        constructor(ctx, env) {
+          super(ctx, { ...env, SHARE_BUDGET: { reads: 400, writes: 500, deletes: 500, issuedBytes: 0 } });
+        }
+      }
+      export class TrialQuota extends ShareQuota {
+        bind(hash, subject) {
+          const kv = this.ctx.storage.kv;
+          if (!kv.get(hash)) kv.put(hash, { subject, stopped: false });
+        }
+        stop(hash, authenticated) {
+          const kv = this.ctx.storage.kv;
+          const entry = kv.get(hash);
+          if (!entry || entry.subject !== authenticated) return false;
+          kv.put(hash, { ...entry, stopped: true });
+          return true;
+        }
+        clear(hash) {
+          if (this.ctx.storage.kv.get(hash)?.stopped) this.ctx.storage.kv.delete(hash);
+        }
+        permits(hash) { return this.ctx.storage.kv.get(hash)?.stopped === false; }
+      }
       import { WorkerEntrypoint } from "cloudflare:workers";
       export default class extends WorkerEntrypoint {
         fetch() { return new Response(null, { status: 404 }); }
@@ -131,8 +164,9 @@ async function trial(t, split) {
   await ok(client(owner, save(1)));
   await ok(main.call("/" + source, owner));
   const getBody = k => call(true, "/projectSharePayloads/" + locator(k));
-  const check = k => call(false, "/projectShares/" + k);
-  const control = k => main.root + "/projectShares/" + k;
+  const docId = k => ledger ? locator(k) : k;
+  const check = k => call(false, "/projectShares/" + docId(k));
+  const control = k => main.root + "/projectShares/" + docId(k);
   const snapshot = k => vault.root + "/projectSharePayloads/" + locator(k);
   const commit = (body, write) => call(body, ":commit", { writes: [write] });
   const idle = 60 * 86400 * 1000;
@@ -190,19 +224,35 @@ async function trial(t, split) {
     if (final.status !== 200) return { status: final.status };
     return { status: 200, value: data, bytes: [final.bytes, copy.bytes] };
   }
-  const list = async (field, limit) => call(false, ":runQuery", { structuredQuery: {
+  const list = async (field, limit, prefix = account + ":") => call(false, ":runQuery", { structuredQuery: {
     from: [{ collectionId: "projectShares" }], limit,
     orderBy: [{ field: { fieldPath: field }, direction: "ASCENDING" }],
     ...(field === "listOrder" ? {
-      startAt: { values: [{ stringValue: account + ":" }], before: true },
-      endAt: { values: [{ stringValue: account + ":~" }], before: false },
+      startAt: { values: [{ stringValue: prefix }], before: true },
+      endAt: { values: [{ stringValue: prefix + "~" }], before: false },
     } : { where: { fieldFilter: {
       field: { fieldPath: "nextCheck" }, op: "LESS_THAN_OR_EQUAL",
       value: { integerValue: Date.now() },
     } } }),
   } });
   const quotas = await mf.getDurableObjectNamespace("QUOTA");
-  const budget = tag => quotas.get(quotas.idFromName(tag));
+  const handles = new Map();
+  const budget = tag => {
+    if (!handles.has(tag)) handles.set(tag, quotas.get(quotas.idFromName(tag)));
+    return handles.get(tag);
+  };
+  if (ledger) {
+    const pool = await mf.getDurableObjectNamespace("RECOVERY");
+    const recoveryOps = pool.get(pool.idFromName("recovery"));
+    return require("./spark-recovery.cjs")({
+      recoveryOps, reopen: tag => quotas.get(quotas.idFromName(tag)),
+      // Move only the expiry predicate in the isolated Rules fixture.
+      at: instant => main.rules(instant === null ? assembled : assembled.replace(
+        "let now = request.time.toMillis();", "let now = " + instant + ";")),
+      capacity, overhead, budget, subject, account, id, owner, stranger, main, put, client, state, save,
+      call, read, end, list, getBody, check, control, snapshot, key, locator, seal, idle, retire, denied,
+    });
+  }
   const writes = split ? 462 : 504;
   const peak = 420 * (split ? 2 : 3) + 42 * (5 + 35 + 3);
   assert.equal(await budget("minute").reserve(peak + 1440, writes, 0, 0), false);
@@ -338,3 +388,4 @@ async function trial(t, split) {
 
 test("split", async t => trial(t, true));
 test("single", async t => trial(t, false));
+test("single: atomic storage and recovery", async t => trial(t, false, true));
