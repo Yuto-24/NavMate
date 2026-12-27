@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase/app";
-import { connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, setDoc, terminate } from "firebase/firestore";
+import { connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocFromServer, getDocsFromServer,
+  getFirestore, setDoc, terminate } from "firebase/firestore";
 import { MAX_DECODED_BYTES, SYNC_PAYLOAD_PREFIX } from "../src/syncPayload";
 import { FirestoreSyncRepository } from "../src/firestoreSyncRepository";
 import { IDBFactory } from "fake-indexeddb";
@@ -42,32 +44,69 @@ test("Firestore Rules enforce Google ownership, CAS, atomic batches and irrevers
   } finally { repository.dispose(); await terminate(db); await deleteApp(app); }
 });
 
-test("account deletion closes the old generation and re-registration isolates ownership", async () => {
+function lifecycleAccount() {
   const subject = `lifecycle-${crypto.randomUUID()}`;
   const app = initializeApp({ projectId: "demo-autonavlog-sync", apiKey: "test" }, subject);
   const db = getFirestore(app);
-  connectFirestoreEmulator(db, "127.0.0.1", 8088, { mockUserToken: { sub: "firebase-owner", firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } } });
-  const oldId = `account_v1_${"a".repeat(64)}`, newId = `account_v2_${crypto.randomUUID()}`;
+  connectFirestoreEmulator(db, "127.0.0.1", 8088, { mockUserToken: { sub: `firebase-${subject}`,
+    firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } } });
   const account = doc(db, "googleAccounts", subject);
-  const oldProject = doc(db, "googleAccounts", subject, "projects", crypto.randomUUID());
-  const nextProject = doc(db, "googleAccounts", subject, "generations", newId, "projects", crypto.randomUUID());
-  const payload = (id: string) => ({ schema: 1, id, version: crypto.randomUUID(), revision: 1, baseVersion: null,
-    latestDeviceId: null, deletion: "ACTIVE", undoUntil: null, payload: JSON.stringify({ id }) });
+  const identity = JSON.stringify(["autonavlog.account.v1", "https://accounts.google.com", subject]);
+  return {
+    db, account,
+    v1: `account_v1_${createHash("sha256").update(identity).digest("hex")}`,
+    transition: (accountId: string, state: "ACTIVE" | "DELETING" | "DELETED") =>
+      setDoc(account, { schema: 1, accountId, state }),
+    close: async () => { await terminate(db); await deleteApp(app); },
+  };
+}
+
+const projectData = (id: string) => ({ schema: 1, id, version: crypto.randomUUID(), revision: 1, baseVersion: null,
+  latestDeviceId: null, deletion: "ACTIVE", undoUntil: null, payload: JSON.stringify({ id }) });
+const denied = (request: Promise<unknown>) => expect(request).rejects.toMatchObject({ code: "permission-denied" });
+
+test("#262 account deletion allows owner cleanup, blocks writes and isolates re-registration", async () => {
+  const { account, v1, transition, close } = lifecycleAccount();
+  const other = lifecycleAccount();
+  const v2 = `account_v2_${crypto.randomUUID()}`;
+  const legacy = doc(account, "projects", crypto.randomUUID());
+  const successor = doc(account, "generations", v2, "projects", crypto.randomUUID());
+  const original = projectData(legacy.id);
   try {
-    await setDoc(account, { schema: 1, accountId: oldId, state: "ACTIVE" });
-    await setDoc(oldProject, payload(oldProject.id));
-    await expect(setDoc(account, { schema: 1, accountId: newId, state: "ACTIVE" })).rejects.toMatchObject({ code: "permission-denied" });
-    await setDoc(account, { schema: 1, accountId: oldId, state: "DELETING" });
-    await expect(setDoc(doc(db, "googleAccounts", subject, "projects", crypto.randomUUID()), payload(crypto.randomUUID()))).rejects.toMatchObject({ code: "permission-denied" });
-    await deleteDoc(oldProject);
-    await setDoc(account, { schema: 1, accountId: oldId, state: "DELETED" });
-    await expect(setDoc(oldProject, payload(oldProject.id))).rejects.toMatchObject({ code: "permission-denied" });
-    await setDoc(account, { schema: 1, accountId: newId, state: "ACTIVE" });
-    await setDoc(nextProject, payload(nextProject.id));
-    expect((await getDoc(nextProject)).exists()).toBe(true);
-    await expect(getDoc(oldProject)).rejects.toMatchObject({ code: "permission-denied" });
-    await expect(setDoc(oldProject, payload(oldProject.id))).rejects.toMatchObject({ code: "permission-denied" });
-  } finally { await terminate(db); await deleteApp(app); }
+    await setDoc(legacy, original);
+    await transition(v1, "ACTIVE");
+    expect((await getDocFromServer(legacy)).data()).toEqual(original);
+    await setDoc(legacy, { ...original, baseVersion: original.version, version: crypto.randomUUID(), revision: 2 });
+    await denied(transition(v2, "ACTIVE"));
+    for (const [id, project] of [[v1, legacy], [v2, successor]] as const) {
+      const initial = id === v1 ? original : projectData(project.id);
+      if (id === v2) {
+        await transition(v2, "ACTIVE");
+        await denied(getDocFromServer(legacy));
+        await denied(setDoc(legacy, original));
+        await setDoc(successor, initial);
+      }
+      const data = (await getDocFromServer(project)).data()!;
+      expect(data.id).toBe(project.id);
+      const foreign = doc(other.db, project.path);
+      await denied(getDocFromServer(foreign));
+      await denied(deleteDoc(project));
+      const update = { ...data, revision: data.revision + 1, version: crypto.randomUUID(), baseVersion: data.version };
+      await denied(setDoc(foreign, update));
+      await transition(id, "DELETING");
+      expect((await getDocsFromServer(project.parent)).docs.map(row => row.id)).toEqual([project.id]);
+      expect((await getDocFromServer(project)).data()).toEqual(data);
+      await denied(getDocFromServer(foreign));
+      await denied(deleteDoc(foreign));
+      await denied(setDoc(project, update));
+      await deleteDoc(project);
+      await denied(setDoc(project, initial));
+      expect((await getDocsFromServer(project.parent)).empty).toBe(true);
+      await transition(id, "DELETED");
+      await denied(getDocFromServer(project));
+      await denied(setDoc(project, initial));
+    }
+  } finally { await Promise.all([close(), other.close()]); }
 });
 
 test("Rules bound the Undo window at create/update and reject extending a pending deletion", async () => {
