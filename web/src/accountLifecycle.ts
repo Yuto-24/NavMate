@@ -188,8 +188,9 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   const projects = expectedId.startsWith("account_v2_")
     ? collection(db, "googleAccounts", subject, "generations", expectedId, "projects")
     : collection(db, "googleAccounts", subject, "projects");
-  // The durable DELETING gate denies all reads/writes from old clients. Repeat
-  // physical cleanup from the server on retry after any partial batch failure.
+  // In DELETING, the matching Google owner can still read, list, and physically delete
+  // Projects in this generation for cleanup, while Project creates and updates are blocked.
+  // Retries must re-query the server to find remaining Projects after any partial failure.
   while (true) {
     const rows = await getDocsFromServer(query(projects, limit(10)));
     if (rows.empty) break;

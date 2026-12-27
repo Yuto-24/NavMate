@@ -47,6 +47,7 @@ class ImportRouteRequest(WebRequestModel):
 
 
 class MapRoutePoint(WebRequestModel):
+    user_name: str | None = Field(default=None, min_length=1, max_length=100)
     reference_snapshot: ReferencePointSnapshot | None = None
     original_node_id: UUID | None = None
     name: str = Field(min_length=1)
@@ -111,6 +112,9 @@ class ConfirmRouteRequest(WebRequestModel):
                 or not self.map_points[-1].airport_id
             ):
                 raise ValueError("Map route requires at least two points and airport endpoints")
+            if (self.map_points[0].user_name is not None
+                    or self.map_points[-1].user_name is not None):
+                raise ValueError("Map airport endpoints cannot be renamed")
         elif self.edit_project_id is not None:
             raise ValueError("Only MAP drafts can edit a confirmed Project")
         elif self.map_points:

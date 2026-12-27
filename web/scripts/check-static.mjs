@@ -9,4 +9,5 @@ if (expectedCommits.length > 1 || args.some(arg => arg.startsWith("--")
 }
 console.log(JSON.stringify(checkArtifact(resolve(args.find(arg => !arg.startsWith("--")) ?? "dist-static"),
   { freshWeather: !args.includes("--allow-expired-weather"), allowDirty: args.includes("--allow-dirty"),
-    localRuntime: args.includes("--local-runtime"), expectedCommit: expectedCommits[0]?.split("=")[1] }), null, 2));
+    localRuntime: args.includes("--local-runtime"), verifiedRelease: process.env.MSM_VERIFIED_RELEASE,
+    expectedCommit: expectedCommits[0]?.split("=")[1] }), null, 2));

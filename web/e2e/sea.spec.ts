@@ -18,7 +18,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const width of [1100, 1440]) {
-  test(`#314 SEA automatic/unknown, reload, recalculation and workflow positions ${width}px`, { tag: "@sea-detail" }, async ({ page }) => {
+  const restore = width === 1100 ? "reopen saved plan" : "reload";
+  test(`#314 SEA automatic/unknown, ${restore}, recalculation and workflow positions (${width}px)`, { tag: "@sea-detail" }, async ({ page }) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -29,7 +30,8 @@ for (const width of [1100, 1440]) {
     await page.route("**/xyz/dem_png/**", async route => {
       heldFirstTile = true;
       await terrainGate;
-      await route.fulfill({ status: 404, body: "fixture missing" });
+      const unavailable = width === 1100 && route.request().url().endsWith("/14169/6660.png");
+      await route.fulfill({ status: unavailable ? 503 : 404, body: "fixture missing" });
     });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
@@ -66,6 +68,9 @@ for (const width of [1100, 1440]) {
     await expect(pending).toBeVisible();
     await expect(pending.locator(".sea-loading-icon")).toBeVisible();
     await expect(page.locator(".sea-warning")).toHaveCount(0);
+    const readWorking = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working, artifactSessionKey);
+    const before = await readWorking();
+    expect(before.last_calculation).toBeTruthy();
     releaseTerrain();
     // Acquisition has a 60 s budget; assert completion before the settled UI.
     await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
@@ -74,13 +79,37 @@ for (const width of [1100, 1440]) {
     await expect(table.locator(".sea-loading-icon")).toHaveCount(0);
     await expect(first.locator("input")).toHaveCount(0);
     await expect(page.locator(".sea-warning").first()).toContainText("SEAは未確定です");
-    const result = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.outcome, artifactSessionKey);
-    await page.reload();
-    await enterImportWorkflow(page);
+    const settled = await readWorking();
+    expect(settled.last_calculation).toEqual(before.last_calculation);
+    const result = before.outcome;
+    const records = Object.values(settled.project.metadata.sea.records) as { terrain: SeaTerrain }[];
+    expect(records.some(record => record.terrain.missing > 0)).toBe(true);
+    expect(records.some(record => record.terrain.not_acquired > 0)).toBe(width === 1100);
+    if (width === 1100) {
+      await expect(page.locator(".sea-caution-panel")).toHaveCount(0);
+      await openProjectMenu(page);
+      await page.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+      await page.getByRole("button", { name: "新規", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+      await openProjectMenu(page);
+      await page.getByLabel("保存済み", { exact: true }).selectOption(before.project.id);
+      await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    } else {
+      await page.reload();
+      await enterImportWorkflow(page);
+    }
     await expect(first).toHaveAttribute("data-display-text", "未確定");
+    const restored = await readWorking();
+    expect(restored.project.route_nodes).toEqual(before.project.route_nodes);
+    expect(restored.project.sections).toEqual(before.project.sections);
+    expect(restored.project.total_usable_fuel_gal).toEqual(before.project.total_usable_fuel_gal);
+    expect(restored.project.ftd_weather).toEqual(before.project.ftd_weather);
+    expect(restored.outcome).toEqual(result);
+    expect(restored.last_calculation).toEqual(before.last_calculation);
     await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
     await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
-    const again = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.outcome, artifactSessionKey);
+    const again = (await readWorking()).outcome;
     expect(again.summary).toEqual(result.summary);
     expect(again.fuel_plan).toEqual(result.fuel_plan);
     // Sample one frame, as in expectPlanningLayout: recalculation scrolls smoothly.
@@ -157,14 +186,15 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     return Buffer.concat([length, type, data, sum]);
   };
   const header = Buffer.alloc(13); header.writeUInt32BE(256); header.writeUInt32BE(256, 4); header[8] = 8; header[9] = 2;
-  const raw = Buffer.alloc(256 * 769);
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { raw[y * 769 + x * 3 + 2] = 11; raw[y * 769 + x * 3 + 3] = 232; }
-  if (partial) for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x += 2) {
-    raw[y * 769 + x * 3 + 1] = 128;
-    raw[y * 769 + x * 3 + 2] = 0;
-    raw[y * 769 + x * 3 + 3] = 0;
-  }
-  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  const encodeTile = (centimetres: number) => {
+    const raw = Buffer.alloc(256 * 769);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      raw.writeUIntBE(partial && x % 2 === 0 ? 0x800000 : centimetres, y * 769 + x * 3 + 1, 3);
+    }
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  };
+  let png = encodeTile(3048);
   const tileRequests: string[] = [];
   await page.route("**/xyz/dem_png/**", route => {
     tileRequests.push(route.request().url());
@@ -191,6 +221,14 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   // Results now arrive per interval; capture the saved project only after all finish.
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   await expect(first.locator("input")).toHaveCount(0);
+  const legend = page.locator(".wx-result .wx-profile-legend");
+  await legend.locator("summary").click();
+  const evidence = legend.getByRole("table", { name: "巡航区間のSEA根拠" });
+  await expect(evidence).toBeVisible();
+  const row = evidence.locator("tbody tr").first();
+  await expect(row.locator("td").nth(0)).toHaveText(partial ? "100 部分欠測" : "100");
+  await expect(row.locator("td").nth(1)).toHaveText(display);
+  await legend.locator("summary").click();
   const saved = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
   const records = Object.values(saved.records) as { terrain: { complete: boolean; evaluated: boolean; required: number; valid: number; provenance: { url: string; acquiredAt: string; sha256: string }[] } }[];
   const terrain = records[0]!.terrain;
@@ -223,6 +261,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   const beforeFuelChange = tileRequests.length;
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("89");
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(legend.locator(".wx-terrain-legend table")).toHaveCount(0);
   await recalculate();
   await expect(first).toHaveAttribute("data-display-text", display);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
@@ -360,7 +400,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(cautionPanel.locator(".sea-caution")).toHaveCount(highSeaCount);
   await expect(rows).toHaveText(Array.from({ length: highSeaCount }, () =>
     /^.+ → .+ 巡航 2500 ft < SEA 11000 ft$/));
-  expect(new Set(await rows.allTextContents()).size).toBe(highSeaCount);
+  const highCautions = await rows.allTextContents();
+  expect(new Set(highCautions).size).toBe(highSeaCount);
   if (partial) {
     await page.setViewportSize({ width: 390, height: 844 });
     const fits = await cautionPanel.evaluate(panel => {
@@ -387,7 +428,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     const texts = await page.evaluate(() => (window as any).__seaPngTexts as string[]);
     expect(texts).toContain("11000*");
     expect(texts.join("")).toContain("実際のSEAは表示値より高い可能性があります。");
-    expect(texts.join("")).not.toMatch(/Caution|燃料不足|巡航高度が自動SEA未満/);
+    expect(texts.join("")).not.toMatch(/Caution|燃料不足|巡航高度が自動SEA未満|巡航 2500 ft/);
   }
   const altitude = page.locator(".nav-log-table").getByRole("spinbutton", { name: /計画高度$/ }).first();
   await altitude.fill("3500");
@@ -407,11 +448,16 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   await expect(cautionPanel).toHaveCount(0);
   const beforeExplicitRetry = tileRequests.length;
+  if (partial) png = encodeTile(91_440);
   await reacquire.click();
   await expect.poll(() => tileRequests.length).toBeGreaterThan(beforeExplicitRetry);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
-  await expect(first).toHaveAttribute("data-display-text", display);
-  await expect(cautionPanel).toHaveCount(0);
+  await expect(first).toHaveAttribute("data-display-text", partial ? "4000*" : display);
+  if (partial) {
+    await expect(rows).toHaveText(highCautions.map(text => text.replace("11000 ft", "4000 ft")));
+  } else {
+    await expect(cautionPanel).toHaveCount(0);
+  }
 });
 
 }

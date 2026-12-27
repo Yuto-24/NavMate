@@ -120,3 +120,28 @@
   background: #fff;
 }
 @media (max-width: 700px) { .wx-profile--compact .wx-profile-plot-area { height: 254px; } }
+
+.nav-log-section:has(.wx-result) { container-type: inline-size; }
+.wx-result { flex: 0 0 100%; min-width: 0; color: #344b58; }
+@container (min-width: 812px) {
+  .wx-result { order: 1; grid-column: 1 / -1; }
+}
+.wx-result .wx-profile-plot-area { flex: none; height: clamp(270px, 31vw, 420px); }
+.wx-stale { color: #92400e; }
+.wx-ridge-key::before {
+  content: ""; display: inline-block; width: 20px; margin: 0 4px 3px 0; border-top: 2px dashed #91440d;
+}
+.wx-ridge { fill: none; stroke: #91440d; stroke-width: 1.8; stroke-dasharray: 5 3; }
+.wx-ridge-point { fill: #91440d; }
+.wx-result figcaption { position: relative; }
+.wx-result .wx-profile-legend { position: static; }
+.wx-result .wx-profile-legend-content {
+  width: min(380px, 100%);
+  max-height: min(65vh, 400px);
+  overflow: auto;
+}
+.wx-terrain-legend { display: grid; gap: 5px; line-height: 1.45; overflow-wrap: anywhere; }
+.wx-terrain-legend table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.wx-terrain-legend caption { text-align: left; font-weight: 650; }
+.wx-terrain-legend :is(th, td) { padding: 3px; text-align: right; border-bottom: 1px solid #dce4e8; }
+.wx-terrain-legend th:first-child { text-align: left; }
