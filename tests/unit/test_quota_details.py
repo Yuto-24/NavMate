@@ -1,0 +1,229 @@
+import copy
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.static_ops import quota_details as details
+from scripts.static_ops import quota_view as view
+
+NOW = datetime(2026, 12, 27, 12, 0, 30, tzinfo=UTC)
+END = "2026-12-27T11:56:00Z"
+START = "2026-12-27T08:00:00Z"
+PROJECT = "private-project"
+LIMITS = {"status": "OK", "limits": view.verify_limits.LIMITS}
+
+
+def quota(op, *, usage):
+    metric = "rate/net_usage" if usage else "limit"
+    labels = {"quota_metric": f"firestore.googleapis.com/{op}_operations_per_project"}
+    interval = {"endTime": END}
+    if usage:
+        labels["method"] = ""
+        interval["startTime"] = START
+    else:
+        labels["limit_name"] = f"{op.title()}OperationsPerProjectPerDay"
+    return {
+        "metric": {"labels": labels, "type": f"serviceruntime.googleapis.com/quota/{metric}"},
+        "resource": {"type": "consumer_quota", "labels": {
+            "project_id": PROJECT, "service": "firestore.googleapis.com", "location": "global",
+        }},
+        "metricKind": "DELTA" if usage else "GAUGE", "valueType": "INT64",
+        "points": [{"interval": interval, "value": {"int64Value": "41000" if usage else "50000"}}],
+    }
+
+
+def client(*responses):
+    results = iter(responses)
+    calls = []
+
+    def get(*args):
+        calls.append(args)
+        return next(results)
+
+    return SimpleNamespace(get=get, calls=calls)
+
+
+def test_project_daily_quota_requires_limit_and_same_pacific_day():
+    connection = client(
+        {"timeSeries": [quota("read", usage=True), quota("write", usage=True)], "unit": "1"},
+        {"timeSeries": [quota("read", usage=False)], "unit": "1"},
+    )
+    daily = details.firestore_quota(connection, PROJECT, NOW)
+    assert daily == {"firestore_reads": {"used": 41000, "observed_at": "2026-12-27T11:56:00+00:00"}}
+    query = connection.calls[0][2]
+    assert query["aggregation.perSeriesAligner"] == "ALIGN_SUM"
+    assert query["aggregation.alignmentPeriod"] == "14160s"
+    assert "aggregation.perSeriesAligner" not in connection.calls[1][2]
+    assert 'resource.type = "consumer_quota"' in query["filter"]
+    fragments = {"daily_quota": daily, "firebase_identity_and_spark": {"project": PROJECT}}
+    out = view.render(NOW, NOW, fragments, [], {}, LIMITS)
+    assert "41,000 | 50,000 | 9,000" in out and "80%" in out
+    assert PROJECT not in out
+    after = view.render(NOW, NOW + timedelta(days=1), fragments, [], {}, LIMITS)
+    assert "41,000" not in after
+
+
+@pytest.mark.parametrize("bad", [
+    "scope", "method", "day", "partial", "several", "unit", "negative", "type", "duplicate",
+    "no_series", "different_limit", "wrong_period", "foreign_service",
+])
+def test_daily_measurements_reject_unverified_evidence(bad):
+    row = quota("read", usage=True)
+    usage = {"timeSeries": [row], "unit": "1"}
+    limit = quota("read", usage=False)
+    if bad == "scope":
+        row["resource"]["labels"]["project_id"] = "other"
+    if bad == "method":
+        row["metric"]["labels"]["method"] = "one-method"
+    if bad == "day":
+        row["points"][0]["interval"]["startTime"] = "2026-12-27T08:00:00.000000001Z"
+    if bad == "partial":
+        usage["nextPageToken"] = "SECRET"
+    if bad == "several":
+        row["points"] *= 2
+    if bad == "unit":
+        usage["unit"] = "By"
+    if bad == "negative":
+        row["points"][0]["value"]["int64Value"] = "-1"
+    if bad == "type":
+        row["metricKind"] = "GAUGE"
+    if bad == "duplicate":
+        usage["timeSeries"] *= 2
+    if bad == "no_series":
+        usage["timeSeries"] = []
+    if bad == "different_limit":
+        limit["points"][0]["value"]["int64Value"] = "49999"
+    if bad == "wrong_period":
+        limit["metric"]["labels"]["limit_name"] = "ReadOperationsPerProjectPerMinute"
+    if bad == "foreign_service":
+        limit["resource"]["labels"]["service"] = "another.googleapis.com"
+    connection = client(usage, {"timeSeries": [limit], "unit": "1"})
+    with pytest.raises(details.api.ProbeError):
+        details.firestore_quota(connection, PROJECT, NOW)
+
+
+def test_midnight_waits_for_visibility():
+    with pytest.raises(details.api.ProbeError, match="quota_not_visible"):
+        details.firestore_quota(client(), PROJECT, datetime.fromisoformat(START))
+
+
+def test_expired_artifacts_excluded_and_page_drift_rejected():
+    rows = [{
+        "id": i, "size_in_bytes": 32, "expired": i == 0,
+        "created_at": START, "expires_at": "2026-12-29T00:00:00Z",
+    } for i in range(101)]
+    first = {"total_count": 101, "artifacts": rows[:100]}
+    last = {"total_count": 101, "artifacts": rows[100:]}
+    assert details.artifacts(client(first, last), "owner/repo", NOW) == (100, 3200)
+    for bad in (dict(last, total_count=100), dict(last, artifacts=rows[:1]),
+                dict(last, artifacts=[])):
+        with pytest.raises(details.api.ProbeError):
+            details.artifacts(client(first, bad), "owner/repo", NOW)
+
+
+def test_retained_build_activity_separates_direct_skipped_and_ambiguous():
+    project = {"name": "site", "id": "p"}
+    deployment = {
+        "id": "d", "project_id": "p", "project_name": "site",
+        "created_on": START, "modified_on": END, "environment": "preview", "is_skipped": False,
+        "deployment_trigger": {"type": "github:push"},
+        "stages": [{"name": "build", "started_on": END, "status": "success"}],
+    }
+    start = NOW.replace(day=1)
+
+    def kind(row):
+        return details.deployment_activity(row, project, start, NOW)["kind"]
+
+    assert kind(deployment) == "started"
+    with pytest.raises(details.api.ProbeError):
+        kind(dict(deployment, is_skipped=True))
+    idle = dict(deployment, stages=[{"name": "build", "status": "idle"}])
+    assert kind(idle) == "other"
+    assert kind(dict(idle, is_skipped=True)) == "skipped"
+    assert kind(dict(idle, deployment_trigger={"type": "ad_hoc"})) == "direct"
+    old = copy.deepcopy(idle)
+    old.update(created_on="2026-11-30T12:10:00Z", modified_on="2026-11-30T12:11:00Z")
+    assert kind(old) is None
+
+
+def test_private_totals_do_not_expose_identifiers_or_imply_billing():
+    fragments = {
+        "github_actions_storage_summary": {
+            "unit": "GB-hr", "grossQuantity": 13.5, "scope": "SECRET", "netAmount": 723.8,
+        },
+        "pages_activity": {"started": 12, "skipped": 7, "direct": 728, "other": 1},
+        "artifacts": (13, 80000),
+    }
+    out = view.render(NOW, NOW, fragments, [], {}, LIMITS)
+    assert "13.5 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
+    assert "80,000 | UNKNOWN | UNKNOWN" in out and "13 件" in out
+    assert "UNKNOWN | 500 | UNKNOWN" in out and "728" in out
+    assert "SECRET" not in out and "723.8" not in out
+    assert "13.5" not in view.render(NOW, NOW + timedelta(days=6), fragments, [], {}, LIMITS)
+
+
+def test_details_only_on_explicit_terminal_request(monkeypatch, capsys):
+    calls = []
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    for stream in (view.sys.stdin, view.sys.stdout):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    monkeypatch.setattr(view.native, "collect_fragments", lambda *a, **k: ({}, []))
+    monkeypatch.setattr(details, "collect", lambda *args: calls.append(True))
+    monkeypatch.setattr(view.verify_limits, "audit", lambda started: LIMITS)
+    assert view.main() == 1
+    assert view.main(["--other"]) == 2
+    assert calls == []
+    assert view.main(["--details"]) == 1
+    assert calls == [True]
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert view.main(["--details"]) == 2
+    assert calls == [True]
+    assert "BLOCKED" in capsys.readouterr().out
+
+
+def test_all_projects_verified_again_after_inventory():
+    project = {"id": "p", "name": "site"}
+    row = {
+        "id": "record", "project_name": "site", "project_id": "p",
+        "created_on": START, "modified_on": END, "is_skipped": False, "environment": "preview",
+        "deployment_trigger": {"type": "ad_hoc"}, "stages": [{"name": "deploy"}],
+    }
+
+    def page(record, size):
+        return {"result": [record], "success": True, "result_info": {
+            "page": 1, "total_count": 1, "count": 1, "total_pages": 1, "per_page": size,
+        }}
+
+    for drift in (False, True):
+        after = dict(project, id="changed") if drift else project
+        listing = client(page(project, 10), page(after, 10))
+        deployments = client(page(row, 25), {"result": project, "success": True})
+        plans = []
+        deployments.plan_inventory = plans.append
+        clients = iter((listing, deployments))
+        if drift:
+            with pytest.raises(details.api.ProbeError, match="inventory_changed"):
+                details.pages_activity(clients.__next__, "a" * 32, NOW)
+        else:
+            result = details.pages_activity(clients.__next__, "a" * 32, NOW)
+            assert result == {"started": 0, "direct": 1, "skipped": 0, "other": 0}
+        assert plans == [1]
+
+
+def test_billing_failure_keeps_verified_quota_usage_only(monkeypatch):
+    def read_quota(client, project, now):
+        assert project == PROJECT
+        return {"firestore_reads": {"used": 42222, "observed_at": END}}
+
+    monkeypatch.setattr(details, "firestore_quota", read_quota)
+    checks = [{"check": "firebase_identity_and_spark", "status": "billing_http_429"}]
+    fragments = {}
+    details.collect({}, NOW, fragments, checks, {})
+    assert not fragments
+    details.collect({}, NOW, fragments, checks, {"verified_project": PROJECT})
+    out = view.render(NOW, NOW, fragments, checks, {}, LIMITS)
+    assert "42,222 | 50,000 | UNKNOWN" in out
+    assert "Cloud Billing HTTP 429" in out
+    assert "Spark" not in out and "80%" not in out and PROJECT not in out

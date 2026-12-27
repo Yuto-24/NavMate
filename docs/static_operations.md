@@ -1210,6 +1210,35 @@ monitor exits 1 after displaying the results.
   require operator approval. Check the workflow creator, last cron editor or user
   who re-enabled the workflow when verifying the recipient.
 
+#### Manual quota details
+
+Run `python3 scripts/static_ops/quota_view.py --details` on the same private terminal
+for additional read-only requests. The scheduled monitor and publication workflows
+never request this mode. It uses separate request budgets for each inventory.
+
+- For the verified project and free database, [Cloud Monitoring](https://docs.cloud.google.com/monitoring/alerts/using-quota-metrics)
+  reports Firestore quota consumption separately from document activity. The viewer
+  uses `consumer_quota` and `ALIGN_SUM` on `quota/rate/net_usage` from midnight
+  Pacific time through the last minute boundary minus the
+  [four-minute visibility delay](https://docs.cloud.google.com/monitoring/api/metrics_gcp_p_z#serviceruntime).
+  The table shows the aggregation end in JST. A matching daily `quota/limit`
+  and verified free allowance are required to calculate the remaining difference.
+  On a billing HTTP error, the viewer can still report quota consumption for the
+  verified project while withholding the plan and remaining capacity.
+  Missing series stay `UNKNOWN`. Do not add document subtotals to quota consumption.
+- [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/api/)
+  project and deployment pages use 10 and 25 entries respectively. The first
+  response fixes the page count for each project. The viewer checks project
+  identities again after pagination. It counts retained UTC-month build stage
+  starts, skips, direct uploads and unclassified records. Deleted history is
+  unavailable. A count of retained starts cannot establish the monthly bill.
+- [GitHub Actions artifacts](https://docs.github.com/en/rest/actions/artifacts)
+  are counted and summed in bytes for the target repository after checking
+  pagination, IDs and expiry. Current storage cannot establish the owner's shared
+  allowance or accrued monthly charges. The viewer also displays gross monthly
+  quantities for verified SKU responses with recognized GB-hour units only.
+  It omits billing statements and raw provider fields.
+
 **Read-only findings with local credentials, 2026-12-27 JST ([#745](https://github.com/Yuto-24/NavMate/pull/745)).**
 
 - Firebase returned HTTP 403 without an explicit [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project).
@@ -1222,21 +1251,34 @@ monitor exits 1 after displaying the results.
   HTTP errors only the local viewer can still inspect the active project's single
   explicit free-tier database. Plan and remaining quota stay `UNKNOWN`. The monitor
   stops Firestore verification on any billing failure.
-  Storage was observable. Reads and writes had gaps and deletes returned no series.
+  Storage was observable. Document reads and writes had gaps. The separate quota
+  series provided daily reads and writes. Neither source returned deletes.
 - Monitoring and Cloud Quotas exposed no matching outbound counter in the inspected
-  project. Firebase Console → Firestore → Usage remains unverified, so the #230
+  project, including checks of Service Usage and the Firestore, App Engine and
+  Datastore quota lists. [Firestore Usage](https://firebase.google.com/docs/firestore/monitor-usage)
+  uses Monitoring data. The signed-in dashboard remains unverified, so the #230
   exception does not apply. Local credentials cannot renew themselves in Actions.
   The existing [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
   setup for releases excludes the monitoring workflow. Rules read access is
   insufficient. Separate monitoring trust, read grants and job-scoped OIDC
   require approval. Keep the release identity and Spark billing settings unchanged.
 - Cloudflare Pages projects succeeded at `per_page=10` after HTTP 400 at 20.
-  Deployment history exceeded the existing request budget. The local credential
+  Deployment history exceeded the standard diagnostic budget. The local credential
   returned 403 on subscriptions and the restricted [billing usage API](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
-  The earlier Actions subscription probe used a different credential.
+  The [legacy usage endpoint](https://developers.cloudflare.com/api/billing/usage/methods/get/),
+  [v1](https://developers.cloudflare.com/api/billing/usage/methods/get-v1/),
+  [read-only cost query](https://developers.cloudflare.com/api/billing/usage/methods/query/)
+  and spend policies also returned 403. The earlier Actions subscription probe
+  used a different credential. Check Workers & Pages → Overview and Manage
+  Account → Billing → Billable Usage with authorized account access.
 - The local GitHub credential still returned 404 on personal monthly usage and
-  402 on the repository cache limit. Check the personal Billing and licensing
-  page and repository Actions settings separately. Neither status establishes a
+  402 on the repository cache limit. Both usage endpoints required the OAuth
+  `user` scope in their response headers, with and without month parameters.
+  Check personal Billing and licensing → Usage by SKU, Budgets and alerts,
+  and repository Settings → Actions → General separately. The
+  [REST reference](https://docs.github.com/en/rest/billing/usage) lists fine-grained
+  Plan read access but the [automation tutorial](https://docs.github.com/en/billing/tutorials/automate-usage-reporting)
+  specifies classic credentials. Verify support before proposing new credentials. Neither status establishes a
   zero charge, the configured limit, or automatic spending prevention.
 
 ### Native collection implemented so far

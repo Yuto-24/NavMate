@@ -9,10 +9,11 @@ from zoneinfo import ZoneInfo
 
 try:
     from . import collect_providers as native
-    from . import operations, verify_limits
+    from . import operations, quota_details, verify_limits
 except ImportError:
     import collect_providers as native
     import operations
+    import quota_details
     import verify_limits
 
 UNKNOWN = "UNKNOWN"
@@ -59,6 +60,10 @@ def render(started, finished, fragments, checks, partial, audit):
             "cache_configuration_exceeds_free": "無料枠を超える設定または設定値不正",
             "unverified_metric_unit": "計測単位が未確認",
             "transport_failed": "通信失敗",
+            "inventory_changed_during_pagination": "取得中に一覧が変化",
+            "quota_limit_mismatch": "日次上限が公式枠と不一致",
+            "quota_not_visible": "日次リセット直後の計測待ち",
+            "invalid_quota_interval": "集計期間が不一致",
         }.get(code, "取得・検証失敗")
 
     def status(key, success):
@@ -75,7 +80,7 @@ def render(started, finished, fragments, checks, partial, audit):
         + " / Cloudflare 契約 "
         + status("cloudflare_subscriptions_inventory", "UNKNOWN（契約種別未確認）"),
         "",
-        "| 項目 | 使用量 | 公式無料枠 | 残り | 最終観測 JST | 状態・不明理由 |",
+        "| 項目 | 使用量 | 公式無料枠 | 残り | 観測・集計終端 JST | 状態・不明理由 |",
         "|---|---:|---:|---:|---|---|",
     ]
     if not limits:
@@ -95,6 +100,8 @@ def render(started, finished, fragments, checks, partial, audit):
         lines.append(f"| {label} | {usage} | {ceiling} | {remaining} | {observed} | {note} |")
 
     day = started.astimezone(native.PACIFIC).date()
+    daily = fragments.get("daily_quota", {})
+    daily_checked = "daily_quota" in fragments or "daily_quota" in statuses
     for key, label in (
         ("firestore_reads", "読み取り"), ("firestore_writes", "書き込み"),
         ("firestore_deletes", "削除"), ("firestore_storage_bytes", "保存量"),
@@ -105,9 +112,21 @@ def render(started, finished, fragments, checks, partial, audit):
         subtotal = partial.get(key)
         if not clock_ok or (not storage and day != finished.astimezone(native.PACIFIC).date()):
             row(label, key, "期間切替・期限切れ")
+        elif key in daily:
+            value = daily[key]
+            note = "日次枠の計上値（PT）"
+            if subtotal:
+                note += f' / 操作記録の参考小計 {subtotal["used"]:,} 件'
+            verified = "firebase_identity_and_spark" in fragments
+            if not verified:
+                note += " / 課金情報の取得に失敗"
+            row(label, key, note, value["used"],
+                local_time(native.timestamp(value["observed_at"])), confirmed=verified)
         elif metric and current(key, metric, finished):
-            row(label, key, "最終観測時点", metric["used"],
-                local_time(native.timestamp(metric["observed_at"])), confirmed=True)
+            matched = storage or not daily_checked
+            row(label, key, "最終観測時点" if matched else "操作記録のみ・日次枠未確認",
+                metric["used"], local_time(native.timestamp(metric["observed_at"])),
+                confirmed=matched)
         elif subtotal and statuses[key] == "unverified_billing":
             if current(key, subtotal, finished):
                 row(label, key, "課金情報の取得に失敗", subtotal["used"],
@@ -121,7 +140,12 @@ def render(started, finished, fragments, checks, partial, audit):
             note = f'参考小計 {subtotal["used"]:,} 件（{detail}）'
             row(label, key, note, observed=local_time(native.timestamp(subtotal["observed_at"])))
         else:
-            row(label, key, "期限切れ" if metric else reason(key))
+            note = "期限切れ" if metric else reason(key)
+            if not storage and "daily_quota" in fragments:
+                note += " / 日次枠の対応系列なし"
+            row(label, key, note)
+    if "daily_quota" in statuses:
+        row("Firestore 日次枠", None, reason("daily_quota"))
     row("Firestore 月間転送 (B)", "firestore_outbound_bytes", "転送量と観測不能の条件が未確認")
 
     key = "actions_cache_storage_bytes"
@@ -143,12 +167,32 @@ def render(started, finished, fragments, checks, partial, audit):
         ("actions_cache_storage", "キャッシュ"),
     ):
         name = f"github_{sku}_summary"
-        note = "集計単位・対象範囲が未確認" if name in fragments else reason(name)
-        row(f"GitHub {label} ({started:%Y-%m} UTC)", None, note)
+        summary = fragments.get(name)
+        label = f"GitHub {label} ({started:%Y-%m} UTC)"
+        if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
+            row(label, None, "期間切替・期限切れ")
+        elif summary and summary["unit"].lower() in ("gb-hr", "gb-hours"):
+            row(label, None, "総数量 GB-hours（共有枠・課金状態は未確認）",
+                summary["grossQuantity"])
+        else:
+            row(label, None, "集計単位・対象範囲が未確認" if summary else reason(name))
+    if "artifacts" in fragments and clock_ok:
+        count, size = fragments["artifacts"]
+        row("GitHub 有効アーティファクト (B)", None, f"対象リポジトリ {count:,} 件", size)
+    elif "artifacts" in statuses:
+        row("GitHub 有効アーティファクト (B)", None, reason("artifacts"))
 
     name = "cloudflare_pages_inventory"
     note = "履歴からビルド数を確定できません"
-    if name not in fragments:
+    if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
+        note = "期間切替・期限切れ"
+    elif "pages_activity" in fragments:
+        counts = fragments["pages_activity"]
+        note = (f'保持分の開始記録 {counts["started"]:,}、スキップ {counts["skipped"]:,}、'
+                f'直接アップロード {counts["direct"]:,}、未分類 {counts["other"]:,}')
+    elif "pages_activity" in statuses:
+        note = reason("pages_activity") + " / " + note
+    elif name not in fragments:
         note = reason(name) + " / " + note
     row("Pages 月間ビルド (件)", "pages_builds", note)
     name = "cloudflare_worker_invocations"
@@ -162,19 +206,22 @@ def render(started, finished, fragments, checks, partial, audit):
     return "\n".join(lines)
 
 
-def main():
+def main(argv=()):
     if (
         "CI" in os.environ or "GITHUB_ACTIONS" in os.environ
+        or tuple(argv) not in ((), ("--details",))
         or not sys.stdin.isatty() or not sys.stdout.isatty()
     ):
         return 2
     started = datetime.now(UTC)
     partial = {}
     fragments, checks = native.collect_fragments(os.environ, started, partial=partial)
+    if argv:
+        quota_details.collect(os.environ, started, fragments, checks, partial)
     audit = verify_limits.audit(started)
     print(render(started, datetime.now(UTC), fragments, checks, partial, audit))
     return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

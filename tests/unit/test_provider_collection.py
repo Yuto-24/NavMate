@@ -522,6 +522,7 @@ def test_billing_rate_limit_allows_only_local_observations(local):
     assert all(item["observation"] == "UNKNOWN" for item in checks)
     if local:
         assert checks[0]["status"] == "billing_http_429"
+        assert partial.pop("verified_project") == IDENTITY["project"]
         assert set(partial) == set(c.METRICS)
         assert partial["firestore_storage_bytes"]["used"] == 2
     else:

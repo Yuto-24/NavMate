@@ -353,6 +353,8 @@ def collect_fragments(env, now, client=None, *, partial=None):
 
     run("firebase_identity_and_spark", identity)
     database = fragments.get("firebase_identity_and_spark") or local_database
+    if local_database:
+        partial["verified_project"] = local_database["project"]
     descriptor_rows = None
     descriptor_failure = None
 
