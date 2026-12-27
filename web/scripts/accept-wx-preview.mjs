@@ -14,6 +14,10 @@ const originalRun = "20261226090000";
 const extendedRun = "20261226120000";
 
 for (const engine of [chromium, webkit]) {
+  for (const vorEnabled of [true, false]) await checkPreview(engine, vorEnabled);
+}
+
+async function checkPreview(engine, vorEnabled) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage({
@@ -42,7 +46,11 @@ for (const engine of [chromium, webkit]) {
     const chart = page.locator(".wx-profile figure");
     const date = page.getByLabel("DATE", { exact: true });
     const etd = page.getByLabel("ETD JST", { exact: true });
-    const altitude = page.getByLabel(/^(?:CHE|RJCC)出発Legの計画高度$/);
+    const vor = page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true });
+    await vor.setChecked(vorEnabled);
+    await expect(vor).toBeChecked({ checked: vorEnabled });
+    const departure = vorEnabled ? "CHE" : "RJCC";
+    const altitude = page.getByLabel(`${departure}出発Legの計画高度`, { exact: true });
     await altitude.fill("7500");
     await altitude.blur();
     const bands = chart.locator(".wx-profile-dew-band");
@@ -65,7 +73,7 @@ for (const engine of [chromium, webkit]) {
         await etd.fill(time);
         await etd.blur();
       }
-      console.log(engine.name(), await date.inputValue(), await etd.inputValue());
+      console.log(engine.name(), vorEnabled ? "ON" : "OFF", departure, await date.inputValue(), await etd.inputValue());
       await expect(bands.or(retry).first()).toBeAttached({ timeout: 90_000 });
       if (await retry.count()) {
         console.error(await windRetry.count() ? "wind" : "moisture", await retry.first().textContent());
