@@ -73,27 +73,32 @@ function useWxData(envelope: WxTerrainEnvelope, seaBusy: boolean, application: P
   const terrainKey = useMemo(() => project && profile?.kind ? JSON.stringify(
     wxTerrainSamples(project.route_nodes, profile?.kind === "calculated" ? visual ?? undefined : undefined),
   ) : null, [project?.route_nodes, profile?.kind, visual]);
-  const [terrain, setTerrain] = useState<{ key: string; result: ReturnType<WxGround["profile"]> } | null>(null);
+  const [terrain, setTerrain] = useState<{ key: string; complete: boolean; result: ReturnType<WxGround["profile"]> } | null>(null);
   useEffect(() => {
     if (!terrainKey || !acquireGround) return;
     envelope.ground.setSamples(JSON.parse(terrainKey));
-    if (seaBusy) return;
+    let complete = false;
+    const update = () => {
+      const result = envelope.ground.profile();
+      if (complete || result.some(Boolean)) setTerrain({ key: terrainKey, complete, result });
+    };
+    envelope.ground.onChange = update;
+    update();
     const controller = new AbortController();
-    void readWxTiles(envelope.ground.missingTiles(), controller.signal,
-      (tile, dem) => envelope.observe(tile.x, tile.y, dem)).then(() => {
+    const finish = () => {
       if (controller.signal.aborted) return;
-      const update = () => setTerrain({ key: terrainKey, result: envelope.ground.profile() });
-      envelope.ground.onChange = update;
+      complete = true;
       update();
-    }).catch(() => {
-      if (!controller.signal.aborted) setTerrain({ key: terrainKey, result: [] });
-    });
+    };
+    if (!seaBusy) void readWxTiles(envelope.ground.missingTiles(), controller.signal,
+      (tile, dem) => envelope.observe(tile.x, tile.y, dem)).then(finish, finish);
     return () => {
       controller.abort();
       envelope.ground.onChange = undefined;
     };
   }, [terrainKey, envelope, acquireGround, seaBusy]);
-  const ground = terrain?.key === terrainKey ? terrain?.result : undefined;
+  const planningGround = terrain?.key === terrainKey ? terrain?.result : undefined;
+  const ground = terrain?.complete ? planningGround : undefined;
 
 
   // The atmospheric request never depends on entered altitude. Preview
@@ -175,7 +180,7 @@ function useWxData(envelope: WxTerrainEnvelope, seaBusy: boolean, application: P
   const forecastPending = Boolean(key && !result);
   const moisturePending = Boolean(forecast && moistureStationsKey && !moisture);
   const showDewCoverage = Boolean(moisture);
-  return { profile, weatherMode, ground, windDistances, forecast, forecastPending, result, windStations,
+  return { profile, weatherMode, ground, planningGround, windDistances, forecast, forecastPending, result, windStations,
     moisture, moisturePending, showDewCoverage, field, setMoistureRetry, setRetry };
 }
 
@@ -223,8 +228,9 @@ export function WxProfiles({ envelope, seaBusy, state, form, altitudeInputs, cal
   const altitudes = saved ? outcome!.sections.map(({ planned_altitude_ft_msl: value }) =>
     value.adopted_source === "MANUAL" ? value.manual_override : value.automatic_value) : [];
   const ceiling = Math.max(...altitudes.filter((h): h is number => h !== null && Number.isFinite(h))) + 2000;
+  const current = shared ? data : draft;
   return <WxContext.Provider value={{
-    planning: { ...(shared ? data : draft), settings: form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null },
+    planning: { ...current, ground: current.planningGround, settings: form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null },
     calculated: { ...data, settings: saved?.weather_mode === "FTD" ? saved.ftd_weather : null },
     projectName: visual?.project_name ?? "", ceiling, visual, envelope: savedEnvelope,
   }}>{children}</WxContext.Provider>;

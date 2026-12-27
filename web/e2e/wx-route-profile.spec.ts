@@ -379,7 +379,7 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   expect(requests).toHaveLength(before);
 });
 
-test("#375 restores Planning and NAV LOG WX independently after ETD edit and reload", { tag: "@local-main" }, async ({ page }) => {
+async function calculateHokkaido(page: Page) {
   const { fixture } = await routeHokkaidoWeather(page, () => false);
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -392,6 +392,34 @@ test("#375 restores Planning and NAV LOG WX independently after ETD edit and rel
   await altitude.fill("7500");
   await altitude.blur();
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  return etd;
+}
+
+test("#375 shows Planning ground during SEA evaluation", { tag: "@local-main" }, async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let held = false;
+  await page.route("**/xyz/dem_png/14/14654/6028.png", async route => {
+    held = true;
+    await pending;
+    await route.fallback();
+  });
+  try {
+    await calculateHokkaido(page);
+    await expect.poll(() => held).toBe(true);
+    const planning = page.locator(".wx-profile");
+    await expect(planning.locator("figure")).toHaveAttribute("data-profile-kind", "calculated");
+    await expect(page.locator(".wx-result .wx-profile-terrain").first()).toBeVisible();
+    await expect(page.locator(".wx-result .wx-ridge").first()).toBeAttached();
+    await expect(planning.locator(".wx-profile-terrain").first()).toBeVisible({ timeout: 5000 });
+    await expect(planning.locator(".wx-ridge")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
+test("#375 restores Planning and NAV LOG WX independently after ETD edit and reload", { tag: "@local-main" }, async ({ page }) => {
+  const etd = await calculateHokkaido(page);
   const saved = page.locator(".wx-result");
   const planning = page.locator(".wx-profile");
   const lastCalculation = () => page.evaluate(key =>
