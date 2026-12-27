@@ -5,14 +5,15 @@ NavMate で作成した 1 飛行分のフライト・燃料・発着気象条件
 - **両方式併存（#378 / 2026-12-27）** Excel 出力とサービス連携を併存させる。
 - **共通入力の前提（#381）** W&B 条件の保存と共通入力は [local_persistence.md](./local_persistence.md#wb条件の保存と共通入力381) に従う。
 
-## 未承認事項
+## BOFの扱い（承認済み）
 
-以下は承認前の提案であり、合意後に v1 契約として確定する。
+2026-12-28 01:35 JST の本人承認（#750 作業指示）に基づき、受信側に渡す BOF は NAV LOG 表示値に一本化する。[#381 共通入力](https://github.com/Yuto-24/NavMate/pull/753) の `flight.bof.gal` をそのまま `navBofUsGal` として渡す。呼出側での値の選択、追加の丸め、内部計算値の転送は行わない。
 
-- 専用 UTF-8 JSON ファイル `navmate-sr22-flight.json` を端末保存し、受信側で選択して読み込む方式。
-- 本書のスキーマ定義（`format`・`version`・必須項目・単位固定・発着別 `source`・厳格検証）。
-- `navBofUsGal` を `CLIMB + CRUISE + DESCENT + TGL + ADDITIONAL` の区間丸め合計（`0.1 gal` 刻み、非負、`RESERVE` と地上消費を除く）とする定義。
-- 計画時刻（`etdJst`・`etaUtc`）を受信側の予報選択時刻と独立させ、予報時刻へ自動適用しない方針。
+BOF は区間ごとの丸めを反映した `CLIMB + CRUISE + DESCENT + TGL + ADDITIONAL` の合計で、予備燃料と地上消費を除く。FOB は地上消費前の値とし、地上消費は `taxiRunupUsGal` で別に一度だけ扱う。
+
+## 未決事項
+
+今回の承認は BOF に限る。受渡し方式、必須項目（機体・搭乗者・手荷物の入力要否を含む）、風向の磁方位との対応や風の扱い、計画時刻と予報選択の扱いは未決である。以下のファイル形式と受信手順は提案である。
 
 ## ファイル契約 v1（案）
 
@@ -84,7 +85,7 @@ NavMate で作成した 1 飛行分のフライト・燃料・発着気象条件
 
 ### 燃料残量の検算例
 
-`fobUsGal` が `90`、`navBofUsGal` が `16`、燃料換算 `6 lb/gal` のとき、残燃料は次の 2 例となる。
+合成例では FOB が 90 US gal、BOF の内部計算値が 16.020205… US gal、NAV LOG 表示値が 16.0 US gal である。`navBofUsGal` に `16` を渡し、燃料を `6 lb/gal` で換算すると、残燃料は次のとおりとなる。
 
 - `taxiRunupUsGal` が `1.5`（受信側 `taxi` は `yes`、`9 lb` を 1 回控除）のとき、残燃料は `72.5 gal`（`90 - 1.5 - 16`）。
 - `taxiRunupUsGal` が `0`（受信側 `taxi` は `no`、`0 lb` 控除）のとき、残燃料は `74 gal`（`90 - 0 - 16`）。

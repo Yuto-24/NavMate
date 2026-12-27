@@ -216,11 +216,11 @@ test("#750 exclude_prohibited_master_fields / handoff_runup_1_5_gal_fixture / ha
     const ground = runUp ? 1.5 : 0;
     state.outcome!.fuel_plan.taxi_runup_gal = ground;
     const reviewed = build(state, handoffEdits).confirmed!;
-    const result = prepareWbHandoff(state, masters(), reviewed)!;
-    expect(result.bofUsGal).toEqual({ navLog: 16, internal: state.outcome!.fuel_plan.bof_gal });
-    const payload = { ...result.conditions, navBofUsGal: result.bofUsGal.navLog };
-    expect(payload).toEqual({ ...sample, taxiRunupUsGal: ground });
-    expect(payload.fobUsGal - payload.navBofUsGal - ground).toBe(runUp ? 72.5 : 74);
+    const payload = prepareWbHandoff(state, masters(), reviewed)!;
+    expect(payload).toStrictEqual({ ...sample, taxiRunupUsGal: ground });
+    expect(payload.navBofUsGal).toBe(reviewed.flight.bof.gal);
+    expect(payload.navBofUsGal).not.toBe(state.outcome!.fuel_plan.bof_gal);
+    expect(payload.fobUsGal - payload.navBofUsGal - payload.taxiRunupUsGal).toBe(runUp ? 72.5 : 74);
   }
 });
 
@@ -270,7 +270,7 @@ test("#750 block_sync_conflict_export", async () => {
   const token = (await app.saveProject("PRIVATE")).workingRecovery!.durableToken;
   const prepare = () => app.prepareWbHandoff(state.project, token, reviewed);
   const saved = await repository.read(state.project.id);
-  expect((await prepare())?.bofUsGal.navLog).toBe(16);
+  expect((await prepare())?.navBofUsGal).toBe(16);
   expect(await repository.read(state.project.id)).toEqual(saved);
   app.sync = { getState: () => ({ conflicts: [{ id: state.project.id }], imports: [] }) } as never;
   await expect(prepare()).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });

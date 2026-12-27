@@ -27,17 +27,14 @@ export function prepareWbHandoff(state: WebState, masters: WbMasters | null, rev
   const { flight, flightDate, etdJst, fob } = confirmed;
   const departure = airport(confirmed.departure);
   const arrival = airport(confirmed.arrival);
-  if (!departure || !arrival || flight.navBofGal < 0
+  if (!departure || !arrival
     || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\+09:00$/.test(etdJst)
     || !/^\d{1,6}(\.\d{1,6})?$/.test(String(fob.gal))) return null;
 
   return {
-    bofUsGal: { navLog: flight.navBofGal, internal: flight.bof.gal },
-    conditions: {
-      format: "navmate.sr22-flight", version: 1,
-      flightDate, etdJst, etaUtc: flight.etaUtc, eteSeconds: flight.eteSeconds,
-      fobUsGal: fob.gal, taxiRunupUsGal: flight.ground.gal,
-      departure, arrival,
-    },
+    format: "navmate.sr22-flight", version: 1,
+    flightDate, etdJst, etaUtc: flight.etaUtc, eteSeconds: flight.eteSeconds,
+    fobUsGal: fob.gal, navBofUsGal: flight.bof.gal, taxiRunupUsGal: flight.ground.gal,
+    departure, arrival,
   };
 }
