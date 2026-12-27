@@ -6,6 +6,7 @@ import { LocalApplication } from "../src/localApplication";
 import { IndexedDbProjectRepository } from "../src/localProjectRepository";
 import { sameProjectDraft } from "../src/projectLoad";
 import type { Project, WebState } from "../src/types";
+import { prepareWbHandoff } from "../src/wbHandoff";
 import { buildWbInput, readWbEdits, type WbEdits, type WbMasters } from "../src/weightBalanceInput";
 
 function fixture() {
@@ -176,4 +177,87 @@ for (const account of [false, true]) test(`#381 Project / checkpoint / Last Calc
   expect(restored!.project!.metadata.sea).toEqual(terrain);
   expect((await repository.read(project.id)).lastCalculation).toEqual(last);
   app.dispose();
+});
+
+const handoffEdits: WbEdits = { ...selected, "departure.runway": "09", "arrival.runway": "29",
+  "departure.windFromDeg": "80", "departure.windKt": "0", "departure.qnhInHg": "29.78" };
+function handoffFixture() {
+  const state = fixture();
+  state.project.metadata.wb = { version: 1, edits: handoffEdits };
+  state.project.name = "PRIVATE";
+  state.workingRecovery!.project = state.project;
+  return state;
+}
+
+test("#750 exclude_prohibited_master_fields / handoff_runup_1_5_gal_fixture / handoff_runup_0_gal_fixture", () => {
+  const sample = JSON.parse(readFileSync("e2e/fixtures/wb-handoff-v1.json", "utf8"));
+  const state = handoffFixture();
+  for (const runUp of [true, false]) {
+    state.project.run_up_included = runUp;
+    const ground = runUp ? 1.5 : 0;
+    state.outcome!.fuel_plan.taxi_runup_gal = ground;
+    const reviewed = build(state, handoffEdits).confirmed!;
+    const result = prepareWbHandoff(state, masters(), reviewed)!;
+    expect(result.bofUsGal).toEqual({ navLog: 16, internal: state.outcome!.fuel_plan.bof_gal });
+    const payload = { ...result.conditions, navBofUsGal: result.bofUsGal.navLog };
+    expect(payload).toEqual({ ...sample, taxiRunupUsGal: ground });
+    expect(payload.fobUsGal - payload.navBofUsGal - ground).toBe(runUp ? 72.5 : 74);
+  }
+});
+
+test("#750 validate_units_and_bounds", () => {
+  for (const mutate of [
+    (s: ReturnType<typeof fixture>) => { s.airports[0]!.icao = "RJFM?name=PRIVATE"; },
+    (s: ReturnType<typeof fixture>) => { s.project.planned_departure_time_jst = "2026-09-16T12:00:00Z"; },
+    (s: ReturnType<typeof fixture>) => { s.outcome!.fuel_plan.total_usable_gal = s.project.total_usable_fuel_gal = 90.0000001; },
+  ]) {
+    const state = handoffFixture();
+    mutate(state);
+    const reviewed = build(state, handoffEdits).confirmed!;
+    expect(reviewed).not.toBeNull();
+    expect(prepareWbHandoff(state, masters(), reviewed)).toBeNull();
+  }
+});
+
+test("#750 reverify_before_export", () => {
+  const state = handoffFixture();
+  const reviewed = build(state, handoffEdits).confirmed!;
+  expect(prepareWbHandoff(state, masters(), buildWbInput(state, false, 90, masters(), handoffEdits).confirmed)).toBeNull();
+  const changed = masters();
+  changed.profile[0]!.value.weightLb++;
+  expect(prepareWbHandoff(state, changed, reviewed)).toBeNull();
+  for (const edits of [{ "arrival.runway": "11" }, { "departure.qnhInHg": "2978" }]) {
+    const copy = structuredClone(state);
+    copy.project.metadata.wb = { version: 1, edits: { ...handoffEdits, ...edits } };
+    expect(prepareWbHandoff(copy, masters(), reviewed)).toBeNull();
+  }
+  state.readiness.calculationIsCurrent = false;
+  expect(prepareWbHandoff(state, masters(), reviewed)).toBeNull();
+  state.readiness.calculationIsCurrent = true;
+  state.project.metadata.wb = { version: 2, edits: handoffEdits };
+  expect(prepareWbHandoff(state, masters(), reviewed)).toBeNull();
+});
+
+test("#750 block_sync_conflict_export", async () => {
+  const state = handoffFixture();
+  const storage = new IDBFactory();
+  const repository = new IndexedDbProjectRepository(async raw => structuredClone(raw) as any, undefined, () => storage);
+  const app = new LocalApplication(() => repository, () => ({
+    async request<T>() { return structuredClone(state) as T; }, dispose() {},
+  }));
+  const data = masters();
+  app.weightBalance = () => ({ list: async kind => data[kind], save: async () => null });
+  const reviewed = build(state, handoffEdits).confirmed!;
+  const token = (await app.saveProject("PRIVATE")).workingRecovery!.durableToken;
+  const prepare = () => app.prepareWbHandoff(state.project, token, reviewed);
+  const saved = await repository.read(state.project.id);
+  expect((await prepare())?.bofUsGal.navLog).toBe(16);
+  expect(await repository.read(state.project.id)).toEqual(saved);
+  app.sync = { getState: () => ({ conflicts: [{ id: state.project.id }], imports: [] }) } as never;
+  await expect(prepare()).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
+  app.sync = undefined;
+  await repository.write({ ...saved, token: "other-tab" }, saved.token, false);
+  expect(await prepare()).toBeNull();
+  app.dispose();
+  await expect(prepare()).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
 });
