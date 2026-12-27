@@ -2,21 +2,38 @@
 
 ## 結論と位置づけ
 
-2026-12-27 JST（NavMate `77e6893b`）の拡大検証（2026 年 16 空港・5,376 対）では、全体の平均絶対差が `0.0341 inHg`（Excel 相当 `34.44 ft`）、最大絶対差が `0.1967 inHg`（`200 ft`、松本 RJAF）だった。全国一律の自動採用は見送り、初期候補は九州 7 空港・前日 18 UTC Run（`+6〜12h`）の編集可能な参考値とし、四捨五入を維持する提案である（いずれも未承認）。なお旧 4 空港の単発比較はすべての集計から除外した参考値のみとする。詳細は [再現手順](reproduction.md)、[照合表](samples.csv)、[集計](summary.csv) を参照する。
+2026-12-27 23時頃（JST）、[#738（MSLP 近似誤差検証）](https://github.com/Yuto-24/NavMate/pull/738) マージ後の #380（W&B QNH 参考候補）継続方針として、計画段階の近似誤差は現時点で無視できる程度と本人が判断した。
 
-現行の上流ライブラリ `jma-gpv-weather` にはモデル地形（Pzs）不要で海面更正気圧（MSLP）を直接照会できる公開 API がないため、自動補完の実装には上流改修が必要である。
+2026-12-27 JST（NavMate `77e6893b`）の拡大検証（2026 年 16 空港・5,376 対）では、全体の平均絶対差が `0.0341 inHg`（Excel 相当 `34.44 ft`）、最大絶対差が `0.1967 inHg`（`200 ft`、松本 RJAF）だった。詳細は [再現手順](reproduction.md)、[照合表](samples.csv)、[集計](summary.csv) を参照する。
+
+正式 QNH の扱いや精度保証は変更しない。上流 `jma-gpv-weather` の MSLP 単独公開 API は未実装であり、現段階は九州 WX 準拠の四捨五入参考候補を返す内部関数のみを用意する。製品への自動入力は未接続とする。
 
 初回調査（NavMate `cb9bd037`）では、[Issue #380（W&B 専用の MSLP 由来推定 QNH 参考値）](https://github.com/Yuto-24/NavMate/issues/380) に向け、公開 API の仕様を確認し、配信ファイル・原本・観測を比較した。
 
 - [#378 W&B・離着陸性能 Excel](https://github.com/Yuto-24/NavMate/issues/378) では、[#43 NAV LOG の PA=MSL 前提](https://github.com/Yuto-24/NavMate/issues/43)・Blocker・既存 Run 選択は変更しない。
-- NavMate の製品コードと配信データは未変更であり、UI や API の仮実装は行わない。
-- 上流 `jma-gpv-weather` の Issue 起票と改修は未実施であり、仕様協議と実装は別チャットで進める。
 
 ## 上流ライブラリの公開 API 検証
 
 - 対象は Issue 起票時の 0.6.0（NavMate `d8a70b31` の vendor）と、現行 `pyproject.toml`・`vendor/README.md` の 0.8.0 である。上流 `main`（`e73d734b`）は 0.8.0 ビルド元 `dcfc7aad` とコードが同一である。両版とも MSLP を単独で照会する公開 API は存在しない。
 - [EstimatedQnhQuery](https://github.com/Yuto-24/jma-gpv-weather/blob/e73d734b26ae308a6f6637bff211dc52749e1333/src/jma_gpv_weather/msm/dataset.py#L80-L116) はモデル地形 Pzs を必須とし、`diagnostic_mslp_pa` は算出成功時にのみ返る任意の診断値である。
-- 0.8.0 の公開 API（`MsmPreparedData.from_bytes` と `MsmClient.prepare_run`）で、地形なし・2026-12-26 12:30 UTC・北緯 31.877 東経 131.449 を条件に後述の実配信 2 件を照会した。地上気温は取得できたが、既存の推定 QNH 照会は 2 件とも `MODEL_TERRAIN_UNAVAILABLE` で失敗した。
+- 0.8.0 の公開 API（`MsmPreparedData.from_bytes` と `MsmClient.prepare_run`）で、地形なし・2026-12-26 12:30 UTC・北緯 31.877 東経 131.449 を条件に 2026-12-26 の実配信 2 件を照会した。地上気温は取得できたが、既存の推定 QNH 照会は 2 件とも `MODEL_TERRAIN_UNAVAILABLE` で失敗した。
+
+## 2026-12-27 実測・原本照合と配信容量の確認
+
+2026-12-27 14 UTC 台（#738 とは別日時）に、最新の MSM 配信カタログと実データ 2 区画を用いて MSLP の収録状況、原本一致、配信容量を確認した。確認対象とした [catalog.json](https://navmate.yuto24.com/weather/msm/catalog.json) は 2026-12-27 12:18:29 UTC に生成され、有効期限は同日 18:18:29 UTC であった。最新掲載 Run `20261227060000` のうち、今回実際に取得したのは宮崎（区画 16）と松本（区画 24）の 2 区画のみであり、いずれもファイルサイズ・SHA-256・Run を照合済みである。両区画とも 85×85 格子で構成され、MSLP は 2026-12-27 12 UTC〜2026-12-28 21 UTC（+6〜+39h）の毎時 34 面を保持し、全値が有限値であった。
+
+公開 API `0.8.0`（`MsmPreparedData.from_bytes`、`MsmClient.prepare_run`）で両空港の 2026-12-27 15:30 UTC を照会したところ、地上気温は `available` であった一方、`EstimatedQnhQuery` は `Pzs` 不在のため `MODEL_TERRAIN_UNAVAILABLE` を返した。調査限定の確認として、`data/reference/default` の `airports.csv` に記載された空港緯度経度の周囲 4 格子を用い、15 UTC と 16 UTC の各面で双線形補間したうえで時刻線形補間を算出した（実運用観測との比較ではない）。
+
+| 空港 | 区画 | サイズ（bytes） | SHA-256 | 補間 MSLP（Pa） | 参考換算値 |
+| --- | --- | --- | --- | --- | --- |
+| 宮崎（RJFM） | 16 | 4,119,628 | `3affa0281cfbd62263791b6a2e3198744dd8f71879e0977e2067411e31104f53` | 102434.56709195503 | 30.25 inHg（3025） |
+| 松本（RJAF） | 24 | 4,636,659 | `9af796a8fcbf39b884e23816c246c91c6eeb79d8e09df178ab496e4526fc3b29` | 102050.4936929932 | 30.14 inHg（3014） |
+
+両区画が記録する原本 [RISH](https://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original/2026/12/27/Z__C_RJTD_20261227060000_MSM_GPV_Rjp_Lsurf_FH00-15_grib2.bin) は SHA-256 `0f618c3c1722fc5c8e38fd18ff591e8b0b590b6656230aeb5f28156045d56bdf` で一致した。`pygrib` 2.1.8 を用い、同一 Run の 12〜21 UTC に重複する 10 面について GRIB2 の `category` 3・`number` 1・`meanSea` を緯度経度対応格子で照合した結果、全 144,500 値が完全一致した。
+
+通常の非 WX Static 配信のカタログ記載合計は 14 Run × 49 区画の 686 ファイルで 2,924,790,929 bytes、最新掲載 Run `20261227060000` の全 49 区画合計は 151,816,862 bytes（最大区画 4,791,526 bytes）であった。全国全区画の収録保証はなく、MSLP 単独のための取得処理も未実装である。取得済み区画を再利用する案であればファイル増分は 0 bytes に抑えられ、上流外部 API の取得追加や頻度変更も不要となる。一方、キャッシュ外の区画を新たに取得する案では同一配信サイトから上記規模の通信量と容量増が生じるため、全域・全時刻の保証要否、新規通信条件、容量増の許容範囲は今後の判断が必要である。
+
+静的配信の 2 区画について、NavMate の `LocalForecastWeather.catalog` と `accept` で読込に成功した（Python による確認でブラウザ未検証）。また、既存 `samples.csv` の 2025・2026 年分の全 5,824 個の Pa について独立して確認したところ、既存 Python `Decimal` の式（Pa × 100 ÷ 3386.389 の最後に `ROUND_HALF_UP`）と新 TS 関数 `wbQnhHalfUpCandidate` の `hundredths` が全件一致した（換算のみの確認であり、気象精度・出典や実接続の照合ではない）。
 
 ## 気象庁仕様と配信ファイル・原本の照合
 
@@ -104,7 +121,7 @@ A 群補足の別日として確認した 2025-07-15（同条件 448 対、主�
 
 A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観測・112 対）の MAE（四捨五入 / 切捨て）は、2026-01-15 が `0.02170 / 0.01795 inHg`、別日 2025-07-15 が `0.04830 / 0.05036 inHg` だった。松本には A 群がなく、気象条件や季節の偏りも残る。以上から四捨五入の維持を提案する（未承認）。
 
-### 初期適用候補の提案（未承認）
+### 九州 7 空港限定案（#738、2026-12-27 見直し前の初期提案）
 
 初期候補は九州 7 空港・前日 18 UTC Run（`+6〜12h`）の W&B 編集可能な参考値に限定する提案である（588 対、MAE `0.02515`、p95 `0.05083`、最大 `0.08036 inHg`、PA 絶対差最大 `80 ft`）。参考として九州 7 空港の `+24〜30h` は MAE `0.02906`・p95 `0.0702`・最大 `0.09083 inHg`、`+72〜78h` は MAE `0.03894`・p95 `0.07613`・最大 `0.12425 inHg` だった。
 
@@ -147,18 +164,29 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 | 異常・欠損系 | 旧データ（MSLP 未収録）・領域外・NaN・時刻欠損を明示的に返す |
 | 互換性と独立性 | 既存の風・気温照会に MSLP を必須化せず、上流 [#6 MSM Pzs](https://github.com/Yuto-24/jma-gpv-weather/issues/6) にも依存しない |
 
+上流対応は別チャットで [Yuto-24/jma-gpv-weather](https://github.com/Yuto-24/jma-gpv-weather) の新規 Issue に切り分ける。上流 `e73d734b` の汎用時刻補間は欠測時刻を飛び越え得るため、空間は周囲 4 格子の双線形、時間は正時当該のみ／端数のみ前後隣接毎時 2 面による時刻線形を要件とする。NavMate は非公開配列や内部デコーダに依存せず、上流の公開 API リリース後に依存バージョン固定を更新する。
+
 ## NavMate 側の確定利用条件と未確定事項
 
 ### 確定済みの利用条件
 
-- 参照対象は有効な計算結果の MSM Run、出発時刻（ETD）、到着時刻（[ETD に最終区間の採用累積秒を加算した時刻](../../../src/autonavlog/web/facade.py#L1077-L1085)）とする。
+- 参照対象は有効な計算結果の MSM Run、出発時刻（ETD）、到着時刻（[ETD に最終区間の採用累積秒を加算した時刻](../../../src/autonavlog/web/facade.py#L1107-L1114)）とする。
 - FTD 指定時、取得失敗、未配信、Run 不一致、範囲外は未取得と明示し、手入力に委ねる。標準値代用、別モデル切替、計算再実行、Run 更新は行わない。
 - 画面では MSLP 由来の非公式な推定 QNH 参考値であること、モデル、Run、有効時刻、取得元を明示し、手動修正を許可する。
 - 保存は [#381 W&B 保存](https://github.com/Yuto-24/NavMate/issues/381)、確認と Excel 出力は [#382 W&B 確認・Excel 出力](https://github.com/Yuto-24/NavMate/issues/382) で扱う。
 
-### 未確定事項（本人の承認待ち）
+### #381（W&B 共通入力）接続契約
 
-以下はいずれも本人の承認待ちであり、現時点で採用・確定した仕様や安全閾値ではない。
+- **接続先**　[`web/src/weightBalanceQnh.ts`](../../../web/src/weightBalanceQnh.ts) を #381（W&B 共通入力）の Draft PR [#753](https://github.com/Yuto-24/NavMate/blob/8552c213adfa4962c7060713c9f863f8fb026688/web/src/weightBalanceInput.ts) の `buildWbInput` 内 `conditions(end)` へ接続予定。
+- **対象・時刻**　`wbMslpTarget(project, flight, end, airport)` は #381 の `flightValues` 検証済み `flight`（未計算・失敗・古い場合は `null`）から固定 MSM Run・空港 ID と座標、および出発 `project.planned_departure_time_jst` または到着 `flight.etaUtc`（ETD + 最終採用累積秒）を UTC ISO ミリ秒（端数も維持）で指定する。
+- **出典・照合**　上流 API 追加後、アダプタが公開結果を `WbMslpSample`（`mslpPa`、正時 1 面または前後毎時 2 面の `usedTimesUtc`（昇順、UTC ISO `.000Z`）、区画別 `assetSha256`）へ正規化し `wbQnhHalfUpCandidate` へ渡す。ハッシュおよび区画・Run 同一性の照合は配信アダプタ側の責務とし、最後の区画 SHA しか持たない既存 [`local_forecast.py`](../../../src/autonavlog/weather/local_forecast.py#L146) の `prepared_assets[str(run)]` は使用しない。
+- **返却**　元 Pa を `33.86389 Pa` 単位で `roundHalfUp` し `source`（`mslp-estimate`）・`value`（inHg）・`hundredths`（Excel 用整数）・`sample` を返す。末尾 0 を含む小数 2 桁表示に精度保証はない。FTD／GSM は `inapplicable`、欠測・不一致は `missing`（`value` は `null`、`reason` 付き、片側独立）。
+- **手入力**　``number(`${end}.qnhInHg`, candidate.value, candidate.source)`` の再利用と `Source` 拡張・自動候補別保持で手入力優先と解除復帰を両立する。保存は `edits` のみ、#382（Excel 出力）および [#750 SR22-Weight-Balance 連携](https://github.com/Yuto-24/NavMate/issues/750) との共用を想定する。
 
-- 初期適用範囲の決定。全国一律の自動採用を見送り、九州 7 空港・前日 18 UTC Run（`+6〜12h`）の編集可能な参考値に限定する提案を採るか、あるいは `+24〜30h` 等を含めるか。高標高・高温時の松本、長い予報時間、未検証時間帯を手入力とする方針の採否を含む。
-- `inHg × 100` への整数化規則の決定。Q 群切捨ての `+0.5 hPa` 感度、A 群比較、PA `+10 ft` 差を踏まえ、九州 WX 準拠の四捨五入（`ROUND_HALF_UP`）を維持する提案を採るか、切捨てを採るか。
+一時領域で #753（`8552c213`）の `buildWbInput` 内 `conditions(end)` へ仮接続し、strict 型検査と Node 実行を通過した。`calculated-msm.json` と `msm-portable` 実 fixture（Run `20260915180000`・9/16 03 UTC 宮崎 `101368.71670645394 Pa`→`29.93`）で手入力 `29.77` 優先・解除復帰・欠測／stale 保持・不正値手動 `null`・到着欠損・Project と結果の不変を確認した。
+
+### 未承認事項と提案
+
+1. 対象範囲は固定 MSM Run の取得済み区画の実収録範囲全体を推奨する。九州 7 空港のみではそれ以外が手入力となる。なお全国全時刻の収録は保証しない。
+2. 製品採用時の丸めは九州 WX 準拠の四捨五入を推奨する。切捨てでは四捨五入に対し差 0 か −0.01 inHg（Excel 気圧高度で 0 か +10 ft）となる。
+3. 新規通信なしを推奨し、キャッシュ外の区画は手動入力とする。新規通信を許すと同サイトから追加ダウンロードとなる（今回のカタログの最新 Run で最大 1 区画 4,791,526 bytes）。

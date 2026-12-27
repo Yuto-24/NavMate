@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { wbMslpTarget, wbQnhHalfUpCandidate, type WbMslpSample } from "../src/weightBalanceQnh";
 import { LocalClient } from "../src/localClient";
 import { acquireMoisture } from "../src/wxMoisture";
 import { LocalWeatherTransport, runWxWeather, WeatherError, type PreparedAsset } from "../src/localWeather";
@@ -377,3 +378,88 @@ test(`missing regional WX can reuse ${kyushuOnly ? "Kyushu" : "national"} legacy
   expect(result.errors).toEqual(kyushuOnly ? ["WX_OUTSIDE_COVERAGE", "WX_OUTSIDE_COVERAGE"] : ["WX_OUTSIDE_COVERAGE"]);
 });
 }
+
+test.describe("wbQnhHalfUpCandidate", () => {
+  const project = {
+    selected_forecast_model: "MSM", selected_forecast_run_id: "20261227060000", weather_mode: "FORECAST",
+    departure_airport_id: "RJFM", destination_airport_id: "RJAF", planned_departure_time_jst: "2026-12-28T00:30:00+09:00",
+  } as const;
+  const flight = { model: "MSM", runId: project.selected_forecast_run_id, etaUtc: "2026-12-27T17:00:00.000Z" } as const;
+  const miyazaki = { id: "RJFM", latitudeDeg: 31.8772222222, longitudeDeg: 131.4486111111 };
+  const matsumoto = { id: "RJAF", latitudeDeg: 36.1666666667, longitudeDeg: 137.9203333333 };
+  const target = wbMslpTarget(project, flight, "departure", miyazaki);
+  const sample: WbMslpSample = {
+    model: "MSM", runId: flight.runId, airportId: miyazaki.id,
+    latitudeDeg: miyazaki.latitudeDeg, longitudeDeg: miyazaki.longitudeDeg,
+    validTimeUtc: "2026-12-27T15:30:00.000Z", usedTimesUtc: ["2026-12-27T15:00:00.000Z", "2026-12-27T16:00:00.000Z"],
+    assetSha256: "3affa0281cfbd62263791b6a2e3198744dd8f71879e0977e2067411e31104f53", mslpPa: 102434.56709195503,
+  };
+
+  test("resolves departure and arrival QNH candidates across UTC date boundary and fractional seconds for a pinned MSM run", () => {
+    expect(target).toMatchObject({ runId: flight.runId, airportId: "RJFM", validTimeUtc: sample.validTimeUtc });
+    const nextDay = { ...flight, etaUtc: "2026-12-28T00:02:13.456Z" };
+    expect(wbMslpTarget(project, nextDay, "arrival", matsumoto)).toEqual({
+      model: "MSM", runId: flight.runId, airportId: "RJAF", latitudeDeg: matsumoto.latitudeDeg,
+      longitudeDeg: matsumoto.longitudeDeg, validTimeUtc: nextDay.etaUtc,
+    });
+  });
+
+  test("rejects FTD mode, GSM source, uncomputed state, mismatched run, and mismatched airport", () => {
+    const ftd = wbMslpTarget({ ...project, weather_mode: "FTD" }, null, "departure", miyazaki);
+    const gsm = wbMslpTarget({ ...project, selected_forecast_model: "GSM" }, { ...flight, model: "GSM" }, "departure", miyazaki);
+    for (const invalid of [ftd, gsm]) {
+      expect(wbQnhHalfUpCandidate(invalid, sample)).toMatchObject({ source: "inapplicable", value: null });
+    }
+    for (const invalid of [
+      wbMslpTarget(project, null, "departure", miyazaki),
+      wbMslpTarget(project, { ...flight, runId: "20261227000000" }, "departure", miyazaki),
+      wbMslpTarget(project, flight, "arrival", miyazaki),
+      wbMslpTarget(project, { ...flight, etaUtc: "2026-12-27T17:00" }, "arrival", matsumoto),
+    ]) expect(wbQnhHalfUpCandidate(invalid, sample)).toMatchObject({ source: "missing", value: null });
+  });
+
+  test("returns source-attributed estimated QNH values for the two measured MSM tiles (RJFM and RJAF)", () => {
+    expect(wbQnhHalfUpCandidate(target, sample)).toEqual({
+      source: "mslp-estimate", value: 30.25, hundredths: 3025, sample,
+    });
+    const other = wbMslpTarget(project, { ...flight, etaUtc: sample.validTimeUtc }, "arrival", matsumoto);
+    const otherSample = {
+      ...sample, airportId: matsumoto.id, latitudeDeg: matsumoto.latitudeDeg, longitudeDeg: matsumoto.longitudeDeg,
+      assetSha256: "9af796a8fcbf39b884e23816c246c91c6eeb79d8e09df178ab496e4526fc3b29", mslpPa: 102050.4936929932,
+    };
+    expect(wbQnhHalfUpCandidate(other, otherSample)).toEqual({
+      source: "mslp-estimate", value: 30.14, hundredths: 3014, sample: otherSample,
+    });
+    expect(wbQnhHalfUpCandidate(other, sample).value).toBeNull();
+  });
+
+  test("rounds estimated QNH values at exact decimal half-up boundaries", () => {
+    const value = (mslpPa: number) => wbQnhHalfUpCandidate(target, { ...sample, mslpPa }).value;
+    expect(value(100863.596364)).toBe(29.78);
+    expect(value(100863.596365)).toBe(29.79);
+    expect(value(100863.596366)).toBe(29.79);
+  });
+
+  test("uses a single slice at exact UTC hours and rejects interpolating across a missing hourly slice", () => {
+    const onHour = { ...project, planned_departure_time_jst: "2026-12-28T00:00:00+09:00" };
+    const exact = wbMslpTarget(onHour, flight, "departure", miyazaki);
+    const validTimeUtc = sample.usedTimesUtc[0]!;
+    const one = { ...sample, validTimeUtc, usedTimesUtc: [validTimeUtc], mslpPa: 102450.09921754694 };
+    expect(wbQnhHalfUpCandidate(exact, one).value).toBe(30.25);
+    for (const usedTimesUtc of [[], [validTimeUtc], [validTimeUtc, flight.etaUtc], [...sample.usedTimesUtc].reverse()]) {
+      expect(wbQnhHalfUpCandidate(target, { ...sample, usedTimesUtc })).toMatchObject({ value: null, reason: "MSLP_TIME_GAP" });
+    }
+    expect(wbQnhHalfUpCandidate(exact, { ...one, usedTimesUtc: sample.usedTimesUtc }).value).toBeNull();
+  });
+
+  test("rejects stale responses, missing data, and invalid or non-finite values", () => {
+    for (const change of [
+      { runId: "20261227030000" }, { validTimeUtc: flight.etaUtc }, { longitudeDeg: 131.5 },
+      { assetSha256: "" }, { mslpPa: NaN }, { mslpPa: Infinity }, { mslpPa: 0 }, { mslpPa: -1 },
+    ]) expect(wbQnhHalfUpCandidate(target, { ...sample, ...change })).toMatchObject({ source: "missing", value: null });
+    expect(wbQnhHalfUpCandidate(target, null).value).toBeNull();
+    expect(wbQnhHalfUpCandidate(target, { reason: "OUTSIDE_COVERAGE" })).toEqual({
+      source: "missing", value: null, reason: "OUTSIDE_COVERAGE",
+    });
+  });
+});

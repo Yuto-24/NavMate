@@ -43,7 +43,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [SEA計算と取得の切り分け](../sea.md): Issue #526の直角端面・共有扇形・巡航だけの表示と旧値の保持条件。[先行評価の保存待ち・端末キャッシュ・境界誤差](../testing.md#sea先行評価と差分再利用issue-526)、ネイティブfetchのreceiverとViteのmanifest更新後起動失敗は[検証記録](../testing.md#sea取得とlocal開発サーバーの切り分けissue-314)を参照。
 - [Terrain inputs](../terrain_inputs.md): Issue #313のDEM10B PNG復号、画素被覆、欠損と標高基準（実タイル確認の限界と検証コマンドは [testing.md](../testing.md#地形入力gsi-dem10b--地形点-kmlの検証)）。
 
-- [W&B 専用の MSLP 由来推定 QNH 参考値（#380）](../evidence/issue-380/msm-mslp.md) — 上流 API 検証、配信・原本照合、2026 年 16 空港 5,376 対の実データ拡大検証と未承認提案
+- [W&B 専用の MSLP 由来推定 QNH 参考値（#380）](../evidence/issue-380/msm-mslp.md) — MSLP 実測検証と内部関数・#381 契約（上流 API・製品配線未実装、自動採用未承認）
 - [WX cloud/RH feasibility](../wx_profile_feasibility.md): Issue #374。指定KML経路のMSM/GSM実GPV、雲高推定の限界、portableの追加コストとAPI境界。2026-11-09確認、Safari実機は未検証。
 
 ## Reusable entries
