@@ -5,7 +5,8 @@ import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
 import type { AutoNavLogApplication, CalculationOptions, CalculationCancellation, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
-import { readWbEdits, type WbEdits } from "./weightBalanceInput";
+import { prepareWbHandoff } from "./wbHandoff";
+import { loadWbMasters, readWbEdits, type WbEdits, type WbInput } from "./weightBalanceInput";
 import { sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
@@ -250,6 +251,26 @@ export class LocalApplication implements AutoNavLogApplication {
     return this.present(state);
   }
   seaPlan() { return this.serial(() => this.request<import("./sea").SeaPlan>("seaPlan")); }
+  prepareWbHandoff(project: Project, token: string | null | undefined, reviewed: WbInput | null) {
+    return this.serial(async () => {
+      this.assertResolved();
+      if (!reviewed || token === undefined) return null;
+      const auth = this.auth?.getState();
+      if (auth?.signOutPending || auth?.deletionPending) throw accountBoundaryClosed();
+      const masters = this.weightBalance ? await loadWbMasters(this.weightBalance()) : null;
+      const state = await this.request<WebState>("state");
+      const current = state.project;
+      if (!current || !sameProjectContent(current, project)
+        || (this.tokens.get(project.id) ?? null) !== token) return null;
+      if (token && (await this.repository.read(project.id, false)).token !== token) return null;
+      this.assertResolved();
+      const latest = this.auth?.getState();
+      if (latest?.account?.account_id !== auth?.account?.account_id || latest?.signOutPending || latest?.deletionPending) {
+        throw accountBoundaryClosed();
+      }
+      return prepareWbHandoff(state, masters, reviewed);
+    });
+  }
   updateWb(project: Project, edits: WbEdits) {
     return this.serial(async () => {
       this.assertResolved();

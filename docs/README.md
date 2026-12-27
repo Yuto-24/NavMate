@@ -54,6 +54,7 @@
 | Application 境界・Session | [Frontend Application 境界と Session ライフサイクル](application_contract.md) | 操作契約、エラー正規化、同一タブ再読み込み時の復元ライフサイクル |
 | Browser Platform 境界 | [Browser Platform 境界](platform_capabilities.md) | ファイル入出力・Clipboard・3D KML 出力・外部リンク・接続ヒントの分離 |
 | ブラウザ内永続化 | [Local Project 永続化契約](local_persistence.md) | ブラウザ内 Project 永続化、競合保護・互換移行・容量退避境界 |
+| W&B サービス連携 | [飛行条件の引継ぎ（#750 連携契約 v1 案）](wb_handoff.md) | 1 飛行分の燃料・発着気象 JSON 仕様、出力前照合、受信側対応案 |
 | Google ログイン | [Google ログインとアカウント認証境界](authentication.md) | Google 認証、安定したアカウント識別、名前空間分離、失効時遮断 |
 | Account Sync | [Account Sync（アカウント同期）](account_sync.md) | クラウド同期、大容量可逆圧縮、競合解決、削除 Undo |
 | アカウント削除 | [アカウント削除と世代分離](account_deletion.md) | アカウント削除の状態遷移、他端末遮断、再登録時の世代分離 |

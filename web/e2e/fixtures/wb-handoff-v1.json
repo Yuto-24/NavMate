@@ -1,0 +1,27 @@
+{
+  "format": "navmate.sr22-flight",
+  "version": 1,
+  "flightDate": "2026-09-16",
+  "etdJst": "2026-09-16T12:00:00+09:00",
+  "etaUtc": "2026-09-16T03:51:19.307Z",
+  "eteSeconds": 3079.30752590058,
+  "fobUsGal": 90,
+  "navBofUsGal": 16,
+  "taxiRunupUsGal": 1.5,
+  "departure": {
+    "icao": "RJFM",
+    "runway": { "value": "09", "source": "manual" },
+    "oatC": { "value": 26.58969316642026, "source": "navlog" },
+    "windFromDeg": { "value": 80, "source": "manual" },
+    "windKt": { "value": 0, "source": "manual" },
+    "qnhInHg": { "value": 29.78, "source": "manual" }
+  },
+  "arrival": {
+    "icao": "RJFS",
+    "runway": { "value": "29", "source": "manual" },
+    "oatC": { "value": 27.507636540633143, "source": "navlog" },
+    "windFromDeg": { "value": null, "source": "missing" },
+    "windKt": { "value": null, "source": "missing" },
+    "qnhInHg": { "value": null, "source": "missing" }
+  }
+}

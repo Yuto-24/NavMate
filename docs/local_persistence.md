@@ -50,7 +50,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - `flightDate` は飛行日。出発予定時刻 `etdJst`（JST）に最終区間の採用累積秒 `flight.eteSeconds` を加え、`flight.etaUtc`（UTC、ISO 8601）を求める。
 - 修正可能な値は `{ value, source }` を持ち、由来を `manual` / `project` / `master` / `profile` / `navlog` / `taf` / `ftd` / `missing` / `inapplicable` で区別する。未取得や非該当を `0` や推測値で埋めない。
 - 単位は重量 `lb`（空虚重量・搭乗者重量は `> 0`、手荷物単価は `>= 0`）、モーメント指数 `momentIndex`（`> 0`）、アーム `in`、燃料 `gal` / `lb`（`6 lb/gal` 換算）、標高 `ft MSL`、気温 `°C`、風向 `°`（`0`〜`360`）、風速 `kt`（`>= 0`）、気圧 `inHg`（正の小数第 2 位まで）、滑走路表記（`01`〜`36` + 任意で `L` / `C` / `R`）とする。
-- `flight.bof` に内部計算の飛行消費燃料（`outcome.fuel_plan.bof_gal` および `lb` 換算値）、`flight.navBofGal` に NAV 表示用の BOF（`buildFuelPlanDisplay(outcome).bofGal`）、`flight.ground` に地上・ランナップ燃料（`taxi_runup_gal` は `run_up_included` に応じて `1.5 gal` または `0 gal`）を分離して保持する。
+- `flight.bof.gal` は NAV LOG 表示値（`buildFuelPlanDisplay(outcome).bofGal`）を、`flight.bof.lb` はその 6 倍を保持する。内部計算値は `outcome.fuel_plan.bof_gal` に残る。`flight.ground` には地上・ランナップ燃料（`taxi_runup_gal` は `run_up_included` に応じて `1.5 gal` または `0 gal`）を分けて保持する。
 - [BOF = CLIMB + CRUISE + DESCENT + TGL + ADDITIONAL](calculation_rules.md#燃料計画)。地上消費は一度だけ控除し、RESERVE を BOF に含めない。
 - 飛行値（`flight`）は、画面上で未反映の編集がなく `current` が真、`readiness.calculationIsCurrent`、BLOCKER なし、`outcome` が対象計画かつ `CALCULATION_WARNING` / `READY_FOR_COPY`、計算指紋と `workingRecovery.last_calculation` の一致、予報モデル・run ID の一致、飛行日・ETD・正の ETE・総搭載燃料・地上燃料（`1.5` / `0 gal`）の一致をすべて満たすときのみ採用する。
 - 到着風の TAF 自動補完は、非 FTD モードかつ到着側のみで、`availability === "AVAILABLE"`、対象空港 ICAO 一致、`valid_time_utc === etaUtc`、かつ有効期間内（`taf_valid_from_utc <= etaUtc < taf_valid_to_utc`）の条件をすべて満たすときに限る。変風（`variable_direction`）時の風向は推測せず `missing` とする。出発側の TAF 自動補完は行わない。
@@ -62,7 +62,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - #382（Excel 出力）や #750（SR22-Weight-Balance 連携）の実行直前に、最新の表示・計算状態、未保存編集、保存と同期の競合状態（未知版・不正 `metadata.wb` を含む）、認証状態を再照合し、最新の計画状態と再取得したマスターで `buildWbInput` を再生成する。
 - ユーザーが事前に確認した値と差分が生じている場合は、そのまま出力・送信せず再確認を促す。
 - 共通オブジェクト（`input` / `confirmed` / `WbInput`）は氏名・体重や計画内部状態を含むため、URL・ログ・外部サービスへ丸ごと渡さず、後続連携先が必要とする最小項目だけを明示的に変換して渡す。
-- 出力時の丸め採否（内部値の `flight.bof` と NAV 表示値の `flight.navBofGal` のどちらを採用するか）は未決とする。既存サービスは NAV 飛行消費を 0.1 gal 単位切上げ、地上燃料 9 / 0 lb、QNH 4 桁 = 1/100 inHg、風 `DDDSS` 形式。
+- [#750 W&B サービスへの引継ぎ](wb_handoff.md#bofの扱い承認済み)では、区間丸め済みの NAV LOG 表示値をそのまま用いる。既存サービスは NAV 飛行消費を 0.1 gal 単位切上げ、地上燃料 9 / 0 lb、QNH 4 桁 = 1/100 inHg、風 `DDDSS` 形式。
 
 ## 書込・読込・競合保護の振る舞い
 
