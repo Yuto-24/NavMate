@@ -137,19 +137,74 @@ test("invalidates local grant and drops late reads on logout, account switch, an
   }
 });
 
-test("betaUsers permission-denied keeps account signed in", async () => {
-  await withBetaAccount(async ({ provider, user }) => {
-    let denied = false;
-    const current = provider(async () => {
-      if (denied) throw { code: "permission-denied" };
+test("permission-denied clears cached beta grant across offline restart while keeping login and recovers on verified true", async () => {
+  await withBetaAccount(async ({ provider, user, cache, online }) => {
+    let failure = "";
+    const read = async () => {
+      if (failure === "permission-denied") online.onLine = false;
+      if (failure) throw { code: failure };
       return true;
-    });
+    };
+    const current = provider(read);
     await current.signInWith(async () => user);
     expect(current.getState().betaEnabled).toBe(true);
-    denied = true;
+    failure = "permission-denied";
     await current.refresh();
     expect(current.getState().account?.account_id).toBe("generation-1");
     expect(current.getState().notice).toBeUndefined();
+    expect(current.getState().betaEnabled).toBe(false);
+    expect(cache.size).toBe(0);
+
+    const restored = provider(read);
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(false);
+    online.onLine = true;
+    failure = "deadline-exceeded";
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(false);
+    failure = "";
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(true);
+    failure = "deadline-exceeded";
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(true);
+  });
+});
+
+for (const outcome of ["is pending", "times out", "reconfirms"]) test(`handles overlapping same-account lookups when older betaUsers check is denied and newer lookup ${outcome}`, async () => {
+  await withBetaAccount(async ({ provider, user, cache, online }) => {
+    const olderStarted = Promise.withResolvers<void>();
+    const newerStarted = Promise.withResolvers<void>();
+    const denied = Promise.withResolvers<boolean>();
+    const next = Promise.withResolvers<boolean>();
+    let reads = 0;
+    const current = provider(async () => {
+      if (++reads === 1) return true;
+      if (reads === 2) { olderStarted.resolve(); return denied.promise; }
+      newerStarted.resolve();
+      return next.promise;
+    });
+    await current.signInWith(async () => user);
+    const older = (current as any).accept(user);
+    await olderStarted.promise;
+    const newer = current.refresh();
+    await newerStarted.promise;
+    if (outcome === "reconfirms") next.resolve(true);
+    else if (outcome === "times out") next.reject({ code: "deadline-exceeded" });
+    if (outcome !== "is pending") await newer;
+    denied.reject({ code: "permission-denied" });
+    await older;
+    const confirmed = outcome === "reconfirms";
+    expect(current.getState().betaEnabled).toBe(confirmed);
+    expect(cache.size).toBe(confirmed ? 2 : 0);
+    if (outcome === "is pending") next.reject({ code: "deadline-exceeded" });
+    await newer;
+    expect(current.getState().account?.account_id).toBe("generation-1");
+    expect(current.getState().betaEnabled).toBe(confirmed);
+    online.onLine = false;
+    const restored = provider(async () => true);
+    await restored.refresh();
+    expect(restored.getState().betaEnabled).toBe(confirmed);
   });
 });
 

@@ -40,7 +40,7 @@ firebase deploy --only firestore:rules,firestore:indexes --project YOUR_FIREBASE
 
 ### Managing `betaUsers` Access
 
-This procedure assumes deployed Rules and a client with lookup enabled. Currently only emulator tests enable it while the permission-denied policy awaits approval.
+The Local app checks `betaUsers` on startup for Google accounts in both production and development. Before the new Rules are deployed, a `permission-denied` response disables β access and clears the cached grant across tabs. Normal Google sign-in remains usable. An offline restart cannot restore the grant. Only a successful lookup with Boolean `enabled: true` can re-enable access.
 
 1. Confirm the target Firebase project in the Firestore console, then create a `betaUsers` document whose ID is the user's lowercase verified Google email with Boolean field `enabled` set to `true` before or after sign-in without rebuilding the app.
 2. Revoke access at any time by deleting that document or setting `enabled` to `false`.

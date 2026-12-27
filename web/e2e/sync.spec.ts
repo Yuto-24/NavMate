@@ -57,7 +57,7 @@ async function blockLocalDeletion(page: Page, accountId: string) {
   }), accountId);
 }
 test("verifies integrated Firebase SDK sign-in and revocation with synthetic credentials", async ({ page, context }) => {
-  await backend(context);
+  const service = await backend(context);
   await page.clock.install();
   const subject = `Beta-${crypto.randomUUID()}`;
   const email = `${subject.toLowerCase()}@example.test`;
@@ -68,6 +68,21 @@ test("verifies integrated Firebase SDK sign-in and revocation with synthetic cre
   const beta = () => page.evaluate(() => (window as any).authTest.state().betaEnabled);
   await expect.poll(beta).toBe(true);
   const generation = await page.evaluate(() => (window as any).authTest.generation());
+  const other = await context.newPage();
+  await other.goto("/e2e/auth-harness/index.html?sync");
+  await waitForSyncAccount(other, subject);
+  const otherBeta = () => other.evaluate(() => (window as any).authTest.state().betaEnabled);
+  await expect.poll(otherBeta).toBe(true);
+  // Keep the SDK profile verified so Firestore Rules reject the lookup based on the refreshed token.
+  service.verifiedToken = false;
+  await page.evaluate(() => (window as any).authTest.refresh());
+  await expect.poll(beta).toBe(false);
+  await expect.poll(otherBeta).toBe(false);
+  await waitForSyncAccount(other, subject);
+  await other.close();
+  service.verifiedToken = true;
+  await page.evaluate(() => (window as any).authTest.refresh());
+  await expect.poll(beta).toBe(true);
   await setBetaUser(email, "true");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(beta).toBe(false);

@@ -28,7 +28,7 @@ export async function googleAccount(user: User): Promise<Account> {
 const revokedCodes = new Set(["auth/user-disabled", "auth/user-token-expired", "auth/invalid-user-token", "auth/user-not-found"]);
 const codeOf = (error: unknown) => (error as { code?: string })?.code;
 
-export async function readBetaUser(email: string) {
+async function readBetaUser(email: string) {
   const snapshot = await getDocFromServer(doc(getFirestore(), "betaUsers", email));
   return snapshot.data()?.enabled === true;
 }
@@ -37,6 +37,7 @@ export class FirebaseAuthProvider implements AuthProvider {
   private state: AuthState = { account: null, available: true };
   private listeners = new Set<() => void>();
   private generation = 0;
+  private confirmedBetaGeneration = 0;
   private unsubscribe: () => void = () => {};
   private refreshing = false;
   private closing = false;
@@ -73,6 +74,7 @@ export class FirebaseAuthProvider implements AuthProvider {
       this.clearBeta();
       return false;
     }
+    const generation = this.generation;
     const owner = JSON.stringify([subject, accountId, email]);
     // Local storage keeps one random marker per active lookup session and stores the grant under that marker.
     // Deleting the marker invalidates any concurrent write to the old key so it cannot restore offline access.
@@ -97,9 +99,19 @@ export class FirebaseAuthProvider implements AuthProvider {
       let enabled: boolean;
       try { enabled = await this.readBeta(email); }
       catch (error) {
-        if (!navigator.onLine || ["unavailable", "deadline-exceeded"].includes(codeOf(error) ?? ""))
+        const code = codeOf(error);
+        if (code === "permission-denied") enabled = false;
+        else if (!navigator.onLine || code === "unavailable" || code === "deadline-exceeded")
           return previous === owner && stored(key) === marker && stored(grantKey) === owner;
-        return undefined;
+        else return undefined;
+      }
+      // Overlapping token events can supersede a denied lookup before the next one finishes.
+      // Revoke only the same grant, and never one a newer lookup has already reconfirmed.
+      if (!enabled && generation !== this.generation && generation > this.confirmedBetaGeneration &&
+          user === this.auth.currentUser && marker && stored(key) === marker) {
+        this.clearBeta();
+        if (this.state.betaEnabled) this.publish({ ...this.state, betaEnabled: false });
+        return false;
       }
       assertCurrent();
       if (!marker) return enabled;
@@ -111,7 +123,10 @@ export class FirebaseAuthProvider implements AuthProvider {
         }
         try { localStorage.setItem(grantKey, owner); } catch {}
         current = stored(key);
-        if (current === marker) return true;
+        if (current === marker) {
+          this.confirmedBetaGeneration = generation;
+          return true;
+        }
         try { localStorage.removeItem(grantKey); } catch {}
       }
       if (!current) return false;
@@ -334,7 +349,7 @@ export class FirebaseAuthProvider implements AuthProvider {
     }
   }
   dispose() {
-    ++this.generation;
+    this.confirmedBetaGeneration = ++this.generation;
     this.unsubscribe();
     window.removeEventListener("storage", this.onStorage);
     clearInterval(this.timer);
@@ -370,11 +385,12 @@ export async function retainAuthDuringOutage<T>(initialize: () => Promise<T>): P
 }
 
 export async function createFirebaseAuthProvider(config: FirebaseAuthConfig,
-  resolveAccount?: typeof currentAccount, readBeta?: typeof readBetaUser) {
+  resolveAccount: typeof currentAccount = currentAccount) {
   return retainAuthDuringOutage(async () => {
     const auth = initializeAuth(initializeApp(config), {
       persistence: browserLocalPersistence, popupRedirectResolver: browserPopupRedirectResolver,
     });
-    return new FirebaseAuthProvider(auth, resolveAccount, undefined, readBeta).start();
+    return new FirebaseAuthProvider(auth, resolveAccount, undefined,
+      resolveAccount === currentAccount ? readBetaUser : undefined).start();
   });
 }

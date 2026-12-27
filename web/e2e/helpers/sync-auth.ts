@@ -18,13 +18,13 @@ export async function waitForSyncAccount(page: Page, subject: string, timeout = 
   );
   await ready.dispose();
 }
-function jwt(subject: string) {
+function jwt(subject: string, emailVerified = true) {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  return `${part({ alg: "none", typ: "JWT" })}.${part({ aud: "demo-autonavlog-sync", iss: "https://securetoken.google.com/demo-autonavlog-sync", sub: `firebase-${subject}`, email: `${subject}@example.test`, email_verified: true, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } })}.`;
+  return `${part({ alg: "none", typ: "JWT" })}.${part({ aud: "demo-autonavlog-sync", iss: "https://securetoken.google.com/demo-autonavlog-sync", sub: `firebase-${subject}`, email: `${subject}@example.test`, email_verified: emailVerified, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: "google.com", identities: { "google.com": [subject] } } })}.`;
 }
 export async function backend(context: BrowserContext) {
-  const state = { failure: "", lookupCount: 0 };
+  const state = { failure: "", lookupCount: 0, verifiedToken: true };
   await context.route("**/api/**", route => route.abort());
   await context.route(/https:\/\/(identitytoolkit|securetoken|www)\.googleapis\.com\//, async route => {
     if (state.failure === "offline") { await route.abort("internetdisconnected"); return; }
@@ -46,7 +46,7 @@ export async function backend(context: BrowserContext) {
         providerUserInfo: [{ providerId: "google.com", rawId: subject, displayName: subject, email: `${subject}@example.test` }] }] } });
     } else if (request.url().includes("/token")) {
       const subject = new URLSearchParams(request.postData()!).get("refresh_token")!.replace("refresh-", "");
-      await route.fulfill({ json: { user_id: `firebase-${subject}`, id_token: jwt(subject), access_token: jwt(subject), refresh_token: `refresh-${subject}`, expires_in: "3600" } });
+      await route.fulfill({ json: { user_id: `firebase-${subject}`, id_token: jwt(subject, state.verifiedToken), access_token: jwt(subject, state.verifiedToken), refresh_token: `refresh-${subject}`, expires_in: "3600" } });
     } else await route.fulfill({ json: { authorizedDomains: ["127.0.0.1", "localhost"] } });
   });
   return state;
