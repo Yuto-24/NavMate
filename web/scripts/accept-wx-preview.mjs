@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { parseArgs } from "node:util";
 import { chromium, devices, expect, webkit } from "@playwright/test";
 import { confirmImportedDraft, enterImportWorkflow } from "../e2e/helpers/importWorkflow.ts";
 
-const url = new URL(process.argv[2]);
+const { values, positionals } = parseArgs({
+  options: { fixed: { type: "boolean" } },
+  allowPositionals: true,
+});
+assert.equal(positionals.length, 1);
+const url = new URL(positionals[0]);
 assert.equal(url.protocol, "https:");
 const originalRun = "20261226090000";
 const extendedRun = "20261226120000";
@@ -44,8 +50,10 @@ for (const engine of [chromium, webkit]) {
     const moistureRetry = chart.getByRole("button", { name: "湿域を再取得", exact: true });
     const retry = windRetry.or(moistureRetry);
     const windKey = chart.locator(".wx-profile-wind-key");
+    const windSpeed = chart.locator(".wx-profile-forecast-wind text")
+      .filter({ hasText: /^\d+$/, visible: true }).first();
     for (const [day, time, run, window] of [
-      [null, null, extendedRun, null],
+      values.fixed ? ["2026-12-28", "09:00", extendedRun, 36] : [null, null, extendedRun, null],
       ["2026-12-27", "15:00", extendedRun, 12],
       ["2026-12-26", "21:30", originalRun, 0],
     ]) {
@@ -64,7 +72,7 @@ for (const engine of [chromium, webkit]) {
         process.exitCode = 1;
         continue;
       }
-      await expect(chart.locator(".wx-profile-forecast-wind").first()).toBeVisible({ timeout: 90_000 });
+      await expect(windSpeed).toBeVisible({ timeout: 90_000 });
       await expect(bands.first()).toBeAttached();
       await expect(windKey).toHaveAttribute("title", new RegExp(run));
       if (window !== null) {
@@ -78,6 +86,7 @@ for (const engine of [chromium, webkit]) {
     await expect(page.locator(".nav-log-table")).toBeVisible({ timeout: 90_000 });
     await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
     await expect(bands.first()).toBeAttached({ timeout: 90_000 });
+    await expect(windSpeed).toBeVisible({ timeout: 90_000 });
     await expect(retry).toHaveCount(0);
     await expect(windKey).toHaveAttribute("title", new RegExp(originalRun));
   } finally {
