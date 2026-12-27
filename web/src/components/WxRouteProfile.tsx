@@ -12,6 +12,7 @@ import {
 } from "../wxRouteProfile";
 import { wxTerrainProfile, wxTerrainSamples } from "../wxTerrainProfile";
 import "./WxRouteProfile.css";
+import "./WxRouteProfile.dark.css";
 
 // UI copy is provisional pending the repository's Gemini wording review.
 const copy = {
