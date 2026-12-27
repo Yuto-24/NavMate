@@ -56,7 +56,8 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 - 飛行値（`flight`）は、画面上で未反映の編集がなく `current` が真、`readiness.calculationIsCurrent`、BLOCKER なし、`outcome` が対象計画かつ `CALCULATION_WARNING` / `READY_FOR_COPY`、計算指紋と `workingRecovery.last_calculation` の一致、予報モデル・run ID の一致、飛行日・ETD・正の ETE・総搭載燃料・地上燃料（`1.5` / `0 gal`）の一致をすべて満たすときのみ採用する。
 - 到着風の TAF 自動補完は、非 FTD モードかつ到着側のみで、`availability === "AVAILABLE"`、対象空港 ICAO 一致、`valid_time_utc === etaUtc`、かつ有効期間内（`taf_valid_from_utc <= etaUtc < taf_valid_to_utc`）の条件をすべて満たすときに限る。変風（`variable_direction`）時の風向は推測せず `missing` とする。出発側の TAF 自動補完は行わない。
 - FTD モード時は飛行値が有効な場合に限り、発着の風を `ftd_weather.surface_wind`、気温を `display_rows`（出発 `PHYSICAL_LEG_SUMMARY` / 到着 `DESTINATION_INFO`）から `ftd` 由来で補完する。非 FTD 時の気温は同 `display_rows` から `navlog` 由来で補完する。
-- 滑走路（`runway`）と QNH（`qnhInHg`）は自動補完しない。手動入力がない場合、`runway` は `missing`、`qnhInHg` は `FTD` または有効な飛行値の `flight.model` が `GSM` の場合のみ `inapplicable` とし、それ以外（`GSM` 選択中でも計算無効な場合を含む）は `missing` とする。
+- 発着空港の ICAO が `RJFM` の場合は、計算前後や FTD を問わず、[同梱の参照資料](data_provenance.md#rjfm参照パック)にある滑走路端（`09`・`27`）を RWY 欄の候補として提示する。使用滑走路の予想や自動選択は行わない。選択・直接入力した値は手動入力として扱い、未選択の `runway` は `missing` とする。
+- QNH（`qnhInHg`）は自動補完しない。手動入力がない場合は `FTD` または有効な飛行値の `flight.model` が `GSM` の場合のみ `inapplicable` とし、それ以外（`GSM` 選択中でも計算無効な場合を含む）は `missing` とする。
 
 #### 後続利用直前の再照合・データ保護
 

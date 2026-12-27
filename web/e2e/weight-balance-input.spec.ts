@@ -100,6 +100,13 @@ test("#381 test_weather_lookup_handles_midnight_date_rollover", () => {
   expect(data.departure.windKt.source).toBe("missing");
   expect(data.departure.oatC.source).toBe("navlog");
   expect(data.arrival.qnhInHg).toEqual({ value: null, source: "missing" });
+  expect(data.departure.runway).toEqual({ value: null, source: "missing" });
+  expect(data.arrival.runway).toEqual({ value: null, source: "missing" });
+  const manual = build(state, { ...selected, "departure.runway": "27", "arrival.windKt": "12" });
+  expect(manual.confirmed!.departure.runway).toEqual({ value: "27", source: "manual" });
+  expect(manual.confirmed!.arrival.windKt).toEqual({ value: 12, source: "manual" });
+  expect(manual.restorable.has("arrival.windKt")).toBe(true);
+  expect(manual.restorable.has("departure.runway")).toBe(false);
   const gsm = structuredClone(state);
   gsm.project.selected_forecast_model = gsm.outcome!.selected_forecast_model = "GSM";
   expect(build(gsm).input.departure.qnhInHg.source).toBe("inapplicable");
@@ -109,10 +116,13 @@ test("#381 test_weather_lookup_handles_midnight_date_rollover", () => {
     const copy = structuredClone(state);
     Object.assign(copy.destinationWind!, patch);
     expect(build(copy).input.arrival.windKt.value).toBeNull();
+    expect(build(copy, { "arrival.windKt": "12" }).input.arrival.windKt.source).toBe("manual");
   }
   state.project.weather_mode = "FTD";
   state.project.ftd_weather = { surface_wind: { direction_deg_from: 30, speed_kt: 5 } } as Project["ftd_weather"];
   expect(build(state).input.arrival.windKt).toEqual({ value: 5, source: "ftd" });
+  expect(build(state).input.departure.runway.value).toBeNull();
+  expect(build(state, { "departure.runway": "09" }).input.departure.runway.source).toBe("manual");
   expect(build(state).input.arrival.qnhInHg.source).toBe("inapplicable");
   expect(build(state, { "arrival.qnhInHg": "29.78" }).input.arrival.qnhInHg.value).toBe(29.78);
 });

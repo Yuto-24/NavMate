@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Eraser, RefreshCw, RotateCcw, X } from "lucide-react";
+import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { Button, Dialog, Disclosure, IconButton, Input, Section, Select } from "./ui";
 import { buildWbInput, ends, loadWbMasters, readWbEdits, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import { sameProjectContent } from "../projectLoad";
@@ -17,6 +18,7 @@ type Props = {
   onApply: (edits: WbEdits, fuel: number | null) => Promise<boolean>;
   onClose: () => void;
 };
+const rjfmRunways = Object.keys(rjfmReference.runway.ends).sort();
 const seatNames = { frontLeft: "前左席", frontRight: "前右席", rearLeft: "後左席", rearRight: "後右席" };
 const sources = { manual: "手動", missing: "未取得", inapplicable: "適用外", profile: "本人", project: "自動",
   taf: "TAF", navlog: "NAV LOG", master: "マスター", ftd: "FTD" };
@@ -66,10 +68,10 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
       <Icon aria-hidden="true" size={16} />
     </IconButton>;
   }
-  function field(key: keyof WbEdits, label: string, value: WbValue<string | number>, prefix = "") {
+  function field(key: keyof WbEdits, label: string, value: WbValue<string | number>, prefix = "", list?: string) {
     const registration = key === "registration";
     const text = registration || key.endsWith(".name") || key.endsWith(".runway");
-    const placeholder = registration && masters ? "候補を選択または手入力"
+    const placeholder = list ? (registration ? "候補を選択または手入力" : "選択/手入力")
       : key.endsWith(".runway") || key.endsWith(".qnhInHg") ? "手入力" : undefined;
     const error = invalid.includes(key);
     const manual = value.source === "manual";
@@ -83,7 +85,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
       <label htmlFor={id}>{label} <small>{status}</small></label>
       <div className="wb-control">
         <Input id={id} aria-label={prefix + label} inputMode={text ? "text" : "decimal"}
-          list={registration && masters ? "wb-registrations" : undefined}
+          list={list}
           placeholder={cleared === key ? String(automatic) : placeholder}
           value={edits[key] ?? (cleared === key ? "" : automatic)} aria-invalid={error}
           aria-describedby={error ? id + "-error" : undefined}
@@ -126,7 +128,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
       </Section>
       <Section title="機体">
         <div className="wb-aircraft">
-          {field("registration", "登録記号", aircraft.registration)}
+          {field("registration", "登録記号", aircraft.registration, "", masters ? "wb-registrations" : undefined)}
           {masters && <datalist id="wb-registrations">
             {masters.aircraft.map(row => <option key={row.id} value={row.id} />)}
           </datalist>}
@@ -182,13 +184,17 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
         </div>
       </Section>
       <Section title="滑走路・気象・QNH">
+        <datalist id="wb-rjfm-runways">
+          {rjfmRunways.map(runway => <option key={runway} value={runway} />)}
+        </datalist>
         <div className="wb-grid">
           {ends.map(end => {
             const weather = input[end];
             const label = end === "departure" ? "出発" : "到着";
             return <div className="wb-weather" key={end}>
               <strong>{label}（{weather.icao ?? "未設定"}）</strong>
-              {field(`${end}.runway`, "RWY", weather.runway, label + " ")}
+              {field(`${end}.runway`, "RWY", weather.runway, label + " ",
+                weather.icao === rjfmReference.airport.icao ? "wb-rjfm-runways" : undefined)}
               {field(`${end}.oatC`, "OAT (℃)", weather.oatC, label + " ")}
               {field(`${end}.windFromDeg`, "風向 (°)", weather.windFromDeg, label + " ")}
               {field(`${end}.windKt`, "風速 (kt)", weather.windKt, label + " ")}
