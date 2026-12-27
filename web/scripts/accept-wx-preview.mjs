@@ -42,7 +42,7 @@ for (const engine of [chromium, webkit]) {
     const chart = page.locator(".wx-profile figure");
     const date = page.getByLabel("DATE", { exact: true });
     const etd = page.getByLabel("ETD JST", { exact: true });
-    const altitude = page.getByLabel("RJCC出発Legの計画高度");
+    const altitude = page.getByLabel(/^(?:CHE|RJCC)出発Legの計画高度$/);
     await altitude.fill("7500");
     await altitude.blur();
     const bands = chart.locator(".wx-profile-dew-band");
