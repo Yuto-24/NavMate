@@ -101,6 +101,7 @@
 
 ## 4. 過去の PoC・互換メモ・証跡・フィクスチャ記録（Agent 向け）
 
+- [W&B 専用の MSLP 由来推定 QNH 参考値（#380）](evidence/issue-380/msm-mslp.md) — 上流 API 検証、配信・原本照合、2026 年 16 空港 5,376 対の METAR QNH 拡大検証と再現手順
 - **文書全体統制の棚卸し（2026-11-18）**: [文書統制棚卸し記録](evidence/documentation-governance-20261118.md)
 - **旧設計メモ互換入口**: [旧設計メモ互換スタブ](../DESIGN.md)（廃止済み・現行仕様正本への誘導のみ）
 - **Pyodide 採用判断と初期基準**: [Pyodide PoC と採用決定](local_calculation_poc.md)、[Pyodide 計算コア固定回帰基準](local_calculation_core.md)
