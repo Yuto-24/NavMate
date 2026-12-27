@@ -341,22 +341,29 @@ test("#57 updates UI palette live when system color scheme changes", async ({ pa
   const fuel = page.locator(".fuel-plan-table .fuel-gray").first();
   const editor = page.locator(".nav-log-number-input").first();
   const altitude = page.locator(".wx-profile-line").first();
-  await expect(header).toHaveCSS("background-color", "rgb(22, 28, 37)");
+  const save = page.locator(".header-save-button");
+  const recalculate = page.locator(".status-actions .orange-outline");
+  await expect(save).toHaveCSS("background-color", "rgb(34, 92, 77)");
+  await expect(recalculate).toHaveCSS("border-top-color", "rgb(222, 118, 55)");
+  await expect(page.locator(".ui-segments input:checked + span").first()).toHaveCSS("background-color", "rgb(26, 58, 50)");
+  await expect(header).toHaveCSS("background-color", "rgb(21, 29, 33)");
   await expect(mapPicker).toHaveCSS("color-scheme", "dark");
-  await expect(editor).toHaveCSS("background-color", "rgb(13, 21, 32)");
-  await expect(altitude).toHaveCSS("stroke", "rgb(245, 133, 237)");
-  await expect(fixedCell).toHaveCSS("background-color", "rgb(29, 38, 52)");
-  await expect(fuel).toHaveCSS("background-color", "rgb(30, 40, 54)");
+  await expect(editor).toHaveCSS("background-color", "rgb(13, 20, 23)");
+  await expect(altitude).toHaveCSS("stroke", "rgb(230, 116, 193)");
+  await expect(fixedCell).toHaveCSS("background-color", "rgb(24, 34, 39)");
+  await expect(fuel).toHaveCSS("background-color", "rgb(35, 47, 54)");
 
   await openInformation(page);
   const dialog = page.getByRole("dialog", { name: "お知らせ", exact: true });
-  await expect(dialog).toHaveCSS("background-color", "rgb(28, 36, 48)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(21, 29, 33)");
   await page.emulateMedia({ colorScheme: "light" });
   for (const element of [header, mapPicker, fixedCell, editor, dialog]) {
     await expect(element).toHaveCSS("background-color", "rgb(255, 255, 255)");
   }
+  await expect(save).toHaveCSS("background-color", "rgb(34, 92, 77)");
+  await expect(recalculate).toHaveCSS("color", "rgb(173, 77, 19)");
   await expect(altitude).toHaveCSS("stroke", "rgb(141, 40, 109)");
   await expect(fuel).toHaveCSS("background-color", "rgb(223, 228, 232)");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(dialog).toHaveCSS("background-color", "rgb(28, 36, 48)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(21, 29, 33)");
 });

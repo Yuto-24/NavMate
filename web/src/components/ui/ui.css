@@ -209,9 +209,14 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
 
 @media screen and (prefers-color-scheme: dark) {
   :root select.ui-select, :root select.ui-select:disabled {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23a6b4c4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%2372d4b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
   :root select.ui-select[data-density="map"] { background-color: var(--overlay); }
   .ui-checkbox[data-swatch]:not(:checked) { box-shadow: 0 0 0 1px var(--field-border); }
-  .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #dceeff; }
+  .ui-mode-checkbox:has(input:checked), .ui-segments input:checked + span {
+    border-color: #4db89b;
+    color: #e3f7f0;
+  }
+  .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #f0f6f8; border-color: #556e7b; }
+  .ui-input[data-density="table"]::placeholder { color: #9eb8c7; }
 }

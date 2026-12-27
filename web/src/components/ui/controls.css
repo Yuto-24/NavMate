@@ -186,13 +186,15 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
 .button-clock[aria-pressed=true] { background:var(--dark-selected, #d4e7df); color:var(--dark-text, #194e3f); }
 
 @media screen and (prefers-color-scheme: dark) {
-  .action-button:not(:disabled) { background: var(--primary-fill); border-color: var(--primary-fill); }
-  button.action-button:hover:not(:disabled) { background: var(--brand-800); border-color: var(--brand-800); }
-  .secondary-button.orange-outline:not(:disabled) { color: var(--brand-900); border-color: currentColor; }
-  .secondary-button.orange-outline:hover:not(:disabled) { background: var(--band); }
-  .ui-input[readonly] { background: #141a22; color: var(--label); border-color: #283342; }
+  .primary-button:not(.action-button):enabled, .header-button.header-button-primary:enabled { border-color: #3b8672; }
+  .secondary-button:enabled { background: var(--band); }
+  .secondary-button:hover:enabled { background: var(--dark-hover); }
+  .secondary-button.orange-outline:not(:disabled) { color: #f5975b; border-color: #de7637; background: var(--panel); }
+  .secondary-button.orange-outline:hover:not(:disabled) { background: #2e1d14; border-color: #f5975b; color: #ffb380; }
+  .ui-input[readonly] { background: var(--band); color: var(--label); border-color: var(--disabled-line); }
   .ui-input:enabled:not([readonly]):focus-visible,
-  :root select.ui-select:focus-visible { background-color: #0f1c2e; }
+  :root select.ui-select:focus-visible { background-color: #182429; }
   .button-map, .icon-button-map { background: var(--overlay); }
+  .ui-checkbox { accent-color: #2a7d66; }
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 }

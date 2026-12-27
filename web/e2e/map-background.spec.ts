@@ -255,7 +255,7 @@ for (const width of [390, 1100, 1440]) {
     await pca.focus();
     await page.keyboard.press("Space");
     await expect(pca).not.toBeChecked();
-    await expect(pca).toHaveCSS("background-color", "rgb(22, 28, 37)");
+    await expect(pca).toHaveCSS("background-color", "rgb(21, 29, 33)");
     await expect(page.locator(".pca-airspace")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(pca).toBeChecked();
@@ -264,7 +264,9 @@ for (const width of [390, 1100, 1440]) {
     await selectAirport(page, "RJFK");
     await summary.click();
     await expect(control).toHaveAttribute("open");
-    await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    const confirmRoute = page.getByRole("button", { name: "経路を確定", exact: true });
+    await expect(confirmRoute).toHaveCSS("background-color", "rgb(194, 65, 12)");
+    await confirmRoute.click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(control).not.toHaveAttribute("open");
     await expectAirspacePane(page, width);
