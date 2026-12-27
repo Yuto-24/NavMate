@@ -202,6 +202,16 @@ workerd test "$trial_dir/bundle/binding-test.capnp" -d disk="$trial_dir/binding-
 
 [開発用の設定例](../services/project-share/firestore.dev.example.json) は仮のプロジェクト番号を使った [Workload Identity Federation（WIF）](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/) の設定の一部です。Wrangler 4.156.2 は `federated_credentials` を認識せず、4.177.0 のドライランでは認識しました。ローカル試験では実際のトークン交換や Free プランでの動作・費用は確認できません。
 
+### 共有データの Cloudflare 保存案を比較する（#320）
+
+共有データを Cloudflare Free に置く案を、既存の Firebase 構成や権限を変えずに比較する独立試験です。Node 22.23.2 と Miniflare 5.20261102.0-beta がある環境で、リポジトリのルートから実行します。
+
+`NODE_PATH="/path/to/node_modules" node --test services/project-share/alternatives/cloudflare.test.cjs`
+
+`NODE_PATH` には `miniflare` を含む `node_modules` を指定してください。ローカルの workerd 上で外向き通信を拒否し、42,065 B と 991,328 B の合成 JSON で D1 と SQLite Durable Objects に同じ SQL を実行します。発行、閲覧、失効、期限を迎えた共有の削除、失敗時のロールバックを確認します。
+
+本人確認の結果と元の状態は合成入力です。削除通知が届かず古い `ACTIVE` を信じると、削除後も閲覧できる反例を確認します。集計値は本番の課金や CPU、日次制限を再現しません。
+
 ### 共有一覧の必要なページだけを取得（#320）
 
 空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。
