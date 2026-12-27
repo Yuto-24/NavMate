@@ -3,7 +3,7 @@
 Read [the workflow](README.md) before adding or applying lessons. For the full map of specifications, runbooks, and evidence, see [the documentation hub](../README.md). Search by the task, affected paths, tool, or error; inspect applicability before reuse.
 
 ## Existing canonical sources
-- [共有リンクの期限テスト](../testing.md#共有リンクの期限テスト) Firestore Emulator の project ID 分離と期限・削除猶予テストの注意点、[workerd 上の共有 API 結合テスト](../testing.md#workerd-上の共有-api-結合テスト320)と CPU 計測の範囲（#320）
+- [共有リンクの期限テスト](../testing.md#共有リンクの期限テスト) Firestore Emulator の project ID 分離と期限・削除猶予テストの注意点、[workerd 上の共有 API 結合テスト](../testing.md#workerd-上の共有-api-結合テスト320)の一覧ページ分割・削除・通信回数と CPU 計測の範囲（#320）
 - [タブの復元](../application_contract.md#frontend-application-session--lifecycle-119)の判定根拠となる、Chrome のタブ破棄後再表示で `back_forward` かつ `document.wasDiscarded=true` を検出。経路確定前の5地点は修正前に0地点、修正後に5地点でした。
 - [自動保存中の入力と画面反映前の中断](../testing.md#計算に関係する既存ケースの担当表)（#719）。旧 ID の画面に新 ID の保存結果を渡すときは、入力欄の表示と保存した確定値を分けて検証する。Worker への要求を保留する手動検査で再現できる。
 - [Local MAPのズーム](../../web/src/components/MapViewport.tsx)アニメーションを有効に戻しただけでは、ズーム中にLeaflet 1.9.4の`remove()`を呼んでも250ms後のズーム完了処理が残り、`_leaflet_pos` の例外が発生した。Leaflet更新時は新規とアカウント切替での中断を[#328の回帰試験](../../web/e2e/auth.spec.ts)で再確認する。

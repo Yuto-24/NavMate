@@ -74,6 +74,7 @@ def _project_path(owner: str, account: str, project: str) -> str:
 
 
 IDLE_MS = 60 * 86400 * 1000
+DELETE_PAGE = 5
 
 
 def _deadline(row: Document) -> int:
@@ -213,16 +214,20 @@ class ProjectShares:
             source = self._source(tx, row["owner"], row["account"], row["project"])
         except LookupError:
             return 0
+        return self._deletion_deadline(source)
+
+    @staticmethod
+    def _deletion_deadline(source: Document) -> int | None:
         if source["deletion"] == "PENDING_DELETE":
             return int(source["undoUntil"])
         return None if source["deletion"] == "ACTIVE" else 0
 
-    def _update(self, tx: str, key: str, **fields: Any) -> None:
-        self._commit(tx, {
+    def _patch(self, key: str, **fields: Any) -> Document:
+        return {
             "update": {"name": f"{self.root}/projectShares/{key}",
                        "fields": encode_fields(fields)},
             "updateMask": {"fieldPaths": list(fields)},
-        })
+        }
 
     def read(self, key: str, *, check: bool = False) -> Document:
         try:
@@ -254,12 +259,12 @@ class ProjectShares:
             due = _deadline(row)
             if source_deadline is not None:
                 due = min(due, source_deadline)
-            self._update(tx, key, lastViewed=viewed, nextCheck=due)
+            self._commit(tx, self._patch(key, lastViewed=viewed, nextCheck=due))
         return public
 
-    def _remove(self, tx: str, key: str) -> None:
-        self._commit(tx, {"delete": f"{self.root}/projectShares/{key}"},
-                     {"delete": f"{self.root}/projectSharePayloads/{key}"})
+    def _deletes(self, key: str) -> list[Document]:
+        return [{"delete": f"{self.root}/{collection}/{key}"}
+                for collection in ("projectShares", "projectSharePayloads")]
 
     def revoke(self, identity: GoogleIdentity, account: str, key: str) -> None:
         with self._transaction() as tx:
@@ -267,10 +272,12 @@ class ProjectShares:
             if row["owner"] != identity.subject or row["account"] != account:
                 raise LookupError("SHARE_UNAVAILABLE")
             self._account(tx, identity.subject, account)
-            self._remove(tx, key)
+            self._commit(tx, *self._deletes(key))
 
-    def _query(self, field: str, op: str, value: Document, page: int,
-               *, tx: str | None = None) -> Iterator[tuple[str, Document]]:
+    def _query(
+        self, field: str, op: str, value: Document, page: int, *,
+        tx: str | None = None, after: str = "",
+    ) -> tuple[list[tuple[str, Document]], str]:
         query: Document = {
             "from": [{"collectionId": "projectShares"}],
             "where": {"fieldFilter": {"field": {"fieldPath": field}, "op": op,
@@ -282,34 +289,53 @@ class ProjectShares:
         body: Document = {"structuredQuery": query}
         if tx:
             body["transaction"] = tx
-        while True:
-            self._charge(reads=page)
-            docs = [item["document"] for item in self.post(":runQuery", body) if "document" in item]
-            for doc in docs:
-                yield doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"])
-            if len(docs) < page or op == "LESS_THAN_OR_EQUAL":
-                return
-            query["startAt"] = {"values": [{"referenceValue": docs[-1]["name"]}], "before": False}
+        if after:
+            name = f"{self.root}/projectShares/{after}"
+            query["startAt"] = {"values": [{"referenceValue": name}], "before": False}
+        self._charge(reads=page)
+        rows = [(doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"]))
+                for result in self.post(":runQuery", body) if (doc := result.get("document"))]
+        return rows, rows[-1][0] if len(rows) == page else ""
 
-    def listing(self, identity: GoogleIdentity, account: str) -> list[Document]:
+    def _deadlines(self, tx: str, rows: list[tuple[str, Document]]) -> dict[str, int | None]:
+        names = {f"{self.root}/" + _project_path(row["owner"], row["account"], row["project"]):
+                 row["project"] for _, row in rows if row["deleteWithProject"]}
+        if not names:
+            return {}
+        self._charge(reads=len(names))
+        results = self.post(":batchGet", {
+            "documents": list(names), "transaction": tx,
+            "mask": {"fieldPaths": ["id", "schema", "deletion", "undoUntil"]},
+        })
+        deadlines: dict[str, int | None] = {}
+        for result in results:
+            found = result.get("found")
+            project = names.pop(found["name"] if found else result["missing"])
+            source = decode_fields(found["fields"]) if found else None
+            if source and source["id"] == project and source["schema"] == 1:
+                deadlines[project] = self._deletion_deadline(source)
+            else:
+                deadlines[project] = 0
+        if names:
+            raise RuntimeError("SHARE_INCOMPLETE_BATCH")
+        return deadlines
+
+    def listing(self, identity: GoogleIdentity, account: str,
+                after: str) -> tuple[list[Document], str]:
         with self._transaction() as tx:
             self._account(tx, identity.subject, account)
+            rows, cursor = self._query("owner", "EQUAL", {"stringValue": identity.subject},
+                                       128 if after else 16, tx=tx, after=after)
+            rows = [(key, row) for key, row in rows
+                    if row["account"] == account and _deadline(row) > self.now()]
+            deadlines = self._deadlines(tx, rows)
             links = []
-            sources: dict[str, int | None] = {}
-            owner = {"stringValue": identity.subject}
-            for key, row in self._query("owner", "EQUAL", owner, 16, tx=tx):
-                if row["account"] != account or _deadline(row) <= self.now():
-                    continue
-                if row["deleteWithProject"]:
-                    project = row["project"]
-                    if project not in sources:
-                        sources[project] = self._source_deadline(tx, row)
-                    until = sources[project]
-                    if until is not None and until <= self.now():
-                        continue
-                links.append(self._link(key, row))
+            for key, row in rows:
+                until = deadlines[row["project"]] if row["deleteWithProject"] else None
+                if until is None or until > self.now():
+                    links.append(self._link(key, row))
             self._commit(tx)
-        return sorted(links, key=lambda link: link["issuedAt"], reverse=True)
+        return links, cursor
 
     def _refresh(self, key: str) -> None:
         with self._transaction() as tx:
@@ -329,45 +355,67 @@ class ProjectShares:
                     if until is not None:
                         due = min(due, until)
             if due <= self.now():
-                self._remove(tx, key)
+                self._commit(tx, *self._deletes(key))
             elif due != row.get("nextCheck"):
-                self._update(tx, key, nextCheck=due)
+                self._commit(tx, self._patch(key, nextCheck=due))
             else:
                 self._commit(tx)
 
     def sweep(self, *, batch_size: int | None = None) -> None:
         cutoff = {"integerValue": str(self.now())}
         while batch_size is None or batch_size > 0:
-            candidate = next(self._query("nextCheck", "LESS_THAN_OR_EQUAL", cutoff, 1), None)
-            if not candidate:
+            rows, _ = self._query("nextCheck", "LESS_THAN_OR_EQUAL", cutoff, 1)
+            if not rows:
                 break
-            self._refresh(candidate[0])
+            self._refresh(rows[0][0])
             if batch_size is not None:
                 batch_size -= 1
 
-    def reconcile(self, identity: GoogleIdentity, account: str, projects: list[UUID]) -> None:
-        with self._transaction() as tx:
-            self._account(tx, identity.subject, account)
-            self._commit(tx)
+    def reconcile(self, identity: GoogleIdentity, account: str, projects: list[UUID],
+                  after: str) -> str:
         paths = [{"stringValue": _project_path(identity.subject, account, str(project))}
                  for project in projects]
-        for key, _ in self._query("linkedSource", "IN", {"arrayValue": {"values": paths}}, 4):
-            self._refresh(key)
+        with self._transaction() as tx:
+            self._account(tx, identity.subject, account)
+            rows, cursor = self._query("linkedSource", "IN", {"arrayValue": {"values": paths}},
+                                       DELETE_PAGE, tx=tx, after=after)
+            rows = [(key, row) for key, row in rows if row["owner"] == identity.subject
+                    and row["account"] == account and row["deleteWithProject"]]
+            deadlines = self._deadlines(tx, rows)
+            writes = []
+            for key, row in rows:
+                due = _deadline(row)
+                until = deadlines[row["project"]]
+                if until is not None:
+                    due = min(due, until)
+                if due <= self.now():
+                    writes.extend(self._deletes(key))
+                elif due != row.get("nextCheck"):
+                    writes.append(self._patch(key, nextCheck=due))
+            self._commit(tx, *writes)
+        return cursor
 
-    def purge(self, identity: GoogleIdentity, account: str, project: UUID | None) -> None:
+    def purge(self, identity: GoogleIdentity, account: str, project: UUID | None,
+              after: str) -> str:
         owner = identity.subject
         with self._transaction() as tx:
             if project is None:
                 record = self._get(tx, f"googleAccounts/{owner}")
                 if record["state"] != "DELETING" or record["accountId"] != account:
                     raise PermissionError("SHARE_ACCOUNT")
+                field, value = "owner", owner
             else:
                 self._account(tx, owner, account)
                 if not _deleted(self._source(tx, owner, account, str(project)), self.now()):
                     raise PermissionError("SHARE_PROJECT")
-            self._commit(tx)
-        for key, row in self._query("owner", "EQUAL", {"stringValue": owner}, 16):
-            if row["account"] == account and (project is None or (
-                    row["deleteWithProject"] and row["project"] == str(project))):
-                with self._transaction() as tx:
-                    self._remove(tx, key)
+                field, value = "linkedSource", _project_path(owner, account, str(project))
+            rows, cursor = self._query(field, "EQUAL", {"stringValue": value},
+                                       DELETE_PAGE, tx=tx, after=after)
+            writes = []
+            for key, row in rows:
+                if row["owner"] != owner or row["account"] != account:
+                    continue
+                if project is None or row["deleteWithProject"] and row["project"] == str(project):
+                    writes.extend(self._deletes(key))
+            self._commit(tx, *writes)
+        return cursor

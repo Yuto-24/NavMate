@@ -121,12 +121,21 @@ def test_workerd(calculated):
                 call("read", None, 404, key=other)
                 call("check", None, 404, key=other)
             detached = call("issue", deleteWithProject=False, **params)["key"]
+            template = db.get(f"projectShares/{detached}")
+            keys = [str(i).zfill(43) for i in range(45)]
+            db.commit([db.put(f"projectShares/{key}", dict(template, issuedAt=now * 1000 - i - 1))
+                       for i, key in enumerate(keys)])
+            db.commit([db.put(f"projectSharePayloads/{key}", {"payload": "{}"}) for key in keys])
+            assert [item["key"] for item in call("list")] == [detached, *keys]
+            call("list", status=422, after=keys[-1])
             record.draft.total_usable_fuel_gal = 75
             save()
             call("issue", status=409, **params)
             db.commit([db.put(owner, dict(active, state="DELETING"), create=False)])
             call("read", None, 404, key=detached)
-            call("purge")
-            assert db.get(f"projectSharePayloads/{detached}") is None
+            assert call("purge") == {}
+            for key in [detached, *keys]:
+                assert db.get(f"projectShares/{key}") is None
+                assert db.get(f"projectSharePayloads/{key}") is None
         finally:
             server.shutdown()

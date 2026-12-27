@@ -104,7 +104,7 @@ class ShareAPI(DurableObject):
             if operation.action == "read" and operation.key:
                 async with self._read_locks.setdefault(operation.key, asyncio.Lock()):
                     return reply(*operation.execute(self.shares, identity))
-            return reply(*operation.execute(self.shares, identity))
+            return reply(*operation.execute(self.shares, identity, after=envelope["after"]))
         except ShareBudgetExceeded:
             return reply(429)
         except Exception:

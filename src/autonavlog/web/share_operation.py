@@ -24,7 +24,8 @@ class ShareRequest(BaseModel):
     def public(self) -> bool:
         return self.action in ("read", "check")
 
-    def execute(self, shares: ProjectShares, identity: GoogleIdentity | None) -> tuple[int, Any]:
+    def execute(self, shares: ProjectShares, identity: GoogleIdentity | None,
+                *, after: str | None = None) -> tuple[int, Any]:
         try:
             if self.public:
                 return 200, shares.read(self.key or "", check=self.action == "check")
@@ -33,16 +34,30 @@ class ShareRequest(BaseModel):
             if self.action == "issue" and self.project and self.token:
                 return 200, shares.issue(identity, self.account, self.project, self.token,
                                          self.expiry, self.deleteWithProject)
-            if self.action == "list":
-                return 200, shares.listing(identity, self.account)
             if self.action == "revoke" and self.key:
                 shares.revoke(identity, self.account, self.key)
-            elif self.action == "reconcile" and self.projects:
-                shares.reconcile(identity, self.account, self.projects)
-            elif self.action == "purge":
-                shares.purge(identity, self.account, self.project)
-            else:
-                return 400, {}
+                return 200, {}
+            cursor = after or ""
+            links = []
+            pages = 0
+            while True:
+                if self.action == "list":
+                    page, cursor = shares.listing(identity, self.account, cursor)
+                    links.extend(page)
+                elif self.action == "reconcile" and self.projects:
+                    cursor = shares.reconcile(identity, self.account, self.projects, cursor)
+                elif self.action == "purge":
+                    cursor = shares.purge(identity, self.account, self.project, cursor)
+                else:
+                    return 400, {}
+                pages += 1
+                # Five Firestore calls per page leave room for rollback after eight pages.
+                if after is not None and (not cursor or pages == 8):
+                    return 200, {"items": links, "next": cursor}
+                if not cursor:
+                    break
+            if self.action == "list":
+                return 200, sorted(links, key=lambda link: link["issuedAt"], reverse=True)
             return 200, {}
         except ShareBudgetExceeded:
             return 429, {}

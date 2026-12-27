@@ -18,6 +18,7 @@ from autonavlog.project_exchange import import_project
 from autonavlog.web.migration_remote import GoogleIdentity
 from autonavlog.web.project_share import IDLE_MS, expiry_time, snapshot
 from autonavlog.web.share_api import share_router
+from autonavlog.web.share_operation import ShareRequest
 from autonavlog.web.sync_payload import encode_payload
 from scripts.share_trial import trial_shares
 from scripts.static_ops.migration_firestore import Firestore
@@ -297,6 +298,21 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     keys.extend(issue(other) for _ in range(15))
     assert len(call("list").json()) == len(keys)
     save(other, "DELETED")
+    delete_batches = []
+
+    def stop_second_page(reads, writes, deletes, size):
+        if deletes:
+            delete_batches.append(deletes)
+        return len(delete_batches) < 2
+
+    shares.reserve = stop_second_page
+    assert call("reconcile", projects=[str(other.id)]).status_code == 429
+    shares.reserve = reserve
+    for i, key in enumerate(sorted(keys[1:])):
+        removed = i < delete_batches[0] // 2
+        assert (db.get(f"projectShares/{key}") is None) == removed
+        assert (db.get(f"projectSharePayloads/{key}") is None) == removed
+        assert read(key).status_code == 404
     assert call("reconcile", projects=[str(other.id)]).status_code == 200
     assert read(keys[0]).status_code == 200
     assert all(db.get(f"projectShares/{key}") is None for key in keys[1:])
@@ -308,3 +324,62 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert call("purge").status_code == 200
     assert all(db.get(f"projectShares/{key}") is None for key in keys)
     assert independent.name != record.draft.name
+
+
+def test_share_management_pages(calculated):
+    host = os.getenv("SHARE_TEST_EMULATOR")
+    if not host:
+        pytest.skip("SHARE_TEST_EMULATOR")
+    db = Firestore(f"demo-share-{uuid4().hex[:16]}", emulator=host)
+    _, readiness = calculated
+    account = f"account_v2_{uuid4()}"
+    identity = GoogleIdentity(str(uuid4()), "account_v1_" + "b" * 64)
+    owner = f"googleAccounts/{identity.subject}"
+    active = {"accountId": account, "state": "ACTIVE", "schema": 1}
+    db.commit([db.put(owner, active)])
+    keys = [str(i).zfill(43) for i in range(1000)]
+    writes = []
+    for i, key in enumerate(keys):
+        project = str(uuid4())
+        source = f"{owner}/generations/{account}/projects/{project}"
+        writes.append(db.put(source, {"schema": 1, "id": project, "undoUntil": None,
+                                      "deletion": "DELETED" if i < 16 else "ACTIVE"}))
+        writes.append(db.put(f"projectShares/{key}", {
+            "owner": identity.subject, "account": account, "project": project,
+            "issuedAt": NOW - 1000 + i, "lastViewed": None, "expires": None,
+            "name": "demo", "deleteWithProject": 1, "linkedSource": source,
+        }))
+        if len(writes) == 200:
+            db.commit(writes)
+            writes.clear()
+
+    shares = trial_shares(db.project, host, readiness, lambda: NOW)
+    requests = []
+    reservations = []
+
+    def post(path, body):
+        requests.append(path)
+        result = db.request(path, body)
+        return result[::-1] if path == ":batchGet" else result
+
+    def reserve(reads, _writes, _deletes, _bytes):
+        reservations.append(reads)
+        return True
+
+    shares.post = post
+    shares.reserve = reserve
+    operation = ShareRequest(action="list", account=account)
+    cursor = ""
+    links = []
+    while True:
+        requests.clear()
+        status, page = operation.execute(shares, identity, after=cursor)
+        assert status == 200
+        assert len(requests) <= 50
+        links.extend(page["items"])
+        cursor = page["next"]
+        if not cursor:
+            break
+    assert [link["key"] for link in links] == keys[16:]
+    assert 2000 <= sum(reservations) < 2200
+    assert [link["key"] for link in operation.execute(shares, identity)[1]] == keys[:15:-1]

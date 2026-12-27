@@ -74,9 +74,21 @@ export default {
       if (!auth) return reject(401);
     }
     try {
-      return await env.API.getByName("shares").fetch("https://internal/api", {
-        method: "POST", body: JSON.stringify({ body, auth }),
-      });
+      const api = env.API.getByName("shares");
+      const links = [];
+      let after = "";
+      do {
+        const response = await api.fetch("https://internal/api", {
+          method: "POST", body: JSON.stringify({ body, auth, after }),
+        });
+        if (!response.ok || !["list", "purge", "reconcile"].includes(action)) return response;
+        const { items, next } = await response.json();
+        if (typeof next !== "string" || (next && next <= after)) return reject(503);
+        links.push(...items);
+        after = next;
+      } while (after);
+      return Response.json(action === "list" ? links.sort((a, b) => b.issuedAt - a.issuedAt) : {},
+        { headers: { "Cache-Control": "no-store" } });
     } catch {
       return reject(503);
     }

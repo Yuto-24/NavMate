@@ -185,6 +185,10 @@ JS Worker、内部 Python DO、日次予算を予約する SQLite DO をロー�
 
 期限に達した時点で読み取りを拒否し、DO のアラームで 60 秒ごとに期限到達分だけ最大 4 件ずつ再確認する。試験では日次の発行量に加えて累積の発行量も予約する。削除や失敗の後も予約は戻さない。workerd 全体の CPU 時間には入口と複数の DO の処理が含まれるため、ホストの実測だけでは Free プランでの各 DO の実効上限を判断できない。
 
+`tests/unit/test_project_share.py` は異なる Project の共有1,000件を用意し、先頭16件の元 Project が削除済みでも、続く984件を取得できることを確認します。
+[Workers Free の外部通信上限](https://developers.cloudflare.com/workers/platform/limits/#subrequests) と照合する際は、Python DO の1回の実行ごとに Firestore への HTTP 通信を数えます。入口の認証と予算用 DO への内部呼び出しは別に集計します。
+`services/project-share/test_edge.py` は workerd を通して、複数ページにまたがる一覧の順序と、Account 削除時に管理情報と本文が両方消えることを確認します。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。
