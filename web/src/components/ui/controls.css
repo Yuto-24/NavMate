@@ -195,6 +195,6 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   .ui-input:enabled:not([readonly]):focus-visible,
   :root select.ui-select:focus-visible { background-color: #182429; }
   .button-map, .icon-button-map { background: var(--overlay); }
-  .ui-checkbox { accent-color: #2a7d66; }
+  .ui-checkbox:checked { accent-color: #2a7d66; }
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 }
