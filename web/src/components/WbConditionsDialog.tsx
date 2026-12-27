@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import { Button, Dialog, IconButton, Input, Section, Select } from "./ui";
 import { buildWbInput, ends, loadWbMasters, readWbEdits, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import { sameProjectContent } from "../projectLoad";
+import type { PlatformFile } from "../platform";
+import { ApplicationError } from "../application";
 import type { Project, WebState } from "../types";
 import type { WbRepository } from "../weightBalance";
 import "./WbConditionsDialog.css";
@@ -13,6 +15,7 @@ type Props = {
   current: boolean;
   fobGal: number | null;
   busy: boolean;
+  excel?: { read: () => Promise<WebState & { project: Project }>; save: (file: PlatformFile) => Promise<void> };
   repository?: () => WbRepository;
   onApply: (edits: WbEdits, fuel: number | null) => Promise<boolean>;
   onClose: () => void;
@@ -21,7 +24,7 @@ const seatNames = { frontLeft: "前左席", frontRight: "前右席", rearLeft: "
 const sources = { manual: "手動", missing: "未取得", inapplicable: "適用外", profile: "本人", project: "自動",
   taf: "TAF", navlog: "NAV LOG", master: "マスター", ftd: "FTD" };
 
-export function WbConditionsDialog({ state, original, current, fobGal, busy, repository, onApply, onClose }: Props) {
+export function WbConditionsDialog({ state, original, current, fobGal, busy: parentBusy, excel, repository, onApply, onClose }: Props) {
   const initial = readWbEdits(original);
   const [edits, setEdits] = useState<WbEdits>(initial ?? {});
   const [masters, setMasters] = useState<WbMasters | null>(null);
@@ -45,7 +48,10 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     return () => { active = false; };
   }, [repository, reload]);
 
-  const { input, invalid } = buildWbInput(state, current, fobGal, masters, edits);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const busy = parentBusy || exporting;
+  const { input, confirmed, invalid } = buildWbInput(state, current, fobGal, masters, edits);
   const { aircraft, flight, baggage } = input;
   const invalidFuel = fuel !== "" && (!Number.isFinite(+fuel) || +fuel <= 0 || +fuel > 200);
   const dirty = !!fuel || !sameProjectContent(initial ?? {}, edits);
@@ -81,6 +87,34 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
       </div>
       {error && <small id={id + "-error"} role="alert">入力形式を確認してください。</small>}
     </div>;
+  }
+  const latest = useRef(confirmed);
+  useLayoutEffect(() => {
+    latest.current = parentBusy || !initial || failed || loading ? null : confirmed;
+    return () => { latest.current = null; };
+  });
+  async function exportExcel() {
+    if (import.meta.env.MODE !== "wb-preview" || !excel || !confirmed || busy) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const { trialWorkbook } = await import("../wbTrialWorkbook");
+      const refreshed = repository ? await loadWbMasters(repository()) : null;
+      const snapshot = await excel.read();
+      const checked = buildWbInput(snapshot, current, fobGal, refreshed, edits).confirmed;
+      if (!checked || !sameProjectContent(latest.current, confirmed) || !sameProjectContent(checked, confirmed)) {
+        setMasters(refreshed);
+        setExportError("内容が更新されました。最新の状態を確認のうえ、再度出力してください。");
+        return;
+      }
+      await excel.save(trialWorkbook(checked));
+    } catch (error) {
+      setExportError(error instanceof ApplicationError && error.code === "PROJECT_REVISION_CONFLICT"
+        ? "別タブでの更新または同期競合があります。最新状態を開き直してください。"
+        : "出力に失敗しました。通信状況と入力内容を確認して再度お試しください。");
+    } finally {
+      setExporting(false);
+    }
   }
   const eta = flight && new Date(Date.parse(flight.etaUtc) + 9 * 3600000).toISOString();
   return <Dialog open labelledBy="wb-conditions-title" className="wb-conditions" onClose={close}
@@ -181,7 +215,10 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
     <div>
       {!initial && <p role="alert">入力形式を確認してください。</p>}
       {saveError && <p role="alert">保存できませんでした。通信状態や入力内容を確認して再度保存してください。</p>}
+      {exportError && <p role="alert">{exportError}</p>}
       <div className="wb-actions">
+        {excel && <Button className="wb-excel" disabled={busy || loading || failed || !initial || !confirmed}
+          onClick={exportExcel}>{exporting ? "出力中..." : "Excel出力（試用）"}</Button>}
         <Button variant="plain" disabled={busy} onClick={close}>キャンセル</Button>
         <Button variant="primary" disabled={busy || !initial || !dirty || !!invalid.length || invalidFuel}
           onClick={async () => {

@@ -7,6 +7,7 @@ import { selectAirport } from "./helpers/mapCandidates";
 import { enterImportWorkflow, expectImportedDraft, confirmImportedDraft } from "./helpers/importWorkflow";
 import { guardStaticApi } from "./helpers/staticApi";
 import { expect, type Page } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -202,10 +203,14 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const wbEnabled = isLocal() && process.env.VITE_DEV_SHARED_PROJECTS !== "1";
   const wbButton = { name: "W&B入力", exact: true };
   const wbDialog = page.getByRole("dialog", { name: "W&B・離着陸性能 入力確認" });
+  const wbPreview = process.env.NAVMATE_WB_PREVIEW === "1";
+  const excel = wbDialog.getByRole("button", { name: "Excel出力（試用）" });
   const planningWb = page.locator(".flight-plan-section").getByRole("button", wbButton);
   if (wbEnabled) {
     await planningWb.click();
     await expect(wbDialog).toContainText("最新の計算結果がありません");
+    if (wbPreview) await expect(excel).toBeDisabled();
+    else await expect(excel).toHaveCount(0);
     await wbDialog.getByLabel("出発 RWY", { exact: true }).fill("09");
     await wbDialog.getByRole("button", { name: "下書きに反映" }).click();
     await expect(wbDialog).toHaveCount(0);
@@ -298,8 +303,34 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     await expect(wbDialog.getByLabel("出発 RWY", { exact: true })).toHaveValue("09");
     const bof = await page.locator(".fuel-bof small").innerText();
     await expect(wbDialog.locator(".wb-summary")).toContainText("BOF" + bof.replace(" G", " gal"));
+    if (wbPreview) {
+      await context.setOffline(false); // The preview loads the workbook module on demand.
+      await wbDialog.getByLabel("前左席 搭乗者区分").selectOption("manual");
+      for (const [label, value] of Object.entries({
+        "登録記号": "TEST-A", "空虚重量 (lb)": "2000", "Moment / 1000": "280",
+        "前左席 氏名": "TEST", "前左席 体重 (lb)": "150", "固定手荷物 (lb)": "15",
+        "1人あたり手荷物 (lb)": "3", "出発 QNH (inHg)": "29.78",
+      })) await wbDialog.getByLabel(label, { exact: true }).fill(value);
+      const pending = page.waitForEvent("download");
+      await excel.click();
+      const file = await pending;
+      expect(file.suggestedFilename()).toMatch(/^NavMate_WB_TRIAL_NOT_FOR_FLIGHT_\d{8}\.xlsx$/);
+      const parts = unzipSync(readFileSync(await file.path()));
+      const input = strFromU8(parts["xl/worksheets/sheet1.xml"]!);
+      expect(input).toContain(`r="G22" s="3"><v>${parseFloat(bof)}</v>`);
+      expect(input).toContain('r="H18" s="3"><v>2978</v>');
+      expect(input).not.toContain('r="H19"');
+      expect(input).toContain('r="D9" s="3"><v>150</v>');
+      await context.setOffline(true);
+      page.once("dialog", dialog => dialog.accept());
+    } else await expect(excel).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(fuelWb).toBeFocused();
+    if (wbPreview) {
+      await planningWb.click();
+      await expect(wbDialog.getByLabel("出発 QNH (inHg)", { exact: true })).toHaveValue("");
+      await page.keyboard.press("Escape");
+    }
   } else {
     await expect(fuelWb).toHaveCount(0);
   }

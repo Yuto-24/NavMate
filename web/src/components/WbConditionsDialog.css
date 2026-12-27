@@ -64,3 +64,5 @@
   .wb-aircraft, .wb-baggage, .wb-summary, .wb-seat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wb-seat > label, .wb-aircraft > :first-child, .wb-aircraft > span, .wb-summary label { grid-column: 1 / -1; }
 }
+.wb-conditions .wb-actions { flex-wrap: wrap; }
+.wb-conditions .wb-excel { margin-inline-end: auto; }
