@@ -759,7 +759,9 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
   await expect(pattern).toHaveValue("1500");
   const vrep = page.getByLabel(/のVREP通過高度$/);
   await expect(vrep).toHaveValue("2600");
-  await page.evaluate(key => {
+  const fuel = page.getByLabel("FUEL gal", { exact: true });
+  await expect(fuel).toHaveValue("90");
+  await page.addInitScript(key => {
     const saved = JSON.parse(sessionStorage.getItem(key)!);
     const project = saved.working.project;
     const plan = project.metadata.ui_state.arrival_plan;
@@ -776,9 +778,8 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
   await page.reload();
   await expect(pattern).toHaveValue("1500", { timeout: 60_000 });
   await expect(vrep).toHaveValue("2600");
-  await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("");
+  await expect(fuel).toHaveValue("");
   await page.getByLabel("気象モード").selectOption("FTD");
-  const fuel = page.getByLabel("FUEL gal", { exact: true });
   const date = page.getByLabel("DATE", { exact: true });
   await date.fill("2030-01-01");
   await fuel.fill("1");

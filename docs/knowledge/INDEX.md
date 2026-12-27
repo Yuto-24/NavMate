@@ -29,14 +29,17 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [Existing evidence](../evidence/)（[2026-11-18 MSM Worker復旧記録](../evidence/issue-123/msm-worker-recovery-2026-11-18.md)を含む）
 - [Static browser acceptance](../static_web_browser_acceptance.md#observation-startup-after-reload-2026-11-14): PR #438のiPhone WebKit traceで確認した、reload後のPyodide初期化と結果検証の待機上限の不一致。起動待ちと保存結果の完全一致検証を分ける。起動性能の改善は#422。
 - [起動性能と配布データの境界](../evidence/performance/startup-422-20261118.md): Issue #422。異なる時刻の単純比較を避け、前後を交互に測定。当時は未使用AIP原本の配布除外に合わせ、予備APIのデータ照合対象も揃えた。計算に必要な原本PDFは維持する。統合後はLast Calculationを持つProjectでも再測定。配布前のヘルパー読込は古いインストールと未生成のpackage metadataの両方に依存しないことを確認する。
+- [MSMの配信分離を見送る判断（2026-12-28）](../app_publication_audit.md#msmの配信分離を見送る判断2026-12-28)（現行の一体配信を維持する判断記録。過去の[MSM配信の隔離比較（2026-12-27）](../app_publication_audit.md#msm配信の隔離比較2026-12-27)も同文書に収録）
 - [App publication audit](../app_publication_audit.md): prepare/publish重複、排他、部分失敗、診断境界。#440で共通の期限表示・確認記録・工程計測を追加。2026-11-15の既存Runのstep計測ではArtifact uploadは2秒／4秒。build-onceは保留。
 - [E2E 成功後の成果物検査](../app_publication_audit.md#e2e-成功後の成果物検査v291): v2.9.1 の公開障害を調査し、湿域データ入りの合成成果物を鮮度情報の追記後に検査すると、台帳のキー順だけで失敗することを再現。
 - [承認済みアプリとAIP検査の配布形式不一致](../app_publication_audit.md#2026-11-22-承認済みアプリとaip検査の配布形式不一致): 2026-11-22観測。旧アプリ自身のテスト成功だけでは、新toolingとの互換性を保証しない。確認済み旧SHAに限定したMSM更新と、新コミットのAIP欠落拒否を検証する。
+- [定期・自動補完公開での AIP 意味検査再利用](../static_operations.md#reusing-aip-verification-on-scheduled-publishes)（対象範囲、ビルド時刻固定、Actions 証跡突合と契約版運用）
 - [Source CI再利用の境界](../app_publication_audit.md#source-ci再利用issue-460): #460。アプリSHAのpush CI・必要suiteと、環境が一致するWeb検査inventoryを別々に照合。CI待ちは新アプリ昇格だけを保留し、配信中SHAの天気更新は検査を再実行して継続。Static build内のtscと候補artifact E2Eは再利用対象外。 [2026-11-23のLocal受入](../app_publication_audit.md#local実運用受入と時間比較2026-11-23-jst)では、Updater自身の更新と実取得が必要だった。Node/npm一致でもGit版が異なり、型検査だけ再利用した。
 - [Pages履歴件数に応じた完全走査](../app_publication_audit.md#2026-11-23-pages履歴件数に応じた完全走査): App Releaseの40通信・925件上限による再発を、検証した総ページ数に応じた有限予算で修正。状態filterがないため全件照合を維持。25件指定、API異常時停止、排他的公開窓の前提は継続。10,001件まで合成応答で検証、修正版の本番受入は未実施。
 - [Schema #431 Actions prepare/publish](../schema431_actions_prepare.md): 固定toolingを維持した証拠転送、自己Runの識別、planへの個別承認と暗号化記録。30分期限内に公開へ進めるよう、公開経路を先に準備する。2026-11-13に確認した診断欠落、保存案内テストの文言不一致と候補の再審査、privateなcheckoutからDockerコピーへ引き継がれる権限不整合。2026-11-14の保持feed容量と転送上限の不整合、保存失敗時の診断引継ぎ。
 - [MSM 補完起動 Worker](../msm_external_trigger.md): `autonavlog-msm-trigger` 仕様、段階CLI、`ops.mjs` による `.state/wrangler.json` 上書きと `observability` 差分、2026-11-18 復旧観測。
 
+- [#322 AIP取得と差分検証の記録](../evidence/aip-update-322.md)（2026-12-27）公表AIPの自動取得、地図5レイヤー・AD2差分照合、隔離再計算の実測記録と再実行に使える手順
 - [AIP形式間照合と配布境界](../testing.md#aip地図参照データissue-311): Issue #311。KMLの5件差は高度帯・管制主体の統合表現。Hiroshima・Sapporoには水平形状差もあり、Shapefileを採用して差を保持する。地図用データは計算用ZIPとfingerprintの外に同梱する。
 - [出発 VOR の対応局と根拠](../airport-vor-departure.md#対応局と根拠)（#725）。新千歳の AD 2.19 には鵡川と千歳が併記されるため、ENR 4.1 と出発図を照合。NAV LOG の固定列を変えないため、出発 VOR としての利用可否を分けている。
 - [MAP background imagery](../map_background.md): Issue #243の配信元・出典、倍率と欠損時の表示、端末保存の境界。
