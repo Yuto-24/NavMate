@@ -8,7 +8,7 @@ import type { MapAirport } from "./components/MapRouteBuilder";
 import { StartupScreen } from "./components/StartupScreen";
 import { flushSync } from "react-dom";
 import { useNotificationState } from "./useNotificationState";
-import { localMode, localAccountScope } from "./executionMode";
+import { devSharedMode, localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
 import { canConfirmMapDraft, canRenameDraftPoint, validMapDraft, moveMapRoutePoint, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
@@ -16,7 +16,7 @@ import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
 import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AlertCircle, CheckCircle2, ExternalLink, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ExternalLink, Scale, X } from "lucide-react";
 import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
@@ -62,6 +62,7 @@ import { acquireSea, seaNeedsEvaluation } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
+import { WbConditionsDialog } from "./components/WbConditionsDialog";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
 import { WxRouteProfile } from "./components/WxRouteProfile";
@@ -212,6 +213,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [wbProject, setWbProject] = useState<Project | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -2246,6 +2248,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     </StartupLayout>;
   }
 
+  const openWb = application.updateWb && !buildingRoute && (!devSharedMode || application.auth?.getState().account)
+    ? () => setWbProject(state.project) : undefined;
+  const wbAction = openWb && <Button variant="secondary" aria-haspopup="dialog" disabled={busy} onClick={openWb}>
+    <Scale aria-hidden="true" size={18} />W&amp;B入力
+  </Button>;
   const selectedDestinationAirport = state.airports.find(
     (airport) => airport.id === form.destinationAirportId,
   ) ?? null;
@@ -2350,6 +2357,22 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
+      {openWb && wbProject && state.project && wbProject.id === state.project.id &&
+        <WbConditionsDialog state={{ ...state, project: state.project }} original={wbProject}
+          repository={application.weightBalance} fobGal={usableFuelGal(form)} kyushuForecast={application.kyushuForecast}
+          current={calculationIsCurrent && !hasNavLogEditErrors(navLogEditErrors) &&
+            !["pending", "saving", "error"].includes(navLogEditStatus.kind) && !draftAutosaveVersion}
+          busy={busy} onClose={() => setWbProject(null)}
+          onApply={async (edits, fuel) => {
+            const saved = await run(async () => {
+              if (!await flushDraftAutosave(false)) throw new Error(DRAFT_AUTOSAVE_FAILURE);
+              return application.updateWb!(wbProject, edits);
+            }, undefined, { errorKey: "wb" });
+            if (!saved) return false;
+            if (fuel !== null) setTrackedForm(previous => ({ ...previous, totalUsableFuelGal: String(fuel) }));
+            setWbProject(null);
+            return true;
+          }} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
@@ -2439,6 +2462,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           <Button size="import" variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
+          wbAction={wbAction}
           corrections={corrections.fields}
           panelRef={planningPanelRef}
           importState={state.import}
@@ -2559,6 +2583,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           aria-label="計算済みNAV LOG"
         >
           <NavLogTable
+            wbAction={wbAction}
             airports={state.airports}
             endpointName={endpointName}
             sea={calculationIsCurrent ? displaySea : null}

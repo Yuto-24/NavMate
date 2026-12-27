@@ -199,6 +199,35 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   if (isLocal()) await context.setOffline(true);
   await drop(page, "route.kml", kml);
   await confirmImportedDraft(page);
+  const wbEnabled = isLocal() && process.env.VITE_DEV_SHARED_PROJECTS !== "1";
+  const wbButton = { name: "W&B入力", exact: true };
+  const wbDialog = page.getByRole("dialog", { name: "W&B・離着陸性能 入力確認" });
+  const planningWb = page.locator(".flight-plan-section").getByRole("button", wbButton);
+  if (wbEnabled) {
+    await planningWb.click();
+    await expect(wbDialog).toContainText("最新の計算結果がありません");
+    await expect(wbDialog).not.toContainText("適用情報");
+    await wbDialog.getByLabel("登録記号", { exact: true }).fill("TEST-A");
+    const weight = wbDialog.getByLabel("空虚重量 (lb)", { exact: true });
+    await expect(weight).toBeHidden();
+    await wbDialog.getByText("自重・Momentを手入力").click();
+    await weight.fill("2000");
+    await wbDialog.getByLabel("Moment / 1000", { exact: true }).fill("280");
+    const runway = wbDialog.getByLabel("出発 RWY", { exact: true });
+    await expect(wbDialog).toContainText("RWY 未取得");
+    await expect(runway).toHaveValue("");
+    await expect(runway).toHaveAttribute("list", "wb-rjfm-runways");
+    expect(await runway.evaluate((el: HTMLInputElement) => Array.from(el.list!.options, o => o.value))).toEqual(["09", "27"]);
+    expect(await wbDialog.getByLabel("到着 RWY", { exact: true }).getAttribute("list")).toBeNull();
+    await runway.fill("27");
+    await wbDialog.getByRole("button", { name: "出発 RWYをクリア" }).click();
+    await expect(runway).toHaveValue("");
+    await runway.fill("09");
+    await wbDialog.getByRole("button", { name: "下書きに反映" }).click();
+    await expect(wbDialog).toHaveCount(0);
+  } else {
+    await expect(planningWb).toHaveCount(0);
+  }
   await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("地上風向 ° FROM").fill("360");
@@ -278,6 +307,22 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(overflow.width, JSON.stringify(overflow.elements)).toBeLessThanOrEqual(width);
     await actions.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`navlog-export-${width}.png`) });
+  }
+  const fuelWb = page.locator(".fuel-plan-section").getByRole("button", wbButton);
+  if (wbEnabled) {
+    await fuelWb.click();
+    await expect(wbDialog.getByLabel("出発 RWY", { exact: true })).toHaveValue("09");
+    await expect(wbDialog.getByLabel("出発 RWY", { exact: true })).toHaveAttribute("list", "wb-rjfm-runways");
+    await expect(wbDialog.getByLabel("出発 QNH (inHg)", { exact: true })).toHaveValue("");
+    await wbDialog.getByText("自重・Moment（手動）").click();
+    await expect(wbDialog.getByLabel("空虚重量 (lb)", { exact: true })).toHaveValue("2000");
+    await expect(wbDialog.getByLabel("Moment / 1000", { exact: true })).toHaveValue("280");
+    const bof = await page.locator(".fuel-bof small").innerText();
+    await expect(wbDialog.locator(".wb-summary")).toContainText("BOF" + bof.replace(" G", " gal"));
+    await page.keyboard.press("Escape");
+    await expect(fuelWb).toBeFocused();
+  } else {
+    await expect(fuelWb).toHaveCount(0);
   }
   // SEA can show "取得中" while the stored/exportable value remains unchanged.
   const seaCells = page.locator('.nav-log-table .nav-log-sea-cell[data-display-text]:not([data-display-text=""])');

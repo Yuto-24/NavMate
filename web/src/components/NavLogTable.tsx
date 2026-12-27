@@ -296,7 +296,7 @@ function noticeText(outcome: CalculationOutcome, code: string) {
   return outcome.issues.find(issue => issue.code === code)?.message.replace(/^Caution\s+/, "");
 }
 
-function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
+function FuelPlanTable({ outcome, wbAction }: { outcome: CalculationOutcome; wbAction?: ReactNode }) {
   const display = buildFuelPlanDisplay(outcome);
   const shortage = noticeText(outcome, "INSUFFICIENT_FUEL");
   const bofRows = [
@@ -357,6 +357,7 @@ function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
           </tr>
         </tbody>
       </table>
+      {wbAction && <div className="fuel-plan-action">{wbAction}</div>}
     </section>
   );
 }
@@ -641,7 +642,7 @@ function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
 export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, wbAction,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -667,6 +668,7 @@ export function NavLogTable({
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
+  wbAction?: ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
   vorSelection: ReturnType<typeof navLogVorSelection>;
@@ -1078,7 +1080,7 @@ export function NavLogTable({
             </p>)}
           </aside>
         )}
-        <FuelPlanTable outcome={outcome} />
+        <FuelPlanTable outcome={outcome} wbAction={wbAction} />
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}

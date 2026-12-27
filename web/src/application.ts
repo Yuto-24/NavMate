@@ -65,12 +65,14 @@ export interface AutoNavLogApplication {
   readonly checkpointLoads?: boolean;
   readonly workingCheckpoint?: Project | null;
   readonly auth?: AuthProvider;
+  readonly kyushuForecast?: import("./kyushuRunway").KyushuForecast;
   readonly weightBalance?: () => import("./weightBalance").WbRepository;
   readonly sync?: import("./accountSync").AccountSyncControl;
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;
   getWxMoisture?(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<import("./wxForecast").WxMoistureResult>;
   getWxProfile?(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult>;
   seaPlan?(): Promise<import("./sea").SeaPlan>;
+  updateWb?(project: Project, edits: import("./weightBalanceInput").WbEdits): Promise<WebState>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;
   exportProject?(ids: string[]): Promise<string>;
   importProject?(text: string): Promise<ApplicationSnapshot & { added: number; duplicate: number; invalid: number }>;
