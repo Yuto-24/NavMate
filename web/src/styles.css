@@ -47,57 +47,59 @@
 @media screen and (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --surface: #11161c;
-    --panel: var(--band);
-    --overlay: var(--slate-100);
-    --text: #d5dde6;
-    --heading: #e8edf3;
-    --muted: #9aa8b8;
-    --band: #181f27;
-    --line: #334150;
-    --label: var(--text);
+    --surface: #11161d;
+    --panel: #161c25;
+    --overlay: #1c2430;
+    --text: #e4eaf1;
+    --heading: #f2f6fa;
+    --muted: #a6b4c4;
+    --band: #232d3b;
+    --line: #364457;
+    --label: #c7d3e0;
     --secondary-text: var(--muted);
     --control-text: var(--text);
     --brand-950: var(--heading);
-    --brand-900: #6aa6f8;
-    --brand-800: #2a7360;
+    --brand-900: #7cc4ff;
+    --brand-800: #2d75c7;
     --brand-accent: var(--brand-900);
-    --primary-fill: #236151;
+    --primary-fill: #2364b0;
     --on-accent: var(--surface);
     --navy-950: var(--heading);
     --navy-900: var(--text);
     --navy-800: var(--brand-900);
-    --teal-700: #4cc3b4;
-    --teal-50: #173332;
-    --amber-700: #e6b34a;
-    --amber-100: #382d16;
-    --red-700: #f07178;
-    --red-50: #3b1e24;
-    --green-700: #52c48c;
-    --slate-50: var(--band);
-    --slate-100: #222b36;
+    --teal-700: #8ccbff;
+    --teal-50: #0e1a2b;
+    --amber-700: #f5b742;
+    --amber-100: #332611;
+    --red-700: #ff8585;
+    --red-50: #38181d;
+    --green-700: #3ad1a8;
+    --slate-50: var(--panel);
+    --slate-100: var(--band);
     --slate-200: var(--line);
-    --slate-300: #495b6e;
+    --slate-300: #4d6078;
     --slate-500: var(--muted);
-    --field-border: #74889e;
-    --selection-background: #1e3148;
-    --disabled-bg: var(--band);
-    --disabled-line: var(--line);
-    --dark-disabled: #6f7f91;
+    --field-bg: #0c1118;
+    --field-border: #6a84a3;
+    --selection-background: #1b304a;
+    --disabled-bg: #141920;
+    --disabled-line: #242d39;
+    --dark-disabled: #8292a6;
     --dark-text: var(--text);
     --dark-muted: var(--muted);
-    --dark-panel: var(--band);
+    --dark-panel: var(--panel);
     --dark-hover: var(--slate-100);
     --dark-selected: var(--selection-background);
     --dark-warning: var(--amber-700);
     --dark-warning-bg: var(--amber-100);
     --dark-error-bg: var(--red-50);
     --dark-success: var(--green-700);
-    --dark-success-bg: #163327;
+    --dark-success-bg: #122d28;
     --dark-line: var(--line);
     --dark-border: var(--field-border);
-    --dark-note: #b2bfcd;
-    --nav-log-divider: var(--line);
+    --dark-backdrop: rgb(7 10 15 / 70%);
+    --dark-note: var(--label);
+    --nav-log-divider: #242e3d;
   }
 
   .map-frame:not(.is-picking-checkpoint) { border-color: var(--field-border); }
@@ -124,9 +126,6 @@
   .route-map .leaflet-tooltip-right::before { border-right-color: var(--surface); }
 
   .project-export-dialog { background: var(--overlay); }
-  .nav-log-section .nav-log-table { --nav-log-grid: var(--slate-300); }
-  .nav-log-section .nav-log-table td.route-to-cell { border-right-color: var(--nav-log-grid); }
-  .nav-log-section .fuel-plan-table .fuel-gray { background: var(--teal-50); }
 }
 
 * { box-sizing: border-box; }
@@ -1421,6 +1420,26 @@ tbody tr:last-child td { border-bottom: 0; }
 .fuel-reserve-row td, .fuel-min-row td { border-bottom-width: 2px; border-bottom-color: #7990a5; }
 .fuel-extra-row td { border-bottom: 3px double #7990a5; }
 .nav-log-section .fuel-plan-table tr:last-child td { border-top: 2px solid var(--brand-900); font-weight: 700; }
+
+@media screen and (prefers-color-scheme: dark) {
+  .nav-log-section {
+    --nav-log-header: #1d2634;
+    --field-bg: #0d1520;
+  }
+  .nav-log-section .nav-log-table { --nav-log-grid: #3e4e65; }
+  .nav-log-section .nav-leg-detail-row { --nav-log-row-background: #121820; }
+  .nav-log-section .nav-leg-detail-row:nth-child(even) { --nav-log-row-background: #161d27; }
+  .nav-log-section .nav-leg-detail-row .route-name-cell { --nav-log-row-background: var(--nav-log-header); }
+  .nav-log-section .nav-leg-detail-row:focus-within { --nav-log-row-background: #1a314d; }
+  .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th {
+    background: var(--nav-log-header);
+    color: #b8c7d9;
+  }
+  .nav-log-section .nav-log-table td.route-to-cell { border-right-color: var(--nav-log-grid); }
+  .nav-log-section .fuel-plan-table .fuel-gray,
+  .nav-log-section .fuel-plan-table tr:last-child td { background: #1e2836; color: var(--heading); }
+}
+
 .nav-log-disclaimer { margin: 10px 0 0; color: var(--dark-note, #4e6174); font-size: 10px; line-height: 1.5; }
 
 .operation-progress {
@@ -1510,7 +1529,7 @@ tbody tr:last-child td { border-bottom: 0; }
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(6, 20, 33, 0.62);
+  background: var(--dark-backdrop, rgba(6, 20, 33, 0.62));
 }
 
 .modal-panel {

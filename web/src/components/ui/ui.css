@@ -10,7 +10,7 @@
 :root select.ui-select {
   appearance: none;
   -webkit-appearance: none;
-  background-color: var(--panel);
+  background-color: var(--field-bg, var(--panel));
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23225c4d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 6px center;
@@ -50,7 +50,7 @@
 .ui-section {
   min-width: 0;
   margin: 0;
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .ui-section-heading {
@@ -209,8 +209,9 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
 
 @media screen and (prefers-color-scheme: dark) {
   :root select.ui-select, :root select.ui-select:disabled {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%239aa8b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23a6b4c4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
   :root select.ui-select[data-density="map"] { background-color: var(--overlay); }
-  .ui-checkbox[data-swatch] { box-shadow: 0 0 0 1px var(--line); }
+  .ui-checkbox[data-swatch]:not(:checked) { box-shadow: 0 0 0 1px var(--field-border); }
+  .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #dceeff; }
 }

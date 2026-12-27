@@ -101,5 +101,5 @@
 
 @media screen and (prefers-color-scheme: dark) {
   .aip-layer-options label { color: var(--dark-note); }
-  .aip-layer-options label:has(:checked) { color: var(--text); }
+  .aip-layer-options label:has(:checked) { color: var(--heading); }
 }

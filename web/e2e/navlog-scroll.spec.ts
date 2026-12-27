@@ -339,19 +339,24 @@ test("#57 updates UI palette live when system color scheme changes", async ({ pa
   const mapPicker = page.getByLabel("背景地図");
   const fixedCell = page.locator(".nav-leg-detail-row .route-from-cell").first();
   const fuel = page.locator(".fuel-plan-table .fuel-gray").first();
-  await expect(header).toHaveCSS("background-color", "rgb(24, 31, 39)");
+  const editor = page.locator(".nav-log-number-input").first();
+  const altitude = page.locator(".wx-profile-line").first();
+  await expect(header).toHaveCSS("background-color", "rgb(22, 28, 37)");
   await expect(mapPicker).toHaveCSS("color-scheme", "dark");
-  await expect(fixedCell).toHaveCSS("background-color", "rgb(24, 31, 39)");
-  await expect(fuel).toHaveCSS("background-color", "rgb(23, 51, 50)");
+  await expect(editor).toHaveCSS("background-color", "rgb(13, 21, 32)");
+  await expect(altitude).toHaveCSS("stroke", "rgb(245, 133, 237)");
+  await expect(fixedCell).toHaveCSS("background-color", "rgb(29, 38, 52)");
+  await expect(fuel).toHaveCSS("background-color", "rgb(30, 40, 54)");
 
   await openInformation(page);
   const dialog = page.getByRole("dialog", { name: "お知らせ", exact: true });
-  await expect(dialog).toHaveCSS("background-color", "rgb(34, 43, 54)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(28, 36, 48)");
   await page.emulateMedia({ colorScheme: "light" });
-  for (const element of [header, mapPicker, fixedCell, dialog]) {
+  for (const element of [header, mapPicker, fixedCell, editor, dialog]) {
     await expect(element).toHaveCSS("background-color", "rgb(255, 255, 255)");
   }
+  await expect(altitude).toHaveCSS("stroke", "rgb(141, 40, 109)");
   await expect(fuel).toHaveCSS("background-color", "rgb(223, 228, 232)");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(dialog).toHaveCSS("background-color", "rgb(34, 43, 54)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(28, 36, 48)");
 });

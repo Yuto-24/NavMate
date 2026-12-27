@@ -79,7 +79,7 @@ button.button-large {
 
 input, select, textarea {
   color: var(--brand-950);
-  background: var(--panel);
+  background: var(--field-bg, var(--panel));
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
 }
@@ -186,9 +186,13 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
 .button-clock[aria-pressed=true] { background:var(--dark-selected, #d4e7df); color:var(--dark-text, #194e3f); }
 
 @media screen and (prefers-color-scheme: dark) {
-  .action-button:not(:disabled) { color: var(--surface); background: #e07a2f; border-color: #e07a2f; }
-  button.action-button:hover:not(:disabled) { background: #ec8f49; border-color: #ec8f49; }
-  .secondary-button.orange-outline:not(:disabled) { color: #e07a2f; border-color: currentColor; }
+  .action-button:not(:disabled) { background: var(--primary-fill); border-color: var(--primary-fill); }
+  button.action-button:hover:not(:disabled) { background: var(--brand-800); border-color: var(--brand-800); }
+  .secondary-button.orange-outline:not(:disabled) { color: var(--brand-900); border-color: currentColor; }
+  .secondary-button.orange-outline:hover:not(:disabled) { background: var(--band); }
+  .ui-input[readonly] { background: #141a22; color: var(--label); border-color: #283342; }
+  .ui-input:enabled:not([readonly]):focus-visible,
+  :root select.ui-select:focus-visible { background-color: #0f1c2e; }
   .button-map, .icon-button-map { background: var(--overlay); }
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 }
