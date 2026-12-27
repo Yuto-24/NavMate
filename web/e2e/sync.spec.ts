@@ -465,9 +465,28 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(page, "Moment ÷ 1000").fill("280");
     await expect(field(page, "算出 Arm (in)")).toHaveValue("140.0");
     await field(page, "資料の適用情報").fill("TEST-A");
+    page.once("dialog", dialog => dialog.dismiss());
+    await wb(page).getByRole("radio", { name: "教官" }).click();
+    const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
+    await expect(aircraftTab).toBeChecked();
+    await expect(aircraftTab).toBeFocused();
+    await expect(field(page, "資料の適用情報")).toHaveValue("TEST-A");
     await submit(page, "追加");
+    const frame = await wb(page).evaluateHandle(dialog => {
+      const tabs = dialog.querySelector('[role="radiogroup"]')!;
+      const bounds = () => [dialog.offsetHeight, tabs.getBoundingClientRect().top].join(",");
+      const positions = new Set([bounds()]);
+      const observer = new MutationObserver(() => positions.add(bounds()));
+      observer.observe(dialog, { childList: true, subtree: true });
+      return () => {
+        observer.disconnect();
+        return dialog.isConnected && tabs.isConnected && positions.size === 1;
+      };
+    });
     await tab(page, "教官");
     await expect(field(page, "氏名")).toBeVisible();
+    expect(await frame.evaluate(stable => stable())).toBe(true);
+    await frame.dispose();
     if (await field(page, "登録済み教官").count()) await wb(page).getByText("新規追加").click();
     await field(page, "氏名").fill(instructor);
     await field(page, "体重 (lb)").fill("150");

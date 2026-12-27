@@ -1,4 +1,11 @@
-.wb-dialog { color: var(--brand-950); font-size: var(--control-font-size); }
+.wb-dialog {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 41rem;
+  color: var(--brand-950);
+  font-size: var(--control-font-size);
+}
+.wb-dialog .ui-section { overflow-y: auto; overscroll-behavior: contain; }
 .wb-dialog .modal-heading { align-items: center; }
 .wb-dialog .ui-segments { display: grid; margin-block-end: var(--inset); }
 .wb-dialog fieldset, .wb-pair, .wb-message {
@@ -13,5 +20,6 @@
 .wb-message { margin-block: var(--section-gap); justify-items: start; }
 .wb-message[role="alert"] { color: var(--red-700); }
 @media (min-width: 540px) {
+  .wb-dialog { height: 35rem; }
   .wb-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

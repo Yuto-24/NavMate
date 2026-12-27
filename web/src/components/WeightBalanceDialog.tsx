@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import { Button, Dialog, IconButton, Input, Section, SegmentedControl, Select } from "./ui";
 import { validWbValue, type WbKind, type WbRepository, type WbRow } from "../weightBalance";
@@ -30,6 +30,7 @@ function numeric(text: string | undefined) {
 }
 
 export function WeightBalanceDialog({ repository, onClose }: { repository: () => WbRepository; onClose: () => void }) {
+  const tabGroup = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<WbKind>("aircraft");
   const [rows, setRows] = useState<WbRow[]>([]);
   const [selected, setSelected] = useState<WbRow>();
@@ -51,7 +52,10 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
     setStatus("loaded");
   }
   function refresh(next: WbKind) {
-    if (!discard()) return;
+    if (!discard()) {
+      if (next !== kind) tabGroup.current?.querySelector<HTMLInputElement>(`input[value="${kind}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     if (next !== kind) {
       setKind(next);
       setRows([]);
@@ -118,8 +122,10 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         <IconButton aria-label="W&B設定を閉じる" disabled={status === "saving"} onClick={close}><X size={20} /></IconButton>
       </div>
     </div>
-    <SegmentedControl label="W&B設定の項目切替" name="wb-kind" options={tabs} value={kind}
-      disabled={status === "saving"} onChange={refresh} />
+    <div ref={tabGroup}>
+      <SegmentedControl label="W&B設定の項目切替" name="wb-kind" options={tabs} value={kind}
+        disabled={status === "saving"} onChange={refresh} />
+    </div>
     <Section title={titles[kind] + (kind === "profile" ? "（本人のみ）" : "（全員共通）")}
       actions={multiple && selected && <Button disabled={busy || retry} onClick={() => { if (discard()) select(); }}>新規追加</Button>}>
       {messages[status] && <div className="wb-message"
