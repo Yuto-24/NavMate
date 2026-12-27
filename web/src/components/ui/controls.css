@@ -191,7 +191,7 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   .secondary-button:hover:enabled { background: var(--dark-hover); }
   .secondary-button.orange-outline:not(:disabled) { color: #f5975b; border-color: #de7637; background: var(--panel); }
   .secondary-button.orange-outline:hover:not(:disabled) { background: #2e1d14; border-color: #f5975b; color: #ffb380; }
-  .ui-input[readonly] { background: var(--band); color: var(--label); border-color: var(--disabled-line); }
+  .ui-input[readonly] { background: var(--band); color: var(--label-color); border-color: var(--disabled-line); }
   .ui-input:enabled:not([readonly]):focus-visible,
   :root select.ui-select:focus-visible { background-color: #182429; }
   .button-map, .icon-button-map { background: var(--overlay); }

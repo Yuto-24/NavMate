@@ -9,7 +9,7 @@
   --overlay: var(--surface);
   --text: #252c35;
   --heading: #162420;
-  --label: #304960;
+  --label-color: #304960;
   --secondary-text: #42596f;
   --control-text: #364c45;
   --primary-fill: #225c4d;
@@ -55,7 +55,7 @@
     --muted: #94abb5;
     --band: #1c262b;
     --line: #2a3840;
-    --label: #c2d2d7;
+    --label-color: #c2d2d7;
     --secondary-text: var(--muted);
     --control-text: var(--text);
     --brand-950: var(--heading);
@@ -96,7 +96,7 @@
     --dark-line: var(--line);
     --dark-border: var(--slate-300);
     --dark-backdrop: rgb(7 10 15 / 70%);
-    --dark-note: var(--label);
+    --dark-note: var(--label-color);
     --nav-log-divider: var(--line);
   }
 
@@ -498,7 +498,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   box-shadow: 0 0 0 3px rgb(180 35 24 / 12%);
 }
 .candidate-control-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.candidate-control-heading label { color: var(--label); font-size: 12px; font-weight: 800; }
+.candidate-control-heading label { color: var(--label-color); font-size: 12px; font-weight: 800; }
 .required-badge {
   padding: 3px 7px;
   color: var(--on-accent);
@@ -510,7 +510,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .candidate-required-message { margin: 0; color: var(--red-700); font-size: 12px; font-weight: 700; line-height: 1.5; }
 .candidate-control select { width: 100%; min-width: 0; }
 .candidate-control.is-required select { color: var(--red-700); border-color: var(--red-700); box-shadow: 0 0 0 2px rgb(180 35 24 / 10%); }
-.field-group > label, .field-group > span, .form-grid label > span { color: var(--label); font-size: 11px; font-weight: 700; }
+.field-group > label, .field-group > span, .form-grid label > span { color: var(--label-color); font-size: 11px; font-weight: 700; }
 
 .inline-warning { margin: 8px 0 0; color: var(--amber-700); font-size: 11px; line-height: 1.5; }
 
@@ -534,7 +534,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .form-grid label:where(:not(.checkbox-row, .ui-mode-checkbox, .ui-segments label)) { min-width: 0; display: grid; gap: 5px; }
 .form-grid-field { min-width: 0; display: grid; gap: 5px; }
 .form-grid-field > span {
-  color: var(--label);
+  color: var(--label-color);
   font-size: 11px;
   font-weight: 700;
 }
@@ -1001,7 +1001,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .checkpoint-form label { min-width: 0; display: grid; gap: 5px; }
 .checkpoint-name-field,
 .checkpoint-leg-error { grid-column: 1 / -1; }
-.checkpoint-form label > span { color: var(--label); font-size: 10px; font-weight: 700; }
+.checkpoint-form label > span { color: var(--label-color); font-size: 10px; font-weight: 700; }
 .checkpoint-name-warning {
   padding: 8px;
   border-left: 3px solid var(--red-700);
@@ -1065,7 +1065,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .arrival-airport-reference > strong { font-size: 14px; }
 .arrival-airport-reference > small { grid-column: 1 / -1; color: var(--slate-500); font-size: 9px; }
 .arrival-altitude-control label { display: grid; gap: 4px; }
-.arrival-altitude-control label > span { color: var(--label); font-size: 10px; font-weight: 750; }
+.arrival-altitude-control label > span { color: var(--label-color); font-size: 10px; font-weight: 750; }
 .arrival-pattern-input[aria-invalid="true"] { color: var(--red-700); border-color: var(--red-700); }
 .arrival-altitude-help { color: var(--slate-500); font-size: 9px; line-height: 1.45; }
 
@@ -1428,7 +1428,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .nav-log-section .nav-leg-heading-row .route-name-cell { --nav-log-row-background: #203832; }
   .nav-log-section .nav-leg-detail-row .route-name-cell { --nav-log-row-background: #182227; }
   .nav-log-section .nav-leg-detail-row:focus-within { --nav-log-row-background: var(--selection-background); }
-  .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { color: var(--label); }
+  .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { color: var(--label-color); }
   .nav-log-section .nav-log-table td.route-to-cell { border-right-color: var(--nav-log-grid); }
   .nav-log-section .fuel-plan-table .fuel-gray,
   .nav-log-section .fuel-plan-table tr:last-child td { background: #232f36; color: var(--heading); }

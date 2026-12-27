@@ -135,7 +135,7 @@
   }
   .wx-profile-chart svg { background: #12191d; color: var(--muted); }
   .wx-profile-forecast-wind, .wx-profile-ftd-wind { color: #d4e2e8; }
-  .wx-profile-unit, .wx-profile-waypoint-label { color: var(--label); }
+  .wx-profile-unit, .wx-profile-waypoint-label { color: var(--label-color); }
   .wx-profile-missing, .wx-profile-archive { color: var(--muted); }
   .wx-profile-plot, .wx-profile-chart[data-moisture="true"] .wx-profile-plot {
     fill: var(--wx-plot);
