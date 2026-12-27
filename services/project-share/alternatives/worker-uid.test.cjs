@@ -9,51 +9,20 @@ const auth = "http://127.0.0.1:19099";
 const store = "http://127.0.0.1:17832";
 const root = `projects/${project}/databases/(default)/documents`;
 
-async function send(url, method, body, token) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = "Bearer " + token;
-  const response = await fetch(url, {
-    method, body: JSON.stringify(body), headers, redirect: "error",
-  });
-  const text = await response.text();
-  return { status: response.status, bytes: Buffer.byteLength(text), data: text && JSON.parse(text) };
-}
+const { send, ok, login } = require("./emulator.cjs");
 const direct = (path, token, body) =>
   send(store + "/v1/" + root + path, body ? "POST" : "GET", body, token);
-
-async function ok(promise) {
-  const r = await promise;
-  assert.equal(r.status, 200);
-  return r.data;
-}
-
-async function login() {
-  const credentials = {
-    email: randomUUID() + "@example.invalid", password: randomBytes(32).toString("hex"),
-    returnSecureToken: true,
-  };
-  const sign = action => send(auth + "/identitytoolkit.googleapis.com/v1/accounts:" +
-    action + "?key=demo", "POST", credentials);
-  const created = await ok(sign("signUp"));
-  const session = await ok(sign("signInWithPassword"));
-  const refreshed = await ok(send(auth + "/securetoken.googleapis.com/v1/token?key=demo", "POST", {
-    grant_type: "refresh_token", refresh_token: session.refreshToken,
-  }));
-  assert.equal(created.localId, session.localId);
-  assert.equal(refreshed.user_id, created.localId);
-  assert.ok(refreshed.id_token);
-  return { uid: created.localId, token: refreshed.id_token };
-}
 
 test("Firebase Auth UID + Firestore Rules", async t => {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:17832");
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
-  const { uid, token } = await login();
+  const { uid, token } = await login(auth);
   assert.match(uid, /^[A-Za-z0-9_-]+$/);
   const rules = readFileSync("firebase/firestore.rules", "utf8");
   const pattern = "match /databases/{database}/documents {";
-  const extra = readFileSync(__dirname + "/worker-uid.rules.inc", "utf8").replace("__DEMO_UID__", uid);
-  const content = rules.replace(pattern, pattern + "\n" + extra);
+  const extra = readFileSync(__dirname + "/worker-uid.rules.inc", "utf8");
+  const common = readFileSync(__dirname + "/share-state.rules.inc", "utf8").replace("__DEMO_UID__", uid);
+  const content = rules.replace(pattern, pattern + "\n" + common + extra);
   await ok(send(store + "/emulator/v1/projects/" + project + ":securityRules", "PUT",
     { rules: { files: [{ name: "demo.rules", content }] } }));
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -92,7 +61,7 @@ test("Firebase Auth UID + Firestore Rules", async t => {
     const [status, text] = JSON.parse(await worker.firestore(path, JSON.stringify(body)));
     return { status, bytes: Buffer.byteLength(text), data: text && JSON.parse(text) };
   }
-  const stranger = (await login()).token;
+  const stranger = (await login(auth)).token;
   const subject = randomUUID();
   const user = await ok(send(auth + "/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo",
     "POST", { postBody: new URLSearchParams({ providerId: "google.com",

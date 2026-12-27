@@ -258,9 +258,35 @@ java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17832 --project_id d
 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19099 FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alternatives/worker-uid.test.cjs
 ```
 
-Auth Emulator で作成した合成ユーザーの更新トークンから ID トークンを取得し、ローカルの workerd から Firestore Emulator の REST API に接続します。試験用の `worker-uid.rules.inc` を Emulator 内だけで合成します。専用 UID は元 Account や Project を直接取得できず、既存の Python API の認証だけを差し替えると原本取得が拒否されます。
+Auth Emulator で作成した合成ユーザーの更新トークンから ID トークンを取得し、ローカルの workerd から Firestore Emulator の REST API に接続します。試験用の `share-state.rules.inc` と `worker-uid.rules.inc` を Emulator 内だけで合成します。専用 UID は元 Account や Project を直接取得できず、既存の Python API の認証だけを差し替えると原本取得が拒否されます。
 
 固定期限と元 Project の削除猶予をそれぞれまたいだ閲覧の確定拒否、1,000 件の一覧と削除、既存の共有予算での予約を確認します。専用 UID は所有者の絞り込みなしで共有管理情報を列挙できます。所有者ごとの認可と公開情報の検査は Worker に残ります。匿名閲覧の HTTP API 全体や実サービスの課金額を検証する試験ではありません。
+
+### Spark の分離と同一プロジェクトでの比較（#320）
+
+同一の Spark 内で本文と管理情報を分けた場合と、本文を別プロジェクトに置いた場合を比較します。試験中に Rules を差し替えるため、外部通信を遮断した使い捨て環境で、空の Emulator だけを使います。
+
+直前の専用 UID 試験と同じ手順で、`demo-share-uid` の Auth（19099）と Firestore（17832）を起動し、`NODE_PATH` などの設定を引き継ぎます。追加の Auth と Firestore は `demo-share-vault` として、それぞれ別の端末でリポジトリルートから起動します。
+
+```bash
+vault_dir=$(mktemp -d)
+printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":19199},"hub":{"port":14600},"logging":{"port":14700},"ui":{"enabled":false}}}' > "$vault_dir/firebase.json"
+(cd "$vault_dir" && firebase emulators:start --project demo-share-vault --only auth)
+```
+
+```bash
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17932 --project_id demo-share-vault --rules firebase/firestore.rules
+```
+
+4つの Emulator が起動したら別端末から実行します。終了後はすべて停止して専用環境を破棄します。
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19099 FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 SHARE_AUTH_EMULATOR_HOST=127.0.0.1:19199 SHARE_STORE_EMULATOR_HOST=127.0.0.1:17932 node --test services/project-share/alternatives/spark.test.cjs
+```
+
+実測はローカル workerd 経由の REST と2つの専用 UID による合成検証の範囲に限ります。発行拒否時の保存済み暗号本文の回収、手動終了印後の中断と再開、旧端末の同期前後での連動挙動、および 429 と 503 の模擬応答を確認しました。未送信のオフライン削除は同期まで検出できません。発行結果が不明な場合や回収自体の失敗は未解決です。実課金、実認証、API 全体、無人掃除、原子的な物理削除、上限到達中の手動終了は未実測であり、実運用での動作は保証しません。
+
+予算予約の比較では、毎分の空検索1,440回では両構成とも試用の共有予算（4,000読/日）を超過するため、期限順に次の予定時刻で起動する方式とし、復旧用の空検索を1日24回と仮定しました。この試験では予約の可否を確認します。無人実行のタイマーや各操作への予約の組み込みは対象外です。
 
 ### 共有一覧の必要なページだけを取得（#320）
 
