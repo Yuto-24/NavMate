@@ -81,11 +81,17 @@ function useWxData(envelope: WxTerrainEnvelope, seaBusy: boolean, application: P
     const controller = new AbortController();
     void readWxTiles(envelope.ground.missingTiles(), controller.signal,
       (tile, dem) => envelope.observe(tile.x, tile.y, dem)).then(() => {
-      if (!controller.signal.aborted) setTerrain({ key: terrainKey, result: envelope.ground.profile() });
+      if (controller.signal.aborted) return;
+      const update = () => setTerrain({ key: terrainKey, result: envelope.ground.profile() });
+      envelope.ground.onChange = update;
+      update();
     }).catch(() => {
       if (!controller.signal.aborted) setTerrain({ key: terrainKey, result: [] });
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      envelope.ground.onChange = undefined;
+    };
   }, [terrainKey, envelope, acquireGround, seaBusy]);
   const ground = terrain?.key === terrainKey ? terrain?.result : undefined;
 
@@ -188,8 +194,8 @@ export function WxProfiles({ envelope, seaBusy, state, form, altitudeInputs, cal
     ? calculatedWxRouteProfile(visual, outcome, saved.weather_mode, saved.route_nodes) : null,
   [saved, outcome, visual]);
   const savedGeometry = routeGeometry(saved);
-  const shared = Boolean(calculationIsCurrent && !state.verticalProfileStale && calculated && form.weatherMode === saved?.weather_mode);
   const sameRoute = savedGeometry === envelope.geometry;
+  const shared = Boolean(sameRoute && calculationIsCurrent && !state.verticalProfileStale && calculated && form.weatherMode === saved?.weather_mode);
   const [previous, setPrevious] = useState(envelope);
   const savedEnvelope = sameRoute ? envelope : previous.geometry === savedGeometry
     ? previous : new WxTerrainEnvelope(savedGeometry);
@@ -206,9 +212,7 @@ export function WxProfiles({ envelope, seaBusy, state, form, altitudeInputs, cal
   }), [project, state.altitudeGuidance.sections, state.checkPointPlanning.projections, altitudeInputs,
     form.flightDate, form.departureTimeJst]);
   const draft = useWxData(envelope, seaBusy, application, project, preview, form);
-  const active = shared ? data : draft;
-  const waitingForGround = planning && sameRoute && active.profile && active.ground === undefined;
-  const fillTerrain = Boolean(calculated && !waitingForGround && !(sameRoute && seaBusy));
+  const fillTerrain = planning && shared && !seaBusy && data.ground !== undefined;
   useEffect(() => {
     if (!fillTerrain) return;
     const controller = new AbortController();

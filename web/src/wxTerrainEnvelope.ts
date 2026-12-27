@@ -111,6 +111,7 @@ export class WxTerrainEnvelope {
   }
 
   observe = (x: number, y: number, tile: TileInput) => {
+    if (tile.status === "not-acquired") return;
     const key = `${x}/${y}`;
     this.ground.observe(key, tile);
     const rows = this.rows.get(key);

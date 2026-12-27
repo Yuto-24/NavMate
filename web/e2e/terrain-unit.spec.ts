@@ -431,3 +431,23 @@ test("#55 fetches only missing DEM10B tiles for 3NM corridor using existing cach
   await Promise.all([source.tile(14174, 6668, signal), source.tile(14174, 6668, signal, "low")]);
   expect(requests).toHaveLength(count + 1);
 });
+
+test("#55 clear isolates in-flight DEM responses from the new cache", async () => {
+  let release!: () => void;
+  const first = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  const source = new GsiDemSource(async () => {
+    const value = ++requests;
+    if (value === 1) await first;
+    return new Response(Uint8Array.of(value));
+  }, async bytes => Array(65536).fill(bytes[0]));
+  const old = source.tile(14174, 6668);
+  source.clear();
+  release();
+  await old;
+  for (let i = 0; i < 2; i++) {
+    const tile = await source.tile(14174, 6668);
+    expect(tile.status === "available" && tile.elevations[0]).toBe(2);
+  }
+  expect(requests).toBe(2);
+});

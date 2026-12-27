@@ -186,6 +186,8 @@ test("#55 plots_3nm_dem_corridor_sector_gaps_and_overflow", () => {
   expect(samples.at(-1)?.feet).toBeCloseTo(-2 / 0.3048);
   const turn = samples.findIndex(p => p?.fraction === 1 / 3);
   expect(samples[turn]?.feet).toBeCloseTo(3200 / 0.3048);
+  ridge.observe(corner.x, corner.y, { status: "not-acquired", reason: "transport-failed" });
+  expect(ridge.profile(profile)[turn]?.feet).toBeCloseTo(3200 / 0.3048);
   const invalid = [...base];
   invalid[corner.index] = null;
   ridge.observe(corner.x, corner.y, tile(invalid));

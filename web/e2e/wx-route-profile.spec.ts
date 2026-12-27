@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -208,6 +209,39 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
   await expect(chart).toHaveAttribute("data-profile-kind", "preview");
   await expect.poll(async () => (await lastQuery())?.run).toBeNull();
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
+});
+
+test("#55 fillMissing updates direct ground after a failed first sample", { tag: "@local-main" }, async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/xyz/dem_png/**", route => {
+    if (!route.request().url().endsWith("/14174/6660.png")) return route.fulfill({ status: 404 });
+    return ++attempts === 1 ? route.fulfill({ status: 503 }) : route.fulfill({
+      contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+    });
+  });
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await expect.poll(() => attempts).toBe(2);
+  await expect(page.locator(".wx-result .wx-profile-terrain-point")).toHaveCount(1, { timeout: 5000 });
+});
+
+test("#55 restoring a changed route does not fetch the previous route's DEM", { tag: "@local-main" }, async ({ page }) => {
+  const tiles = new Set<string>();
+  await page.route("**/xyz/dem_png/**", route => {
+    tiles.add(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404 });
+  });
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  const list = page.getByRole("list", { name: "経路リスト" });
+  await list.getByRole("button", { name: "米ノ津を削除" }).click();
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await page.reload();
+  tiles.clear();
+  await enterImportWorkflow(page);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(page.locator(".wx-profile .wx-profile-terrain-key")).toHaveText("地形データなし");
+  expect(tiles.has("/xyz/dem_png/14/14123/6647.png")).toBe(false);
 });
 
 test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { tag: "@local-main" }, async ({ page }) => {

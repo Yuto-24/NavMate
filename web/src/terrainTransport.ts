@@ -76,6 +76,7 @@ async function readBounded(response: Response): Promise<Uint8Array<ArrayBuffer>>
  * A new instance starts cold; cached bytes are not evidence of current publication.
  */
 export class GsiDemSource {
+  private generation = 0;
   private readonly cache = new Map<string, { bytes: Uint8Array<ArrayBuffer>; provenance: TerrainProvenance }>();
   private readonly pending = new Map<string, Promise<TileInput>>();
   constructor(
@@ -84,6 +85,7 @@ export class GsiDemSource {
   ) {}
 
   clear() {
+    this.generation++;
     this.cache.clear();
     this.pending.clear();
   }
@@ -104,6 +106,7 @@ export class GsiDemSource {
   }
 
   private async load(x: number, y: number, signal?: AbortSignal, priority?: RequestPriority): Promise<TileInput> {
+    const generation = this.generation;
     if (![x, y].every(v => Number.isInteger(v) && v >= 0 && v < 2 ** DEM_ZOOM)) {
       return { status: "invalid", reason: "tile-coordinate" };
     }
@@ -114,7 +117,10 @@ export class GsiDemSource {
       try {
         return { status: "available", elevations: await this.decode(cached.bytes.slice()),
           provenance: { ...cached.provenance } };
-      } catch { this.cache.delete(url); }
+      } catch {
+        if (generation !== this.generation) return { status: "not-acquired", reason: "cancelled" };
+        this.cache.delete(url);
+      }
     } else this.cache.delete(url);
     let bytes: Uint8Array<ArrayBuffer>;
     try {
@@ -138,7 +144,7 @@ export class GsiDemSource {
         horizontalReference: "Web Mercator XYZ / longitude-latitude",
         verticalReference: "GSI published elevation (TP; island local datums may apply; epoch unspecified)",
         acquiredAt: new Date().toISOString(), sha256 };
-      if (signal?.aborted) return { status: "not-acquired", reason: "cancelled" };
+      if (signal?.aborted || generation !== this.generation) return { status: "not-acquired", reason: "cancelled" };
       this.cache.set(url, { bytes, provenance });
       while (this.cache.size > CACHE_TILES) this.cache.delete(this.cache.keys().next().value!);
       return { status: "available", elevations, provenance: { ...provenance } };

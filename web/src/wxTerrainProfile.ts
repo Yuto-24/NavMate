@@ -55,6 +55,7 @@ interface GroundTile {
 // Only retain the sampled pixels on the current route. A changed pixel within
 // the same tile still needs the DEM, even if another pixel was already read.
 export class WxGround {
+  onChange?: () => void;
   private readonly tiles = new Map<string, GroundTile>();
   private points: { tile: GroundTile; pixel: number; fraction: number }[] = [];
 
@@ -81,6 +82,7 @@ export class WxGround {
         : dem.status === "missing" ? null : undefined;
       tile.values.set(pixel, value);
     }
+    this.onChange?.();
   }
 
   missingTiles() {
