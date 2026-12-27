@@ -81,7 +81,7 @@ export function WbConditionsDialog({ state, original, current, fobGal, busy, rep
             <label>FOB (gal) → FUEL<Input type="number" min="0" max="200" step="any"
               value={fuel} onChange={event => setFuel(event.target.value)} aria-invalid={invalidFuel} /></label>}
           <span>地上燃料 {flight?.ground.gal ?? "—"} gal</span>
-          <span>BOF {flight?.navBofGal ?? "—"} gal</span>
+          <span>BOF {flight?.bof.gal ?? "—"} gal</span>
         </div>
         {invalidFuel && <p role="alert">FUELは0より大きく200 gal以下で入力してください。</p>}
         {!flight && <p role="status">最新の計算結果がありません。条件を確認して再計算してください。</p>}

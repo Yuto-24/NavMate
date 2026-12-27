@@ -73,16 +73,15 @@ function flightValues(state: WebState, project: Project, current: boolean) {
     : time?.adopted_source === "AUTOMATIC" ? time.automatic_value : null;
   const etd = Date.parse(project.planned_departure_time_jst);
   const plan = outcome.fuel_plan;
-  const bof = plan.bof_gal;
   if (!validFlightDate(project.flight_date) || project.planned_departure_time_jst.slice(0, 10) !== project.flight_date
     || !Number.isFinite(etd) || eteSeconds == null || !Number.isFinite(eteSeconds) || eteSeconds <= 0
-    || bof == null || !Number.isFinite(bof) || bof < 0 || plan.total_usable_gal !== project.total_usable_fuel_gal
+    || plan.total_usable_gal !== project.total_usable_fuel_gal
     || plan.taxi_runup_gal !== (project.run_up_included ? 1.5 : 0)) return null;
   const eta = new Date(etd + eteSeconds * 1000);
   if (!Number.isFinite(eta.getTime())) return null;
-  const navBofGal = buildFuelPlanDisplay(outcome).bofGal;
-  if (navBofGal === null || !Number.isFinite(navBofGal)) return null;
-  return { eteSeconds, etaUtc: eta.toISOString(), bof: fuel(bof), navBofGal, ground: fuel(plan.taxi_runup_gal),
+  const { bofGal } = buildFuelPlanDisplay(outcome);
+  if (bofGal === null || !Number.isFinite(bofGal) || bofGal < 0) return null;
+  return { eteSeconds, etaUtc: eta.toISOString(), bof: fuel(bofGal), ground: fuel(plan.taxi_runup_gal),
     model: outcome.selected_forecast_model, runId: outcome.selected_forecast_run_id };
 }
 

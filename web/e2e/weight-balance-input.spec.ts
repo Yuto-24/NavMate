@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { LocalApplication } from "../src/localApplication";
 import { IndexedDbProjectRepository } from "../src/localProjectRepository";
+import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
 import { sameProjectDraft } from "../src/projectLoad";
 import type { Project, WebState } from "../src/types";
 import { prepareWbHandoff } from "../src/wbHandoff";
@@ -37,15 +38,27 @@ test("#381 test_bof_keeps_unrounded_internal_value_separate_from_navlog_display"
   const data = build(state).confirmed!;
   expect(data.fob).toEqual({ gal: 90, lb: 540 });
   expect(data.flight.ground).toEqual({ gal: 1.5, lb: 9 });
-  expect(data.flight.bof.gal).toBeCloseTo(plan.climb_gal! + plan.cruise_gal! + plan.descent_gal! +
-    plan.tgl_gal + plan.additional_gal, 10);
-  expect(data.flight.bof.lb).toBeCloseTo(plan.bof_gal! * 6);
-  expect(data.flight.navBofGal).toBe(16);
+  const display = buildFuelPlanDisplay(state.outcome!);
+  expect(display.bofGal).toBe(16);
+  expect(plan.bof_gal).not.toBe(display.bofGal);
+  expect(data.flight.bof).toEqual({ gal: display.bofGal, lb: 96 });
+  expect(data.fob.lb - data.flight.ground.lb - data.flight.bof.lb).toBe(435);
+  expect(data.flight).not.toHaveProperty("navBofGal");
+  expect(build(state).input.flight?.bof).toEqual(data.flight.bof);
   state.project.run_up_included = false;
   plan.taxi_runup_gal = 0;
   expect(build(state).confirmed!.flight.ground.lb).toBe(0);
   expect(build(state).confirmed!.flight.bof).toEqual(data.flight.bof);
   expect(buildWbInput(state, true, null, masters(), selected).confirmed).toBeNull();
+  state.project.tgl_count = 1;
+  plan.tgl_gal = 2;
+  state.outcome!.sections[1]!.section_fuel_gal.automatic_value! += 0.01;
+  plan.cruise_gal! += 0.01;
+  plan.bof_gal! += 2.01;
+  const withTgl = build(state).confirmed!.flight.bof;
+  expect(plan.bof_gal!.toFixed(1)).toBe("18.0");
+  expect(withTgl.gal).toBe(18.1);
+  expect(withTgl.lb).toBeCloseTo(108.6, 10);
 });
 
 test("#381 test_wb_result_uses_common_message_for_empty_stale_and_failed", () => {
@@ -60,7 +73,7 @@ test("#381 test_wb_result_uses_common_message_for_empty_stale_and_failed", () =>
     (s: typeof state) => { s.project.id = "other"; },
     (s: typeof state) => { s.project.selected_forecast_run_id = "other"; },
     (s: typeof state) => { s.workingRecovery!.last_calculation = null; },
-    (s: typeof state) => { s.outcome!.fuel_plan.bof_gal = null; },
+    (s: typeof state) => { s.outcome!.sections[0]!.section_fuel_gal.automatic_value = null; },
     (s: typeof state) => { s.outcome!.sections.at(-1)!.cumulative_ete_seconds.automatic_value = NaN; },
   ]) {
     const copy = structuredClone(state);
@@ -139,7 +152,8 @@ for (const account of [false, true]) test(`#381 Project / checkpoint / Last Calc
       account_id: "account", assertActive() {}, onClose: () => () => {},
     }, "device", async record => record, () => factory)
     : new IndexedDbProjectRepository(async raw => structuredClone(raw) as any, undefined, () => factory);
-  const { project, workingRecovery } = fixture();
+  const state = fixture();
+  const { project, workingRecovery } = state;
   const last = workingRecovery!.last_calculation;
   let working = { version: 1, project, last_calculation: last };
   const app = new LocalApplication(() => repository, () => ({
@@ -173,7 +187,12 @@ for (const account of [false, true]) test(`#381 Project / checkpoint / Last Calc
     expect(dirty).toBe(true);
     return true;
   } });
-  expect(readWbEdits(restored!.project!)).toEqual(selected);
+  const saved = restored!.project!;
+  expect(readWbEdits(saved)).toEqual(selected);
+  const reopened = build({ ...state, project: saved, workingRecovery: restored!.workingRecovery },
+    readWbEdits(saved)!);
+  expect(reopened.confirmed!.flight.bof).toEqual({ gal: 16, lb: 96 });
+  expect(saved.total_usable_fuel_gal).toBe(90);
   expect(restored!.project!.metadata.sea).toEqual(terrain);
   expect((await repository.read(project.id)).lastCalculation).toEqual(last);
   app.dispose();
