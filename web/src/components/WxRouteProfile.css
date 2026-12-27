@@ -120,3 +120,16 @@
   background: #fff;
 }
 @media (max-width: 700px) { .wx-profile--compact .wx-profile-plot-area { height: 254px; } }
+
+.nav-log-section:has(.wx-result) { container-type: inline-size; }
+.wx-result { flex: 0 0 100%; min-width: 0; color: #344b58; }
+@container (min-width: 812px) {
+  .wx-result { order: 1; grid-column: 1 / -1; }
+}
+.wx-result .wx-profile-plot-area { flex: none; height: clamp(270px, 31vw, 420px); }
+.wx-stale { color: #92400e; }
+.wx-ridge-key::before {
+  content: ""; display: inline-block; width: 20px; margin: 0 4px 3px 0; border-top: 2px dashed #91440d;
+}
+.wx-ridge { fill: none; stroke: #91440d; stroke-width: 1.8; stroke-dasharray: 5 3; }
+.wx-ridge-point { fill: #91440d; }

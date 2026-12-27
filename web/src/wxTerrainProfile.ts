@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { projectTerrainCoordinate, TILE_SIZE, type LonLat } from "./terrain";
+import { projectTerrainCoordinate, TILE_SIZE, type LonLat, type TileInput } from "./terrain";
 import { GsiDemSource } from "./terrainTransport";
 import type { Project, VerticalProfile } from "./types";
 
@@ -37,7 +37,8 @@ export function wxTerrainSamples(nodes: Project["route_nodes"], profile?: Vertic
 // Route edits and recalculation can revisit the same DEM tiles within one session.
 const source = new GsiDemSource((url, init) => fetch(url, { ...init, priority: "low" }));
 
-export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal): Promise<(Ground | null)[]> {
+export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal,
+  onTile?: (x: number, y: number, tile: TileInput) => void): Promise<(Ground | null)[]> {
   const tiles = new Map<string, { x: number; y: number; points: { index: number; pixel: number }[] }>();
   for (const [index, s] of samples.entries()) {
     const [x, y] = projectTerrainCoordinate(s.coordinate).map(Math.floor) as [number, number];
@@ -53,6 +54,7 @@ export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal): 
     while (remaining.length && !signal.aborted) {
       const tile = remaining.shift()!;
       const dem = await source.tile(tile.x, tile.y, signal);
+      onTile?.(tile.x, tile.y, dem);
       if (dem.status !== "available") continue;
       for (const { index, pixel } of tile.points) {
         const elevation = dem.elevations[pixel];

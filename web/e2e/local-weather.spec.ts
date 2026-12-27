@@ -535,8 +535,6 @@ test("portable source-value failure checks both MSM Runs and preserves saved NAV
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
   await openCalculatedProject(page, calculatedRecord("msm-latest"));
   const previous = (await record(page)).lastCalculation;
-  const chart = page.locator(".time-altitude svg");
-  const profile = await chart.innerHTML();
   await policyFeed(context, "msm", policyFixture("msm-source-unavailable"));
   await page.evaluate(() => caches.delete("autonavlog.weather.msm.v1"));
   const payloads: string[] = [];
@@ -549,8 +547,7 @@ test("portable source-value failure checks both MSM Runs and preserves saved NAV
   expect(failed.workingRecovery.outcome.issues.map((i: any) => i.code)).toContain("FORECAST_PREPARE_FAILED");
   expect(failed.outcome.sections).toEqual(previous.outcome.sections);
   expect(failed.verticalProfileStale).toBe(true);
-  await expect(page.locator(".time-altitude-stale")).toBeVisible();
-  expect(await chart.innerHTML()).toBe(profile);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
   expect(payloads).toHaveLength(2);
   expect((await record(page)).lastCalculation).toEqual(previous);
   await expect(page.locator(".nav-log-table")).toBeVisible();

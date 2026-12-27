@@ -28,7 +28,6 @@ import { PlatformError, type PlatformCapabilities, type FileContentSource } from
 import type { FileInputProps } from "./BrowserFileInput";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
-import { TimeAltitudeChart } from "./components/TimeAltitudeChart";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
 import {
   candidateFromKey,
@@ -65,7 +64,8 @@ import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
-import { WxRouteProfile } from "./components/WxRouteProfile";
+import { routeGeometry, WxTerrainEnvelope } from "./wxTerrainEnvelope";
+import { WxRouteProfile, WxProfiles } from "./components/WxRouteProfile";
 import { calculationChanges } from "./calculationChanges";
 import { correctionFields, readinessDisplay } from "./readinessDisplay";
 import { showFirstCorrection } from "./components/CalculationCorrection";
@@ -146,6 +146,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
+  const geometry = routeGeometry(state?.project);
+  const terrainEnvelope = useMemo(() => new WxTerrainEnvelope(geometry), [geometry]);
   const vorSelection = useMemo(() => state?.project && state.outcome
     ? navLogVorSelection(state.project, state.airports, state.outcome.display_rows, vorColumns) : null,
   [state?.project, state?.airports, state?.outcome?.display_rows, vorColumns]);
@@ -841,7 +843,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       const plan = await application.seaPlan();
       if (!current() || plan.geometry_key !== geometryKey) return;
       await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), undefined, {
-        cache: seaCacheRef.current, force,
+        cache: seaCacheRef.current, force, onTile: terrainEnvelope.observe,
         onInterval: async (key, terrain) => {
           if (!current()) return;
           const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
@@ -2408,6 +2410,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </div>
 
+      <WxProfiles envelope={terrainEnvelope} planning={!buildingRoute} state={state} form={form} altitudeInputs={altitudeInputs}
+        calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application}>
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
         <div className="workspace-storage-notices">
           {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
@@ -2452,9 +2456,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           fileInput={<FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />}
           onPaste={() => void handlePasteImport("clipboard")}
         />}
-          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
-            state={state} form={form} altitudeInputs={altitudeInputs}
-            calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
+          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id} />}
           readinessPanel={buildingRoute ? undefined : createStatusPanel({
             issues: corrections.remaining,
             blockerCount: display.issues.filter(i => i.severity === "BLOCKER").length,
@@ -2581,6 +2583,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 setNotice(message);
               }
             }}
+            wxResult={<WxRouteProfile output={{ stale: profileStale, disabled: busy,
+              save: create => void runTask(async () => platform.files.save(await create()),
+                { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
             kmlExport={<>
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
@@ -2615,6 +2620,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           />
         </div>
       )}
+      </WxProfiles>
       {currentRjfmInboundGuidance && (
         <aside className="rjfm-inbound-guidance" aria-label="RJFM帰路の経路延長案内">
           <div className="rjfm-guidance-heading">
@@ -2644,10 +2650,6 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             この案内は警告のみです。NAV LOGの物理経路・距離・針路は変更されません。
           </p>
         </aside>
-      )}
-
-      {state.outcome && state.verticalProfile && (
-        <TimeAltitudeChart profile={state.verticalProfile} stale={profileStale} version={state.runtime.appVersion} />
       )}
 
       {activeOperation === "calculate" && (

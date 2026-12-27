@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { WxTerrainEnvelope } from "../src/wxTerrainEnvelope";
+import { projectTerrainCoordinate, type TileInput } from "../src/terrain";
 import type { AltitudeGuidance, NavSection, ProfilePoint, RouteNode, VerticalProfile } from "../src/types";
 import { moistureField, wxDewPointField } from "../src/wxDewPointPreview";
 import {
@@ -151,4 +153,43 @@ test("FTD wind interpolates vectors instead of bearings, clamps, and preserves c
   expect(wxFtdWindAtAltitude(settings, 9000).directionFrom).toBeCloseTo(270, 8);
   expect(wxFtdWindAtAltitude({ ...settings, wind_at_5000_ft: { direction_deg_from: 180, speed_kt: 20 } }, 2500))
     .toMatchObject({ directionFrom: null, speedKt: expect.closeTo(0, 9) });
+});
+
+test("#55 plots_3nm_dem_corridor_sector_gaps_and_overflow", () => {
+  const nodes = [[129.9, 32], [130, 32], [130, 31.9]];
+  const points = nodes.map(([longitude_deg, latitude_deg], i) => ({
+    longitude_deg, latitude_deg, distance_nm: [0, 4, 12][i],
+  }));
+  const profile = { segments: [{ points: points.slice(0, 2) }, { points: points.slice(1) }] } as VerticalProfile;
+  const ridge = new WxTerrainEnvelope(JSON.stringify(nodes));
+  expect(ridge.profile(profile).every(p => p === null)).toBeTruthy();
+  const pixel = (lon: number, lat: number) => {
+    const [x, y] = projectTerrainCoordinate([lon, lat]).map(Math.floor) as [number, number];
+    return { x: x >> 8, y: y >> 8, index: (y % 256) * 256 + x % 256 };
+  };
+  const corner = pixel(130.03, 32.024);
+  const left = pixel(129.9, 32.045);
+  const outside = pixel(129.9, 32.054);
+  const tile = (elevations: (number | null)[]) => ({ status: "available", elevations }) as TileInput;
+  const base = new Array(65536).fill(-2);
+  for (let x = corner.x - 13; x <= corner.x + 9; x++) {
+    for (let y = corner.y - 8; y <= corner.y + 10; y++) {
+      const values = [...base];
+      for (const [point, height] of [[corner, 3200], [left, 0], [outside, 9900]] as const) {
+        if (x === point.x && y === point.y) values[point.index] = height;
+      }
+      ridge.observe(x, y, tile(values));
+    }
+  }
+  const samples = ridge.profile(profile);
+  expect(samples[0]?.feet).toBe(0);
+  expect(samples.at(-1)?.feet).toBeCloseTo(-2 / 0.3048);
+  const turn = samples.findIndex(p => p?.fraction === 1 / 3);
+  expect(samples[turn]?.feet).toBeCloseTo(3200 / 0.3048);
+  const invalid = [...base];
+  invalid[corner.index] = null;
+  ridge.observe(corner.x, corner.y, tile(invalid));
+  expect(ridge.profile(profile)[turn]).toBeNull();
+  ridge.observe(left.x, left.y, { status: "missing", reason: "http-404" });
+  expect(ridge.profile(profile)[0]).toBeNull();
 });

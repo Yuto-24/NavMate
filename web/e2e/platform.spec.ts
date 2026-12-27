@@ -223,14 +223,15 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(regions[4].y).toBeGreaterThanOrEqual(regions[3].bottom);
     const content = page.locator(".nav-log-focus-target");
     // Read one layout snapshot so smooth scrolling cannot mix viewport coordinates.
-    const { boxes, footer, sea, buttons } = await content.evaluate(element => {
+    const { boxes, details, profile, sea, buttons } = await content.evaluate(element => {
       const rect = (selector: string) => {
         const box = element.querySelector(selector)!.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width, height: box.height };
       };
       return {
         boxes: [".nav-log-summary", ".nav-log-scroll", ".fuel-plan-section", ".navlog-export-actions"].map(rect),
-        footer: rect(".nav-log-footer"),
+        details: rect(".nav-log-footer-details"),
+        profile: rect(".fuel-plan-section + .wx-result"),
         sea: rect(".sea-panel"),
         buttons: [1, 2].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
       };
@@ -239,7 +240,8 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height);
     }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
-    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(footer.y + footer.height, 0);
+    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
+    expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
     const actions = content.locator(".navlog-export-actions");
     await expect(actions.locator("button")).toHaveCount(2);
     await expect(actions.locator("button").nth(0)).toHaveAccessibleName("PNG");
@@ -247,7 +249,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
-      expect(sea.y).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height + 16);
+      expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
       expect(sea.y).toBeCloseTo(boxes[2]!.y, 0);
@@ -572,71 +574,24 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   const stale = await download("stale.kml");
   expect(stale).toContain("再計算前の結果を出力します。");
   expect(await inspect(stale)).toEqual(before);
+  await expect.poll(async () => (await snapshot(page)).working.project.tgl_count).toBe(2);
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    (window as any).wxTiles = [];
+    window.fetch = (url, init) => {
+      if (String(url).includes("/xyz/dem_png/")) {
+        if (init?.priority === "low") (window as any).wxTiles.push(String(url));
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return fetch(url, init);
+    };
+  });
   await page.reload();
   await expect(page.getByRole("button", { name: "Google Earth", exact: true })).toBeEnabled();
   expect(await inspect(await download("reloaded.kml"))).toEqual(before);
-});
-
-test("#55 renders time-altitude profile SVG with CP abeam line, shared header and footer, stale notice, and A5 landscape print layout", { tag: "@local-main" }, async ({ page }) => {
-  const saved = calculatedRecord("visual-cp");
-  await openCalculatedProject(page, saved);
-  const chart = page.locator(".time-altitude");
-  const svg = chart.getByRole("img");
-  await expect(svg).toHaveAccessibleName("時間–高度断面図（RJFM → RJFM）");
-  await expect(svg.locator(".time-altitude-marker text")).toHaveText(
-    ["RJFM", "WP1", "WP2", "WP3", "VISUAL CP 1", "VISUAL CP 2", "RJFM"]);
-  const abeam = await svg.locator(".time-altitude-marker rect").evaluateAll(nodes =>
-    nodes.map(node => [Number(node.getAttribute("x")) + 4, Number(node.getAttribute("y")) + 4]));
-  const ends = await svg.locator("polyline").evaluateAll(nodes => nodes.slice(-3, -1).map(node => {
-    const end = (node as SVGPolylineElement).points.getItem((node as SVGPolylineElement).points.length - 1);
-    return [end.x, end.y];
-  }));
-  expect(abeam).toHaveLength(2);
-  for (const [i, point] of abeam.entries()) {
-    expect(point[0]).toBeCloseTo(ends[i]![0]!);
-    expect(point[1]).toBeCloseTo(ends[i]![1]!);
-  }
-  await expect(chart.getByRole("status")).toHaveCount(0);
-  const original = await svg.innerHTML();
-  await page.getByLabel("ETD JST", { exact: true }).fill("10:30");
-  await expect(chart.getByRole("status")).toHaveText("再計算前の結果を表示しています。");
-  expect(await svg.innerHTML()).toBe(original);
-  await page.evaluate(() => { window.print = () => { document.body.dataset.printed = "true"; }; });
-  await chart.getByRole("button", { name: "A5横で印刷" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-printed", "true");
-  await page.emulateMedia({ media: "print" });
-  await expect(page.locator(".nav-log-table")).toBeHidden();
-  await expect(chart.locator("button")).toBeHidden();
-  await expect(chart.getByRole("status")).toBeVisible();
-  await expect(chart).toContainText(saved.lastCalculation.project.name);
-  await expect(chart).toContainText("ETD 2026-12-01 09:00 JST");
-  await expect(chart.locator("footer")).toContainText("非公式・地上準備用");
-  await expect(svg).toBeVisible();
-  const print = await page.pdf({ preferCSSPageSize: true });
-  const boxes = [...print.toString("latin1").matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)];
-  expect(boxes).toHaveLength(1);
-  expect(Math.round(Number(boxes[0]![1]) * 25.4 / 72)).toBe(210);
-  expect(Math.round(Number(boxes[0]![2]) * 25.4 / 72)).toBe(148);
-  await page.emulateMedia({ media: "screen" });
-  await page.getByRole("button", { name: /NAV LOGを再計算$/ }).click();
-  await expect(chart.getByRole("status")).toHaveCount(0);
-  await expect(chart).toContainText("ETD 2026-12-01 10:30 JST");
-});
-
-test("#55 plots cumulative elapsed minutes accurately on the time-altitude profile with 0s and 60s deceleration", { tag: "@local-main" }, async ({ page }) => {
-  const saved = calculatedRecord("inbound");
-  await openCalculatedProject(page, saved);
-  const lines = await page.locator(".time-altitude polyline").evaluateAll(elements =>
-    elements.map(line => Array.from((line as SVGPolylineElement).points, p => ({ x: p.x, y: p.y }))));
-  const sections = saved.lastCalculation.outcome.sections;
-  expect(lines).toHaveLength(sections.length);
-  const total = sections.at(-1).cumulative_ete_seconds.automatic_value;
-  const scale = (lines.at(-1)!.at(-1)!.x - lines[0]![0]!.x) / total;
-  const durations = lines.flatMap((line, i) => {
-    if (sections[i].phase !== "DESCENT") return [];
-    const end = line.at(-1)!;
-    const level = line.find(p => p.y === end.y)!;
-    return [Math.round((end.x - level.x) / scale)];
-  });
-  expect(durations).toEqual([0, 60]);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(page.locator(".wx-profile .wx-profile-terrain-key")).toHaveCount(1);
+  const tiles = await page.evaluate(() => (window as any).wxTiles as string[]);
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.length).toBe(new Set(tiles).size);
 });
