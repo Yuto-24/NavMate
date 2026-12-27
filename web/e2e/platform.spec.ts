@@ -199,6 +199,19 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   if (isLocal()) await context.setOffline(true);
   await drop(page, "route.kml", kml);
   await confirmImportedDraft(page);
+  const wbEnabled = isLocal() && process.env.VITE_DEV_SHARED_PROJECTS !== "1";
+  const wbButton = { name: "W&B入力", exact: true };
+  const wbDialog = page.getByRole("dialog", { name: "W&B・離着陸性能 入力確認" });
+  const planningWb = page.locator(".flight-plan-section").getByRole("button", wbButton);
+  if (wbEnabled) {
+    await planningWb.click();
+    await expect(wbDialog).toContainText("最新の計算結果がありません");
+    await wbDialog.getByLabel("出発 RWY", { exact: true }).fill("09");
+    await wbDialog.getByRole("button", { name: "下書きに反映" }).click();
+    await expect(wbDialog).toHaveCount(0);
+  } else {
+    await expect(planningWb).toHaveCount(0);
+  }
   await page.getByLabel("DATE", { exact: true }).fill("2026-09-11");
   await page.getByLabel("気象モード").selectOption("FTD");
   await page.getByLabel("地上風向 ° FROM").fill("360");
@@ -278,6 +291,17 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(overflow.width, JSON.stringify(overflow.elements)).toBeLessThanOrEqual(width);
     await actions.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`navlog-export-${width}.png`) });
+  }
+  const fuelWb = page.locator(".fuel-plan-section").getByRole("button", wbButton);
+  if (wbEnabled) {
+    await fuelWb.click();
+    await expect(wbDialog.getByLabel("出発 RWY", { exact: true })).toHaveValue("09");
+    const bof = await page.locator(".fuel-bof small").innerText();
+    await expect(wbDialog.locator(".wb-summary")).toContainText("BOF" + bof.replace(" G", " gal"));
+    await page.keyboard.press("Escape");
+    await expect(fuelWb).toBeFocused();
+  } else {
+    await expect(fuelWb).toHaveCount(0);
   }
   // SEA can show "取得中" while the stored/exportable value remains unchanged.
   const seaCells = page.locator('.nav-log-table .nav-log-sea-cell[data-display-text]:not([data-display-text=""])');
