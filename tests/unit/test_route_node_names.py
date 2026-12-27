@@ -51,8 +51,7 @@ def test_reprojected_name_changes_only_endpoint_labels_and_keeps_values(
     reprojected = reproject_route_node_labels(
         project,
         outcome,
-        node_id=renamed.id,
-        previous_name="TP1",
+        previous_names={renamed.id: "TP1"},
     )
 
     assert _without_labels(reprojected.model_dump(mode="json")) == _without_labels(
@@ -96,8 +95,7 @@ def test_reprojection_preserves_derived_suffixes_without_parsing_user_slashes(
     reprojected = reproject_route_node_labels(
         project,
         outcome,
-        node_id=renamed.id,
-        previous_name="TP1",
+        previous_names={renamed.id: "TP1"},
     )
 
     assert reprojected.display_rows[0].to_name == "Training / turn / EOC"
