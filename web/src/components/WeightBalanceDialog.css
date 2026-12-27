@@ -1,0 +1,17 @@
+.wb-dialog { color: var(--brand-950); font-size: var(--control-font-size); }
+.wb-dialog .modal-heading { align-items: center; }
+.wb-dialog .ui-segments { display: grid; margin-block-end: var(--inset); }
+.wb-dialog fieldset, .wb-pair, .wb-message {
+  display: grid;
+  min-width: 0;
+  gap: var(--inset);
+}
+.wb-dialog fieldset { border: 0; padding: 0; margin: var(--section-gap) 0 var(--inset); }
+.wb-dialog label { min-width: 0; }
+.wb-dialog fieldset label { display: grid; gap: var(--control-gap); grid-template-columns: minmax(0, 1fr); }
+.wb-actions { display: flex; justify-content: flex-end; gap: var(--section-gap); }
+.wb-message { margin-block: var(--section-gap); justify-items: start; }
+.wb-message[role="alert"] { color: var(--red-700); }
+@media (min-width: 540px) {
+  .wb-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

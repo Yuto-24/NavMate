@@ -1,7 +1,7 @@
 export type WbKind = "aircraft" | "instructor" | "baggage" | "profile";
 type Person = { name: string; weightLb: number };
 export type WbValues = {
-  aircraft: { registration: string; emptyWeightLb: number; armIn: number; momentLbIn: number; applicability: string };
+  aircraft: { registration: string; emptyWeightLb: number; momentIndex: number; applicability: string };
   instructor: Person;
   baggage: { fixedLb: number; perPersonLb: number };
   profile: Person;
@@ -22,8 +22,8 @@ export function validWbValue<K extends WbKind>(kind: K, id: string, value: unkno
   const keys = Object.keys(v).length;
   switch (kind) {
     case "aircraft":
-      return keys === 5 && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(id) && v.registration === id
-        && positive(v.emptyWeightLb) && positive(v.armIn) && positive(v.momentLbIn) && text(v.applicability);
+      return keys === 4 && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(id) && v.registration === id
+        && positive(v.emptyWeightLb) && positive(v.momentIndex) && text(v.applicability);
     case "baggage":
       return id === "baggage" && keys === 2 && nonnegative(v.fixedLb) && nonnegative(v.perPersonLb);
     case "profile":

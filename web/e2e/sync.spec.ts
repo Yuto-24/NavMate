@@ -428,3 +428,91 @@ test("#465 legacy CUT payload is rederived after real SDK sync", async ({ browse
     expect(await second.locator(".nav-log-cut-cell").allTextContents()).not.toContain("999");
   } finally { await other.close(); }
 });
+
+test("#379 W&B settings: shared aircraft, instructor and baggage, personal profile and update conflict", async ({ page, context, browser }) => {
+  await backend(context);
+  const other = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const second = await other.newPage();
+  const wb = (target: Page) => target.getByRole("dialog", { name: "W&B設定" });
+  async function openSettings(target: Page) {
+    await target.getByRole("button", { name: /^その他/ }).click();
+    await target.getByRole("button", { name: "W&B設定", exact: true }).click();
+    await expect(wb(target)).toBeVisible();
+  }
+  const tab = (target: Page, name: string) => wb(target).getByRole("radio", { name, exact: true }).check();
+  const field = (target: Page, name: string) => name.startsWith("登録済み")
+    ? wb(target).getByRole("combobox", { name, exact: true }) : wb(target).getByLabel(name, { exact: true });
+  async function submit(target: Page, name = "保存") {
+    await wb(target).getByRole("button", { name, exact: true }).click();
+    await expect(wb(target).getByRole("status")).toContainText("しました");
+  }
+  const registration = "TEST-" + crypto.randomUUID().toUpperCase();
+  const instructor = "教官-" + crypto.randomUUID();
+  try {
+    await backend(other);
+    await page.goto("/e2e/auth-harness/index.html?sync");
+    await expect(page.getByRole("button", { name: /^アカウント（未ログイン/ })).toBeVisible();
+    await expect(page.locator("#header-more-panel")).not.toContainText("W&B設定");
+    const subject = crypto.randomUUID();
+    await signInSyncAccount(page, subject);
+    await waitForSyncAccount(page, subject);
+    await expect(page.getByRole("button", { name: /^アカウント（.*でログイン中/ })).toBeVisible();
+    await openSettings(page);
+    await expect(wb(page).getByRole("button", { name: "W&B設定を再読込" })).toBeEnabled();
+    if (await field(page, "登録済み機体").count()) await wb(page).getByText("新規追加").click();
+    await field(page, "機体登録記号").fill(registration);
+    await field(page, "Basic Empty Weight (lb)").fill("2000");
+    await field(page, "Moment ÷ 1000").fill("280");
+    await expect(field(page, "算出 Arm (in)")).toHaveValue("140.0");
+    await field(page, "資料の適用情報").fill("TEST-A");
+    await submit(page, "追加");
+    await tab(page, "教官");
+    await expect(field(page, "氏名")).toBeVisible();
+    if (await field(page, "登録済み教官").count()) await wb(page).getByText("新規追加").click();
+    await field(page, "氏名").fill(instructor);
+    await field(page, "体重 (lb)").fill("150");
+    await submit(page, "追加");
+    await tab(page, "手荷物");
+    const fixed = field(page, "固定手荷物 (lb)");
+    await fixed.fill(await fixed.inputValue() === "18" ? "19" : "18");
+    await field(page, "1人当たり手荷物 (lb)").fill("3.25");
+    await submit(page);
+    await tab(page, "個人");
+    await field(page, "氏名").fill("TEST-PRIVATE");
+    await field(page, "体重 (lb)").fill("135");
+    await submit(page);
+    await tab(page, "機体");
+    await field(page, "登録済み機体").selectOption(registration);
+
+    await second.goto("/e2e/auth-harness/index.html?sync");
+    const otherSubject = crypto.randomUUID();
+    await signInSyncAccount(second, otherSubject);
+    await waitForSyncAccount(second, otherSubject);
+    await expect(second.getByRole("button", { name: /^アカウント（.*でログイン中/ })).toBeVisible();
+    await openSettings(second);
+    await field(second, "登録済み機体").selectOption(registration);
+    await expect(field(second, "資料の適用情報")).toHaveValue("TEST-A");
+    await field(second, "資料の適用情報").fill("TEST-B");
+    await submit(second);
+    await field(page, "資料の適用情報").fill("TEST-C");
+    await wb(page).getByRole("button", { name: "保存", exact: true }).click();
+    await expect(wb(page).getByRole("alert")).toContainText("更新されました");
+    await expect(field(page, "資料の適用情報")).toHaveValue("TEST-C");
+    page.once("dialog", dialog => dialog.accept());
+    await wb(page).getByText("最新を再読込").click();
+    await expect(field(page, "資料の適用情報")).toHaveValue("TEST-B");
+    await tab(second, "教官");
+    await field(second, "登録済み教官").selectOption({ label: instructor });
+    await expect(field(second, "体重 (lb)")).toHaveValue("150");
+    await tab(second, "手荷物");
+    await expect(field(second, "1人当たり手荷物 (lb)")).toHaveValue("3.25");
+    await tab(second, "個人");
+    await expect(field(second, "氏名")).toHaveValue("");
+    await tab(page, "個人");
+    await expect(field(page, "氏名")).toHaveValue("TEST-PRIVATE");
+    await page.evaluate(() => (window as any).authTest.signOut());
+    await expect(wb(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^アカウント（未ログイン/ })).toBeVisible();
+    await expect(page.locator("#header-more-panel")).not.toContainText("W&B設定");
+  } finally { await other.close(); }
+});

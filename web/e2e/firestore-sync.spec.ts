@@ -249,7 +249,7 @@ function wbClient(anonymous = false) {
 test("allows a verified Google account to read and update SR22 G6 shared masters with a matching generation", async () => {
   const a = wbClient(), b = wbClient(), guest = wbClient(true);
   const id = `TEST-${a.subject.toUpperCase()}`;
-  const value = { registration: id, emptyWeightLb: 2000.5, armIn: 140.1, momentLbIn: 280270.05, applicability: "TEST-A" };
+  const value = { registration: id, emptyWeightLb: 2000.5, momentIndex: 280.27005, applicability: "TEST-A" };
   const ref = doc(a.db, "wb", "aircraft", "records", id);
   const denied = { code: "permission-denied" };
   try {
@@ -266,7 +266,7 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
     await expect(setDoc(ref, { value, revision: 2 })).rejects.toMatchObject(denied);
     await expect(deleteDoc(ref)).rejects.toMatchObject(denied);
     for (const invalid of [{ ...value, registration: "TEST" }, { ...value, applicability: "  " },
-      { ...value, armIn: Infinity }, { ...value, momentLbIn: NaN }, { ...value, emptyWeightLb: -1 }]) {
+      { ...value, momentIndex: Infinity }, { ...value, momentIndex: NaN }, { ...value, emptyWeightLb: -1 }]) {
       await expect(setDoc(ref, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
     }
     const instructor = await b.repo.save("instructor", { id: b.subject, revision: 0, value: { name: "TEST", weightLb: 150 } });

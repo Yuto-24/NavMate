@@ -53,10 +53,10 @@ service cloud.firestore {
     }
     function wbShared(kind, id, v) {
       return (kind == 'aircraft' && id.matches('[A-Z0-9]+(-[A-Z0-9]+)*')
-          && v.keys().hasOnly(['registration', 'emptyWeightLb', 'armIn', 'momentLbIn', 'applicability'])
+          && v.keys().hasOnly(['registration', 'emptyWeightLb', 'momentIndex', 'applicability'])
           && v.registration == id && wbText(v.applicability)
           && wbNumber(v.emptyWeightLb) && v.emptyWeightLb > 0
-          && wbNumber(v.armIn) && v.armIn > 0 && wbNumber(v.momentLbIn) && v.momentLbIn > 0)
+          && wbNumber(v.momentIndex) && v.momentIndex > 0)
         || (kind == 'instructor' && id.matches('[a-zA-Z0-9-]+') && wbPerson(v))
         || (kind == 'baggage' && id == 'baggage' && v.keys().hasOnly(['fixedLb', 'perPersonLb'])
           && wbNumber(v.fixedLb) && wbNumber(v.perPersonLb));
