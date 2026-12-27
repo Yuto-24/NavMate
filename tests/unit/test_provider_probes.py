@@ -588,3 +588,20 @@ def test_single_account_billing_probe_redacts_rows(change, expected):
     assert result["checks"] == [{"check": "cloudflare_billable_usage", "status": expected}]
     assert result["status"] == "BLOCKED"
     assert all(x not in json.dumps(result) for x in ("198234", "PRIVATE", account, "SECRET"))
+
+
+def test_repository_token_is_scoped_to_target_cache_reads_and_never_personal_usage():
+    requests = []
+    env = {**ENV, "STATIC_ACTIONS_READ_TOKEN": "AUTO"}
+    api = p.Client(env, opener=client(b"{}", requests).opener)
+    for suffix in ("usage", "storage-limit"):
+        api.get("github", f"/repos/owner/repo/actions/cache/{suffix}")
+        assert requests[-1].get_header("Authorization") == "Bearer AUTO"
+    for path in ("/users/owner/settings/billing/usage/summary",
+                 "/repos/owner/other/actions/cache/usage", "/repos/owner/repo/actions/artifacts"):
+        api.get("github", path)
+        assert requests[-1].get_header("Authorization") == "Bearer SECRET-GH"
+    del env["STATIC_GITHUB_READ_TOKEN"]
+    with pytest.raises(p.ProbeError, match="missing_credential"):
+        api.get("github", "/users/owner/settings/billing/usage/summary")
+    assert len(requests) == 5

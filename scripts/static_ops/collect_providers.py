@@ -345,6 +345,8 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
             status = "invalid_shape"
         checks.append({"check": name, "status": status})
 
+    if daily_quota is not None and partial is None:
+        partial = {}
     local_database = {} if partial is not None else None
 
     def identity():
@@ -370,12 +372,16 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
                 raise
         return descriptor_rows
 
+    observed = partial if local_database else fragments
+    metric_status = ("unverified_billing" if local_database
+                     else "fragment_collected_not_complete_report")
     if database and daily_quota is not None:
         run("daily_quota", lambda: daily_quota(client, database["project"], now),
-            success="quota_response_validated")
+            success="unverified_billing" if local_database else "quota_response_validated",
+            target=observed)
 
     def daily_metric(name):
-        value = fragments.get("daily_quota", {}).get(name)
+        value = observed.get("daily_quota", {}).get(name)
         if value is None:
             fail("missing_daily_quota")
         start = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -390,9 +396,9 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
         if not database:
             checks.append({"check": name, "status": "missing_verified_database"})
         elif daily_quota is not None and name != "firestore_storage_bytes" and (
-            name != "firestore_deletes" or name in fragments.get("daily_quota", {})
+            name != "firestore_deletes" or name in observed.get("daily_quota", {})
         ):
-            run(name, lambda name=name: daily_metric(name))
+            run(name, lambda name=name: daily_metric(name), metric_status, target=observed)
         else:
             run(
                 name,
@@ -400,9 +406,7 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
                     client, database, name, now,
                     descriptors=descriptors, partial=partial,
                 ),
-                target=partial if local_database else fragments,
-                success=("unverified_billing" if local_database
-                         else "fragment_collected_not_complete_report"),
+                target=observed, success=metric_status,
             )
 
     def github_repository():

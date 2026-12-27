@@ -141,6 +141,12 @@ class Client:
 
     def get(self, service, path, query=None, *, graphql=None):
         token = self.env.get(TOKEN_ENV[service], "")
+        if service == "github" and not query and self.env.get("STATIC_ACTIONS_READ_TOKEN"):
+            repo = self.env.get("GITHUB_REPOSITORY", "")
+            if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) and path in (
+                f"/repos/{repo}/actions/cache/usage", f"/repos/{repo}/actions/cache/storage-limit",
+            ):
+                token = self.env["STATIC_ACTIONS_READ_TOKEN"]
         if not token and not (
             self.public_cache and service == "github" and not query
             and re.fullmatch(r"/repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/actions/cache/usage", path)

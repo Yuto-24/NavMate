@@ -528,3 +528,33 @@ def test_billing_rate_limit_allows_only_local_observations(local):
     else:
         assert checks[0]["status"] == "http_429"
         assert [call[0] for call in client.calls] == ["firebase"]
+
+
+@pytest.mark.parametrize("billing", ["http_403", "billing_enabled"])
+def test_monitor_billing_http_failure_keeps_measurements_out_of_verified_evidence(billing):
+    class Limited(Client):
+        def get(self, service, path, query=None):
+            if service == "billing":
+                raise c.api.ProbeError(billing)
+            return super().get(service, path, query)
+
+    active, _, databases = identity_responses()
+    client = Limited([active, databases, {}, series("firestore_storage_bytes")])
+    daily = {"firestore_reads": {"used": 123456789, "observed_at": NOW.isoformat()}}
+    fragments, checks = c.collect_fragments(
+        {"VITE_FIREBASE_PROJECT_ID": IDENTITY["project"]}, NOW, client,
+        daily_quota=lambda *_: daily,
+    )
+    assert not fragments and "123456789" not in json.dumps(checks)
+    assert all(item["observation"] == "UNKNOWN" for item in checks)
+    statuses = {item["check"]: item["status"] for item in checks}
+    if billing == "http_403":
+        assert statuses["firebase_identity_and_spark"] == "billing_http_403"
+        assert statuses["firestore_reads"] == statuses["firestore_storage_bytes"] == (
+            "unverified_billing"
+        )
+        assert statuses["firestore_writes"] == "missing_daily_quota"
+        assert statuses["firestore_deletes"] == "no_data"
+    else:
+        assert statuses["firestore_reads"] == "missing_verified_database"
+        assert "daily_quota" not in statuses

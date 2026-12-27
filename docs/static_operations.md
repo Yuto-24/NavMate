@@ -968,7 +968,7 @@ defined unattended collection instead of periodic manual `STATIC_QUOTA_REPORT` r
 Those quality requirements now belong to #281; the October 23 policy above removes them
 from retirement prerequisites. **Complete unattended collection is not implemented or
 accepted yet.** Only the separately opted-in quota job calls the collection gate.
-Native mappings and Google unattended authentication remain incomplete. Probes and schema
+Native mappings and live verification of Google federation remain incomplete. Probes and schema
 examples are diagnostic tools, not acceptance or activation authorization. September
 evidence is historical only.
 
@@ -988,8 +988,8 @@ Run it only with already authorized read credentials supplied through the enviro
   subscriptions and Analytics. This is separate from the Pages deployment token.
 - `STATIC_GOOGLE_ACCESS_TOKEN`: an existing short-lived access token authorized to read
   project billing state and Cloud Monitoring. The probe neither creates nor renews tokens,
-  enables APIs/billing, changes IAM, nor configures OIDC. Token automation still needs
-  separate approval and verification; a short-lived token secret is not unattended auth.
+  enables APIs/billing, changes IAM, nor configures OIDC. See the separate
+  [quota monitoring identity](#quota-monitoring-identity) for Actions.
 - `STATIC_GITHUB_READ_TOKEN`: target repository Actions read and personal-owner Plan read
   for the billing usage API (subject to actual account eligibility). `GITHUB_TOKEN` must not be assumed to read owner billing.
   The current probe uses the documented **personal user** endpoint for Yuto-24; an
@@ -1002,6 +1002,43 @@ CLI arguments. Redirects are rejected, responses are bounded to 8 MiB, requests 
 and the collection time budget to 180 seconds (an in-flight socket read can take up to
 15 additional seconds). Offline fixtures verify transport failure/redaction and negative cases;
 they are not recordings of actual account responses.
+
+### Quota monitoring identity
+
+The owner approved the read-only monitoring identity for [#281](https://github.com/Yuto-24/NavMate/issues/281)
+on 2026-12-28 at 00:38 JST. The dedicated [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
+pool is separate from release automation. The provider requires both numeric GitHub
+[repository and owner IDs](https://docs.github.com/en/actions/reference/security/oidc),
+the repository name, the exact `static-monitor.yml` workflow reference on `main`,
+a GitHub-hosted runner and a schedule or workflow dispatch event. Only the mapped
+repository subject may impersonate the monitoring service account through this pool.
+`STATIC_QUOTA_GOOGLE_PROVIDER` and `STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT` are
+repository variables containing identifiers only. The quota job alone requests
+`id-token: write` in this workflow. The pinned auth action requests a ten-minute
+access token for the collection step without writing a credentials file.
+
+The project role grants only `resourcemanager.projects.get`, `firebase.projects.get`,
+`datastore.databases.list`, `monitoring.timeSeries.list`,
+`monitoring.metricDescriptors.list` and `serviceusage.services.use`.
+[Listing databases](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases/list)
+requires the datastore OAuth scope. IAM grants no document access or write permissions.
+Token issuance by the main-only workflow remains unverified before merge. Do not
+extend the trust to a PR branch or grant a local user impersonation for testing.
+
+On 2026-12-28 JST the owner's CLI confirmed billing was disabled. The same lookup
+with the monitored project as the [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project)
+returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API. The API remains disabled.
+On a billing HTTP error the monitor can still check usage for a verified single
+free-tier database. It excludes those observations from verified evidence.
+The plan, remaining quota and overall status cannot pass on this basis.
+
+The quota job's automatic `GITHUB_TOKEN` has [Actions read](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-storage-limit-for-a-repository)
+for the target repository's cache usage and storage-limit GETs. A separate
+`STATIC_GITHUB_READ_TOKEN` is required for personal monthly billing. A local
+Plan read test requires the owner to issue a fine-grained token in personal
+settings. Never paste credentials in chat, logs or artifacts. If Google
+authentication fails after checkout, the other checks still run and the job fails.
+The existing opt-in, schedule and publication settings are unchanged.
 
 ### Cloudflare read-only probe setup and dispatch
 
@@ -1182,7 +1219,7 @@ Complete unattended collection remains unverified for [#281, free-tier monitorin
 
 - **Cloudflare.** Diagnostics exited `BLOCKED` (`exit 1`) as designed. Existing workflow runs returned `reachable_not_evidence` for [Workers invocations #51985178633](https://github.com/Yuto-24/NavMate/actions/runs/51985178633), [subscriptions #51985270677](https://github.com/Yuto-24/NavMate/actions/runs/51985270677), and [Pages projects #51985335494](https://github.com/Yuto-24/NavMate/actions/runs/51985335494). The [worker settings #51985408584](https://github.com/Yuto-24/NavMate/actions/runs/51985408584) run returned `settings_compatible_not_quota_evidence`. Under [Cloudflare version retention](https://developers.cloudflare.com/changelog/post/2026-11-19-workers-pages-version-retention/), Cloudflare Pages applies default 30-day retention outside the latest 100 deployments and the current deployment. Early-month records can therefore be missing. Per [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), Workers Caching cache hits count toward billing.
 - **GitHub.** Anonymous cache `usage` succeeded. Personal billing `usage` and `usage/summary` calls returned 404 with GitHub CLI guidance to add the `user` scope, and `cache storage-limit` returned 402 requesting a payment method. No scope or payment method was added. Repository secrets contain no dedicated `STATIC_GITHUB_READ_TOKEN`.
-- **Google.** No unattended authentication exists for automated Google checks. The #230 outbound exception requires a current Spark and billing-off finding plus checks of Usage, Monitoring and Quotas.
+- **Google.** The [monitoring identity](#quota-monitoring-identity) had not yet been configured. The #230 outbound exception requires a current Spark and billing-off finding plus checks of Usage, Monitoring and Quotas.
 
 `verify_limits.py` verified all four official limit pages. Account billing and operational acceptance remain unverified.
 
@@ -1259,9 +1296,9 @@ never request this mode. It uses separate request budgets for each inventory.
   exactly one of those labels plus database and location. When time series omit units,
   it checks type, kind and unit against the project's metric descriptors once per run.
   A later Cloud Billing request hit a per-minute limit (HTTP 429). On billing
-  HTTP errors only the local viewer can still inspect the active project's single
-  explicit free-tier database. Plan and remaining quota stay `UNKNOWN`. The monitor
-  stops Firestore verification on any billing failure.
+  HTTP errors the local viewer could still inspect the active project's single
+  explicit free-tier database. Plan and remaining quota stayed `UNKNOWN`. See the
+  [current monitoring behavior](#quota-monitoring-identity).
   Storage was observable. Document reads and writes had gaps. The separate quota
   series provided daily reads and writes. Neither source returned deletes.
 - Monitoring and Cloud Quotas exposed no matching outbound counter in the inspected
@@ -1271,8 +1308,7 @@ never request this mode. It uses separate request budgets for each inventory.
   exception does not apply. Local credentials cannot renew themselves in Actions.
   The existing [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
   setup for releases excludes the monitoring workflow. Rules read access is
-  insufficient. Separate monitoring trust, read grants and job-scoped OIDC
-  require approval. Keep the release identity and Spark billing settings unchanged.
+  insufficient. The [monitoring identity](#quota-monitoring-identity) is separate.
 - Cloudflare Pages projects succeeded at `per_page=10` after HTTP 400 at 20.
   Deployment history exceeded the standard diagnostic budget. The local credential
   returned 403 on subscriptions and the restricted [billing usage API](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
@@ -1366,7 +1402,7 @@ privately in that approved environment to resolve:
 If no supported zero-cost API can provide a required fact, document that concrete
 provider limitation and bring the resulting requirements conflict to the operator.
 Do not ask the operator to design an adapter or silently weaken the evidence contract.
-No credential/IAM/OIDC/secret changes are included in this work.
+The [monitoring identity](#quota-monitoring-identity) does not authorize further grants or activation.
 
 Additional mapping references:
 [Firebase project resource](https://firebase.google.com/docs/reference/firebase-management/rest/v1beta1/projects),
