@@ -49,7 +49,7 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
         <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
         {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
         {localMode && <Disclosure title="TCA（一部収録）の収録範囲">
-          <p>{new Set(tcaSectors.map(s => s.area)).size}区域{tcaSectors.length}区画を破線で参考表示しています。どの区域も外周全体は未収録です。鹿児島TCAは鹿児島・宮崎の各管制圏と各特別管制区の直上4区画のみです。関西・仙台・東京・那覇は未収録です。</p>
+          <p>{new Set(tcaSectors.map(s => s.area)).size}区域{tcaSectors.length}区画を破線で参考表示しています。どの区域も外周全体は未収録です。鹿児島TCAは鹿児島・宮崎の各管制圏と各特別管制区の直上4区画のみです。仙台・東京・那覇は未収録です。</p>
           <p>NOTAM・実際の運用状況は未反映</p>
           <p>出典：国土交通省航空局 AIP Japan（GEN 3.3・AD 2・ENR）を加工</p>
           {tcaSectors.map(({ area, sector, lower, upper, below, hours, chart, effective }) => (

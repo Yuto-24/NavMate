@@ -429,6 +429,12 @@ test("source links open without an opener and cannot unlock a pending save", { t
     await expect(sources).toContainText("中部 PCA南P3上下　1,500–1,799 ft・7,001–10,000 ft");
     await expect(sources).toContainText("中部 PCA最北東P8上下　2,500–2,999 ft・7,001–10,000 ft");
     await expect(sources).toContainText("千歳 PCA南端直上　8,001–20,000 ft");
+    await expect(sources).toContainText("11区域61区画");
+    await expect(sources).toContainText("仙台・東京・那覇は未収録です");
+    await expect(sources).not.toContainText("関西・仙台");
+    await expect(sources).toContainText("関西 PCA7・8直上　7,001–10,000 ft");
+    await expect(sources).toContainText("中部 PCA北P7上下　1,800–2,499 ft・7,001–10,000 ft");
+    await expect(sources).toContainText("千歳 PCA北西①上下　2,001–2,999 ft・6,001–20,000 ft");
     await expect(sources).toContainText("百里 17　1,300–7,000 ft");
     await expect(sources).toContainText("RJFK AD2-11｜発効 2021-09-09");
     const popup = page.waitForEvent("popup");

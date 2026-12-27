@@ -188,8 +188,8 @@ test("bundled Naha PCA preserves the published surface-to-10000FT area", () => {
 });
 
 test("#504 AIP Japan AD 2.2 / 2.17", () => {
-  expect(tcaSectors).toHaveLength(48);
-  expect(new Set(tcaSectors.map(s => s.area)).size).toBe(10);
+  expect(tcaSectors).toHaveLength(61);
+  expect(new Set(tcaSectors.map(s => s.area)).size).toBe(11);
   expect(new Set(tcaSectors.map(s => JSON.stringify(s.positions))).size).toBe(tcaSectors.length);
   const circles = tcaSectors.filter(s => s.sector.endsWith(" CTR上空"));
   const expected = [
@@ -307,15 +307,17 @@ test("#504 RJAH AD2-10 (10)–(13)", () => {
 
 test("#504 RJCC AD2-19 / RJGG AD2-28", () => {
   const chitose = tcaSectors.filter(s => s.area === "千歳");
-  expect(chitose).toHaveLength(2);
+  expect(chitose).toHaveLength(5);
   expect(chitose[0]).toMatchObject({ lower: 8001, upper: 16000, hours: "月–金 08:00–20:00 JST" });
   expect(chitose[0]!.positions.map(point => point.map(v => Math.round(v * 3600)))).toEqual([
     [155654, 509828], [155643, 510207], [155455, 509819],
   ]);
   const sectors = tcaSectors.filter(s => s.area === "中部");
-  expect(sectors.map(s => s.lower)).toEqual([3001, 4000, 3500, 4000, 6000, 6001, 4001, 5001, 5501, 7001, 5501, 7001, 7001, 7001, 7001]);
+  expect(sectors.map(s => s.lower)).toEqual([3001, 4000, 3500, 4000, 6000, 6001, 4001, 5001, 5501, 7001, 5501, 7001, 7001, 7001, 7001,
+    7001, 7001, 7001, 7001, 7001]);
   expect(sectors.filter(s => s.below).map(s => [s.sector, s.below])).toEqual([
     ["PCA南P3上下", [1500, 1799]], ["PCA南P6上下", [2501, 2999]], ["PCA最北東P8上下", [2500, 2999]],
+    ["PCA北P7上下", [1800, 2499]], ["PCA南P4上下", [1500, 2499]],
   ]);
   const earth = geographiclib.Geodesic.WGS84;
   for (const point of sectors.find(s => s.sector === "岐阜CTR直上")!.positions) {
@@ -446,7 +448,7 @@ test("#504 RJGG AD2-23 1a / AD2-28 CBE 349°T", () => {
 });
 
 test("#504 RJCC AD2-17 / AD2-19 / RJCJ AD2-13 ZYT 18 NM", () => {
-  const sector = tcaSectors.find(s => s.area === "千歳" && s.upper === 20000)!;
+  const sector = tcaSectors.find(s => s.area === "千歳" && s.sector === "PCA南端直上")!;
   expect(sector).toMatchObject({ lower: 8001, hours: "月–金 08:00–20:00 JST", effective: "2023-06-15" });
   const points = sector.positions;
   expect([...points.slice(0, 3), points.at(-1)!].map(p => p.map(n => Math.round(n * 3600)))).toEqual([
@@ -456,4 +458,87 @@ test("#504 RJCC AD2-17 / AD2-19 / RJCJ AD2-13 ZYT 18 NM", () => {
   const polar = points.slice(3, -1).map(p => geographiclib.Geodesic.WGS84.Inverse(...center, ...p));
   expect(polar.map(v => Math.round((v.azi1! + 360) % 360))).toEqual(Array.from({ length: 17 }, (_, i) => 164 + i));
   expect(Math.max(...polar.map(v => Math.abs(v.s12! - 18 * 1852)))).toBeLessThan(0.001);
+});
+
+test("#504 RJBB AD2-15/16/17/19", () => {
+  const sectors = tcaSectors.filter(s => s.area === "関西");
+  expect(sectors.map(s => [s.sector, s.lower])).toEqual([
+    ["PCA1・2直上", 5001], ["PCA3直上", 4001], ["PCA5直上", 4001], ["PCA6直上", 5001], ["PCA7・8直上", 7001],
+  ]);
+  const published = [
+    [343824, 1351215], [343815, 1351930], [343809, 1352433], [343520, 1352558],
+    [343408, 1352524], [343147, 1352417], null, null, [342119, 1351202],
+    [341943, 1350938], [341827, 1350745], [341653, 1350524], [341449, 1350219],
+    [341853, 1345820], [342057, 1350125], [342231, 1350345], [342347, 1350538],
+    [342520, 1350758], [343044, 1351603], [343313, 1351945], [343415, 1352014],
+    [343047, 1351201], [343306, 1351206],
+  ];
+  const arp = [34 + 26/60 + 3/3600, 135 + 13/60 + 58/3600] as const;
+  const order = [[1,2,3,4,5,21,20,19,22,23], [5,6,20,21], [10,17,18,9], [10,11,16,17], [11,12,13,14,15,16]];
+  for (const [i, s] of sectors.entries()) {
+    expect(s).toMatchObject({ chart: "RJBB AD2-19", effective: "2025-04-17", hours: "毎日 08:00–19:30 JST", upper: 10000 });
+    const vertices = s.positions.filter(p => p.every(n => Math.abs(n * 3600 - Math.round(n * 3600)) < 1e-7));
+    const seconds = (dms: number) => Math.trunc(dms / 10000) * 3600 + Math.trunc(dms / 100) % 100 * 60 + dms % 100;
+    expect(vertices.map(p => p.map(n => Math.round(n * 3600)))).toEqual(order[i]!.map(n => published[n-1]!.map(seconds)));
+    const arc = s.positions.filter(p => !vertices.includes(p)).map(p => geographiclib.Geodesic.WGS84.Inverse(...arp, ...p));
+    if (i !== 0 && i !== 2) expect(arc).toHaveLength(0);
+    else {
+      const start = i === 0 ? 20 : -99;
+      expect(arc.map(v => Math.round(v.azi1!))).toEqual(Array.from({ length: i === 0 ? 39 : 63 }, (_, j) => start - j));
+      expect(Math.max(...arc.map(v => Math.abs(v.s12! - 9260)))).toBeLessThan(0.001);
+    }
+  }
+});
+
+test("#504 RJGG AD2-23 2a/2b / AD2-28 CBE 14 NM", () => {
+  const earth = geographiclib.Geodesic.WGS84;
+  const cbe = [34 + 51/60 + 28.82/3600, 136 + 48/60 + 11.41/3600] as const;
+  const ring = (name: string) => tcaSectors.find(s => s.area === "中部" && s.sector === name)!.positions;
+  const inner = (name: string) => ring(name).filter(p => Math.abs(earth.Inverse(...cbe, ...p).s12! - 14 * 1852) < 0.001);
+  expect(inner("PCA北P7上下")).toEqual([...inner("PCA北P5西14–15NM直上").reverse(), ...inner("PCA北P5東14–15NM直上").slice(1)]);
+  expect(inner("PCA南P4上下")).toEqual(inner("PCA南P5直上"));
+  const bearings = (name: string) => inner(name).map(p => +(earth.Inverse(...cbe, ...p).azi1! + 360).toFixed(7) % 360);
+  for (const [id, from, to] of [
+    ["PCA北P5西14–15NM直上", 349, 334.7771099], ["PCA北P5東14–15NM直上", 349, 357.6584304], ["PCA南P4上下", 160.2198133, 182.2486984],
+  ] as const) {
+    const a = bearings(id);
+    expect(a[0]).toBeCloseTo(from, 6);
+    expect(a.at(-1)).toBeCloseTo(to, 6);
+    expect(a.every((angle, i) => i === 0 || Math.abs(angle - a[i - 1]!) <= 1)).toBe(true);
+  }
+  for (const [a, b] of [["PCA北P5西14–15NM直上", "PCA最北西P5直上"], ["PCA北P5東14–15NM直上", "PCA最北東P8上下"], ["PCA南P5直上", "PCA南P6上下"]] as const) {
+    const shared = inner(a);
+    const edge = ring(a).filter(p => !shared.includes(p));
+    const outer = ring(b).map(p => JSON.stringify(p));
+    expect(edge.length).toBeGreaterThan(5);
+    expect(edge.every(p => outer.includes(JSON.stringify(p)))).toBe(true);
+  }
+});
+
+test("#504 RJCC AD2-16/17/19 / RJCJ AD2-1", () => {
+  const sectors = tcaSectors.filter(s => s.area === "千歳").slice(2);
+  expect(sectors.map(s => [s.sector, s.lower, s.upper, s.below])).toEqual([
+    ["PCA北西②直上", 8001, 16000, undefined], ["PCA北西中段直上", 8001, 20000, undefined], ["PCA北西①上下", 6001, 20000, [2001, 2999]],
+  ]);
+  const [north, middle, south] = sectors.map(s => s.positions);
+  expect(north!.slice(-2).reverse()).toEqual(middle!.slice(0, 2));
+  expect(south!.slice(0, 2).reverse()).toEqual(middle!.slice(-2));
+  const earth = geographiclib.Geodesic.WGS84;
+  const e = [43 + 3/60 + 21/3600, 141 + 32/60 + 34/3600] as const;
+  const f = [43 + 55/3600, 142 + 45/60 + 35/3600] as const;
+  for (const [a, x, d] of [[north![0]!, middle![0]!, middle![3]!], [north!.at(-3)!, middle![1]!, middle![2]!]] as const) {
+    expect(earth.Inverse(...e, ...x).azi1!).toBeCloseTo(earth.Inverse(...e, ...f).azi1!, 8);
+    expect(earth.Inverse(...a, ...x).azi1!).toBeCloseTo(earth.Inverse(...a, ...d).azi1!, 8);
+    expect(earth.Inverse(...a, ...x).s12!).toBeLessThan(earth.Inverse(...a, ...d).s12!);
+  }
+  const zyt = [42 + 45/60 + 52/3600, 141 + 40/60 + 25/3600] as const;
+  const cj = [42 + 47/60 + 40/3600, 141 + 39/60 + 59/3600] as const;
+  const cc = [42 + 46/60 + 31/3600, 141 + 41/60 + 33/3600] as const;
+  expect(north!.length).toBeGreaterThan(10);
+  expect(north!.slice(1, -3).every(p => Math.abs(earth.Inverse(...zyt, ...p).s12! - 18 * 1852) < 0.001)).toBe(true);
+  const arc = south!.slice(2).map(p => earth.Inverse(...cj, ...p));
+  expect(arc[0]!.azi1!).toBeCloseTo(28.20679189, 7);
+  expect(arc.at(-1)!.azi1!).toBeCloseTo(-29.60963004, 7);
+  expect(arc.every(v => Math.abs(v.s12! - 9260) < 0.001 && Math.abs(v.azi1!) < 30)).toBe(true);
+  expect(south!.every(p => earth.Inverse(...cc, ...p).s12! > 9260)).toBe(true);
 });

@@ -49,6 +49,8 @@ function publishedArc(center: Point, nm: number, from: Point, to: Point): Point[
 
 const kagoshima = ne(314812, 1304310);
 const miyazaki = ne(315238, 1312655);
+const kansai = ne(342603, 1351358);
+const chitose = ne(424740, 1413959);
 const zyt = ne(424552, 1414025);
 const cbe = ne(345128.82, 1364811.41);
 const kcc = ne(351554.96, 1365453.73);
@@ -59,6 +61,16 @@ function chubuNorthEdge(nm: 15 | 18, endpoint: Point): Point[] {
   const bearing = earth.Inverse(...cbe, ...endpoint).azi1!;
   return [endpoint, ...arc(cbe, nm, bearing, 349 - 360).slice(1)];
 }
+
+const cbe14West = arc(cbe, 14, 334.7771098846117, 349);
+const cbe14East = arc(cbe, 14, 349, 357.65843037195447);
+const cbe14South = arc(cbe, 14, 160.2198133141807, 182.24869841304306);
+const cbe15South = publishedArc(cbe, 15, ne(343629, 1364739), ne(343718, 1365410));
+
+const chitoseNorthWest: Point = [43.054689667935726, 141.5833806179906];
+const chitoseNorthEast: Point = [43.05169149845087, 141.68747923493652];
+const chitosePcaWest = ne(425635, 1413558);
+const chitosePcaEast = ne(425708, 1414218);
 
 const rjahLine10To22 = {
   at293: radial(hyakuri, 13.097710464228369, 293),
@@ -109,8 +121,37 @@ function chubuSector(sector: string, lower: number, positions: Point[], below?: 
     chart: "RJGG AD2-28", effective: "2024-03-21", positions };
 }
 
+function kansaiSector(sector: string, lower: number, positions: Point[]): Sector {
+  return { area: "関西", sector, lower, upper: 10000, hours: daily,
+    chart: "RJBB AD2-19", effective: "2025-04-17", positions };
+}
+
+function chitoseSector(sector: string, lower: number, upper: number, positions: Point[], below?: [number, number]): Sector {
+  return { area: "千歳", sector, lower, upper, below, hours: "月–金 08:00–20:00 JST",
+    chart: "RJCC AD2-19", effective: "2023-06-15", positions };
+}
+
 export const tcaSectors: Sector[] = [
   aboveCtr("福岡", "RJFT", ne(325014, 1305119), 3001, 10000, daily, "RJFF AD2-24", "2026-10-01"),
+  kansaiSector("PCA1・2直上", 5001, [
+    ne(343824, 1351215), ne(343815, 1351930), ne(343809, 1352433), ne(343520, 1352558),
+    ne(343408, 1352524), ne(343415, 1352014), ne(343313, 1351945),
+    ...publishedArc(kansai, 5, ne(343044, 1351603), ne(343047, 1351201)), ne(343306, 1351206),
+  ]),
+  kansaiSector("PCA3直上", 4001, [
+    ne(343408, 1352524), ne(343147, 1352417), ne(343313, 1351945), ne(343415, 1352014),
+  ]),
+  kansaiSector("PCA5直上", 4001, [
+    ne(341943, 1350938), ne(342347, 1350538),
+    ...publishedArc(kansai, 5, ne(342520, 1350758), ne(342119, 1351202)),
+  ]),
+  kansaiSector("PCA6直上", 5001, [
+    ne(341943, 1350938), ne(341827, 1350745), ne(342231, 1350345), ne(342347, 1350538),
+  ]),
+  kansaiSector("PCA7・8直上", 7001, [
+    ne(341827, 1350745), ne(341653, 1350524), ne(341449, 1350219),
+    ne(341853, 1345820), ne(342057, 1350125), ne(342231, 1350345),
+  ]),
   aboveCtr("中部", "RJGG", ne(345130, 1364819), 3001, 10000, later, "RJGG AD2-28", "2024-03-21"),
   chubuSector("CBE 325°T–339°T", 4000, [
     ...arc(cbe, 25, 325, 339), ...arc(cbe, 20, 339, 325),
@@ -150,7 +191,7 @@ export const tcaSectors: Sector[] = [
   ], [1500, 1799]),
   chubuSector("PCA南P6上下", 7001, [
     ne(343718, 1365410), ...publishedArc(cbe, 18, ne(343420, 1365452), ne(343329, 1364801)),
-    ...publishedArc(cbe, 15, ne(343629, 1364739), ne(343718, 1365410)).slice(0, -1),
+    ...cbe15South.slice(0, -1),
   ], [2501, 2999]),
   chubuSector("PCA最北西P5直上", 7001, [
     ...chubuNorthEdge(18, ne(350801, 1363929)),
@@ -160,6 +201,19 @@ export const tcaSectors: Sector[] = [
     ...chubuNorthEdge(18, ne(350926, 1364634)).reverse(),
     ...chubuNorthEdge(15, ne(350628, 1364716)),
   ], [2500, 2999]),
+  chubuSector("PCA北P5西14–15NM直上", 7001, [
+    ...chubuNorthEdge(15, ne(350507, 1364034)), ...cbe14West.slice().reverse(),
+  ]),
+  chubuSector("PCA北P5東14–15NM直上", 7001, [
+    ...chubuNorthEdge(15, ne(350628, 1364716)), ...cbe14East,
+  ]),
+  chubuSector("PCA北P7上下", 7001, [
+    ne(350333, 1364109), ...cbe14West, ...cbe14East.slice(1), ne(350436, 1364742),
+  ], [1800, 2499]),
+  chubuSector("PCA南P4上下", 7001, [
+    ne(343911, 1365343), ...cbe14South, ne(343811, 1364726),
+  ], [1500, 2499]),
+  chubuSector("PCA南P5直上", 7001, [...cbe14South, ...cbe15South]),
   aboveCtr("鹿児島", "RJFK", kagoshima, 3001, 10000, daily, "RJFK AD2-11", "2021-09-09"),
   aboveCtr("鹿児島", "RJFM", miyazaki, 3001, 10000, later, "RJFK AD2-11", "2021-09-09"),
   {
@@ -179,19 +233,21 @@ export const tcaSectors: Sector[] = [
       ne(315706, 1314352), ne(315106, 1314430),
     ],
   },
-  {
-    area: "千歳", sector: "北②", lower: 8001, upper: 16000, hours: "月–金 08:00–20:00 JST",
-    chart: "RJCC AD2-19", effective: "2023-06-15",
-    positions: [ne(431414, 1413708), ne(431403, 1414327), ne(431055, 1413659)],
-  },
-  {
-    area: "千歳", sector: "PCA南端直上", lower: 8001, upper: 20000, hours: "月–金 08:00–20:00 JST",
-    chart: "RJCC AD2-19", effective: "2023-06-15",
-    positions: [
-      ne(423442, 1413906), ne(423519, 1414609),
-      ...publishedArc(zyt, 18, ne(422836, 1414719), ne(422752, 1414005)),
-    ],
-  },
+  chitoseSector("北②", 8001, 16000, [ne(431414, 1413708), ne(431403, 1414327), ne(431055, 1413659)]),
+  chitoseSector("PCA南端直上", 8001, 20000, [
+    ne(423442, 1413906), ne(423519, 1414609),
+    ...publishedArc(zyt, 18, ne(422836, 1414719), ne(422752, 1414005)),
+  ]),
+  chitoseSector("PCA北西②直上", 8001, 16000, [
+    ...publishedArc(zyt, 18, ne(430325, 1413459), ne(430351, 1414107)),
+    chitoseNorthEast, chitoseNorthWest,
+  ]),
+  chitoseSector("PCA北西中段直上", 8001, 20000, [
+    chitoseNorthWest, chitoseNorthEast, chitosePcaEast, chitosePcaWest,
+  ]),
+  chitoseSector("PCA北西①上下", 6001, 20000, [
+    chitosePcaWest, chitosePcaEast, ...arc(chitose, 5, 28.206791890526087, 330.39036996479666 - 360),
+  ], [2001, 2999]),
   aboveCtr("浜松", "RJNH", ne(344501, 1374211), 4001, 6000, weekdays, "RJNH AD2-8", "2012-05-03"),
   hyakuriSector(1, 1300, 1800, [...publishedArc(kasumigaura, 5, p[1], p[2]), p[3], p[4]]),
   hyakuriSector(2, 1800, 2500, [p[4], p[3], p[5], p[6]]),
