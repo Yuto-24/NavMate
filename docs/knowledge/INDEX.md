@@ -37,6 +37,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [Schema #431 Actions prepare/publish](../schema431_actions_prepare.md): 固定toolingを維持した証拠転送、自己Runの識別、planへの個別承認と暗号化記録。30分期限内に公開へ進めるよう、公開経路を先に準備する。2026-11-13に確認した診断欠落、保存案内テストの文言不一致と候補の再審査、privateなcheckoutからDockerコピーへ引き継がれる権限不整合。2026-11-14の保持feed容量と転送上限の不整合、保存失敗時の診断引継ぎ。
 - [MSM 補完起動 Worker](../msm_external_trigger.md): `autonavlog-msm-trigger` 仕様、段階CLI、`ops.mjs` による `.state/wrangler.json` 上書きと `observability` 差分、2026-11-18 復旧観測。
 
+- [#322 AIP取得と差分検証の記録](../evidence/aip-update-322.md)（2026-12-27）公表AIPの自動取得、地図5レイヤー・AD2差分照合、隔離再計算の実測記録と再実行に使える手順
 - [AIP形式間照合と配布境界](../testing.md#aip地図参照データissue-311): Issue #311。KMLの5件差は高度帯・管制主体の統合表現。Hiroshima・Sapporoには水平形状差もあり、Shapefileを採用して差を保持する。地図用データは計算用ZIPとfingerprintの外に同梱する。
 - [出発 VOR の対応局と根拠](../airport-vor-departure.md#対応局と根拠)（#725）。新千歳の AD 2.19 には鵡川と千歳が併記されるため、ENR 4.1 と出発図を照合。NAV LOG の固定列を変えないため、出発 VOR としての利用可否を分けている。
 - [MAP background imagery](../map_background.md): Issue #243の配信元・出典、倍率と欠損時の表示、端末保存の境界。
