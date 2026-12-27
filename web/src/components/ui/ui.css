@@ -196,7 +196,7 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
   border-color: var(--dark-border, var(--slate-300));
 }
 
-.ui-checkbox[data-swatch] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; padding: 0; border: 2px solid var(--swatch); border-radius: var(--radius-sm); background: white; }
+.ui-checkbox[data-swatch] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; padding: 0; border: 2px solid var(--swatch); border-radius: var(--radius-sm); background: var(--panel); }
 .ui-checkbox[data-swatch]:checked { background: var(--swatch); }
 .ui-checkbox[data-swatch]::before { content: ""; width: 8px; height: 5px; border: solid white; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); visibility: hidden; }
 .ui-checkbox[data-swatch]:checked::before { visibility: visible; }
@@ -212,5 +212,5 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%239aa8b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
   :root select.ui-select[data-density="map"] { background-color: var(--overlay); }
-  .ui-checkbox[data-swatch] { box-shadow: 0 0 0 1px var(--muted); }
+  .ui-checkbox[data-swatch] { box-shadow: 0 0 0 1px var(--line); }
 }

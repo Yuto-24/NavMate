@@ -251,9 +251,11 @@ for (const width of [390, 1100, 1440]) {
     expect(aipRequests(requests).sort()).toEqual(defaults.sort());
     await expect(pca).toBeChecked();
     await expect(page.locator(".pca-airspace").first()).toBeAttached();
+    await page.emulateMedia({ colorScheme: "dark" });
     await pca.focus();
     await page.keyboard.press("Space");
     await expect(pca).not.toBeChecked();
+    await expect(pca).toHaveCSS("background-color", "rgb(24, 31, 39)");
     await expect(page.locator(".pca-airspace")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(pca).toBeChecked();
@@ -284,6 +286,7 @@ for (const width of [390, 1100, 1440]) {
           await expect(shape).toBeAttached();
           const stroke = await shape.evaluate(el => getComputedStyle(el).stroke);
           await expect(checkbox).toHaveCSS("border-top-color", stroke);
+          await expect(checkbox).toHaveCSS("background-color", stroke);
           await expect(shape).not.toHaveAttribute("stroke", "#315caa");
           await expect(shape).toHaveAttribute("stroke-width", background === "imagery" ? "2.5" : "1.5");
           await checkbox.uncheck();
@@ -295,9 +298,12 @@ for (const width of [390, 1100, 1440]) {
       await expect(boundary).toHaveCSS("filter", "none");
       const pcaStroke = await boundary.evaluate(el => getComputedStyle(el).stroke);
       await expect(pca).toHaveCSS("border-top-color", pcaStroke);
+      await expect(pca).toHaveCSS("background-color", pcaStroke);
     }
     await page.getByLabel("背景地図").selectOption("map");
     await pca.uncheck();
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(pca).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await page.getByLabel("回廊", { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`airspace-planning-${width}.png`), fullPage: true });
     await summary.click();
