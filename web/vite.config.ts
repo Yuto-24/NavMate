@@ -18,13 +18,18 @@ export default defineConfig(async ({ mode }) => {
       throw new Error("Local assets are stale; run npm run prepare:local");
     }
   }
+  const testPyodide = local && existsSync("public-local/test-pyodide/pyodide-lock.json");
   return {
+    // Migration tests start Legacy alongside Local. Its optimizer would replace Local's Pyodide bundle.
+    cacheDir: testPyodide ? "node_modules/.vite/test-pyodide" : undefined,
+    // The worker first imports Pyodide during sign-in setup. Avoid a cold Vite reload then.
+    optimizeDeps: testPyodide ? { include: ["pyodide"] } : undefined,
     define: {
       __LOCAL_UNRELEASED__: JSON.stringify(process.env.NAVMATE_LOCAL_DOCKER === "1"
         ? await localUnreleased("..") : null),
       __LOCAL_MANIFEST_SHA256__: JSON.stringify(manifest ? createHash("sha256").update(manifest).digest("hex") : ""),
       __MAP_AIRPORTS__: JSON.stringify(metadata?.mapAirports ?? []),
-      "import.meta.env.TEST_PYODIDE": local && existsSync("public-local/test-pyodide/pyodide-lock.json"),
+      "import.meta.env.TEST_PYODIDE": testPyodide,
       __PYODIDE_VERSION__: JSON.stringify(metadata?.pyodideVersion ?? ""),
     },
     plugins: [react(), ...(mode === "notam-delivery-preview" ? [notamDeliveryPreview()] : []),

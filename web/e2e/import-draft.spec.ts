@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { confirmImportedDraft, expectImportedDraft } from "./helpers/importWorkflow";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { selectAirport } from "./helpers/mapCandidates";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
@@ -16,6 +18,31 @@ async function start(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible({ timeout: 90_000 });
 }
+
+test("#731 Fukuoka VOR departure survives Google Earth export and reimport", { tag: "@local-manual" }, async ({ page, browser }) => {
+  await start(page);
+  await upload(page, kml(route("RJFF-RJFO", "130.451667,33.584444,0 131.62,33.55,0 131.737222,33.479444,0")));
+  await confirmImportedDraft(page);
+  await page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true }).check();
+  await page.getByLabel("気象モード").selectOption("FTD");
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Google Earth", exact: true }).click();
+  const file = await download;
+  const exported = readFileSync(await file.path(), "utf8");
+  expect(exported).toContain("<coordinates>130.38962777777778,33.67620833333333,");
+  const fresh = await browser.newPage();
+  try {
+    await start(fresh);
+    await upload(fresh, exported);
+    await expectImportedDraft(fresh, "connected_lines:0");
+    await expect(strip(fresh).locator("li").first()).toContainText("RJFF");
+    await expect(strip(fresh).locator("li").last()).toContainText("RJFO");
+    await expect(fresh.getByRole("button", { name: "経路を確定", exact: true })).toBeEnabled();
+  } finally {
+    await fresh.close();
+  }
+});
 
 for (const width of [1100, 1440]) test(`#176 import Draft single route, reload and Planning order at ${width}`, { tag: "@local-main" }, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 1000 });

@@ -546,13 +546,15 @@ for (const width of [390, 1100, 1440]) {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 1100 });
     await start(page);
+    await expect(page.getByRole("region", { name: "経路地図とLeg設定" })).toBeVisible();
     await revealAirport(page, "RJFM");
     await selectAirport(page, "RJFM");
-    // Match the established valid MAP fixture, including the penultimate arrival VREP.
-    await zoomMapTo(page, 7);
+    // The calculation case needs WP3 as its VREP. At zoom 7 it hits a candidate cluster.
+    await zoomMapTo(page, width === 1100 ? 8 : 7);
     await pick(page, 32.115635, 130.337678);
     await pick(page, 32.893463, 130.536873);
     await pick(page, 33.029605, 130.444088);
+    if (width === 1100) await expect(strip(page)).toContainText("WP3");
     await selectAirport(page, "RJFS");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     const vor = page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true });
@@ -634,6 +636,16 @@ test("#658 nationwide airport icons support route creation and editing", { tag: 
   await page.getByRole("button", { name: "経路を確定", exact: true }).click();
   await expect(page.getByRole("button", { name: "経路を編集", exact: true })).toBeVisible();
   await expect(page.locator(".timeline-stop")).toHaveCount(2);
+  const vor = page.getByRole("checkbox", { name: "VOR Tracking Mode" });
+  await expect(vor).toBeChecked();
+  await expect(routeEndpoint(page, "FROM")).toHaveText("CHE");
+  await vor.uncheck();
+  await expect(routeEndpoint(page, "FROM")).toHaveText("RJCC");
+  await vor.check();
+  await expect(routeEndpoint(page, "FROM")).toHaveText("CHE");
+  await page.reload();
+  await expect(vor).toBeChecked({ timeout: 120_000 });
+  await expect(routeEndpoint(page, "FROM")).toHaveText("CHE");
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(strip(page).locator("li")).toHaveCount(2);
   await strip(page).locator("li").last().getByRole("button").click();
@@ -647,10 +659,10 @@ test("#658 nationwide airport icons support route creation and editing", { tag: 
 test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
-    <LineString><coordinates>141.692222,42.775278,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>
+    <LineString><coordinates>139.775333,35.552,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>
   </Placemark></Document></kml>`;
   await page.locator("#route-file").setInputFiles({
-    name: "chitose-obihiro.kml",
+    name: "haneda-obihiro.kml",
     mimeType: "application/vnd.google-earth.kml+xml",
     buffer: Buffer.from(kml),
   });
