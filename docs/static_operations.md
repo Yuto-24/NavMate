@@ -1012,10 +1012,13 @@ Run it only with already authorized read credentials supplied through the enviro
   project billing state and Cloud Monitoring. The probe neither creates nor renews tokens,
   enables APIs/billing, changes IAM, nor configures OIDC. See the separate
   [quota monitoring identity](#quota-monitoring-identity) for Actions.
-- `STATIC_GITHUB_READ_TOKEN`: target repository Actions read and personal-owner Plan read
-  for the billing usage API (subject to actual account eligibility). `GITHUB_TOKEN` must not be assumed to read owner billing.
-  The current probe uses the documented **personal user** endpoint for Yuto-24; an
-  organization owner needs an independently verified adapter and permissions.
+- `STATIC_GITHUB_READ_TOKEN` uses existing `Plan` read permission for personal monthly usage
+  reads and existing `Actions` read permission for target repository cache and artifact reads.
+  The full local viewer prefers `STATIC_ACTIONS_READ_TOKEN` for its two cache GET requests
+  when set, falling back to `STATIC_GITHUB_READ_TOKEN` when unset. Artifact lookups with
+  `--details` use `STATIC_GITHUB_READ_TOKEN`. Do not reuse a personal billing-only credential
+  in the general viewer. `GITHUB_TOKEN` must not be assumed to read owner billing.
+  Organization billing is not supported.
 - The existing four scope variables: `CLOUDFLARE_ACCOUNT_ID`,
   `VITE_FIREBASE_PROJECT_ID`, `GITHUB_REPOSITORY_OWNER`, `GITHUB_REPOSITORY`.
 
@@ -1247,14 +1250,26 @@ Complete unattended collection remains unverified for [#281, free-tier monitorin
 
 ### Local quota inspection (#281)
 
-Run `python3 scripts/static_ops/quota_view.py` interactively on a private terminal with
-the existing target variables (`VITE_FIREBASE_PROJECT_ID`, `CLOUDFLARE_ACCOUNT_ID`,
-`GITHUB_REPOSITORY`, `GITHUB_REPOSITORY_OWNER`) and available read credentials
-(`STATIC_GOOGLE_ACCESS_TOKEN`, `STATIC_GITHUB_READ_TOKEN`, `STATIC_CLOUDFLARE_READ_TOKEN`).
-The command reads the environment. It never imports credentials from CLI profiles,
-accepts a report, or saves output. Keep the figures private. CI or non-terminal
-input/output stops the command before collection (exit 2). The current incomplete
-monitor exits 1 after displaying the results.
+As of 2026-12-28 JST, quota monitoring is inactive.
+Only the catalog job runs on a schedule, and `STATIC_QUOTA_MONITOR_ENABLED` is unset.
+
+Run `python3 scripts/static_ops/quota_view.py` from the repository root in a private
+interactive terminal.
+The command uses the existing target variables (`VITE_FIREBASE_PROJECT_ID`,
+`CLOUDFLARE_ACCOUNT_ID`, `GITHUB_REPOSITORY`, `GITHUB_REPOSITORY_OWNER`) and approved
+read tokens (`STATIC_GOOGLE_ACCESS_TOKEN`, `STATIC_GITHUB_READ_TOKEN`,
+`STATIC_CLOUDFLARE_READ_TOKEN`).
+The local viewer performs live queries, including official limit checks and provider reads.
+It does not auto-read CLI profiles, import reports, or save results.
+It exits with code 2 before querying in CI or non-TTY stdin/stdout environments.
+It currently exits with code 1 after collection.
+Use [`--details`](#manual-quota-details) for additional reads.
+Keep all returned figures private.
+
+For monitoring checks, `python3 scripts/static_ops/collection_gate.py` performs live queries
+and prints redacted diagnostics.
+When required evidence is missing, it reports `BLOCKED` with `quota_status` `UNKNOWN`.
+It exits with code 1 and does not treat missing data as zero or success.
 
 - The start and finish times are in JST. Firestore rows retain the latest native
   observation. Read and write subtotals cover only returned intervals. Missing intervals
@@ -1362,6 +1377,17 @@ and the [summary](https://docs.github.com/en/rest/billing/usage#get-billing-usag
 for the current UTC month. This account's results agreed with the REST reference.
 The SKU-filtered quantity matched the corresponding unfiltered summary and the
 sum of the matching usage records. No token was registered for unattended use.
+The temporary test file from that check has been removed.
+Future unattended monitoring will require a renewable scoped credential.
+
+Run `python3 scripts/static_ops/probe_providers.py --check github_billing_usage` in an
+existing approved environment only.
+It uses `GITHUB_REPOSITORY_OWNER` and `STATIC_GITHUB_READ_TOKEN` to query only the current UTC
+month `usage` endpoint.
+It does not reproduce aggregates.
+It prints redacted diagnostics and exits with code 1 even when reachable.
+The local viewer queries the `usage/summary` endpoint for monthly usage alongside several
+other reads.
 
 The summary returned `gigabyte-hours` and the itemized report used `GigabyteHours`.
 The private viewer accepts `gigabyte-hours` alongside `GB-hr` and `GB-hours`
@@ -1413,27 +1439,23 @@ The Firestore quota numbers are reviewed constants. Neither this collector nor i
 fragments have offline integration coverage against the existing schema-v2 validator;
 fixtures do not prove API availability or explicit zero-series coverage on this account.
 
-The full #281 collection implementation is still incomplete: Cloudflare plan/account-total adapters,
-Firestore outbound's current three-surface finding, GitHub accrued SKU/shared allowance
-and billing controls, and unattended Google authentication
-remain unverified or unsupported. In-memory report assembly, fixed-status audit output,
+In-memory report assembly, fixed-status audit output,
 and the independent quota-monitor job are implemented. Final validation uses
 the collection completion time, so a provider reset during collection cannot keep an old
-period valid; original evidence timestamps are preserved. These changes are not
-unattended acceptance. Keep quota monitoring disabled until its separate acceptance and
-authorization. Recurring publication uses the independent #123 acceptance described above.
+period valid; original evidence timestamps are preserved.
+Recurring publication uses the independent #123 acceptance described above.
 
-The smallest next **read-only access verification**, distinct from permission to create
-credentials, is to run the probe and native collector using existing approved credentials
-for only the target scopes. Their redacted status output is safe to return; never copy
-raw responses or tokens into chat. If an adapter is blocked, inspect the native response
-privately in that approved environment to resolve:
+#### Provider status as of 2026-12-28 JST
 
-| Provider | Minimum next native facts |
-| --- | --- |
-| Cloudflare | Subscription result shape and actual permission support; complete account project/deployment coverage; request-series shape and whether an explicit zero/quota counter is provided when invocation analytics has no data. |
-| Firebase/Firestore | Verify unattended renewal and complete operation coverage. Inspect current Usage/Monitoring/Quotas privately for outbound availability; no data or API denial cannot substitute for that finding. |
-| GitHub | Current owner billing product/SKU/unit/quantity/gross/discount/net semantics, shared Actions/Packages included-allowance attribution, personal billing-prevention control, and distinct current-month cache charges. Repository cache API success alone is insufficient. |
+| Provider | Confirmed in past checks | Unresolved or not yet run |
+| --- | --- | --- |
+| Cloudflare | Workers invocation reference counts, retained Pages data | Billing v2 (HTTP 403), contract plan, total counts including rejected requests, build counts including deleted history |
+| Firestore | Local Spark plan, daily read and write counts, point-in-time storage, monitoring-only Google integration setup | Delete counts `UNKNOWN` (no time series), outbound traffic unverified (Firebase Usage still pending, no #230 exception), live token issuance and renewal on `main`, Cloud Billing API 403 `SERVICE_DISABLED` with target project as quota project |
+| GitHub | Scoped monthly [usage test](#github-personal-billing-verification-281), current cache usage | Configured cache limit (HTTP 402), shared free-tier attribution and remaining allowance, all-SKU billing, personal spending controls, current-month cache billing, public standard runner usage, personal unattended credentials not registered |
+
+Keep quota monitoring disabled until its separate acceptance and authorization.
+Billing, configuration and permission changes require separate approval.
+Never copy raw responses or tokens into chat.
 
 If no supported zero-cost API can provide a required fact, document that concrete
 provider limitation and bring the resulting requirements conflict to the operator.
