@@ -218,5 +218,5 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
     color: #e3f7f0;
   }
   .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #f0f6f8; border-color: #556e7b; }
-  .ui-input[data-density="table"]::placeholder { color: #9eb8c7; }
+  .ui-input[data-density="table"]::placeholder { color: #b6d8ee; }
 }

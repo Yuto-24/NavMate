@@ -1423,12 +1423,18 @@ tbody tr:last-child td { border-bottom: 0; }
   .nav-log-section {
     --field-bg: #0d1417;
   }
-  .nav-log-section .nav-log-table { --nav-log-grid: #3c505c; }
+  .nav-log-section .nav-log-table {
+    --nav-log-grid: #3c505c;
+    --dark-text: #eef4f6;
+  }
+  .nav-log-section .nav-log-table thead th { color: #dce8ec; }
+  .nav-log-section .nav-log-table th small { font-weight: 700; }
   .nav-log-section .nav-leg-heading-row { --nav-log-row-background: #1c312c; }
   .nav-log-section .nav-leg-heading-row .route-name-cell { --nav-log-row-background: #203832; }
+  .nav-log-section .nav-leg-detail-row { font-weight: 500; }
   .nav-log-section .nav-leg-detail-row .route-name-cell { --nav-log-row-background: #182227; }
   .nav-log-section .nav-leg-detail-row:focus-within { --nav-log-row-background: var(--selection-background); }
-  .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { color: var(--label-color); }
+  .nav-log-section .fuel-plan-table thead th { color: var(--label-color); }
   .nav-log-section .nav-log-table td.route-to-cell { border-right-color: var(--nav-log-grid); }
   .nav-log-section .fuel-plan-table .fuel-gray,
   .nav-log-section .fuel-plan-table tr:last-child td { background: #232f36; color: var(--heading); }

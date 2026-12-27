@@ -338,6 +338,8 @@ test("#57 updates UI palette live when system color scheme changes", async ({ pa
   const header = page.locator(".app-header");
   const mapPicker = page.getByLabel("背景地図");
   const fixedCell = page.locator(".nav-leg-detail-row .route-from-cell").first();
+  const unit = page.locator(".nav-log-table thead small").first();
+  const detail = page.locator(".nav-leg-detail-row .vor-reference-cell").first();
   const fuel = page.locator(".fuel-plan-table .fuel-gray").first();
   const editor = page.locator(".nav-log-number-input").first();
   const altitude = page.locator(".wx-profile-line").first();
@@ -349,6 +351,12 @@ test("#57 updates UI palette live when system color scheme changes", async ({ pa
   await expect(header).toHaveCSS("background-color", "rgb(21, 29, 33)");
   await expect(mapPicker).toHaveCSS("color-scheme", "dark");
   await expect(editor).toHaveCSS("background-color", "rgb(13, 20, 23)");
+  await expect(unit).toHaveCSS("color", "rgb(220, 232, 236)");
+  await expect(unit).toHaveCSS("font-weight", "700");
+  await expect(detail).toHaveCSS("color", "rgb(238, 244, 246)");
+  await expect(detail).toHaveCSS("font-weight", "500");
+  const automaticColor = () => editor.evaluate(input => getComputedStyle(input, "::placeholder").color);
+  expect(await automaticColor()).toBe("rgb(182, 216, 238)");
   await expect(altitude).toHaveCSS("stroke", "rgb(230, 116, 193)");
   await expect(fixedCell).toHaveCSS("background-color", "rgb(24, 34, 39)");
   await expect(fuel).toHaveCSS("background-color", "rgb(35, 47, 54)");
@@ -362,6 +370,9 @@ test("#57 updates UI palette live when system color scheme changes", async ({ pa
   }
   await expect(save).toHaveCSS("background-color", "rgb(34, 92, 77)");
   await expect(recalculate).toHaveCSS("color", "rgb(173, 77, 19)");
+  await expect(unit).toHaveCSS("font-weight", "650");
+  await expect(detail).toHaveCSS("font-weight", "400");
+  expect(await automaticColor()).toBe("rgb(23, 59, 94)");
   await expect(altitude).toHaveCSS("stroke", "rgb(141, 40, 109)");
   await expect(fuel).toHaveCSS("background-color", "rgb(223, 228, 232)");
   await page.emulateMedia({ colorScheme: "dark" });
