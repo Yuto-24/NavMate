@@ -215,8 +215,8 @@ select.ui-select[data-density="table"] { font-size: 10px; font-weight: 750; }
   .ui-checkbox[data-swatch]:not(:checked) { box-shadow: 0 0 0 1px var(--field-border); }
   .ui-mode-checkbox:has(input:checked), .ui-segments input:checked + span {
     border-color: #4db89b;
-    color: #e3f7f0;
+    color: var(--heading);
   }
-  .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #f0f6f8; border-color: #556e7b; }
-  .ui-input[data-density="table"]::placeholder { color: #b6d8ee; }
+  .ui-input[data-density="table"]:not([aria-invalid="true"]):enabled { color: #d6d6ce; border-color: var(--field-border); }
+  .ui-input[data-density="table"]::placeholder { color: #92ceec; }
 }

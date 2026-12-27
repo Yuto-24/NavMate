@@ -193,7 +193,7 @@ button.action-button:hover:not(:disabled) { background: #9a3412; border-color: #
   .secondary-button.orange-outline:hover:not(:disabled) { background: #2e1d14; border-color: #f5975b; color: #ffb380; }
   .ui-input[readonly] { background: var(--band); color: var(--label-color); border-color: var(--disabled-line); }
   .ui-input:enabled:not([readonly]):focus-visible,
-  :root select.ui-select:focus-visible { background-color: #182429; }
+  :root select.ui-select:focus-visible { background-color: #232b3a; }
   .button-map, .icon-button-map { background: var(--overlay); }
   .ui-checkbox:checked { accent-color: #2a7d66; }
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }

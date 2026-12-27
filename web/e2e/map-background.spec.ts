@@ -255,7 +255,7 @@ for (const width of [390, 1100, 1440]) {
     await pca.focus();
     await page.keyboard.press("Space");
     await expect(pca).not.toBeChecked();
-    await expect(pca).toHaveCSS("background-color", "rgb(21, 29, 33)");
+    await expect(pca).toHaveCSS("background-color", "rgb(36, 41, 54)");
     await expect(page.locator(".pca-airspace")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(pca).toBeChecked();

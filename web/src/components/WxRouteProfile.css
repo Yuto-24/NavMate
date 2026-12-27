@@ -125,29 +125,29 @@
   .wx-profile { color: var(--text); border-color: var(--line); }
   .wx-profile-heading { color: var(--heading); }
   .wx-profile-chart {
-    --wx-plot: #172127;
-    --wx-altitude: #e674c1;
+    --wx-plot: var(--field-bg);
+    --wx-altitude: #73d0ff;
     --wx-terrain: #594f3d;
     --wx-ridge: #b5a584;
     --wx-hatch: #4e626e;
     --wx-dew-line: #dbe7ee;
     --wx-isotherm: #ff736b;
   }
-  .wx-profile-chart svg { background: #12191d; color: var(--muted); }
-  .wx-profile-forecast-wind, .wx-profile-ftd-wind { color: #d4e2e8; }
+  .wx-profile-chart svg { background: var(--surface); color: var(--muted); }
+  .wx-profile-forecast-wind, .wx-profile-ftd-wind { color: #95e6cb; }
   .wx-profile-unit, .wx-profile-waypoint-label { color: var(--label-color); }
   .wx-profile-missing, .wx-profile-archive { color: var(--muted); }
   .wx-profile-plot, .wx-profile-chart[data-moisture="true"] .wx-profile-plot {
     fill: var(--wx-plot);
-    stroke: #384b56;
+    stroke: #4c586e;
   }
-  .wx-profile-grid { stroke: #27353e; }
-  .wx-profile-waypoint { stroke: #6d8390; }
+  .wx-profile-grid { stroke: #353e4f; }
+  .wx-profile-waypoint { stroke: #8ca0b8; }
   .wx-profile-line { stroke: var(--wx-altitude); }
   .wx-profile-input-point { fill: var(--heading); }
   .wx-profile-marker { color: var(--heading); }
   .wx-profile-altitude-key i { border-color: var(--wx-altitude); }
-  .wx-profile-chart[data-moisture="true"] { --wx-plot: #141d23; --wx-dew-blue: 76 163 232; }
+  .wx-profile-chart[data-moisture="true"] { --wx-dew-blue: 76 163 232; }
   .wx-profile-dew-legend i { background-color: var(--wx-plot); }
   .wx-profile-contour-edge { --wx-contour-stroke: var(--wx-plot); }
   .wx-profile-terrain { fill: var(--wx-terrain); stroke: var(--wx-ridge); }

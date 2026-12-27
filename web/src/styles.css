@@ -47,15 +47,15 @@
 @media screen and (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --surface: #0f1518;
-    --panel: #151d21;
-    --overlay: var(--panel);
-    --text: #e8f0f2;
-    --heading: #f2f7f9;
-    --muted: #94abb5;
-    --band: #1c262b;
-    --line: #2a3840;
-    --label-color: #c2d2d7;
+    --surface: #1f2430;
+    --panel: #242936;
+    --overlay: #2a3140;
+    --text: #cccac2;
+    --heading: #e2e3dc;
+    --muted: #a3b0c2;
+    --band: #282e3b;
+    --line: #363e4f;
+    --label-color: #b7c2d0;
     --secondary-text: var(--muted);
     --control-text: var(--text);
     --brand-950: var(--heading);
@@ -66,33 +66,33 @@
     --navy-900: var(--text);
     --navy-800: var(--brand-900);
     --teal-700: #5cd6cf;
-    --teal-50: #142d2d;
+    --teal-50: var(--selection-background);
     --amber-700: #f3b952;
-    --amber-100: #2d2312;
+    --amber-100: #3a3326;
     --red-700: #ff8f87;
-    --red-50: #2d1719;
+    --red-50: #3d292d;
     --green-700: #6fd49c;
     --slate-50: var(--panel);
     --slate-100: var(--band);
     --slate-200: var(--line);
-    --slate-300: #65808f;
+    --slate-300: var(--field-border);
     --slate-500: var(--muted);
-    --field-bg: #10171b;
-    --field-border: #57707e;
-    --selection-background: #1a3a32;
-    --disabled-bg: #1a2328;
-    --disabled-line: #2e3b43;
-    --dark-disabled: #6c808b;
+    --field-bg: #1d222d;
+    --field-border: #6e7c8f;
+    --selection-background: #243b3a;
+    --disabled-bg: var(--panel);
+    --disabled-line: var(--line);
+    --dark-disabled: #748194;
     --dark-text: var(--text);
     --dark-muted: var(--muted);
     --dark-panel: var(--panel);
-    --dark-hover: #233037;
+    --dark-hover: var(--overlay);
     --dark-selected: var(--selection-background);
     --dark-warning: var(--amber-700);
     --dark-warning-bg: var(--amber-100);
     --dark-error-bg: var(--red-50);
     --dark-success: var(--green-700);
-    --dark-success-bg: #142d24;
+    --dark-success-bg: var(--selection-background);
     --dark-line: var(--line);
     --dark-border: var(--slate-300);
     --dark-backdrop: rgb(7 10 15 / 70%);
@@ -107,7 +107,7 @@
     outline: 1px solid var(--field-border);
   }
   a:link, a:visited, .route-map .leaflet-control-attribution a:focus-visible {
-    color: #7cc0f8;
+    color: #73d0ff;
     outline-color: currentColor;
   }
   .route-map .leaflet-bar a, .route-map .leaflet-popup-content-wrapper,
@@ -1420,24 +1420,18 @@ tbody tr:last-child td { border-bottom: 0; }
 .nav-log-section .fuel-plan-table tr:last-child td { border-top: 2px solid var(--brand-900); font-weight: 700; }
 
 @media screen and (prefers-color-scheme: dark) {
-  .nav-log-section {
-    --field-bg: #0d1417;
-  }
-  .nav-log-section .nav-log-table {
-    --nav-log-grid: #3c505c;
-    --dark-text: #eef4f6;
-  }
-  .nav-log-section .nav-log-table thead th { color: #dce8ec; }
+  .nav-log-section .nav-log-table { --nav-log-grid: #475266; }
   .nav-log-section .nav-log-table th small { font-weight: 700; }
-  .nav-log-section .nav-leg-heading-row { --nav-log-row-background: #1c312c; }
-  .nav-log-section .nav-leg-heading-row .route-name-cell { --nav-log-row-background: #203832; }
+  .nav-log-section .nav-leg-heading-row { --nav-log-row-background: #213332; }
+  .nav-log-section .nav-leg-heading-row .route-name-cell { --nav-log-row-background: #243837; }
   .nav-log-section .nav-leg-detail-row { font-weight: 500; }
-  .nav-log-section .nav-leg-detail-row .route-name-cell { --nav-log-row-background: #182227; }
+  .nav-log-section .nav-leg-detail-row .route-name-cell { --nav-log-row-background: var(--band); }
   .nav-log-section .nav-leg-detail-row:focus-within { --nav-log-row-background: var(--selection-background); }
-  .nav-log-section .fuel-plan-table thead th { color: var(--label-color); }
+  .nav-log-section :is(.nav-log-table, .fuel-plan-table) thead th { color: var(--label-color); }
+  .nav-log-section .fuel-plan-table { background: var(--panel); }
   .nav-log-section .nav-log-table td.route-to-cell { border-right-color: var(--nav-log-grid); }
   .nav-log-section .fuel-plan-table .fuel-gray,
-  .nav-log-section .fuel-plan-table tr:last-child td { background: #232f36; color: var(--heading); }
+  .nav-log-section .fuel-plan-table tr:last-child td { background: var(--band); color: var(--heading); }
 }
 
 .nav-log-disclaimer { margin: 10px 0 0; color: var(--dark-note, #4e6174); font-size: 10px; line-height: 1.5; }
