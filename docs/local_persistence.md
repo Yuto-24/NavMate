@@ -23,6 +23,47 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 
 - [Session ライフサイクル](application_contract.md#frontend-application-session--lifecycle-119)は同一タブの再読み込み限定の一時コピーであり、上記永続データとは別管理です。同一タブ再読み込み時は作業セッションを優先復元しますが、**新しいタブやブラウザ再起動では必ず空白状態で起動し、最後に開いた Project を自動で開きません**（保存済み一覧から利用者が明示的に選択して開きます）。
 
+### W&B条件の保存と共通入力（#381）
+
+[#378 W&B の方針決定](https://github.com/Yuto-24/NavMate/issues/378)（2026-12-27）に基づき、 [#382 Excel 出力](https://github.com/Yuto-24/NavMate/issues/382)と [#750 SR22-Weight-Balance 連携](https://github.com/Yuto-24/NavMate/issues/750)が共用する保存仕様とアプリ内入力契約を定める。実装は [`weightBalanceInput.ts`](../web/src/weightBalanceInput.ts) に置く。
+
+#### 保存仕様（`Project.metadata.wb`）
+
+「下書きに反映」で作業中の Project を更新し、通常の保存でチェックポイントを更新する。どちらも既存の同期・競合保護に従う。`metadata.wb` は計算指紋（`calculation_fingerprint`）および交換 JSON v1（既存の計画入力のみが対象）の対象外とする。
+
+`Project.metadata.wb = { version: 1, edits }` の `edits`（`WbEdits`）には文字列の手動入力差分と 4 席（`frontLeft` / `frontRight` / `rearLeft` / `rearRight`）の人物参照（`profile` または `instructor:<id>`）のみを保持し、導出値やマスターの複製は持たない。人物参照による自動追従の有無にかかわらず、手動で入力した氏名（`<seat>.name`）や体重（`<seat>.weightLb`）が差分であれば文字列として `edits` に保存・同期する。項目を空欄に戻す操作は該当キーを削除して自動追従へ戻す（空文字・空白のみの値は不正扱いとし、保存しない）。
+
+通常の Local では未ログインでも手入力できる。共有 Dev の匿名領域には W&B 条件の編集操作を設けない。個人ログイン時は確認画面を開くたびに最新のマスターを取得する。
+
+#### アプリ内契約
+
+- `readWbEdits(project)` は未設定なら `{}`、正常時は `WbEdits`、未知バージョンや不正構造・不正値がある場合は `null`（上書き不可の判定用）を返す。
+- `loadWbMasters(repo)` は `WbRepository` から `aircraft` / `profile` / `instructor` / `baggage` の 4 種を並列取得し、`WbMasters` を返す。
+- `buildWbInput(state, current, fobGal, masters, edits)` は最新の画面状態・燃料・マスター・手修正から 1 飛行分の共通入力を組み立てる。
+
+- `input` は表示用の合成結果（v1）。機体は登録記号から空虚重量・モーメント指数・適用情報（`applicability`）を、座席はプロフィール／教官参照から氏名・重量を、手荷物は固定分・1 人あたり重量を自動追従し、手入力があれば上書きする。空虚アーム（`armIn = momentIndex * 1000 / emptyWeightLb`）と手荷物合計（`totalLb = fixedLb + 搭乗人数 * perPersonLb`）は都度算出する。
+- `invalid` は不正な項目名の配列。不正キーの値は `input` 上で `{ value: null, source: "manual" }` とする。
+- `confirmed`（`WbInput | null`）は有効な飛行値、地上消費前の FOB（`total_usable_fuel_gal`）、発着 ICAO、登録記号、自重と Moment/1000 から求めた Arm、1 名以上の搭乗者全員の体重、手荷物合計が揃い、不正入力がないときに返す。性能入力だけの欠損は許容する。
+
+#### 単位・時刻系・出典と自動補完の制約
+
+- `flightDate` は飛行日。出発予定時刻 `etdJst`（JST）に最終区間の採用累積秒 `flight.eteSeconds` を加え、`flight.etaUtc`（UTC、ISO 8601）を求める。
+- 修正可能な値は `{ value, source }` を持ち、由来を `manual` / `project` / `master` / `profile` / `navlog` / `taf` / `ftd` / `missing` / `inapplicable` で区別する。未取得や非該当を `0` や推測値で埋めない。
+- 単位は重量 `lb`（空虚重量・搭乗者重量は `> 0`、手荷物単価は `>= 0`）、モーメント指数 `momentIndex`（`> 0`）、アーム `in`、燃料 `gal` / `lb`（`6 lb/gal` 換算）、標高 `ft MSL`、気温 `°C`、風向 `°`（`0`〜`360`）、風速 `kt`（`>= 0`）、気圧 `inHg`（正の小数第 2 位まで）、滑走路表記（`01`〜`36` + 任意で `L` / `C` / `R`）とする。
+- `flight.bof` に内部計算の飛行消費燃料（`outcome.fuel_plan.bof_gal` および `lb` 換算値）、`flight.navBofGal` に NAV 表示用の BOF（`buildFuelPlanDisplay(outcome).bofGal`）、`flight.ground` に地上・ランナップ燃料（`taxi_runup_gal` は `run_up_included` に応じて `1.5 gal` または `0 gal`）を分離して保持する。
+- [BOF = CLIMB + CRUISE + DESCENT + TGL + ADDITIONAL](calculation_rules.md#燃料計画)。地上消費は一度だけ控除し、RESERVE を BOF に含めない。
+- 飛行値（`flight`）は、画面上で未反映の編集がなく `current` が真、`readiness.calculationIsCurrent`、BLOCKER なし、`outcome` が対象計画かつ `CALCULATION_WARNING` / `READY_FOR_COPY`、計算指紋と `workingRecovery.last_calculation` の一致、予報モデル・run ID の一致、飛行日・ETD・正の ETE・総搭載燃料・地上燃料（`1.5` / `0 gal`）の一致をすべて満たすときのみ採用する。
+- 到着風の TAF 自動補完は、非 FTD モードかつ到着側のみで、`availability === "AVAILABLE"`、対象空港 ICAO 一致、`valid_time_utc === etaUtc`、かつ有効期間内（`taf_valid_from_utc <= etaUtc < taf_valid_to_utc`）の条件をすべて満たすときに限る。変風（`variable_direction`）時の風向は推測せず `missing` とする。出発側の TAF 自動補完は行わない。
+- FTD モード時は飛行値が有効な場合に限り、発着の風を `ftd_weather.surface_wind`、気温を `display_rows`（出発 `PHYSICAL_LEG_SUMMARY` / 到着 `DESTINATION_INFO`）から `ftd` 由来で補完する。非 FTD 時の気温は同 `display_rows` から `navlog` 由来で補完する。
+- 滑走路（`runway`）と QNH（`qnhInHg`）は自動補完を行わない（手入力がなければ `runway` は `missing`、`qnhInHg` は FTD または GSM 予報時に `inapplicable`、それ以外は `missing`）。
+
+#### 後続利用直前の再照合・データ保護・未決事項
+
+- #382（Excel 出力）や #750（SR22-Weight-Balance 連携）の実行直前に、最新の表示・計算状態、未保存編集、保存と同期の競合状態（未知版・不正 `metadata.wb` を含む）、認証状態を再照合し、最新の計画状態と再取得したマスターで `buildWbInput` を再生成する。
+- ユーザーが事前に確認した値と差分が生じている場合は、そのまま出力・送信せず再確認を促す。
+- 共通オブジェクト（`input` / `confirmed` / `WbInput`）は氏名・体重や計画内部状態を含むため、URL・ログ・外部サービスへ丸ごと渡さず、後続連携先が必要とする最小項目だけを明示的に変換して渡す。
+- 出力時の丸め採否（内部値の `flight.bof` と NAV 表示値の `flight.navBofGal` のどちらを採用するか）は未決とする。既存サービスは NAV 飛行消費を 0.1 gal 単位切上げ、地上燃料 9 / 0 lb、QNH 4 桁 = 1/100 inHg、風 `DDDSS` 形式。
+
 ## 書込・読込・競合保護の振る舞い
 
 - **自動保存と明示保存**：検証済み入力の編集はリビジョンを進めずに作業中下書きを自動保存します。明示保存（Save）ではリビジョンを 1 進め、更新日時を更新してチェックポイントと作業中下書きを一体で確定します（一度名前付き保存された Project は自動 `Latest` 整理の対象外）。

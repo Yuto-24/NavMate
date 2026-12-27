@@ -1,3 +1,4 @@
+import { WbConditionsDialog } from "./components/WbConditionsDialog";
 import { Button, Dialog, IconButton, Select } from "./components/ui";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
@@ -210,6 +211,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [wbProject, setWbProject] = useState<Project | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -2308,6 +2310,22 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
+      {wbProject && state.project && wbProject.id === state.project.id && !buildingRoute &&
+        <WbConditionsDialog state={{ ...state, project: state.project }} original={wbProject}
+          repository={application.weightBalance} fobGal={usableFuelGal(form)}
+          current={calculationIsCurrent && !hasNavLogEditErrors(navLogEditErrors) &&
+            !["pending", "saving", "error"].includes(navLogEditStatus.kind) && !draftAutosaveVersion}
+          busy={busy} onClose={() => setWbProject(null)}
+          onApply={async (edits, fuel) => {
+            const saved = await run(async () => {
+              if (!await flushDraftAutosave(false)) throw new Error(DRAFT_AUTOSAVE_FAILURE);
+              return application.updateWb!(wbProject, edits);
+            }, undefined, { errorKey: "wb" });
+            if (!saved) return false;
+            if (fuel !== null) setTrackedForm(previous => ({ ...previous, totalUsableFuelGal: String(fuel) }));
+            setWbProject(null);
+            return true;
+          }} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
@@ -2322,6 +2340,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
         onBeforeAccountChange={confirmDiscardMapDraft}
         auth={application.auth}
         weightBalance={application.weightBalance}
+        onWb={application.updateWb && !buildingRoute ? () => setWbProject(state.project) : undefined}
         appVersion={state.runtime.appVersion}
         projectName={projectName}
         revision={state.project?.revision ?? null}

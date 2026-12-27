@@ -37,6 +37,7 @@ interface HeaderProps {
   informationUnread: boolean;
   knownIssuesUnread: boolean;
   onProjectImport?: (file: File) => void;
+  onWb?: () => void;
   onProjectExport?: () => void;
   onInformation: () => void;
   onRecalculate?: () => void;
@@ -69,7 +70,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
+    onInformation, onWb, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -234,6 +235,10 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               <FileUp aria-hidden="true" size={18} /><span>Projectをインポート</span>
             </button>}
             {(onProjectImport || onProjectExport) && <hr />}
+            {onWb && (!devSharedMode || personal) && <Button variant="plain" className="more-item" disabled={busy}
+              onClick={() => { closePanel(); onWb(); }}>
+              <Scale aria-hidden="true" size={18} /><span>W&amp;B条件</span>
+            </Button>}
             {personal && weightBalance && <Button variant="plain" className="more-item" disabled={busy}
               onClick={() => { closePanel(); setWbOpen(true); }}>
               <Scale aria-hidden="true" size={18} /><span>W&amp;B設定</span>

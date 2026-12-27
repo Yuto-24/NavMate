@@ -5,6 +5,7 @@ import { fetchDestinationTaf, type TafAcquisition } from "./destinationTaf";
 import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { ApplicationError } from "./application";
 import type { AutoNavLogApplication, CalculationOptions, CalculationCancellation, ImportRouteInput, ConfirmRouteInput, UpdateProjectInput, ProgressListener, LoadProjectOptions } from "./application";
+import { readWbEdits, type WbEdits } from "./weightBalanceInput";
 import { sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
@@ -150,7 +151,7 @@ export class LocalApplication implements AutoNavLogApplication {
     state.storageWarning = undefined;
     return state;
   }
-  private async persist(state: WebState, name?: string, background = false): Promise<WebState> {
+  private async persist(state: WebState, name?: string, background = false, wb?: WbEdits): Promise<WebState> {
     const project = state.workingRecovery?.project;
     const savingAutomaticName = name !== undefined && (name.trim().slice(0, 60) || "route") === project?.name;
     if (project?.metadata.project_name_auto === true
@@ -168,6 +169,11 @@ export class LocalApplication implements AutoNavLogApplication {
       if (name !== undefined) throw new ApplicationError("保存するプロジェクトがありません。", "PROJECT_REQUIRED");
       return this.present(state);
     }
+    const last = working.last_calculation as { project?: Project } | null;
+    if (last?.project?.metadata?.wb !== undefined) {
+      const { wb, ...metadata } = last.project.metadata;
+      working.last_calculation = { ...last, project: { ...last.project, metadata } };
+    }
     const current = working.project;
     const id = current.id;
     const expected = this.tokens.get(id) ?? null;
@@ -180,6 +186,11 @@ export class LocalApplication implements AutoNavLogApplication {
     };
     const write = async (resume: boolean) => {
       const draft = structuredClone(current);
+      if (wb) {
+        if (Object.keys(wb).length) draft.metadata.wb = { version: 1, edits: wb };
+        else delete draft.metadata.wb;
+        if (!readWbEdits(draft)) throw new ApplicationError("入力形式を確認してください。", "WB_INVALID");
+      }
       const existing = expected && !resume
         ? await (this.repository.readWorking?.(id, expected) ?? this.repository.read(id)) : undefined;
       if (existing && existing.draft.revision !== draft.revision) throw new ApplicationError(
@@ -227,7 +238,7 @@ export class LocalApplication implements AutoNavLogApplication {
     const continued = record.id !== id;
     this.workingCheckpoint = record.checkpoint;
     this.tokens.set(record.id, record.token);
-    if (name !== undefined || continued) {
+    if (name !== undefined || continued || wb) {
       state = await this.request<WebState>("adoptSavedProject", {
         working: savedWorking(record), rounding_mode: state.roundingMode ?? true,
       });
@@ -239,6 +250,18 @@ export class LocalApplication implements AutoNavLogApplication {
     return this.present(state);
   }
   seaPlan() { return this.serial(() => this.request<import("./sea").SeaPlan>("seaPlan")); }
+  updateWb(project: Project, edits: WbEdits) {
+    return this.serial(async () => {
+      this.assertResolved();
+      const state = await this.request<WebState>("state");
+      const latest = state.workingRecovery?.project;
+      if (latest?.id !== project.id || !readWbEdits(latest) ||
+          !sameProjectContent(project.metadata.wb, latest.metadata.wb)) {
+        throw new ApplicationError("別のタブでプロジェクトが保存されています。開き直してください。", "PROJECT_REVISION_CONFLICT");
+      }
+      return this.persist(state, undefined, false, edits);
+    });
+  }
   updateSea(input: import("./sea").SeaUpdate) { return this.execute("updateSea", input); }
   refreshProjects() { return this.serial(async () => this.present(await this.request<WebState>("state"))); }
   private assertResolved() {
@@ -482,7 +505,9 @@ export class LocalApplication implements AutoNavLogApplication {
         ? await this.request<LocalProjectRecord>("prepareReferenceUpdate", record) : record;
       let project = options.restoreDraft ? prepared.draft : prepared.checkpoint ?? prepared.draft;
       // Compatible working inputs can reuse terrain acquired after the explicit save.
-      if (project !== prepared.draft && prepared.draft.metadata.sea && sameProjectDraft(prepared.draft, project)) {
+      if (project !== prepared.draft && prepared.draft.metadata.sea && sameProjectDraft(prepared.draft, {
+        ...project, metadata: { ...project.metadata, wb: prepared.draft.metadata.wb },
+      })) {
         project = { ...project, metadata: { ...project.metadata, sea: prepared.draft.metadata.sea } };
       }
       const opened = !sameProjectContent(prepared.draft, project) ? { ...prepared, draft: structuredClone(project),

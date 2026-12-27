@@ -1,0 +1,41 @@
+.wb-conditions {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--section-gap);
+  font-size: var(--control-font-size);
+  color: var(--brand-950);
+  font-variant-numeric: tabular-nums;
+}
+.wb-scroll {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wb-grid, .wb-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--section-gap);
+}
+.wb-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: var(--section-gap);
+  min-width: 0;
+}
+.wb-grid span { overflow-wrap: anywhere; }
+.wb-conditions label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--control-gap);
+}
+.wb-conditions small { color: var(--slate-500); }
+.wb-conditions [role="alert"] { color: var(--red-700); }
+.wb-summary { display: flex; flex-wrap: wrap; gap: var(--section-gap) var(--inset); }
+.wb-summary strong { flex-basis: 100%; }
+@media (max-width: 640px) {
+  .wb-grid { grid-template-columns: minmax(0, 1fr); }
+}

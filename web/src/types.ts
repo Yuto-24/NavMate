@@ -128,6 +128,7 @@ export interface Project {
   status: string;
   pilot_name: string;
   ship_identifier: string;
+  aircraft_profile_id?: string;
   flight_date: string;
   planned_departure_time_jst: string;
   departure_airport_id: string;
@@ -150,6 +151,7 @@ export interface Project {
   acknowledged_warning_codes: string[];
   metadata: {
     ui_state?: {
+      calculated_against_fingerprint?: string | null;
       departure_vor?: { identifier: string; airport_id: string } | null;
       arrival_plan?: ArrivalPlan | null;
     };
@@ -479,6 +481,7 @@ export interface NavLogSummary {
 }
 
 export interface CalculationOutcome {
+  project_id?: string;
   issues: { code: string; message: string; section_id?: string | null; segment_sequence?: number | null; metadata: Record<string, unknown> }[];
   selected_forecast_model: "MSM" | "GSM" | null;
   forecast_provenance: Record<string, unknown>;
