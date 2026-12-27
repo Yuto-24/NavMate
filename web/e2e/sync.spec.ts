@@ -464,13 +464,15 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(page, "Basic Empty Weight (lb)").fill("2000");
     await field(page, "Moment ÷ 1000").fill("280");
     await expect(wb(page)).not.toContainText("算出 Arm (in)");
-    await field(page, "資料の適用情報").fill("TEST-A");
+    await field(page, "資料の適用情報").fill("TEST-\r\nA");
+    const applicability = await field(page, "資料の適用情報").inputValue();
+    expect(applicability).toMatch(/^TEST- ?A$/);
     page.once("dialog", dialog => dialog.dismiss());
     await wb(page).getByRole("radio", { name: "教官" }).click();
     const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
     await expect(aircraftTab).toBeChecked();
     await expect(aircraftTab).toBeFocused();
-    await expect(field(page, "資料の適用情報")).toHaveValue("TEST-A");
+    await expect(field(page, "資料の適用情報")).toHaveValue(applicability);
     await submit(page, "追加");
     const frame = await wb(page).evaluateHandle(dialog => {
       const tabs = dialog.querySelector('[role="radiogroup"]')!;
@@ -512,7 +514,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(second, "登録済み機体").selectOption(registration);
     await expect(field(second, "Basic Empty Weight (lb)")).toHaveValue("2000");
     await expect(field(second, "Moment ÷ 1000")).toHaveValue("280");
-    await expect(field(second, "資料の適用情報")).toHaveValue("TEST-A");
+    await expect(field(second, "資料の適用情報")).toHaveValue(applicability);
     await field(second, "資料の適用情報").fill("TEST-B");
     await submit(second);
     await field(page, "資料の適用情報").fill("TEST-C");

@@ -38,6 +38,14 @@ firebase deploy --only firestore:rules,firestore:indexes --project YOUR_FIREBASE
 - **Account Deletion co-deployment**: `googleAccounts/{subject}` records and the corresponding Firestore Rules must be deployed together before exposing Account Deletion UI in a Local build.
 - For Rules updates on an active production environment, also follow the `--rules-transition` gate in [static_operations.md](static_operations.md#rulesが異なる更新だけに必要な検証記録).
 
+### W&B profile rollout and recovery (#379)
+
+Before enabling profile writes, identify a verified recovery build on the same origin. One option is to ship a separately approved Web build that removes `wbProfile` atomically when entering `DELETING` but does not write W&B settings. Verify deletion with both existing and candidate Rules. Keep that build available for recovery. The Rules transition and W&B release still require separate approvals and compatibility evidence for both Web versions.
+
+Use synthetic accounts to check the old state-only deletion with the candidate Rules. It succeeds without a profile. After a profile is saved, it must fail with the account still `ACTIVE`, the profile intact and Projects untouched. Preserve unsaved edits in stale tabs, reload the compatible build online on the same origin, verify the version and account, then explicitly retry deletion. Confirm that `wbProfile` is absent at `DELETING` and after re-registration.
+
+After profile writes are possible, use the verified compatible build or a forward fix. Reverting to the state-only Web build leaves affected users unable to start deletion, even with the old Rules. Do not relax or revert the Rules. Shared aircraft, instructor and baggage records survive account deletion. Users cannot withdraw these records or rename an aircraft key by updating it.
+
 ## 3. Large payload (`gzip-v1:`) rollout and compatibility
 
 - Deploy the NavMate `gzip-v1:` reader/writer **before** enabling an updated Legacy migration server so browser clients can read compressed payloads before Legacy migration can produce them.

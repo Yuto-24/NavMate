@@ -298,8 +298,9 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
     const first = await a.repo.save("aircraft", { id, value, revision: 0 });
     expect(first?.revision).toBe(1);
     expect(await b.repo.list("aircraft")).toContainEqual(first);
-    const changed = await b.repo.save("aircraft", { ...first!, value: { ...value, applicability: "TEST-B" } });
+    const changed = await b.repo.save("aircraft", { ...first!, value: { ...value, applicability: "TEST\r\nB" } });
     expect(changed?.revision).toBe(2);
+    expect(changed?.value.applicability).toBe("TEST\r\nB");
     expect(await a.repo.save("aircraft", first!)).toBeNull();
     expect(await a.repo.list("aircraft")).toContainEqual(changed);
     await expect(setDoc(ref, { value, revision: 2 })).rejects.toMatchObject(denied);
@@ -308,28 +309,36 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
       { ...value, momentIndex: Infinity }, { ...value, momentIndex: NaN }, { ...value, emptyWeightLb: -1 }]) {
       await expect(setDoc(ref, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
     }
-    const instructorRef = doc(b.db, "wb", "instructor", "records", b.subject);
-    for (const name of ["\u00a0", "\ufeff", "\u000b", "\u2002\u2028\u2029\u205f"]) {
+    const instructorRef = doc(a.db, "wb", "instructor", "records", a.subject);
+    for (const name of ["\u00a0", "\ufeff", "\u000b", "\u2002\u2028\u2029\u205f", " \r\n\t\n"]) {
       await expect(setDoc(instructorRef, { revision: 1, value: { name, weightLb: 150 } })).rejects.toMatchObject(denied);
     }
-    const instructor = await b.repo.save("instructor", { id: b.subject, revision: 0, value: { name: "TEST", weightLb: 150 } });
-    expect(await a.repo.list("instructor")).toContainEqual(instructor);
+    const instructor = await a.repo.save("instructor", { id: a.subject, revision: 0, value: { name: "TEST\nA", weightLb: 150 } });
+    expect(instructor?.value.name).toBe("TEST\nA");
+    expect(await b.repo.list("instructor")).toContainEqual(instructor);
+    await expect(deleteDoc(instructorRef)).rejects.toMatchObject(denied);
     const baggage = (await a.repo.list("baggage"))[0] ?? { id: "baggage", revision: 0 };
     const saved = await a.repo.save("baggage", { ...baggage, value: { fixedLb: 0, perPersonLb: 3.25 } });
     expect(await b.repo.list("baggage")).toEqual([saved]);
+    await expect(deleteDoc(doc(a.db, "wb/baggage/records/baggage"))).rejects.toMatchObject(denied);
     await expect(b.repo.save("baggage", { ...saved!, value: { fixedLb: -1, perPersonLb: 0 } })).rejects.toThrow("WB_INVALID");
     await expect(setDoc(doc(a.db, "wb/baggage/records/other"), { revision: 1, value: saved!.value })).rejects.toMatchObject(denied);
     await expect(getDocFromServer(doc(guest.db, ref.path))).rejects.toMatchObject(denied);
     await expect(setDoc(doc(guest.db, ref.path), { value, revision: 3 })).rejects.toMatchObject(denied);
     await expect(firestoreWeightBalance({ ...a, accountId: "old" }).save("aircraft", changed!)).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
-    await disableNetwork(a.db);
-    await expect(a.repo.list("aircraft")).rejects.toMatchObject({ code: "unavailable" });
+    await beginAccountDeletion(a.account, a.accountId);
+    await updateDoc(a.account, { state: "DELETED" });
+    expect(await b.repo.list("aircraft")).toContainEqual(changed);
+    expect(await b.repo.list("instructor")).toContainEqual(instructor);
+    expect(await b.repo.list("baggage")).toEqual([saved]);
+    await disableNetwork(b.db);
+    await expect(b.repo.list("aircraft")).rejects.toMatchObject({ code: "unavailable" });
   } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
 });
 
 test("allows a verified Google account to read and update only their own personal profile with a matching generation", async () => {
   const a = wbClient(), b = wbClient();
-  const value = { name: "TEST", weightLb: 140.5 };
+  const value = { name: "TEST\n", weightLb: 140.5 };
   const denied = { code: "permission-denied" };
   try {
     await a.register();
@@ -341,15 +350,22 @@ test("allows a verified Google account to read and update only their own persona
     await expect(getDocFromServer(other)).rejects.toMatchObject(denied);
     const next = { revision: 2, value };
     await expect(updateDoc(other, { wbProfile: next })).rejects.toMatchObject(denied);
-    for (const invalid of [{ ...value, weightLb: 0 }, { ...value, name: "　" }, { ...value, extra: true }]) {
+    for (const invalid of [{ ...value, weightLb: 0 }, { ...value, name: "　\r\n" }, { ...value, extra: true }]) {
       await expect(updateDoc(a.account, { wbProfile: { ...next, value: invalid } })).rejects.toMatchObject(denied);
     }
     expect((await a.repo.save("profile", first!))?.revision).toBe(2);
     expect(await a.repo.save("profile", first!)).toBeNull();
+    const project = doc(a.account, "generations", a.accountId, "projects", crypto.randomUUID());
+    const original = projectData(project.id);
+    await setDoc(project, original);
+    await updateDoc(b.account, { state: "DELETING" });
     await expect(updateDoc(a.account, { state: "DELETING" })).rejects.toMatchObject(denied);
+    expect((await getDocFromServer(a.account)).data()).toMatchObject({ state: "ACTIVE", wbProfile: next });
+    expect((await getDocFromServer(project)).data()).toEqual(original);
     await beginAccountDeletion(a.account, a.accountId);
-    expect((await getDocFromServer(a.account)).data()).not.toHaveProperty("wbProfile");
+    expect((await getDocFromServer(a.account)).data()).toEqual({ schema: 1, accountId: a.accountId, state: "DELETING" });
     await expect(getDocFromServer(doc(a.db, "wb/baggage/records/baggage"))).rejects.toMatchObject(denied);
+    await deleteDoc(project);
     await updateDoc(a.account, { state: "DELETED" });
     const accountId = `account_v2_${crypto.randomUUID()}`;
     await updateDoc(a.account, { state: "ACTIVE", accountId });
