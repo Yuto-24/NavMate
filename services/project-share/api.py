@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from pathlib import Path
 from urllib.error import HTTPError
+from weakref import WeakValueDictionary
 
 from pydantic import ValidationError
 from pyodide.ffi import run_sync
@@ -61,6 +63,7 @@ class ShareAPI(DurableObject):
 
     def __init__(self, ctx, env):
         super().__init__(ctx, env)
+        self._read_locks = WeakValueDictionary[str, asyncio.Lock]()
         self.shares = ProjectShares(
             env.PROJECT, lambda path, body: run_sync(self._post(path, body)), READY,
             lambda: time.time_ns() // 1_000_000, self._reserve,
@@ -98,6 +101,9 @@ class ShareAPI(DurableObject):
                     return reply(401)
             if operation.action == "issue" and not await self.ctx.storage.getAlarm():
                 await self._schedule()
+            if operation.action == "read" and operation.key:
+                async with self._read_locks.setdefault(operation.key, asyncio.Lock()):
+                    return reply(*operation.execute(self.shares, identity))
             return reply(*operation.execute(self.shares, identity))
         except ShareBudgetExceeded:
             return reply(429)

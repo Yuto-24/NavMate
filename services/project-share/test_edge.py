@@ -1,8 +1,9 @@
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Barrier, Thread
 from uuid import uuid4
 
 import jwt
@@ -93,7 +94,16 @@ def test_workerd(calculated):
             call("check", None, key=key)
             path = f"projectShares/{key}"
             assert db.get(path)["lastViewed"] is None
-            public = call("read", "expired", key=key)
+            start = Barrier(6)
+
+            def read_together():
+                start.wait(timeout=5)
+                return call("read", "expired", key=key)
+
+            with ThreadPoolExecutor(max_workers=start.parties) as pool:
+                reads = [pool.submit(read_together) for _ in range(start.parties)]
+                public = reads[0].result()
+                assert all(read.result() == public for read in reads)
             assert "PRIVATE" not in json.dumps(public)
             assert public["project"]["inputs"]["pilot_name"] == ""
             assert public["project"]["inputs"]["ship_identifier"] == ""
