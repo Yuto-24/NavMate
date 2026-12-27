@@ -1,9 +1,10 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
-import { test } from "./helpers/localArtifact";
+import { test, artifactSessionKey } from "./helpers/localArtifact";
+import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 
 test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", { tag: "@local-main" }, async ({ page }) => {
   await page.context().route("**/api/**", route => route.abort());
@@ -295,12 +296,11 @@ test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { t
   }
 });
 
-test("#376 WX cross-section handles partial regional moisture failure, refetch, and FTD", { tag: "@local-main" }, async ({ page }) => {
+async function routeHokkaidoWeather(page: Page, failRegion40: () => boolean) {
   const fixture = resolve("../tests/fixtures/wx-hokkaido");
   const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
   const wx = "wx/20261226090000/0/";
   const requests: string[] = [];
-  let recover = false;
   await page.context().route("**/xyz/dem_png/**", route => route.fulfill({
     contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
   }));
@@ -314,12 +314,18 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
     if (!/^(?:wx\/20261226090000\/0\/(?:39|40)\/)?(?:catalog\.json|[a-f0-9]{64}\.npz)$/.test(path)) {
       return route.fulfill({ status: 404 });
     }
-    if (!recover && path.startsWith(wx + "40/") && path.endsWith(".npz")) {
+    if (failRegion40() && path.startsWith(wx + "40/") && path.endsWith(".npz")) {
       return route.fulfill({ status: 503 });
     }
     return route.fulfill({ path: resolve(fixture, path) });
   });
 
+  return { fixture, wx, requests };
+}
+
+test("#376 WX cross-section handles partial regional moisture failure, refetch, and FTD", { tag: "@local-main" }, async ({ page }) => {
+  let recover = false;
+  const { fixture, wx, requests } = await routeHokkaidoWeather(page, () => !recover);
   await page.goto("/");
   await enterImportWorkflow(page);
   await page.locator("#route-file").setInputFiles(resolve(fixture, "RJCC-RJCM.kml"));
@@ -371,4 +377,43 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   await expect(chart.locator("svg")).toContainText("270° / 30 kt");
   await expect(bands).toHaveCount(0);
   expect(requests).toHaveLength(before);
+});
+
+test("#375 restores Planning and NAV LOG WX independently after ETD edit and reload", { tag: "@local-main" }, async ({ page }) => {
+  const { fixture } = await routeHokkaidoWeather(page, () => false);
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles(resolve(fixture, "RJCC-RJCM.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("DATE", { exact: true }).fill("2026-12-26");
+  const etd = page.getByLabel("ETD JST", { exact: true });
+  await etd.fill("21:30");
+  const altitude = page.getByLabel(/出発Legの計画高度$/);
+  await altitude.fill("7500");
+  await altitude.blur();
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  const saved = page.locator(".wx-result");
+  const planning = page.locator(".wx-profile");
+  const lastCalculation = () => page.evaluate(key =>
+    JSON.parse(sessionStorage.getItem(key)!).working.last_calculation, artifactSessionKey);
+  await expect(saved.locator(".wx-profile-dew-band").first()).toBeAttached();
+  const original = await lastCalculation();
+  expect(original.project.selected_forecast_run_id).toBe("20261226090000");
+  const navLog = await readNavLogWithoutSea(page);
+
+  await etd.fill("21:45");
+  await etd.blur();
+  await expect(saved.locator(".wx-stale")).toBeVisible();
+  await expect(planning.locator(".wx-profile-dew-band").first()).toBeAttached();
+  await page.reload();
+  await expect(etd).toHaveValue("21:45");
+  for (const [chart, time] of [[planning, "21:45"], [saved, "21:30"]] as const) {
+    await expect(chart.locator("svg")).toContainText(time);
+    await expect(chart.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20261226090000 UTC/);
+    await expect(chart.locator(".wx-profile-forecast-wind").first()).toBeVisible();
+    await expect(chart.locator(".wx-profile-dew-band").first()).toBeAttached();
+    await expect(chart.locator(".wx-profile-retry")).toHaveCount(0);
+  }
+  expect(await lastCalculation()).toEqual(original);
+  expect(await readNavLogWithoutSea(page)).toEqual(navLog);
 });
