@@ -1,5 +1,5 @@
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
@@ -295,7 +295,13 @@ test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { t
   }
 });
 
-test("#376 WX cross-section handles partial regional moisture failure, refetch, and FTD", { tag: "@local-main" }, async ({ page }) => {
+for (const vorEnabled of [true, false]) {
+  const mode = vorEnabled ? "ON" : "OFF";
+  test(`#376 WX cross-section handles partial regional moisture failure, refetch, and FTD (VOR Tracking Mode ${mode})`,
+    { tag: "@local-main" }, async ({ page }) => checkRegionalMoisture(page, vorEnabled));
+}
+
+async function checkRegionalMoisture(page: Page, vorEnabled: boolean) {
   const fixture = resolve("../tests/fixtures/wx-hokkaido");
   const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
   const wx = "wx/20261226090000/0/";
@@ -326,7 +332,11 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   await confirmImportedDraft(page);
   await page.getByLabel("DATE", { exact: true }).fill("2026-12-26");
   await page.getByLabel("ETD JST", { exact: true }).fill("21:30");
-  const altitude = page.getByLabel("CHE出発Legの計画高度", { exact: true });
+  const vor = page.getByRole("checkbox", { name: "VOR Tracking Mode", exact: true });
+  await vor.setChecked(vorEnabled);
+  await expect(vor).toBeChecked({ checked: vorEnabled });
+  const departure = vorEnabled ? "CHE" : "RJCC";
+  const altitude = page.getByLabel(`${departure}出発Legの計画高度`, { exact: true });
   await altitude.fill("7500");
   await altitude.blur();
   const chart = page.locator(".wx-profile figure");
@@ -371,4 +381,4 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   await expect(chart.locator("svg")).toContainText("270° / 30 kt");
   await expect(bands).toHaveCount(0);
   expect(requests).toHaveLength(before);
-});
+}
