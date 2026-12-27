@@ -161,6 +161,30 @@ Firestore Emulator を試用環境と自動テストで同じ project ID のま�
 
 SQLite DO は太平洋時間の日付ごとに、読み取り・書き込み・削除と、2文書および標準の単一フィールド索引を含む発行量の見積もりを事前に予約する。検索はページ上限で予約し、失敗分は戻さない。試験用の値は本番の上限や保存容量の残量を示さない。
 
+### workerd 上の共有 API 結合テスト（#320）
+
+JS Worker、内部 Python DO、日次予算を予約する SQLite DO をローカルで接続する。署名用公開鍵とアカウント照会は模擬実装を使う。試用 UI と別の隔離環境で実行する。
+
+1. Git で取得したリポジトリに Node.js 22、Wrangler、uvx、workerd（検証時は 2026-11-02）、Java、テスト用 Python 環境を用意する。作業ルートで未作成のディレクトリへバンドルを生成する。
+
+   ```bash
+   trial_dir=$(mktemp -d)
+   python3 services/project-share/bundle.py "$trial_dir/bundle"
+   mkdir "$trial_dir/sql"
+   ```
+
+2. ネットワークを隔離し、専用の Firestore Emulator を `127.0.0.1:17832`、プロジェクト ID `demo-autonavlog-sync` で起動する。
+3. 空の専用ディレクトリと事前取得済みの Pyodide キャッシュを指定して workerd を起動する。
+
+   ```bash
+   workerd serve "$trial_dir/bundle/edge.capnp" -d disk="$trial_dir/sql" \
+     --pyodide-bundle-disk-cache-dir "$PYODIDE_CACHE"
+   ```
+
+4. 同じ隔離環境で `PYTHONPATH=src:. python -m pytest -q services/project-share/test_edge.py` を実行する。模擬認証はポート 17833、共有 API は 17967 を使用する。
+
+期限に達した時点で読み取りを拒否し、DO のアラームで 60 秒ごとに期限到達分だけ最大 4 件ずつ再確認する。試験では日次の発行量に加えて累積の発行量も予約する。削除や失敗の後も予約は戻さない。workerd 全体の CPU 時間には入口と複数の DO の処理が含まれるため、ホストの実測だけでは Free プランでの各 DO の実効上限を判断できない。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。

@@ -1,7 +1,12 @@
+import { reservedBytes } from "./quota.mjs";
 export { ShareQuota } from "./quota.mjs";
 
 export default {
   async test(_controller, env) {
+    const yesterday = { day: "2000-01-01", reservedBytes: 80 };
+    if (reservedBytes(undefined, 80, 100) !== 80 || reservedBytes(yesterday, 21, 100) !== null ||
+        reservedBytes(yesterday, 20, 100) !== 100 || reservedBytes({}, 0, 100) !== null)
+      throw Error("storage");
     const quota = env.QUOTA.get(env.QUOTA.newUniqueId());
     const { reads, writes, deletes, issuedBytes } = env.SHARE_BUDGET;
     if (await quota.reserve(-1, 0, 0, 0) || await quota.reserve(0, 0, 0, issuedBytes + 1) ||

@@ -1,0 +1,39 @@
+using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [
+    (name = "disk", disk = (writable = true)),
+    (name = "gateway", worker = (
+      compatibilityDate = "2026-09-16",
+      modules = [
+        (name = "gateway.mjs", esModule = embed "gateway.mjs"),
+        (name = "quota.mjs", esModule = embed "quota.mjs")
+      ],
+      durableObjectNamespaces = [(className = "ShareQuota", uniqueKey = "budget", enableSql = true)],
+      durableObjectStorage = (localDisk = "disk"),
+      bindings = [
+        (name = "PROJECT", text = "demo-autonavlog-sync"),
+        (name = "FIREBASE_API_KEY", text = "demo-only"),
+        (name = "IDENTITY", service = "identity"),
+        (name = "API", durableObjectNamespace = (className = "ShareAPI", serviceName = "python")),
+        (name = "SHARE_BUDGET", json = "{\"reads\":4000,\"writes\":2500,\"deletes\":500,\"issuedBytes\":10000000,\"maxReservedBytes\":100000000}")
+      ]
+    )),
+    (name = "python", worker = (
+      compatibilityDate = "2026-09-16", compatibilityFlags = ["python_workers"],
+      durableObjectNamespaces = [(className = "ShareAPI", uniqueKey = "api", enableSql = true)],
+      durableObjectStorage = (localDisk = "disk"),
+      bindings = [
+        (name = "PROJECT", text = "demo-autonavlog-sync"),
+        (name = "QUOTA", durableObjectNamespace = (className = "ShareQuota", serviceName = "gateway")),
+        (name = "CLEANUP_INTERVAL_MS", text = "60000"),
+        (name = "FIRESTORE", service = "emulator")
+      ],
+      modules = [PYTHON_MODULES]
+    )),
+    (name = "identity", external = (address = "127.0.0.1:17833", http = ())),
+    (name = "emulator", external = (address = "127.0.0.1:17832", http = (
+      injectRequestHeaders = [(name = "Authorization", value = "Bearer owner")]
+    )))
+  ],
+  sockets = [(name = "local", address = "127.0.0.1:17967", http = (), service = "gateway")]
+);

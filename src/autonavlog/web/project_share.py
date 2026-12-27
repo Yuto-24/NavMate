@@ -335,10 +335,15 @@ class ProjectShares:
             else:
                 self._commit(tx)
 
-    def sweep(self) -> None:
+    def sweep(self, *, batch_size: int | None = None) -> None:
         cutoff = {"integerValue": str(self.now())}
-        while candidate := next(self._query("nextCheck", "LESS_THAN_OR_EQUAL", cutoff, 1), None):
+        while batch_size is None or batch_size > 0:
+            candidate = next(self._query("nextCheck", "LESS_THAN_OR_EQUAL", cutoff, 1), None)
+            if not candidate:
+                break
             self._refresh(candidate[0])
+            if batch_size is not None:
+                batch_size -= 1
 
     def reconcile(self, identity: GoogleIdentity, account: str, projects: list[UUID]) -> None:
         with self._transaction() as tx:

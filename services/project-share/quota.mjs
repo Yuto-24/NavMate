@@ -5,6 +5,12 @@ const day = new Intl.DateTimeFormat("en-CA", {
 });
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 
+export function reservedBytes(used, bytes, limit) {
+  const total = used === undefined ? 0 : used.reservedBytes;
+  if (!valid(total) || !valid(limit) || !valid(bytes) || total + bytes > limit) return null;
+  return total + bytes;
+}
+
 export class ShareQuota extends DurableObject {
   reserve(reads, writes, deletes, issuedBytes) {
     const caps = this.env.SHARE_BUDGET;
@@ -23,6 +29,10 @@ export class ShareQuota extends DurableObject {
       deletes: daily.deletes + deletes,
       issuedBytes: daily.issuedBytes + issuedBytes,
     };
+    if (caps.maxReservedBytes !== undefined) {
+      next.reservedBytes = reservedBytes(used, issuedBytes, caps.maxReservedBytes);
+      if (next.reservedBytes === null) return false;
+    }
     if (next.reads > caps.reads || next.writes > caps.writes ||
         next.deletes > caps.deletes || next.issuedBytes > caps.issuedBytes) return false;
     kv.put("usage", next);
