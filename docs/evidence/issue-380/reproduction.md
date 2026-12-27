@@ -199,3 +199,29 @@ with open("samples.csv","w",newline="") as file:
 c5cde0c31e93dfed73d46cca9ad82622a89b08c68578dfb7592ea526122da717  samples.csv
 3dcf5ffb4e227152dc63749763fef86c9f902c6e4a1ab90e81a7de3d7f24a73f  summary.csv
 ```
+
+## 5. 候補 wheel オフライン検証の再現方法
+
+- 使用ツールは Python 3.12（`setuptools` 84.0.0、`wheel` 0.48.0、`build` 1.5.0）と Node 24・Pyodide 0.27.7 で、外部気象通信を行わずテスト用依存はローカルキャッシュとハッシュで確認する。
+- 上流 `1db7a7149013beb84a149ccb049a9c2f2ee688db` をローカル `git archive` と `SOURCE_DATE_EPOCH=315532800` の非隔離ビルドで生成した候補 wheel（`0.8.0`、SHA-256 `93f45304ae3172ba030a45113ea114b8a9c0c3054545edd303ac8b818dabc1c4`）と既存 vendor wheel（同名同版、MSLP 単独照会なし、`f4140bca16272c825ff7e995b7f747d757c472b8e03211cc361faa4d7f341a70`）を比較対象とする。
+- `tests/fixtures/msm-portable` の `catalog` 生成時刻・有効期限だけをテスト用更新し、`scripts/local_reference.py` の `reference_state`（`workingRecovery`）を両 wheel の `LocalApplication` へ同条件で投入する。
+- 両環境で最新 21Z・固定 18Z（`descent_rate_fpm=1000`）の正常・`assets` 空・先頭バイト破損、W&B 4 件と境界系を実行し一致を確認する。
+
+[verify.mjs](verify.mjs) は記録済みの ETD・ETA と空港座標を固定し、上流 [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29) のローカル wheel の公開 API を Pyodide で呼び、[NavMate PR #755](https://github.com/Yuto-24/NavMate/pull/755) の TypeScript 関数 `wbMslpTarget` / `wbQnhHalfUpCandidate` の出力と未取得を照合する。記録済みの全体比較とは範囲が異なり、NavMate の再計算全体や Desktop との比較は含まない。
+
+リポジトリ直下でのオフライン実行には、`1db7a714` を含む上流 checkout パスの `GPV`、Pyodide 0.27.7 本体ファイル・lock・numpy・tzdata wheel が揃う既存 `web/public-local/test-pyodide` 相当の絶対パスローカルキャッシュ `PYODIDE_CACHE`、導入済みの `web/node_modules`、ローカルの `node:24-bookworm-slim` と上記の Python 環境を前提とする。候補 wheel は SHA-256 で固定する。コマンドに取得・配信はなく、`work` は一時生成物だけとする。
+
+```sh
+set -eu
+work=$(mktemp -d)
+mkdir "$work/source" "$work/wheel"
+git -C "$GPV" archive 1db7a7149013beb84a149ccb049a9c2f2ee688db | tar -x -C "$work/source"
+(cd "$work/source" && SOURCE_DATE_EPOCH=315532800 python -m build --wheel --no-isolation -o "$work/wheel")
+docker run --rm --pull never --network none --user "$(id -u):$(id -g)" \
+  -v "$PWD:/repo:ro" -v "$work:/check" -v "$PYODIDE_CACHE:/pyodide:ro" \
+  -w /repo node:24-bookworm-slim sh -ec '
+    web/node_modules/.bin/tsc --noCheck --target ES2022 --module commonjs \
+      --rootDir web/src --outDir /check/ts web/src/weightBalanceQnh.ts
+    node docs/evidence/issue-380/verify.mjs /check/wheel/*.whl /check/ts/weightBalanceQnh.js /pyodide
+  '
+```

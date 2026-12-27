@@ -6,7 +6,7 @@
 
 2026-12-27 JST（NavMate `77e6893b`）の拡大検証（2026 年 16 空港・5,376 対）では、全体の平均絶対差が `0.0341 inHg`（Excel 相当 `34.44 ft`）、最大絶対差が `0.1967 inHg`（`200 ft`、松本 RJAF）だった。詳細は [再現手順](reproduction.md)、[照合表](samples.csv)、[集計](summary.csv) を参照する。
 
-正式 QNH の扱いや精度保証は変更しない。上流 `jma-gpv-weather` の MSLP 単独公開 API は未実装であり、現段階は九州 WX 準拠の四捨五入参考候補を返す内部関数のみを用意する。製品への自動入力は未接続とする。
+2026-12-28 JST 時点で上流 [#28 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/issues/28) の [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29)（`1db7a7149013beb84a149ccb049a9c2f2ee688db`）に `Pzs` 不要の公開 `MslpQuery` と `MsmPreparedData.query_mslp` が実装され、NavMate `4b09a0a7` でローカル生成した候補 wheel のオフライン検証を完了した。候補 wheel は未公開かつ未採用であり、版とハッシュの固定更新や #381 共通入力・UI・自動入力・依存設定の変更は正式版提供後の別作業として切り離している。
 
 初回調査（NavMate `cb9bd037`）では、[Issue #380（W&B 専用の MSLP 由来推定 QNH 参考値）](https://github.com/Yuto-24/NavMate/issues/380) に向け、公開 API の仕様を確認し、配信ファイル・原本・観測を比較した。
 
@@ -14,9 +14,32 @@
 
 ## 上流ライブラリの公開 API 検証
 
-- 対象は Issue 起票時の 0.6.0（NavMate `d8a70b31` の vendor）と、現行 `pyproject.toml`・`vendor/README.md` の 0.8.0 である。上流 `main`（`e73d734b`）は 0.8.0 ビルド元 `dcfc7aad` とコードが同一である。両版とも MSLP を単独で照会する公開 API は存在しない。
+- 対象は Issue 起票時の 0.6.0（NavMate `d8a70b31` の vendor）と、現行 `pyproject.toml`・`vendor/README.md` の 0.8.0 である。2026-12-27 時点の上流 `main`（`e73d734b`）は 0.8.0 ビルド元 `dcfc7aad` とコードが同一である。両版とも MSLP を単独で照会する公開 API は存在しない。
 - [EstimatedQnhQuery](https://github.com/Yuto-24/jma-gpv-weather/blob/e73d734b26ae308a6f6637bff211dc52749e1333/src/jma_gpv_weather/msm/dataset.py#L80-L116) はモデル地形 Pzs を必須とし、`diagnostic_mslp_pa` は算出成功時にのみ返る任意の診断値である。
 - 0.8.0 の公開 API（`MsmPreparedData.from_bytes` と `MsmClient.prepare_run`）で、地形なし・2026-12-26 12:30 UTC・北緯 31.877 東経 131.449 を条件に 2026-12-26 の実配信 2 件を照会した。地上気温は取得できたが、既存の推定 QNH 照会は 2 件とも `MODEL_TERRAIN_UNAVAILABLE` で失敗した。
+
+## 候補 wheel オフライン検証と実測結果
+
+2026-12-28 JST、NavMate `4b09a0a7` で上流 [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29)（`1db7a7149013beb84a149ccb049a9c2f2ee688db`）由来の未採用候補 wheel と既存 vendor wheel（同名同版 `0.8.0`、MSLP 単独照会なし）をデスクトップ Python 3.12 と Node 24・Pyodide 0.27.7 で比較した。環境と手順の詳細は [再現手順](reproduction.md) を参照。
+
+保存済みの実データ `tests/fixtures/msm-portable` の 2 Run（従来の範囲切出しで `region` 指定なし、全国配信の保証なし）を使い、`LocalApplication` に `workingRecovery` を同じ条件で渡した。最新 21Z と固定 18Z（`descent_rate_fpm=1000`）で正常・`assets` 空・同サイズ先頭バイト破損を比較し、各環境内で新旧の一致 を確認した。
+
+正常時の `CalculationOutcome` 全体・`Project`・取得要求列（最新は `catalog` と `21Z`、固定は `catalog`・`18Z`・`21Z` 更新候補で `18Z` 採用）と異常応答（欠損 `WEATHER_PREPARED_UNAVAILABLE`、破損 `WEATHER_PAYLOAD_INTEGRITY_FAILED`、直前成功保持、GSM 切替なし）は完全一致した。
+
+環境間の既存微小差（`CalculationOutcome` 数値最大絶対差 `9.10e-13` 未満、固定 Run の `fuel` 文字列末尾差）は新旧不変だった。外部気象通信は行わず、候補版の実ブラウザと実配信は未検証である。
+
+同一再生出力の採用秒（#381 相当）からミリ秒 ETA を算出し、`wbMslpTarget` → 公開 `MslpQuery` → `WbMslpSample` → `wbQnhHalfUpCandidate` で 2026-09-15 Run の翌 16 日 UTC 宮崎 `RJFM` → 佐賀 `RJFS` を照会した。W&B 照会単独の取得は発生せず、下表の 4 件は両環境で値・使用時刻・出典が全桁一致し、同じ `29.95` でも Run 別の元 Pa と出典を区別した。
+
+| Run (2026-09-15) | 要求時刻 (UTC) | 空港 | MSLP (Pa) | W&B 参考値 (inHg) | 使用時刻 (UTC) |
+| --- | --- | --- | --- | --- | --- |
+| 21Z | `2026-09-16T03:00:00.000Z` | RJFM | `101403.44571036019` | `29.94` | `03` のみ |
+| 21Z | `2026-09-16T03:50:57.629Z` | RJFS | `101412.63791714243` | `29.95` | `03`・`04` |
+| 18Z | `2026-09-16T03:00:00.000Z` | RJFM | `101368.71670645394` | `29.93` | `03` のみ |
+| 18Z | `2026-09-16T03:51:00.523Z` | RJFS | `101408.65748432341` | `29.95` | `03`・`04` |
+
+境界系は不一致 Run（`RUN_MISMATCH`）、松本（保存範囲外、`LOCATION_NOT_PREPARED`）、`07` UTC（時間外、`TIME_OUTSIDE_COVERAGE`）、`wx-moisture/msm.npz` の MSLP 未収録（`DATA_NOT_PREPARED`）で理由コードを保持し `missing`/`null` を返し、別 Run の成功結果流用は `TARGET_MISMATCH` とした。
+
+既存 4 ファイル（`test_local_forecast`・`test_msm_continuity`・`test_wx_moisture`・`test_wx_profile`）は旧新各 63 件成功し、上流 `tests/test_mslp.py` は候補 wheel で 22 件成功した（合成の途中欠測・非有限・出典不足等を含む）。
 
 ## 2026-12-27 実測・原本照合と配信容量の確認
 
@@ -153,7 +176,7 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 
 ## 上流 jma-gpv-weather 向け最小要件案
 
-上流にはモデル地形（Pzs）不要かつ欠測時刻を飛ばした補間・外挿なしの独立した公開 MSLP 照会 API を提案する。
+上流 [#28 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/issues/28) と [Draft PR #29](https://github.com/Yuto-24/jma-gpv-weather/pull/29) の公開 `MslpQuery`・`MsmPreparedData.query_mslp` を検証に利用した。NavMate 側は非公開配列を参照しない。
 
 | 観点 | 最小要件と受入条件案 |
 | --- | --- |
@@ -164,7 +187,7 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 | 異常・欠損系 | 旧データ（MSLP 未収録）・領域外・NaN・時刻欠損を明示的に返す |
 | 互換性と独立性 | 既存の風・気温照会に MSLP を必須化せず、上流 [#6 MSM Pzs](https://github.com/Yuto-24/jma-gpv-weather/issues/6) にも依存しない |
 
-上流対応は別チャットで [Yuto-24/jma-gpv-weather](https://github.com/Yuto-24/jma-gpv-weather) の新規 Issue に切り分ける。上流 `e73d734b` の汎用時刻補間は欠測時刻を飛び越え得るため、空間は周囲 4 格子の双線形、時間は正時当該のみ／端数のみ前後隣接毎時 2 面による時刻線形を要件とする。NavMate は非公開配列や内部デコーダに依存せず、上流の公開 API リリース後に依存バージョン固定を更新する。
+残件は上流正式版の提供後に行う wheel の版・ハッシュ固定更新、実ブラウザと実配信の確認、および #381 以降の後続実装である。
 
 ## NavMate 側の確定利用条件と未確定事項
 
@@ -179,7 +202,7 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 
 - **接続先**　[`web/src/weightBalanceQnh.ts`](../../../web/src/weightBalanceQnh.ts) を #381（W&B 共通入力）の Draft PR [#753](https://github.com/Yuto-24/NavMate/blob/8552c213adfa4962c7060713c9f863f8fb026688/web/src/weightBalanceInput.ts) の `buildWbInput` 内 `conditions(end)` へ接続予定。
 - **対象・時刻**　`wbMslpTarget(project, flight, end, airport)` は #381 の `flightValues` 検証済み `flight`（未計算・失敗・古い場合は `null`）から固定 MSM Run・空港 ID と座標、および出発 `project.planned_departure_time_jst` または到着 `flight.etaUtc`（ETD + 最終採用累積秒）を UTC ISO ミリ秒（端数も維持）で指定する。
-- **出典・照合**　上流 API 追加後、アダプタが公開結果を `WbMslpSample`（`mslpPa`、正時 1 面または前後毎時 2 面の `usedTimesUtc`（昇順、UTC ISO `.000Z`）、区画別 `assetSha256`）へ正規化し `wbQnhHalfUpCandidate` へ渡す。ハッシュおよび区画・Run 同一性の照合は配信アダプタ側の責務とし、最後の区画 SHA しか持たない既存 [`local_forecast.py`](../../../src/autonavlog/weather/local_forecast.py#L146) の `prepared_assets[str(run)]` は使用しない。
+- **出典・照合**　上流の `values["mslp_pa"]`（`mslpPa`）、`provenance.initial_time_utc`、`provenance.trace` のモデル・座標・`valid_time_utc`・`used_times_utc`（正時 1 面または前後毎時 2 面昇順）、照会元の空港 ID を `WbMslpSample` へ対応づける方針とする。UTC 時刻は ISO ミリ秒 Z へ正規化し、`.629Z` 等は保持して正時は `.000Z` とする。Lsurf 原本の `source_hashes` とは別に、区画別に照合した NPZ の `assetSha256` を使う。既存 [`local_forecast.py`](../../../src/autonavlog/weather/local_forecast.py#L146) の `prepared_assets[str(run)]` は最後の区画の SHA しか保持しないためである。
 - **返却**　元 Pa を `33.86389 Pa` 単位で `roundHalfUp` し `source`（`mslp-estimate`）・`value`（inHg）・`hundredths`（Excel 用整数）・`sample` を返す。末尾 0 を含む小数 2 桁表示に精度保証はない。FTD／GSM は `inapplicable`、欠測・不一致は `missing`（`value` は `null`、`reason` 付き、片側独立）。
 - **手入力**　``number(`${end}.qnhInHg`, candidate.value, candidate.source)`` の再利用と `Source` 拡張・自動候補別保持で手入力優先と解除復帰を両立する。保存は `edits` のみ、#382（Excel 出力）および [#750 SR22-Weight-Balance 連携](https://github.com/Yuto-24/NavMate/issues/750) との共用を想定する。
 
