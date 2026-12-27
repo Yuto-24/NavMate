@@ -212,6 +212,27 @@ workerd test "$trial_dir/bundle/binding-test.capnp" -d disk="$trial_dir/binding-
 
 本人確認の結果と元の状態は合成入力です。削除通知が届かず古い `ACTIVE` を信じると、削除後も閲覧できる反例を確認します。集計値は本番の課金や CPU、日次制限を再現しません。
 
+### D1 と Firestore の有効性照会を組み合わせた試験（#320）
+
+ローカルの D1 と Firestore Emulator の合成試験です。外部ネットワークを切った隔離環境で専用 demo プロジェクトのみ使い、既存試用環境は流用しません。
+
+上記手順の Node 22、Miniflare 5.20261102.0-beta（`NODE_PATH` 指定）、JRE 21、Firestore Emulator 1.20.2 を使います。リポジトリのルートで空の一時ディレクトリを `trial_dir` に、Emulator の JAR のパスを `FIRESTORE_EMULATOR_JAR` に指定します。試験用の Rules は一時コピーだけに加えます。
+
+```bash
+sed '/match \/databases.*documents {/r services/project-share/alternatives/validity.rules.inc' firebase/firestore.rules > "$trial_dir/demo.rules"
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17832 --project_id demo-navmate-share-guard --rules "$trial_dir/demo.rules"
+```
+
+稼働中に別端末の同じ環境から Node を実行し、終了後に専用 Emulator を止めます。
+
+```bash
+FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alternatives/validity.test.cjs
+```
+
+所有者の合成認証は Rules 試験専用です。実トークンの署名検証、計算結果の確認、個人情報の除去は既存実装が担います。共有キーとは別の乱数で非公開レコードを管理し、[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/batchGet) で実体のない `live` と `ended` の経路を個別に照会します。HTTP 200 で指定したパスの `missing` と `readTime` が返ることを確認します。403 だけで削除を確定しません。
+
+試験は失効が間に合わない反例も再現すると成功します。`live` の許可後、D1 の閲覧確定前に元 Project の削除猶予が終わるか Account の削除が始まると、進行中の閲覧で本文を返し、無閲覧期限も延びます。削除通知も次の照会もない場合の本文残存と、旧世代 ID を再利用した場合の共有復活も確認します。出力値は合成データの応答本文のバイト数とローカルの SQL 集計です。
+
 ### 共有一覧の必要なページだけを取得（#320）
 
 空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。

@@ -33,7 +33,7 @@ const source = {
 const active = { ...source, accountState: "ACTIVE", deletion: "ACTIVE" };
 const snapshot = bytes => JSON.stringify({ data: "x".repeat(bytes - 11) });
 
-async function probe(batch) {
+async function createStore(batch, source) {
   let reads = 0, writes = 0, size = 0;
   async function run(...statements) {
     const response = await batch(statements);
@@ -57,17 +57,17 @@ async function probe(batch) {
 
   await run(
     [`CREATE TABLE links (id TEXT PRIMARY KEY, owner TEXT, account TEXT, project TEXT,
-      linked INTEGER, issued INTEGER, fixed INTEGER, due INTEGER, viewed INTEGER, name TEXT)`],
+      linked INTEGER, issued INTEGER, fixed INTEGER, due INTEGER, viewed INTEGER, name TEXT, guard TEXT)`],
     ["CREATE INDEX expiry ON links(due)"],
     ["CREATE INDEX management ON links(owner, account, issued DESC, id)"],
     ["CREATE INDEX deletion ON links(owner, account, project, linked)"],
     ["CREATE TABLE bodies (id TEXT PRIMARY KEY REFERENCES links(id) ON DELETE CASCADE, body TEXT NOT NULL)"],
   );
-  const issue = async (now, linked = 1, fixed = null, body = snapshot(42065)) => {
+  const issue = async (now, linked = 1, fixed = null, body = snapshot(42065), guard = null) => {
     const id = randomBytes(32).toString("base64url");
     await run(
-      ["INSERT INTO links VALUES (?,?,?,?,?,?,?,?,NULL,'Synthetic')", id, source.owner, source.account,
-        source.project, linked, now, fixed, Math.min(fixed ?? Infinity, now + idle)],
+      ["INSERT INTO links VALUES (?,?,?,?,?,?,?,?,NULL,'Synthetic',?)", id, source.owner, source.account,
+        source.project, linked, now, fixed, Math.min(fixed ?? Infinity, now + idle), guard],
       ["INSERT INTO bodies VALUES (?,?)", id, body],
     );
     return id;
@@ -100,6 +100,12 @@ async function probe(batch) {
     return updated ? row.body : 404;
   }
 
+  return { run, issue, end, sweep, totals, access, measure, measurements, getSize: () => size };
+}
+
+async function probe(batch) {
+  const { run, issue, end, sweep, totals, access, measure, measurements, getSize } =
+    await createStore(batch, source);
   await assert.rejects(issue(0, 1, null, null));
   assert.deepEqual(await totals(), { links: 0, bodies: 0 });
   const id = await measure("issue", () => issue(0));
@@ -160,10 +166,10 @@ async function probe(batch) {
     assert.equal(await access(await issue(0, 1, null, body), 1, active), body);
   });
   await sweep(idle + 1);
-  measurements.initialBytes = size;
+  measurements.initialBytes = getSize();
   await measure("store1000", () => run(
     [`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<1000)
-      INSERT INTO links SELECT substr(hex(randomblob(22)),1,43),?,?,?,1,i,NULL,?+i,NULL,'Synthetic'
+      INSERT INTO links SELECT substr(hex(randomblob(22)),1,43),?,?,?,1,i,NULL,?+i,NULL,'Synthetic',NULL
       FROM seq`,
     source.owner, source.account, source.project, idle],
     ["INSERT INTO bodies SELECT id,? FROM links", snapshot(42065)],
@@ -188,14 +194,20 @@ async function probe(batch) {
   return measurements;
 }
 
-test("D1 / SQLite DO", async t => {
+function d1Batch(db) {
+  return statements => db.batch(statements.map(([sql, ...args]) => db.prepare(sql).bind(...args)));
+}
+
+module.exports = { createStore, d1Batch, idle, runtime, snapshot };
+
+if (require.main === module) test("D1 / SQLite DO", async t => {
   const mf = new Miniflare(convertV4MiniflareOptions(runtime));
   t.after(() => mf.dispose());
   const db = await mf.getD1Database("DB");
   const ns = await mf.getDurableObjectNamespace("STORE");
   const obj = ns.get(ns.idFromName("synthetic"));
   for (const [name, batch] of Object.entries({
-    D1: statements => db.batch(statements.map(([sql, ...args]) => db.prepare(sql).bind(...args))),
+    D1: d1Batch(db),
     DO: async statements => JSON.parse(await obj.batch(statements)),
   })) {
     await t.test(name, async () => console.log(name, JSON.stringify(await probe(batch))));
