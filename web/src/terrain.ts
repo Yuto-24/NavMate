@@ -40,6 +40,12 @@ export function projectTerrainCoordinate([lon, lat]: LonLat): XY {
     (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * WORLD];
 }
 
+export function terrainPixelCenter(tile: TerrainTile, pixel: number): LonLat {
+  const x = tile.x * TILE_SIZE + pixel % TILE_SIZE + 0.5;
+  const y = tile.y * TILE_SIZE + Math.floor(pixel / TILE_SIZE) + 0.5;
+  return [x / WORLD * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))) * 180 / Math.PI];
+}
+
 function cross(a: XY, b: XY, c: XY): number {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }

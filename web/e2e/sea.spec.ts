@@ -77,7 +77,7 @@ for (const width of [1100, 1440]) {
     const first = table.locator('.nav-log-sea-cell[data-display-text="未確定"]').first();
     await expect(first).toHaveAttribute("data-display-text", "未確定");
     await expect(table.locator(".sea-loading-icon")).toHaveCount(0);
-    await expect(first.locator("input")).toHaveCount(0);
+    await expect(first.locator("input, button")).toHaveCount(0);
     await expect(page.locator(".sea-warning").first()).toContainText("SEAは未確定です");
     const settled = await readWorking();
     expect(settled.last_calculation).toEqual(before.last_calculation);
@@ -249,11 +249,22 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
   const recalculate = () => page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
 
+  const peakButton = first.getByRole("button");
+  const marker = page.locator(".route-map .sea-peak-marker");
+  const popup = page.locator(".route-map .sea-peak-popup");
+  await peakButton.click();
+  await expect(marker).toBeInViewport();
+  await expect(popup).toContainText(`SEA ${display} ft`);
+  await expect(popup).toContainText("最高標高 30.48 m・国土地理院 DEM10B");
+  await expect(peakButton).toHaveAttribute("aria-pressed", "true");
+
   // Fuel changes leave RCA/EOC unchanged; the saved terrain should remain reusable.
   const beforeFuelChange = tileRequests.length;
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("89");
+  await expect(marker).toHaveCount(0);
   await recalculate();
+  await expect(marker).toHaveCount(0);
   await expect(first).toHaveAttribute("data-display-text", display);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   expect(await readSea()).toEqual(restored);
@@ -439,12 +450,20 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(cautionPanel).toHaveCount(0);
   const beforeExplicitRetry = tileRequests.length;
   if (partial) png = encodeTile(91_440);
+  await peakButton.click();
+  await expect(marker).toHaveCount(1);
   await reacquire.click();
+  await expect(marker).toHaveCount(0);
   await expect.poll(() => tileRequests.length).toBeGreaterThan(beforeExplicitRetry);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   await expect(first).toHaveAttribute("data-display-text", partial ? "4000*" : display);
   if (partial) {
     await expect(rows).toHaveText(highCautions.map(text => text.replace("11000 ft", "4000 ft")));
+    await peakButton.click();
+    await expect(popup).toContainText("最高標高 914.4 m・国土地理院 DEM10B");
+    await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+    await expect(marker).toHaveCount(0);
+    await expect(popup).toHaveCount(0);
   } else {
     await expect(cautionPanel).toHaveCount(0);
   }

@@ -1,4 +1,4 @@
-import { planSeaTerrainCoverage, type LonLat, type TerrainProvenance, type TileInput } from "./terrain";
+import { planSeaTerrainCoverage, terrainPixelCenter, type LonLat, type TerrainProvenance, type TileInput } from "./terrain";
 import { GsiDemSource } from "./terrainTransport";
 import type { TerrainKmlInput } from "./terrainKml";
 import { SeaEvaluationCache, seaRegionKey } from "./seaCache";
@@ -9,6 +9,7 @@ export interface SeaTerrain {
   complete: boolean;
   evaluated?: boolean;
   maximum_m: number | null;
+  maximum_coordinate?: LonLat | null;
   required: number;
   valid: number;
   missing: number;
@@ -28,6 +29,7 @@ export interface SeaInterval {
   geometry_valid: boolean;
   regions?: LonLat[][];
   automatic_ft: number | null;
+  peak?: { coordinate: LonLat; elevation_m: number; source: "DEM10B" | "KML" } | null;
   reference?: boolean;
   manual_ft: number | null;
   value_ft: number | null;
@@ -63,7 +65,10 @@ function combine(parts: SeaTerrain[]): SeaTerrain {
     for (const field of ["required", "valid", "missing", "not_acquired", "invalid"] as const) result[field] += part[field];
     if (part.mlit_2021_sea_missing) result.mlit_2021_sea_missing =
       (result.mlit_2021_sea_missing ?? 0) + part.mlit_2021_sea_missing;
-    if (part.maximum_m !== null) result.maximum_m = Math.max(result.maximum_m ?? -Infinity, part.maximum_m);
+    if (part.maximum_m !== null && (result.maximum_m === null || part.maximum_m > result.maximum_m)) {
+      result.maximum_m = part.maximum_m;
+      result.maximum_coordinate = part.maximum_coordinate;
+    }
     for (const item of part.provenance) provenance.set(item.url, item);
   }
   result.provenance = [...provenance.values()];
@@ -159,11 +164,19 @@ export async function acquireSea(
       };
       if (input.status === "available") {
         part.provenance = [input.provenance];
+        let peakPixel: number | undefined;
         for (const pixel of tile.pixels) {
           const value = input.elevations[pixel]!;
           if (value === null) countMissing(pixel);
-          else { part.valid++; part.maximum_m = Math.max(part.maximum_m ?? -Infinity, value); }
+          else {
+            part.valid++;
+            if (part.maximum_m === null || value > part.maximum_m) {
+              part.maximum_m = value;
+              peakPixel = pixel;
+            }
+          }
         }
+        if (peakPixel !== undefined) part.maximum_coordinate = terrainPixelCenter(tile, peakPixel);
         if (options.metrics) options.metrics.evaluatedPixels += tile.pixels.length;
       } else if (input.status === "missing" && input.reason === "http-404") {
         for (const pixel of tile.pixels) countMissing(pixel);

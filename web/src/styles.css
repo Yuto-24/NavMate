@@ -1672,6 +1672,20 @@ tbody tr:last-child td { border-bottom: 0; }
 .sea-panel { margin: 0; }
 .sea-panel > a { margin-left: 12px; font-size: 12px; }
 .sea-warning { color: var(--amber-700); font-size: 12px; margin-block: 6px; }
+.sea-peak-marker {
+  background: white;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+.sea-peak-marker::after {
+  content: "";
+  position: absolute;
+  inset: 4px 3px 2px;
+  background: var(--brand-900);
+  clip-path: inherit;
+}
+.sea-peak-popup .leaflet-popup-content { overflow-wrap: anywhere; }
+.sea-peak-popup .icon-button { float: right; }
 .sea-loading { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sea-loading-icon { flex: none; animation: sea-loading-spin 1s linear infinite; }
 @keyframes sea-loading-spin { to { transform: rotate(360deg); } }

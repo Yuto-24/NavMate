@@ -146,6 +146,7 @@ test("SEA combines all strips, retains provenance, and any missing strip prevent
   const result = await acquireSea(plan, new AbortController().signal, source);
   expect(result[interval.key]).toMatchObject({ complete: true, maximum_m: 100, required: 8, valid: 8 });
   expect(result[interval.key]!.provenance).toEqual([provenance]);
+  expect(result[interval.key]!.maximum_coordinate).toEqual(coordinate(x - .5, y - .5));
   expect(calls).toBe(4); // Adjacent strips reuse validated inputs.
   const missing = await acquireSea(plan, new AbortController().signal, {
     tile: async (x): Promise<TileInput> => x === 14173 ? available() : { status: "missing", reason: "404" },
@@ -232,6 +233,8 @@ test("#526 CP boundaries reuse common regions, exclude outside peaks and match a
     expect(warm).toEqual(cold);
     expect(warm.before!.maximum_m).toBe(1);
     expect(warm.after!.maximum_m).toBe(900);
+    expect(warm.before!.maximum_coordinate).toEqual(coordinate(x + .5, y + .5));
+    expect(warm.after!.maximum_coordinate).toEqual(coordinate(x + 5.5, y + .5));
     expect(edited.regionEvaluations).toBe(2);
     expect(edited.regionHits).toBe(2);
     expect(edited.evaluatedPixels).toBeLessThan(first.evaluatedPixels);
@@ -301,6 +304,7 @@ test("#526 finite transport retries preserve evaluated tiles and never retry DEM
   expect(second).toMatchObject({ valid: 4, missing: 4, not_acquired: 0, evaluated: true });
   expect([...requests.values()]).toEqual([1]);
   expect(seaNeedsEvaluation(second)).toBe(false);
+  expect(second.maximum_coordinate).toEqual(coordinate(x + .5, y - .5));
 });
 
 test("#526 region cache has finite byte and entry budgets and eviction only loses reuse", async () => {
@@ -326,11 +330,13 @@ test("#526 terrain cache goes cold after eviction and keeps results in memory wh
       required: 2, valid: 1, missing: 1, not_acquired: 0, invalid: 0, provenance: [] } };
     const cache = new SeaEvaluationCache(true);
     await cache.ready();
-    cache.set("region", value);
+    cache.set("old", value);
+    cache.set("region", { summary: { ...value.summary, maximum_coordinate: [131, 32] } });
     await cache.flush();
     const persisted = new SeaEvaluationCache(true);
     await persisted.ready();
-    expect(persisted.get("region")).toEqual(value);
+    expect(persisted.get("old")).toBeUndefined();
+    expect(persisted.get("region")?.summary).toEqual({ ...value.summary, maximum_coordinate: [131, 32] });
 
     await new Promise<void>((resolve, reject) => {
       const request = database.deleteDatabase("navmate.terrain.strips-turns.v2");

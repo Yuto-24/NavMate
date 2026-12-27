@@ -20,6 +20,11 @@ function validTerrain(value: SeaTerrain): boolean {
     || value.complete !== (value.valid === value.required)
     || (value.valid > 0 ? !Number.isFinite(value.maximum_m) : value.maximum_m !== null)
     || !Array.isArray(value.provenance) || value.provenance.length > 64) return false;
+  if (value.valid > 0) {
+    const point = value.maximum_coordinate;
+    if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)
+      || Math.abs(point[0]) > 180 || Math.abs(point[1]) > 90) return false;
+  }
   return value.provenance.every(p => p && [p.source, p.horizontalReference, p.verticalReference,
     p.url, p.acquiredAt, p.sha256].every(s => typeof s === "string") && p.unit === "m");
 }

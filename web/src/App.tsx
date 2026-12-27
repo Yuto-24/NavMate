@@ -180,6 +180,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const [altitudeInputs, setAltitudeInputs] = useState<Record<string, string>>({});
   const altitudeInputsRef = useRef(altitudeInputs);
   altitudeInputsRef.current = altitudeInputs;
+  const [seaPeakKey, setSeaPeakKey] = useState<string | null>(null);
   const [seaBusy, setSeaBusy] = useState(false);
   const [seaPending, setSeaPending] = useState<ReadonlySet<string>>(new Set());
   const [seaMessage, setSeaMessage] = useState("");
@@ -208,6 +209,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const loadingProjectRef = useRef(false);
   const [calculationInputsAreLocallyCurrent, setCalculationInputsAreLocallyCurrent] =
     useState(true);
+  useEffect(() => {
+    setSeaPeakKey(null);
+  }, [state?.project?.id, state?.sea?.geometry_key, state?.outcome, calculationInputsAreLocallyCurrent, editingRouteProjectId]);
   const [navLogEditStatus, setNavLogEditStatus] = useState<{
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
@@ -808,6 +812,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const geometryKey = state.sea?.geometry_key;
     const controller = new AbortController();
     seaControllerRef.current = controller;
+    if (force) setSeaPeakKey(null);
     setSeaBusy(true);
     setSeaPending(new Set(state.sea?.intervals.filter(item => item.geometry_valid
       && (force || seaNeedsEvaluation(item.terrain))).map(item => item.key)));
@@ -2295,6 +2300,10 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
   const showCalculatedRoutePoints = !buildingRoute && calculationIsCurrent && !hasCalculationBlocker;
+  const canShowSeaPeak = showCalculatedRoutePoints && !seaMessage;
+  const selectedSea = canShowSeaPeak && seaPeakKey
+    ? displaySea?.intervals.find(item => item.key === seaPeakKey && !seaPending.has(item.key))
+    : undefined;
   const currentRjfmGuidance = calculationIsCurrent
     ? state.outcome?.rjfm_departure_guidance ?? null
     : null;
@@ -2514,6 +2523,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           outcome={state.outcome}
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
+          selectedSea={selectedSea}
+          onCloseSeaPeak={() => setSeaPeakKey(null)}
           altitudeInputs={altitudeInputs}
           corrections={corrections.fields}
           invalidAltitudes={display.invalidAltitudes}
@@ -2563,6 +2574,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
             seaPending={seaPending}
+            peakSelection={canShowSeaPeak ? { key: selectedSea?.key, select: setSeaPeakKey } : undefined}
             seaMessage={seaMessage}
             onSeaAcquire={application.seaPlan && application.updateSea ? () => acquireSeaForProject(true) : undefined}
             radReciprocal={radReciprocal}

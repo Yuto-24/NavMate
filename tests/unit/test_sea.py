@@ -66,9 +66,24 @@ def test_three_nm_boundary_with_both_normal_end_planes(side):
     assert contains_point(coordinates, coordinates[0])
     line = Geodesic.WGS84.InverseLine(32, 131, 32, 131.1)
     mid = line.Position(line.s13 / 2)
+    points = []
     for delta, expected in [(0, True), (-0.01, True), (0.01, False)]:
         p = Geodesic.WGS84.Direct(mid["lat2"], mid["lon2"], mid["azi2"] + side, 5556 + delta)
         assert contains_point(coordinates, [p["lon2"], p["lat2"]]) is expected
+        points.append({"coordinate": [p["lon2"], p["lat2"]], "elevationM": 304.8 + 100 * delta})
+    project = _project()
+    for node, (lon, lat) in zip(project.route_nodes, coordinates, strict=True):
+        node.longitude_deg, node.latitude_deg = lon, lat
+    key = sea_plan(project)["intervals"][0]["key"]
+    apply_sea(project, patch(project, terrain={key: complete(0)}, kml={
+        "status": "available", "points": points, "provenance": {
+            "meaning": "terrain", "verticalReference": "TP", "source": "fixture",
+            "demCompatibilityEvidence": "fixture",
+        },
+    }))
+    item = sea_plan(project)["intervals"][0]
+    assert item["peak"]["coordinate"] == points[0]["coordinate"]
+    assert item["automatic_ft"] == 2000
     end = line.Position(line.s13)
     p = Geodesic.WGS84.Direct(end["lat2"], end["lon2"], end["azi2"], RADIUS_M)
     assert not contains_point(coordinates, [p["lon2"], p["lat2"]])
@@ -83,6 +98,8 @@ def test_checkpoint_intervals_are_independent_and_manual_survives_non_geometry_e
     project = _project(_cp(latitude=0.02, longitude=0.4))
     plan = sea_plan(project, regions=True)
     a, b = plan["intervals"]
+    dem = complete(30.48)
+    dem.maximum_coordinate = (0.2, 0)
     assert a["to_name"] == b["from_name"] == "CP"
     assert a["key"] != b["key"]
     assert a["regions"] and b["regions"]
@@ -90,7 +107,7 @@ def test_checkpoint_intervals_are_independent_and_manual_survives_non_geometry_e
         project,
         patch(
             project,
-            terrain={a["key"]: complete(30.48), b["key"]: complete(304.8)},
+            terrain={a["key"]: dem, b["key"]: complete(304.8)},
             manual={a["key"]: 1000, b["key"]: 3000},
         ),
     )
@@ -104,8 +121,10 @@ def test_checkpoint_intervals_are_independent_and_manual_survives_non_geometry_e
     project.route_nodes[0].name = "Renamed"
     project = Project.model_validate_json(project.model_dump_json())
     assert [item["manual_ft"] for item in sea_plan(project)["intervals"]] == [1000, 3000]
+    assert sea_plan(project)["intervals"][0]["peak"]["coordinate"] == [0.2, 0]
     project.visual_references[0].longitude_deg = 0.5
     prune_sea(project)
+    assert all(item["peak"] is None for item in sea_plan(project)["intervals"])
     assert all(item["manual_ft"] is None for item in sea_plan(project)["intervals"])
     # Returning to the old geometry must not resurrect an invalidated override.
     project.visual_references[0].longitude_deg = 0.4
@@ -136,15 +155,34 @@ def test_kml_maximum_selection_datum_filter_and_does_not_fill_dem_holes():
         },
         "points": [
             {"coordinate": [0.5, 0], "elevationM": 304.8},
+            {"coordinate": [0.6, 0], "elevationM": 304.8},
             {"coordinate": [-0.01, 0], "elevationM": 5000},
         ],
     }
     apply_sea(project, patch(project, terrain={key: complete(30.48)}, kml=kml))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] == 2000
+    expected = {"source": "KML", "elevation_m": 304.8, "coordinate": [0.5, 0]}
+    assert sea_plan(project)["intervals"][0]["peak"] == expected
+
+    stored = project.metadata["sea"]["records"][key]
+    del stored["kml_maximum_coordinate"], stored["terrain"]["maximum_coordinate"]
+    project = Project.model_validate_json(project.model_dump_json())
+    previous = sea_plan(project)["intervals"][0]
+    assert previous["automatic_ft"] == 2000 and previous["peak"] is None
+    dem = complete(30.48)
+    dem.maximum_coordinate = (0.3, 0)
+    apply_sea(project, patch(project, terrain={key: dem}))
+    assert sea_plan(project)["intervals"][0]["peak"] == expected
+    dem.maximum_m = 304.8
+    apply_sea(project, patch(project, terrain={key: dem}))
+    assert sea_plan(project)["intervals"][0]["peak"] == {
+        "source": "DEM10B", "elevation_m": 304.8, "coordinate": [0.3, 0],
+    }
     apply_sea(project, patch(project, terrain={key: complete(609.6)}))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] == 3000
     apply_sea(project, patch(project, terrain={key: SeaTerrain(maximum_m=10000)}))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] is None
+    assert sea_plan(project)["intervals"][0]["peak"] is None
     kml["provenance"]["verticalReference"] = "EGM96"
     apply_sea(project, patch(project, terrain={key: complete(30.48)}, kml=kml))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] == 1100
@@ -291,6 +329,7 @@ def test_fully_evaluated_missing_dem_is_reference(maximum, expected, sea_missing
     project = _project()
     key = sea_plan(project)["intervals"][0]["key"]
     terrain = SeaTerrain(evaluated=True, maximum_m=maximum, required=10, valid=6, missing=4)
+    terrain.maximum_coordinate = (0.5, 0.01)
     terrain.mlit_2021_sea_missing = sea_missing
     apply_sea(project, patch(project, terrain={key: terrain}))
     restored = Project.model_validate_json(project.model_dump_json())
@@ -298,6 +337,9 @@ def test_fully_evaluated_missing_dem_is_reference(maximum, expected, sea_missing
         value = sea_plan(saved)["intervals"][0]
         assert value["automatic_ft"] == expected
         assert value["value_ft"] == expected
+        assert value["peak"] == {
+            "source": "DEM10B", "elevation_m": maximum, "coordinate": [0.5, 0.01],
+        }
         assert value["reference"] is (sea_missing < terrain.missing or expected < 1000)
         assert value["terrain"]["evaluated"] is True
     assert automatic_sea(SeaRecord(terrain=terrain, kml_maximum_m=609.6)) == 3000
@@ -387,6 +429,11 @@ def test_outer_turn_sector_shared_by_both_intervals_and_kml_maximum(latitude, be
         apply_sea(project, update, cruise_results=zones)
         items = sea_plan(project, cruise_results=zones)["intervals"]
         assert [item["automatic_ft"] for item in items] == expected
+        for item in items:
+            assert item["peak"] == (
+                {"coordinate": coordinate, "source": "KML", "elevation_m": 304.8}
+                if len(zones) == 2 else None
+            )
 
 
 def test_straight_physical_boundary_has_no_sector_or_longitudinal_extension():
@@ -453,11 +500,16 @@ def test_turn_change_invalidates_adjacent_cp_interval_but_not_distant_common_int
     })
     project.visual_references = [cp]
     before = sea_plan(project, regions=True)["intervals"]
+    dem = complete(30.48)
+    dem.maximum_coordinate = (-0.01, 0)
+    apply_sea(project, patch(project, terrain={before[1]["key"]: dem}))
+    assert sea_plan(project)["intervals"][1]["peak"]["coordinate"] == [-0.01, 0]
     project.route_nodes[-1].longitude_deg = 0.05
     after = sea_plan(project, regions=True)["intervals"]
     assert before[0]["key"] == after[0]["key"]
     assert before[0]["regions"] == after[0]["regions"]
     assert before[1]["key"] != after[1]["key"]
+    assert after[1]["peak"] is None
     assert before[1]["regions"][:-1] == after[1]["regions"][:-1]
     assert before[2]["key"] != after[2]["key"]
 
@@ -532,9 +584,9 @@ def test_cruise_boundaries_limit_terrain_and_invalidate_uncut_values():
         ]},
     )
     apply_sea(project, update, cruise_results=results)
-    assert [v["automatic_ft"] for v in sea_plan(project, cruise_results=results)["intervals"]] == [
-        1000, 2000,
-    ]
+    evaluated = sea_plan(project, cruise_results=results)["intervals"]
+    assert [v["automatic_ft"] for v in evaluated] == [1000, 2000]
+    assert evaluated[1]["peak"]["coordinate"] == [0.5, 0]
 
     prune_sea(project, cruise_results=results)
     moved_eoc = [
@@ -543,6 +595,7 @@ def test_cruise_boundaries_limit_terrain_and_invalidate_uncut_values():
     moved = sea_plan(project, cruise_results=moved_eoc)["intervals"]
     assert [item["automatic_ft"] for item in moved] == [1000, None]
     assert moved[1]["coordinates"][-1] == [0.6, 0]
+    assert moved[1]["peak"] is None
 
     end_at_cp = [zone(0.2, 0.4, FlightPhase.CRUISE, "RCA", "CP")]
     at_cp = sea_plan(project, cruise_results=end_at_cp)["intervals"]
