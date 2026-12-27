@@ -8,8 +8,6 @@ import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { formatOperationalMagneticCourse } from "../displayRounding";
 import { MapViewport, routeFitPadding } from "./MapViewport";
-import type { SeaInterval } from "../sea";
-import { SeaPeak } from "./SeaPeak";
 import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
@@ -133,8 +131,7 @@ interface RouteWorkspaceProps {
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
   showCalculatedRoutePoints: boolean;
-  selectedSea?: SeaInterval;
-  onCloseSeaPeak: () => void;
+  seaPeaks?: ReactNode;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   corrections: ReadonlyMap<string, string>;
@@ -288,7 +285,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
-  showCalculatedRoutePoints, selectedSea, onCloseSeaPeak,
+  showCalculatedRoutePoints, seaPeaks,
   altitudeGuidance,
   rjfmMapReference,
   corrections,
@@ -1009,8 +1006,7 @@ export function RouteWorkspace({
               </Fragment>
             );
           })}
-          {selectedSea?.peak && <SeaPeak key={selectedSea.key} interval={selectedSea}
-            peak={selectedSea.peak} onClose={onCloseSeaPeak} />}
+          <Pane name="sea-peaks" style={{ zIndex: 660 }}>{seaPeaks}</Pane>
           {pickedCoordinate && (
             <CircleMarker
               className="checkpoint-draft-marker"

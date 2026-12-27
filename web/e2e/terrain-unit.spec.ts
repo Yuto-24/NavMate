@@ -457,3 +457,44 @@ test("#55 clear isolates in-flight DEM responses from the new cache", async () =
   }
   expect(requests).toBe(2);
 });
+
+test("#748 new maxima follow tile order, including shared regions, without more requests", async () => {
+  const { acquireSea } = await import("../src/sea");
+  const { SeaEvaluationCache } = await import("../src/seaCache");
+  const interval = { key: "a", geometry_valid: true, regions: [region] };
+  const plan = { geometry_key: "fixture", intervals: [
+    interval, { ...interval, key: "b" },
+  ] as import("../src/sea").SeaInterval[] };
+  const signal = new AbortController().signal;
+  const requests: string[] = [];
+  const source = { tile: async (tx: number, ty: number): Promise<TileInput> => {
+    const height = [30, 60, 60, 10][requests.length];
+    requests.push(`${tx}/${ty}`);
+    return { status: "available", elevations: Array(65536).fill(height), provenance };
+  } };
+  const baseline = await acquireSea(plan, signal, source);
+  const expected = requests.splice(0);
+  const peaks: [string, import("../src/sea").SeaPeak][] = [];
+  const cache = new SeaEvaluationCache();
+  const output = await acquireSea(plan, signal, source, { cache, onPeak: (key, peak) => peaks.push([key, peak]) });
+  expect(requests).toEqual(expected);
+  expect(output).toEqual(baseline);
+  expect(peaks.map(([key, p]) => [key, p.elevation_m])).toEqual([["a", 30], ["a", 60], ["b", 60]]);
+  expect(peaks[1]![1].coordinate).toEqual(output.a!.maximum_coordinate);
+  expect(peaks[2]![1]).toEqual(peaks[1]![1]);
+
+  const kml = { source: "KML" as const, coordinate: coordinate(x, y), elevation_m: 60 };
+  plan.intervals[0]!.peak = kml;
+  peaks.length = 0;
+  await acquireSea(plan, signal, source, { cache, onPeak: (key, peak) => peaks.push([key, peak]) });
+  expect(peaks.map(([key, p]) => [key, p.source])).toEqual([["a", "KML"], ["a", "DEM10B"], ["b", "DEM10B"]]);
+  expect(requests).toEqual(expected);
+
+  const controller = new AbortController();
+  const late: string[] = [];
+  await acquireSea(plan, controller.signal, { tile: async () => {
+    controller.abort();
+    return available();
+  } }, { onPeak: key => late.push(key) });
+  expect(late).toEqual(["a"]);
+});

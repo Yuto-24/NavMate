@@ -260,8 +260,15 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   const peakButton = first.getByRole("button");
   const marker = page.locator(".route-map .sea-peak-marker");
   const popup = page.locator(".route-map .sea-peak-popup");
+  await expect(marker.first()).toBeVisible();
+  const count = await marker.count();
+  await marker.first().click();
+  await expect(popup).toContainText("最高標高 30.48 m・国土地理院 DEM10B");
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(marker).toHaveCount(count);
   await peakButton.click();
-  await expect(marker).toBeInViewport();
+  await expect(marker.first()).toBeInViewport();
   await expect(popup).toContainText(`SEA ${display} ft`);
   await expect(popup).toContainText("最高標高 30.48 m・国土地理院 DEM10B");
   await expect(peakButton).toHaveAttribute("aria-pressed", "true");
@@ -274,7 +281,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
   await expect(legend.locator(".wx-terrain-legend table")).toHaveCount(0);
   await recalculate();
-  await expect(marker).toHaveCount(0);
+  await expect(marker).toHaveCount(count);
+  await expect(popup).toHaveCount(0);
   await expect(first).toHaveAttribute("data-display-text", display);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   expect(await readSea()).toEqual(restored);
@@ -317,6 +325,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await page.getByRole("button", { name: "地形を再取得" }).click();
   await expect(first.locator(".sea-loading-icon")).toBeVisible();
   await expect.poll(() => heldRetryTile).toBe(true);
+  await expect(marker).toHaveCount(0);
   await expect(first).toContainText(display);
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("SEA pending");
@@ -459,14 +468,38 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   await expect(cautionPanel).toHaveCount(0);
   const beforeExplicitRetry = tileRequests.length;
-  if (partial) png = encodeTile(91_440);
   await peakButton.click();
-  await expect(marker).toHaveCount(1);
+  await expect(marker.first()).toBeVisible();
+  let nextTile!: () => void;
+  let requests = 0;
+  if (partial) {
+    await page.route("**/xyz/dem_png/**", async route => {
+      requests++;
+      if (requests === 2 || requests === 3) await new Promise<void>(resolve => { nextTile = resolve; });
+      await route.fallback();
+    });
+  }
   await reacquire.click();
-  await expect(marker).toHaveCount(0);
+  await expect(popup).toHaveCount(0);
   await expect.poll(() => tileRequests.length).toBeGreaterThan(beforeExplicitRetry);
+  if (partial) {
+    await expect.poll(() => requests).toBe(2);
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveAccessibleName(/暫定、標高 30.48 m/);
+    const original = await marker.elementHandle();
+    const start = await marker.evaluate(el => el.style.transform);
+    png = encodeTile(91_440);
+    nextTile();
+    await expect.poll(() => requests).toBe(3);
+    await expect(marker).toHaveAccessibleName(/暫定、標高 914.4 m/);
+    expect(await marker.evaluate((el, old) => el === old, original)).toBe(true);
+    expect(await marker.evaluate(el => el.style.transform)).not.toBe(start);
+    nextTile();
+  }
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
   await expect(first).toHaveAttribute("data-display-text", partial ? "4000*" : display);
+  await expect(marker.first()).toHaveAccessibleName(/確定、標高/);
+  await expect(marker.and(page.locator(".is-provisional"))).toHaveCount(0);
   if (partial) {
     await expect(rows).toHaveText(highCautions.map(text => text.replace("11000 ft", "4000 ft")));
     await peakButton.click();

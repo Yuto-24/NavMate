@@ -18,6 +18,12 @@ export interface SeaTerrain {
   invalid: number;
   provenance: TerrainProvenance[];
 }
+export interface SeaPeak {
+  coordinate: LonLat;
+  elevation_m: number;
+  source: "DEM10B" | "KML";
+}
+
 export interface SeaInterval {
   key: string;
   section_id: string;
@@ -29,7 +35,7 @@ export interface SeaInterval {
   geometry_valid: boolean;
   regions?: LonLat[][];
   automatic_ft: number | null;
-  peak?: { coordinate: LonLat; elevation_m: number; source: "DEM10B" | "KML" } | null;
+  peak?: SeaPeak | null;
   reference?: boolean;
   manual_ft: number | null;
   value_ft: number | null;
@@ -89,6 +95,7 @@ export async function acquireSea(
   options: {
     cache?: SeaEvaluationCache;
     force?: boolean;
+    onPeak?: (key: string, peak: SeaPeak) => void;
     onInterval?: (key: string, terrain: SeaTerrain) => Promise<void>;
     metrics?: SeaEvaluationMetrics;
     onTile?: (x: number, y: number, tile: TileInput) => void;
@@ -125,10 +132,11 @@ export async function acquireSea(
     return tile;
   };
 
-  const evaluate = async (region: LonLat[]): Promise<SeaTerrain> => {
+  const evaluate = async (region: LonLat[], observe: (part: SeaTerrain) => void): Promise<SeaTerrain> => {
     const key = seaRegionKey(region), cached = cache.get(key);
     if (cached?.summary) {
       if (options.metrics) options.metrics.regionHits++;
+      observe(cached.summary);
       return cached.summary;
     }
     if (signal.aborted) return emptyTerrain(false);
@@ -148,7 +156,12 @@ export async function acquireSea(
         sliceStart = performance.now();
       }
       const tileKey = `${tile.x}/${tile.y}`;
-      if (retained[tileKey]) { parts.push(retained[tileKey]!); continue; }
+      const saved = retained[tileKey];
+      if (saved) {
+        observe(saved);
+        parts.push(saved);
+        continue;
+      }
       let input: TileInput = { status: "not-acquired", reason: "cancelled" };
       for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
         if (attempt) await new Promise<void>(resolve => setTimeout(resolve, 250 * attempt));
@@ -185,6 +198,7 @@ export async function acquireSea(
       } else part[input.status === "not-acquired" ? "not_acquired" : input.status] = part.required;
       part.complete = part.valid === part.required;
       if (signal.aborted) part.evaluated = false;
+      observe(part);
       parts.push(part);
       if (part.evaluated && !part.not_acquired && !part.invalid) retained[tileKey] = part;
     }
@@ -197,7 +211,18 @@ export async function acquireSea(
     for (const interval of plan.intervals) {
       if (!options.force && interval.terrain && !seaNeedsEvaluation(interval.terrain)) continue;
       const parts: SeaTerrain[] = [];
-      for (const region of interval.geometry_valid ? interval.regions ?? [] : []) parts.push(await evaluate(region));
+      let best = interval.peak?.source === "KML" ? interval.peak : null;
+      if (best && !signal.aborted) options.onPeak?.(interval.key, best);
+      const observe = ({ maximum_m, maximum_coordinate }: SeaTerrain) => {
+        if (!options.onPeak || signal.aborted || maximum_m === null || !maximum_coordinate) return;
+        if (best && (maximum_m < best.elevation_m ||
+            (maximum_m === best.elevation_m && best.source === "DEM10B"))) return;
+        best = { elevation_m: maximum_m, coordinate: maximum_coordinate, source: "DEM10B" };
+        options.onPeak(interval.key, best);
+      };
+      for (const region of interval.geometry_valid ? interval.regions ?? [] : []) {
+        parts.push(await evaluate(region, observe));
+      }
       const summary = combine(parts);
       result[interval.key] = summary;
       await options.onInterval?.(interval.key, summary);
