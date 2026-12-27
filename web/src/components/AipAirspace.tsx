@@ -1,9 +1,13 @@
+import { lazy, Suspense } from "react";
 import { Checkbox, Disclosure } from "./ui";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
 import { tcaColors, tcaSectors } from "../tca";
 import { GeoJSON, Pane, Polygon } from "react-leaflet";
 import { aipCategories, type AipLayers } from "../aipAirspace";
+
+const Study = import.meta.env?.MODE === "tca-study" && import.meta.env.VITE_CALCULATION_MODE === "local"
+  && location.hostname === "127.0.0.1" ? lazy(() => import("./TcaStudy")) : null;
 
 function bindRestrictedTooltip(feature: Feature, layer: Layer) {
   const attributes = feature.properties?.source_attributes ?? {};
@@ -47,6 +51,7 @@ export function AipAirspaceLayers({ data, hidden, imagery, tcaVisible }: { tcaVi
           weight: imagery ? 2 : 1.75, fillOpacity: imagery ? 0.09 : 0.06,
         }} />
     ))}
+    {Study && tcaVisible && <Suspense fallback={null}><Study imagery={imagery} /></Suspense>}
   </Pane>;
 }
 
