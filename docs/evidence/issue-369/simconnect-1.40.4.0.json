@@ -63,5 +63,58 @@
   "Pause_EX1": null,
   "flight_ready": null,
   "control_events_sent": 0,
-  "weather_writes": 0
+  "weather_writes": 0,
+  "after_restart": {
+    "process_started_at": "2026-12-28T02:08:44+09:00",
+    "process_responding": true,
+    "same_session": true,
+    "steam_build": "26825002",
+    "flight_simulator_file_version": "1,40,4,0",
+    "simconnect_sha256": "d681899cb0ccea5cabe2731e2eccd88cae6e46a466e4c3bc2761bfadabd28cd8",
+    "same_dll_loaded": true,
+    "SimConnect_Open": {
+      "attempts": [
+        {
+          "at": "2026-12-28T02:20:41+09:00",
+          "config_index": 4294967295
+        },
+        {
+          "at": "2026-12-28T02:20:42+09:00",
+          "config_index": 0
+        },
+        {
+          "at": "2026-12-28T02:20:43+09:00",
+          "config_index": 4294967295
+        },
+        {
+          "at": "2026-12-28T02:20:44+09:00",
+          "config_index": 0
+        },
+        {
+          "at": "2026-12-28T02:20:45+09:00",
+          "config_index": 4294967295
+        },
+        {
+          "at": "2026-12-28T02:20:46+09:00",
+          "config_index": 0
+        },
+        {
+          "at": "2026-12-28T02:20:47+09:00",
+          "config_index": 4294967295
+        },
+        {
+          "at": "2026-12-28T02:20:48+09:00",
+          "config_index": 0
+        }
+      ],
+      "hresult": "0x80004005",
+      "handle": false
+    },
+    "RECV_OPEN": null,
+    "Sim": null,
+    "Pause_EX1": null,
+    "flight_ready": null,
+    "control_events_sent": 0,
+    "weather_writes": 0
+  }
 }

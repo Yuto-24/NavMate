@@ -37,16 +37,16 @@ if ($hr -eq 0) { [Test369.Native]::SimConnect_Close($h) }
 
 ### 起動後の接続試験
 
-`FlightSimulator.exe` `1.40.4.0` 稼働中に行った接続試験は、全8回（2設定×各4回）とも `0x80004005`（`E_FAIL`）かつ `HasHandle=False` で失敗した。ローカルの `SimConnect` 名前付きパイプも観測されず、原因と当時の画面状態は不明である。
+2026年12月28日（JST）、更新後の初回試験は01時26分〜02時03分（NavMate `5af2bb11`）に行った。Steamから本体を再起動した後（02時08分44秒起動）、02時20分41秒〜48秒（NavMate `16d94012`）に、同じ読み取り専用プローブで再試験した。再起動の前後各8回とも `SimConnect_Open` は `0x80004005`（`E_FAIL`）を返し、`HasHandle=False` となった。個別の結果は[計測記録](simconnect-1.40.4.0.json)を参照。再起動後の結果は `after_restart` に分けた。
 
-2026-12-28 01時26分〜02時03分 JST（NavMate `5af2bb11`）に Windows x64 PowerShell で実測し、2026-12-26の停止時観測（`1.39.12.0`）は負の対照として残した。個別時刻を含む観測値は[計測記録](simconnect-1.40.4.0.json)を参照。
+12月26日の停止時観測（`1.39.12.0`）は負の対照として残した。ローカルの `SimConnect` 名前付きパイプは初回試験で観測されず、再試験では調べていない。画面状況や画面操作の要否、接続失敗の原因は未確定である。
 
 試験環境の構成と限界は次のとおりである。
 
-- Steamビルド `26825002` の `FlightSimulator.exe` `1.40.4.0` が同一セッションで稼働していた。01時28分と02時03分にOS応答ならびにDLLの版とSHAを確認し、各接続試行で読み込みDLLパスの一致を確認した。
+- Steamビルド `26825002` の `FlightSimulator.exe` `1.40.4.0` が同一セッションで稼働していた。初回は01時28分と02時03分、再起動後は02時20分にOS応答とDLLのSHA-256を確認した。全試行で読み込みDLLのパスが一致した。
 - 公式同梱 x64 `SimConnect.dll`（SHA-256 `d681899cb0ccea5cabe2731e2eccd88cae6e46a466e4c3bc2761bfadabd28cd8`）は `FileVersion` と `ProductVersion` が空欄で単体の数値版を特定できない。本体版や `RECV_OPEN` 内の SimConnect 版とは区別する。
 - `asobo-aircraft-sr22`（SR22T `0.2.19`）と `workingtitle-instruments-g1000` `1.4.2` は導入済みだが、選択中かは未確認である。
-- `SimConnect.cfg` なしの環境で、[SimConnect_Open](https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/API_Reference/General/SimConnect_Open.htm) の `ConfigIndex` にローカル指定 `[uint32]::MaxValue` と既定 `0` を新規プロセスごとに分けて各4回実測した。
+- `SimConnect.cfg` なしの環境で、[SimConnect_Open](https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/API_Reference/General/SimConnect_Open.htm) の `ConfigIndex` にローカル指定 `[uint32]::MaxValue` と既定 `0` を指定し、再起動の前後でそれぞれ各4回実測した。毎回 Windows x64 PowerShell の新規プロセスを使用した。
 - `RECV_OPEN` 未受信のため `Sim` と `Pause_EX1` は未取得である。Ready は判定できず、`Sim=0` の観測には該当しない。
 - 操縦イベント送信・気象変更・UI操作は行っていない。制御・気象再現・許容差はすべて未検証である。
 
