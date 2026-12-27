@@ -12,7 +12,6 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [再実行で回復したジョブの調べ方](../testing.md#再実行で回復したジョブの調べ方)：キャンセル前の失敗、確認ダイアログ、保存した計算結果の鮮度、アカウント切替の調査例。
 - [多数のassertionによるPlaywrightの記録負荷](../testing.md#多数のassertionによるplaywrightの記録負荷): PR #494。iPad WebKitの格子検証で約5万4千件のassertion記録が累積しtimeout。Playwright 1.62.1の親step検索を確認し、検証内容を保って反復単位の `test.step()` で区切る。
 - [スクロール中の位置測定と時計の停止](../testing.md#スクロール中の位置測定と時計の停止): PR #489・#517。位置の同時測定と固定時刻からの時計制御。停止先はテスト上限より先、処理中のWorker期限より手前に置く。
-- [#262 アカウント削除と世代管理](../evidence/issue-262-account-generations.md)。文書 ID とデータ内の `id` が異なると、削除状態にかかわらず作成が拒否され得る。作成成功時と同じデータで削除中の拒否を確かめる。
 - [同期済み Project の個別復旧](../account_sync.md#端末内の1件を再取得する)（#621）。架空データで同版スキップによる読込不能の継続を確認。復旧後の一覧更新を別件の送信完了まで待つと、送信失敗で警告が残る。実機で最初に端末レコードが読めなくなった原因は未特定。
 - [同期テストのSEA保存待ち](../testing.md#browser-worker-count): PR #493・#517。地形の自動保存が別端末との意図しない競合を生む。外部地形をfixtureに固定し、SEA保存後に引き渡す。集約失敗や操作timeoutは個別jobのtraceと書込内容で切り分ける。
 - [DESCENT時間とGoogle Earth受入](../testing.md#descent時間とgoogle-earth受入issue-173): #173。時間不足だけでなく超過も検証し、RJFM帰路の保存運用時間と一般EOCのsnap例外を維持する。数値・KML構造検証とEarth実表示受入を分ける。
