@@ -406,7 +406,11 @@ test.describe("wbQnhHalfUpCandidate", () => {
 
   test("rejects FTD mode, GSM source, uncomputed state, mismatched run, and mismatched airport", () => {
     const ftd = wbMslpTarget({ ...project, weather_mode: "FTD" }, null, "departure", miyazaki);
-    const gsm = wbMslpTarget({ ...project, selected_forecast_model: "GSM" }, { ...flight, model: "GSM" }, "departure", miyazaki);
+    const gsmProject = { ...project, selected_forecast_model: "GSM" } as const;
+    const gsm = wbMslpTarget(gsmProject, { ...flight, model: "GSM" }, "departure", miyazaki);
+    expect(wbMslpTarget(gsmProject, null, "departure", miyazaki)).toEqual({
+      source: "inapplicable", value: null, reason: "GSM",
+    });
     for (const invalid of [ftd, gsm]) {
       expect(wbQnhHalfUpCandidate(invalid, sample)).toMatchObject({ source: "inapplicable", value: null });
     }

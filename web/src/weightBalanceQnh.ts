@@ -39,10 +39,10 @@ export function wbMslpTarget(
   project: Plan, flight: Flight | null, end: "departure" | "arrival", airport: Airport | undefined,
 ): WbMslpTarget | Unavailable {
   if (project.weather_mode === "FTD") return { source: "inapplicable", value: null, reason: "FTD" };
+  if (project.selected_forecast_model === "GSM") return { source: "inapplicable", value: null, reason: "GSM" };
   if (!flight || flight.model !== project.selected_forecast_model || flight.runId !== project.selected_forecast_run_id) {
     return missing("NO_CURRENT_FLIGHT");
   }
-  if (flight.model === "GSM") return { source: "inapplicable", value: null, reason: "GSM" };
   if (flight.model !== "MSM" || !flight.runId || !/^\d{14}$/.test(flight.runId)) return missing("NO_MSM_RUN");
   const departure = end === "departure";
   const airportId = departure ? project.departure_airport_id : project.destination_airport_id;
