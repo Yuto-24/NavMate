@@ -188,8 +188,8 @@ test("bundled Naha PCA preserves the published surface-to-10000FT area", () => {
 });
 
 test("#504 AIP Japan AD 2.2 / 2.17", () => {
-  expect(tcaSectors).toHaveLength(61);
-  expect(new Set(tcaSectors.map(s => s.area)).size).toBe(11);
+  expect(tcaSectors).toHaveLength(81);
+  expect(new Set(tcaSectors.map(s => s.area)).size).toBe(13);
   expect(new Set(tcaSectors.map(s => JSON.stringify(s.positions))).size).toBe(tcaSectors.length);
   const circles = tcaSectors.filter(s => s.sector.endsWith(" CTR上空"));
   const expected = [
@@ -307,14 +307,14 @@ test("#504 RJAH AD2-10 (10)–(13)", () => {
 
 test("#504 RJCC AD2-19 / RJGG AD2-28", () => {
   const chitose = tcaSectors.filter(s => s.area === "千歳");
-  expect(chitose).toHaveLength(5);
+  expect(chitose).toHaveLength(8);
   expect(chitose[0]).toMatchObject({ lower: 8001, upper: 16000, hours: "月–金 08:00–20:00 JST" });
   expect(chitose[0]!.positions.map(point => point.map(v => Math.round(v * 3600)))).toEqual([
     [155654, 509828], [155643, 510207], [155455, 509819],
   ]);
   const sectors = tcaSectors.filter(s => s.area === "中部");
   expect(sectors.map(s => s.lower)).toEqual([3001, 4000, 3500, 4000, 6000, 6001, 4001, 5001, 5501, 7001, 5501, 7001, 7001, 7001, 7001,
-    7001, 7001, 7001, 7001, 7001]);
+    7001, 7001, 7001, 7001, 7001, 3500]);
   expect(sectors.filter(s => s.below).map(s => [s.sector, s.below])).toEqual([
     ["PCA南P3上下", [1500, 1799]], ["PCA南P6上下", [2501, 2999]], ["PCA最北東P8上下", [2500, 2999]],
     ["PCA北P7上下", [1800, 2499]], ["PCA南P4上下", [1500, 2499]],
@@ -461,7 +461,7 @@ test("#504 RJCC AD2-17 / AD2-19 / RJCJ AD2-13 ZYT 18 NM", () => {
 });
 
 test("#504 RJBB AD2-15/16/17/19", () => {
-  const sectors = tcaSectors.filter(s => s.area === "関西");
+  const sectors = tcaSectors.filter(s => s.area === "関西").slice(0, 5);
   expect(sectors.map(s => [s.sector, s.lower])).toEqual([
     ["PCA1・2直上", 5001], ["PCA3直上", 4001], ["PCA5直上", 4001], ["PCA6直上", 5001], ["PCA7・8直上", 7001],
   ]);
@@ -516,7 +516,7 @@ test("#504 RJGG AD2-23 2a/2b / AD2-28 CBE 14 NM", () => {
 });
 
 test("#504 RJCC AD2-16/17/19 / RJCJ AD2-1", () => {
-  const sectors = tcaSectors.filter(s => s.area === "千歳").slice(2);
+  const sectors = tcaSectors.filter(s => s.area === "千歳").slice(2, 5);
   expect(sectors.map(s => [s.sector, s.lower, s.upper, s.below])).toEqual([
     ["PCA北西②直上", 8001, 16000, undefined], ["PCA北西中段直上", 8001, 20000, undefined], ["PCA北西①上下", 6001, 20000, [2001, 2999]],
   ]);
@@ -541,4 +541,107 @@ test("#504 RJCC AD2-16/17/19 / RJCJ AD2-1", () => {
   expect(arc.at(-1)!.azi1!).toBeCloseTo(-29.60963004, 7);
   expect(arc.every(v => Math.abs(v.s12! - 9260) < 0.001 && Math.abs(v.azi1!) < 30)).toBe(true);
   expect(south!.every(p => earth.Inverse(...cc, ...p).s12! > 9260)).toBe(true);
+});
+
+type TcaPoint = [number, number];
+const sectorPoints = (area: string, sector: string) =>
+  tcaSectors.find(s => s.area === area && s.sector === sector)!.positions;
+
+function polarFrom(center: TcaPoint, point: TcaPoint) {
+  const v = geographiclib.Geodesic.WGS84.Inverse(...center, ...point);
+  return { bearing: (v.azi1! + 360) % 360, nm: v.s12! / 1852 };
+}
+
+test("#504 RJTT AD2-26/28/29, RJAA AD2-31", () => {
+  const sectors = tcaSectors.filter(s => s.area === "東京");
+  expect(sectors.map(s => s.lower)).toEqual([4001, 5001, 6001, 5001, 6001, 4001, 5001, 6001]);
+  for (const [i, sector] of sectors.entries()) {
+    expect(sector).toMatchObject({ chart: "RJTT AD2-28", upper: 10000, effective: "2025-10-02",
+      pca: i < 5
+        ? { chart: "RJTT AD2-26", effective: "2026-04-16" }
+        : { chart: "RJAA AD2-31", effective: "2026-11-26" },
+      hours: i < 5 ? "毎日 08:00–21:00 JST" : "毎日 08:00–19:30 JST" });
+  }
+  const [central, east, outer, south, far, near, middle, end] = sectors.map(s => s.positions);
+  const dms = (p: TcaPoint) => p.map(v => Math.round(v * 3600));
+  expect(dms(central![0]!)).toEqual([35*3600 + 38*60 + 11, 139*3600 + 47*60 + 11]);
+  expect(central!.slice(1, 5)).toEqual([east![0], ...east!.slice(5).reverse()]);
+  expect(outer!.slice(-3).reverse()).toEqual(east!.slice(2, 5));
+  expect(outer!).toHaveLength(16);
+  expect(dms(outer![4]!)).toEqual([35*3600 + 48*60 + 57, 139*3600 + 56*60 + 29]);
+  expect(far!.slice(0, 2).reverse()).toEqual(south!.slice(-2));
+  expect(near!.slice(-2).reverse()).toEqual(middle!.slice(0, 2));
+  expect(middle!.slice(-2).reverse()).toEqual(end!.slice(0, 2));
+  const hnd: TcaPoint = [35 + 33/60 + 12/3600, 139 + 46/60 + 52/3600];
+  const nrt: TcaPoint = [35 + 45/60 + 55/3600, 140 + 23/60 + 8/3600];
+  const west = central!.slice(-185).map(p => polarFrom(hnd, p));
+  expect(west.every((v, i) => Math.abs(v.nm - 5) < 1e-8 && Math.round(v.bearing) === (178 + i) % 360)).toBe(true);
+  expect(near!.slice(1, -3).every(p => Math.abs(polarFrom(nrt, p).nm - 5) < 1e-8)).toBe(true);
+});
+
+test("#504 ROAH AD2-24, RODN AD2-7, ROTM AD2-6, ENR 5.1-9/10", () => {
+  const sectors = tcaSectors.filter(s => s.area === "那覇");
+  expect(sectors.map(s => [s.lower, s.upper])).toEqual([[2000,10000],[4000,10000],[3000,3999],[2000,3999]]);
+  for (const sector of sectors) expect(sector).toMatchObject({
+    chart: "ROAH AD2-24", effective: "2026-02-19", hours: "毎日 07:30–20:30 JST",
+  });
+  const [nw, outside, band, inside] = sectors.map(s => s.positions);
+  const nhc: TcaPoint = [26 + 12/60 + 30.71/3600, 127 + 38/60 + 34.32/3600];
+  const kadena: TcaPoint = [26 + 21/60 + 20.20/3600, 127 + 46/60 + 3.48/3600];
+  const azimuths = (points: TcaPoint[], nm: number) => points.map(p => polarFrom(nhc, p))
+    .filter(v => Math.abs(v.nm - nm) < 1e-8).map(v => v.bearing);
+  const west = azimuths(nw!, 30);
+  expect(west[0]).toBeCloseTo(293.62580624, 7);
+  expect(west.at(-1)).toBeCloseTo(353.69696470, 7);
+  expect(azimuths(nw!, 38)[0]).toBeCloseTo(350.29694747, 7);
+  const edge = azimuths(outside!, 30);
+  expect(edge[0]).toBeCloseTo(269.59606933, 7);
+  expect(edge.at(-1)).toBeCloseTo(19.87487919, 7);
+  expect(azimuths(outside!, 38).at(-1)).toBeCloseTo(269.74683266, 7);
+  expect(azimuths(band!, 30).map(Math.round)).toEqual(Array.from({ length: 126 }, (_, i) => 45 + i));
+  const start = outside!.findIndex(p => Math.abs(polarFrom(nhc, p).bearing - 170) < 1e-8);
+  expect(outside!.slice(start, start + 126).reverse()).toEqual(band!.slice(0, 126));
+  expect(band!.slice(126).reverse()).toEqual(inside!.slice(0, 126));
+  expect(polarFrom(nhc, inside!.at(-1)!).nm).toBeCloseTo(15.75812119, 7);
+  expect(polarFrom(nhc, inside!.at(-1)!).bearing).toBeCloseTo(45, 7);
+  expect(inside!.slice(-82).every(p => Math.abs(polarFrom(kadena, p).nm - 5) < 1e-8)).toBe(true);
+  expect(inside!.slice(-84, -82).map(p => p.map(v => Math.round(v * 36000)))).toEqual([
+    [26*36000 + 16*600 + 337, 127*36000 + 48*600 + 450],
+    [26*36000 + 17*600 + 169, 127*36000 + 49*600 + 201],
+  ]);
+});
+
+test("#504 RJCC AD2-19, RJST AD2-10, RJSU AD2-6, RJSS AD2-12", () => {
+  expect(tcaSectors.some(s => s.area === "仙台")).toBe(false);
+  const su: TcaPoint = [38 + 14/60 + 8/3600, 140 + 55/60 + 23/3600];
+  const arc = sectorPoints("松島", "霞目CTR直上").map(p => polarFrom(su, p));
+  expect(arc.every(p => Math.abs(p.nm - 5) < 1e-8)).toBe(true);
+  expect(arc[0]!.bearing).toBeCloseTo(252.28978615, 7);
+  expect(arc.at(-1)!.bearing).toBeCloseTo(112.04354718, 7);
+  const cj: TcaPoint = [42 + 47/60 + 40/3600, 141 + 39/60 + 59/3600];
+  const west = sectorPoints("千歳", "西部");
+  const sw = sectorPoints("千歳", "南西④");
+  expect(west.slice(1, 6).reverse()).toEqual(sw.slice(-5));
+  expect(polarFrom(cj, west.at(-1)!).bearing).toBeCloseTo(272.49743918, 7);
+  expect(polarFrom(cj, sw[0]!).bearing).toBeCloseTo(228.86895921, 7);
+  const hwe: TcaPoint = [41 + 46/60 + 26.51/3600, 140 + 49/60 + 55.98/3600];
+  expect(polarFrom(hwe, west[5]!).nm).toBeCloseTo(45, 7);
+  expect(polarFrom(cj, west[5]!).nm).toBeCloseTo(30, 7);
+  expect(sectorPoints("千歳", "CTR西側").slice(-59).reverse()).toEqual(sectorPoints("千歳", "PCA北西①上下").slice(2));
+});
+
+test("#504 RJFF AD2-22/24, RJOO AD2-19, RJGG AD2-28", () => {
+  const fuk = sectorPoints("福岡", "PCA直上");
+  expect(fuk).toHaveLength(56);
+  const ff: TcaPoint = [33 + 35/60 + 4/3600, 130 + 27/60 + 6/3600];
+  expect(fuk.slice(5, -3).every(p => Math.abs(polarFrom(ff, p).nm - 5) < 1e-8)).toBe(true);
+  const osaka = sectorPoints("関西", "大阪PCA3・4直上");
+  expect(osaka.slice(0, 2).reverse()).toEqual(sectorPoints("関西", "大阪PCA2直上").slice(-2));
+  const center: TcaPoint = [34 + 41/60 + 12/3600, 135 + 33/60 + 4/3600];
+  expect(osaka.slice(5, -2).every(p => Math.abs(polarFrom(center, p).nm - 9) < 1e-8)).toBe(true);
+  const nw = sectorPoints("中部", "CBE・KCC北西");
+  const cbe: TcaPoint = [34 + 51/60 + 28.82/3600, 136 + 48/60 + 11.41/3600];
+  expect(polarFrom(cbe, nw[23]!).nm).toBeCloseTo(32.28397882, 7);
+  expect(polarFrom(cbe, nw[23]!).bearing).toBeCloseTo(339, 7);
+  expect(nw.some(p => Math.abs(polarFrom(cbe, p).nm - 32.6549055673) < 1e-8)).toBe(true);
 });
