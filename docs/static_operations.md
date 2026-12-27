@@ -204,6 +204,28 @@ Recovery: inspect the failed run and independent monitor, correct the upstream/c
 problem, then dispatch the same pinned SHA. Do not use `--allow-dirty`, expired-weather
 opt-outs, synthetic forecasts, a different application branch or Legacy fallback.
 
+### Reusing AIP Verification on Scheduled Publishes
+
+Scheduled `static-production` and automatic catch-up publishes may reuse only the `main` tooling's
+AIP semantic check. Manual publishes, build-only runs, and new app publishes always run full
+verification. Each scheduled or catch-up publish rebuilds the approved checkout with wheel
+`SOURCE_DATE_EPOCH` and `data/` mtimes pinned to the approved app commit time, since generated zip
+timestamps would otherwise alter local hashes and JS files for the same SHA.
+
+Live `release.json` stores `msmAppCheck` solely as a pointer. Using existing Actions read access
+with no new permissions, artifacts, or caches, the scheduled workflow verifies that the same
+repository's `main` `static-production.yml` original run and latest attempt passed the
+`msm-aip-v1` digest, upload, and post-publish steps. The workflow then cross-checks the check
+record against the live manifest and the rebuilt candidate files to confirm matching approved SHA,
+clean state, publish settings, app and Pyodide versions, and every non-`weather/msm/` path, size,
+and SHA-256.
+
+If any evidence is missing, corrupted, mismatched, or unreachable, the workflow runs a fresh AIP
+semantic check. When reuse succeeds, it leaves the pointer unchanged. Keep the contract version
+for AIP format extensions, or bump it to invalidate prior passes. File corruption and SHA
+configuration violations still fail, while builds, the approved release's own checks, candidate
+E2E, new MSM runs, pre/post-publish verification, and the recovery policy remain unchanged.
+
 ## Quota evidence and monitoring
 
 `static-monitor.yml` has two independent jobs, both restricted to `main`:

@@ -207,8 +207,8 @@ def source_ordinates(source_shape):
     }
 
 
-def read_shape_layer(archive, layer):
-    stem = f"Shapefile_20261029/{layer}_EFF20261029"
+def read_shape_layer(archive, layer, cycle="20261029"):
+    stem = f"Shapefile_{cycle}/{layer}_EFF{cycle}"
     require(
         archive.read(stem + ".prj").decode() in (PRJ, PRJ + VERTICAL_PRJ), "Unexpected source CRS"
     )
@@ -255,8 +255,8 @@ def read_shape_layer(archive, layer):
         return rows
 
 
-def read_kml_layer(archive, layer):
-    member = f"KML_20261029/{layer}_EFF20261029.kml"
+def read_kml_layer(archive, layer, cycle="20261029"):
+    member = f"KML_{cycle}/{layer}_EFF{cycle}.kml"
     tree = ElementTree.fromstring(archive.read(member))
     rows = []
     seen = set()

@@ -3,9 +3,9 @@ import { departureOriginForAirport, initialPlanningForm } from "../src/forms";
 
 test("departure defaults follow FROM until an explicit choice is made", () => {
   const automatic = initialPlanningForm();
-  const miyazaki = { id: "RJFM", vorIdentifier: "MZE" };
-  const kagoshima = { id: "RJFK", vorIdentifier: "KGE" };
-  const newChitose = { id: "RJCC", vorIdentifier: null };
+  const miyazaki = { id: "RJFM", hasDepartureVor: true };
+  const kagoshima = { id: "RJFK", hasDepartureVor: true };
+  const haneda = { id: "RJTT", hasDepartureVor: false };
   expect(departureOriginForAirport(automatic, miyazaki)).toBe("AIRPORT");
   expect(departureOriginForAirport(automatic, kagoshima)).toBe("VOR");
   expect(departureOriginForAirport({ ...automatic, departureOrigin: "VOR" }, miyazaki)).toBe("AIRPORT");
@@ -14,7 +14,7 @@ test("departure defaults follow FROM until an explicit choice is made", () => {
     for (const from of [miyazaki, kagoshima, undefined]) {
       expect(departureOriginForAirport(explicit, from)).toBe(departureOrigin);
     }
-    expect(departureOriginForAirport(explicit, newChitose)).toBe("AIRPORT");
+    expect(departureOriginForAirport(explicit, haneda)).toBe("AIRPORT");
   }
 });
 import {

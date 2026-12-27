@@ -27,7 +27,7 @@ export function inventory(root) {
   if (Object.keys(files).length > limits.files) throw new Error("Pages file count exceeds 20000");
   return files;
 }
-export function checkArtifact(root, { freshWeather = true, allowDirty = false, localRuntime = false, expectedCommit } = {}) {
+export function checkArtifact(root, { freshWeather = true, allowDirty = false, localRuntime = false, expectedCommit, verifiedRelease } = {}) {
   const files = inventory(root);
   const release = JSON.parse(readFileSync(join(root, "release.json")));
   if (expectedCommit !== undefined && (!/^[a-f0-9]{40}$/.test(expectedCommit) || release.commit !== expectedCommit)) {
@@ -73,7 +73,9 @@ export function checkArtifact(root, { freshWeather = true, allowDirty = false, l
     && release.version === "2.5.2" && release.dirty === false && release.localRuntime !== true
     && !Object.hasOwn(manifest, "mapReference")
     && !Object.keys(files).some(name => name.startsWith("reference/aip/"));
-  if (!preAipRelease) {
+  const reuseAip = expectedCommit !== undefined && !allowDirty && !localRuntime && freshWeather
+    && files["release.json"].sha256 === verifiedRelease;
+  if (!preAipRelease && !reuseAip) {
     if (!reference || !/^reference\/aip\/manifest-[a-f0-9]{64}\.json$/.test(reference.file)
       || !files[reference.file] || typeof reference.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(reference.sha256)
       || !Number.isSafeInteger(reference.bytes) || reference.bytes <= 0

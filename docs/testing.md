@@ -179,9 +179,11 @@ runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期�
 | #534、FTD Golden、配布候補の受入 | ブラウザの入力が同梱 Worker に届かない、進捗・エラーが UI に戻らない、オフライン計算で API に依存する、生成結果を保存できない | 配布版で実計算。数値の期待値は Python 側の Golden・Integration と共有 |
 | #651 経路線（既存の #176 KML 取込） | 長い区間の測地線が作成・確定・再編集でずれる、経由点の削除やキャンセルで古い線が残る | 同じ表示範囲で、既知の WGS84 中点が実際に線上にあるかを確認する。短区間と日付変更線の分割は `map-route-unit.spec.ts` |
 | MAP 作成・#523、再計算、Run 更新、予報フォールバック、TAF | MAP で確定した経路と CP が出力 KML から欠落する、更新後も古い結果を保存する、キャッシュ消去後に端末内 Worker が予報を選択できない | 入力変更から実際の結果の反映・保存までを確認。CP の燃料・ETE は `test_calculation_checkpoints.py`。保存済み Run の初期状態には固定結果を使用 |
+| #55 NAV LOGのWX断面図 | 不足DEM10Bタイルの未取得や過剰取得・タイマー定期再取得の発生、横断欠測の誤補間、凡例内のSEA区間DEM最高標高や欠測・未確定・`*`表記の不一致、旧結果への現行SEA根拠混入、PNGへの一覧混入や旧結果判別漏れ、FTDでの予報湿域取得 | WX・地形・platformの単体テストとChromium画面検証で、既存キャッシュ優先と不足タイル限定取得、再読込・経路変更時の再評価、横断欠測の空欄表示、現行結果と旧結果それぞれの画面凡例照合とPNG短文凡例出力、FTD・MSM・再計算失敗時の挙動を確認 |
 | #376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change | 高度・ETD の編集後も計算済みの高度線が残る。390 px で地図・断面・入力欄の順序が崩れる、または 1100／1440 px で断面が操作欄と重なる | Chromium の画面から FTD を計算し、Worker の応答から描画した高度線・凡例を確認する。時刻と風の補間は `wx-route-profile-unit.spec.ts` |
 | #376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG | 高度未入力で予報風を読めない、または計算後に NAV LOG が選んだ Run や通過時刻が断面に反映されない。計算後、読み上げ用の表が参照できない、または 1440／390 px 幅で表がページ末尾のスクロール範囲を広げる（#626） | 固定 MSM 配信を Chromium で読み、Worker への要求と画面の風・時刻を照合する。経路途中の標高タイルを欠落させ、通常の断面で地形が途切れることも確認する。高度別の抽出は `test_wx_profile.py` |
 | #376 WX cancels obsolete fetches and does not block FORECAST NAV LOG | ETD を変更しても次の WX 取得が始まらない、または取得待ちで NAV LOG 計算が止まる | Chromium で旧カタログ要求を保留し、新しい取得と NAV LOG の表示を確認する。予報の選択・応答は `test_wx_profile.py` |
+| #376 WX cross-section handles partial regional moisture failure, refetch, and FTD | 地域40の湿域NPZ取得失敗時に地域39の塗りまで消える、再取得後も回復しない、FTDへ切替後も湿域が残る | Chromiumで新千歳→女満別を計算し、実Workerで部分失敗からの再取得とFTD切替を検証（下位は `local-weather-unit.spec.ts` と `test_wx_moisture.py`） |
 
 2026-12-15 に `test.yml` の `main` で必須のブラウザ・同期関連スイートを同一の `--grep` / `--project` 条件で `--list` 集計し、棚卸しを実施しました（端末別の展開を含む収集数）。`sync` の 2 プロジェクトを 1 スイートとして数える対象の 15 スイートは 265 件から 263 件となり、`Local` が 95→94 件、`notification` が 20→19 件に変わりました。残りの内訳は `auth` 12、`unreleased` 12、`sync-component` 9、`storage-upgrade` 42、`firestore` 7、`migration` 12、`terrain` 12、`taf` 1、`static` 2、`dev-shared` 6、`sync` 12、`clipboard` 20、`browser-acceptance` 3 です。ブラウザを起動しない `test:application` は別枠で、305 件から 309 件になりました。
 
@@ -739,6 +741,8 @@ Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shar
 `contracts` ジョブでは `Firestore Rules`、`storage-upgrade`、Firestore移行の証跡検査を順に実施する。
 移行テストは `migration-chromium` と `migration-ipad-webkit` に分離し、それぞれのジョブでのみHTTPハーネスを起動する。
 公開時の証跡チェックでは同一attemptにおけるこれら3ジョブと対応ステップの成功を必須とする。
+移行テストで Pyodide を事前最適化するときは、Local と Legacy の Vite キャッシュを分ける。
+[PR #731 の移行テスト](https://github.com/Yuto-24/NavMate/actions/runs/51907658152)では、後から起動した Legacy が Local のキャッシュを置き換え、`pyodide.js` が `504 Outdated Optimize Dep` となり、メニューの表示待ちがタイムアウトした。
 ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。
 `dev-shared` では各テストの前にテスト用エミュレータのFirestoreのみを初期化する。
 そのため `@dev-account-switch` と残りのテストを別々のAuth・Firestoreエミュレータへ分け、各1ワーカーで動かす。
@@ -891,6 +895,24 @@ Googleアカウント切替の試験は、SEA待機を含む一連の操作の�
 - CSPの通信可否はViteだけでは確かめられません。2026-11-21のPR #482修正では、隔離Composeの
   FastAPIが配信するCSP下でDEM宛fetchが発生し、CSP違反がないことをChromiumで確認しました。
   応答は固定fixtureであり、GSI実データの受入とは分けて扱います。
+
+#### SEAの統合受入（Issue #295）
+
+2026年12月27日（JST）時点で、[公開版の識別情報](https://navmate.yuto24.com/release.json) が示す公開版 `v2.10.2`（`f969adaf`）は、同じ版番号の `main`（`cb9bd037`）とは別のコミットです。 [#527 低高度Cautionの配置](https://github.com/Yuto-24/NavMate/issues/527) の [PR #643 表示位置](https://github.com/Yuto-24/NavMate/pull/643) は [v2.9.0の変更履歴](../CHANGELOG.md#290) に掲載され、公開済みです。
+
+注意表示の位置について、現行の [SEA仕様](sea.md) とコードは一致しています。公開版では、主表と注記の下かつ燃料表の上に表示されます。[PR #727 注意表示の再配置](https://github.com/Yuto-24/NavMate/pull/727) を反映した `main` では、縦並びなら同じ位置になり、横並びなら燃料表の右かつ地形再取得の上に並びます。
+
+| 確認項目 | mainでの照合結果 | 根拠・対応テスト |
+| --- | --- | --- |
+| 巡航範囲と境界 | 左右変針で前後両区間が巡航なら、外側扇形内の最高点を両区間に採用して各`2000 ft`とし、片側だけなら扇形を除外して`1100 ft`となることを確認しました。同じLegにEOCを挟む同名CPが2つある例ではCP1とEOCが未確定でCP2が空欄になり、境界に接触するだけの例と巡航がない例も空欄でした。 | [#531 先行評価](https://github.com/Yuto-24/NavMate/pull/531)、[#572 巡航範囲](https://github.com/Yuto-24/NavMate/pull/572)、`test_sea.py`、`sea-display.spec.ts`、`sea.spec.ts` |
+| 幅・換算・欠損 | 左右`3 NM`（`5556 m`）の境界上と`1 cm`内側は計算に含め、`1 cm`外側は除外しました。最高標高`30.48 m`（`100 ft`）はSEA`1100 ft`へ換算し、DEMと有効なKMLの高い方を採用することと、KMLが無い場合や基準不適合の場合の扱いも確認しました。 合成条件で、有効なDEM標高がゼロ件なら海域でも必ず未確定となることを確認しました。全範囲を評価して有効なDEM標高と欠損が混在する場合のみ、原則`*`が付きますが、欠損画素がすべて確認済みの対象海水域にあり、かつSEAが`1000 ft`以上なら`*`は付かないことも確認しました。 | [#411 地形入力](https://github.com/Yuto-24/NavMate/pull/411)、[#482 区間計算](https://github.com/Yuto-24/NavMate/pull/482)、[#500 部分欠損](https://github.com/Yuto-24/NavMate/pull/500)、[#599 海域例外](https://github.com/Yuto-24/NavMate/pull/599)、`test_sea.py`、`terrain-unit.spec.ts`、`terrain-browser.spec.ts` |
+| 表示・PNG・再取得 | 自動計算の値だけを表示し、旧手動値は使いませんでした。PNGにはCanvas描画の`11000*`と注記が出ますが注意は出ません。高度変更で古い注意は消え、再計算後の再取得で`1100*`が`4000*`に変わり、計画高度`2500 ft`の注意を対象区間名と両高度で照合できました。 | [#486 主表統合](https://github.com/Yuto-24/NavMate/pull/486)、[#492 自動値・低高度の注意](https://github.com/Yuto-24/NavMate/pull/492)、`sea-display.spec.ts`、`sea.spec.ts` |
+| 取得失敗と保存復元 | 1タイルがHTTP`503`、残りが`404`の条件で、`503`を未取得、`404`を欠損として区別し検証しました。取得失敗後に保存して新規作成から開き直しても、計画高度・風・ETE・燃料・Last Calculationは変わらず再計算できました。SEAの手入力や高度承認は不要です。 | `sea.spec.ts` |
+| 前提と限界の記載 | 使用データ、対象範囲、障害物の除外、実運航前の原資料との最終照合を明記しています。 | [SEA仕様](sea.md)、[地形入力仕様](terrain_inputs.md) |
+
+両版を別々にローカルでビルドし、ネットワークを遮断したDocker上で、合成経路・FTD・固定DEMを使って `sea.spec.ts` を実行しました（公開タグ版ではPyodideのCDNリクエストをテスト用のローカル応答に置き換えています）。iPadやiPhoneのWebKitプロファイルで確認したのはPNG試験（`navlog-png.spec.ts`）だけです。実機、公開サイトでの操作、実DEMを使った経路全域の確認はまだ行っていません。
+
+手動で再現するときは、現行 `main` で上の [Browser検証の実行入口](#browser検証の実行入口) を準備してから、`npm --prefix web run test:local:full -- sea.spec.ts` を実行します（`@sea-detail` は週次・手動の実行対象であり、PR CIには含まれません）。
 
 #### SEA先行評価と差分再利用（Issue #526）
 

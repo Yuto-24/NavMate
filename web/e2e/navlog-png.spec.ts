@@ -152,7 +152,7 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("AKE");
   for (let index = 0; index < 3; index++) await page.getByRole("button", { name: "VOR/DME列を追加" }).click();
   await page.getByLabel("VOR基準局", { exact: true }).selectOption("SUC");
-  const output = page.getByRole("button", { name: "PNG" });
+  const output = page.getByRole("button", { name: "PNG", exact: true });
   await expect(output).toBeEnabled();
   for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
