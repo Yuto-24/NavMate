@@ -109,6 +109,7 @@ jobs:
       VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
       STATIC_ORIGIN: ${{ vars.STATIC_ORIGIN }}
       DETECTED_RUN: ${{ needs.preflight.outputs.upstream_run }}
+      MSM_RENEWAL: ${{ github.event_name == 'schedule' || (inputs.feed_refresh && inputs.publish) }}
       APPROVED_SHA: ${{ vars.STATIC_APPROVED_SHA }}
       REQUESTED_SHA: ${{ needs.preflight.outputs.sha }}
       STATIC_RUNNER_CLASS: ubuntu-latest
@@ -178,7 +179,7 @@ jobs:
             --env VITE_TAF_PROXY_URL --env VITE_LEGACY_MIGRATION_URL \
             --env VITE_NOTAM_AIRPORTS --env VITE_NOTAM_FIR \
             --env AUTONAVLOG_MSM_FEED=/feed --env NAVMATE_ISOLATED_BUILD=1 \
-            --env AUTONAVLOG_REFERENCE_PYTHON=python3 \
+            --env MSM_RENEWAL --env AUTONAVLOG_REFERENCE_PYTHON=python3 \
             --env ARTIFACT_UID="$(id -u)" --env ARTIFACT_GID="$(id -g)" \
             autonavlog-static-build sh -eu -c '
               git config --global --add safe.directory /app
@@ -192,6 +193,11 @@ jobs:
               python scripts/validate_performance_data.py data/performance
               python scripts/validate_runtime_data.py data
               python scripts/export_schemas.py --check
+              if [ "$MSM_RENEWAL" = true ]; then
+                SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+                export SOURCE_DATE_EPOCH
+                find data -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
+              fi
               npm --prefix web run build:static
               npm --prefix web run test:static-artifact
               python -m http.server 4121 --bind 127.0.0.1 --directory web/dist-static > /tmp/static-server.log 2>&1 &
@@ -211,11 +217,18 @@ jobs:
       - name: Include deployment-local freshness hint without changing the approved app
         run: python3 tooling/scripts/static_ops/freshness.py --dist app/web/dist-static
       - name: Validate candidate using independent tooling after Production Browser E2E
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         if: needs.preflight.outputs.proceed == 'true'
         run: |
-          python3 tooling/scripts/static_ops/publication_gate.py --app app
+          args=()
+          if [[ "$MSM_RENEWAL" = true ]]; then args+=(--msm-check); fi
+          python3 tooling/scripts/static_ops/publication_gate.py --app app "${args[@]}"
           python3 tooling/scripts/static_ops/validate_feed.py app/web/dist-static/weather/msm "$RUNNER_TEMP/feed-report.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Record build identity
+      - name: ${{ steps.candidate.outputs.check || 'Record build identity' }}
+        env:
+          MSM_VERIFIED_RELEASE: ${{ steps.candidate.outputs.verified }}
         if: needs.preflight.outputs.proceed == 'true'
         run: |
           sha256sum app/web/dist-static/release.json >> "$GITHUB_STEP_SUMMARY"
@@ -224,6 +237,8 @@ jobs:
         if: needs.preflight.outputs.proceed == 'true' && (github.event_name == 'schedule' || inputs.publish)
         run: npm --prefix tooling/services/taf-proxy ci
       - name: Repeat publication gates and stage isolated static upload
+        env:
+          MSM_VERIFIED_RELEASE: ${{ steps.candidate.outputs.verified }}
         if: needs.preflight.outputs.proceed == 'true' && (github.event_name == 'schedule' || inputs.publish)
         run: |
           python3 tooling/scripts/static_ops/publication_gate.py --app app --stage "$RUNNER_TEMP/static-upload"
@@ -235,7 +250,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           EXPECTED_SOURCE: ${{ steps.source.outputs.sha }}
+          CHECKED_RELEASE: ${{ steps.candidate.outputs.release }}
         run: |
+          if [[ "$MSM_RENEWAL" = true ]]; then
+            echo "$CHECKED_RELEASE  dist-static/release.json" | sha256sum --check
+          fi
           test -f dist-static/weather/msm/freshness.json
           python3 "$GITHUB_WORKSPACE/tooling/scripts/static_ops/publication_gate.py" --verify-context "$PWD" --project
           python3 "$GITHUB_WORKSPACE/tooling/scripts/static_ops/preflight_feed.py" --origin "$STATIC_ORIGIN" --candidate dist-static/weather/msm/catalog.json --expected-run "$DETECTED_RUN"
