@@ -44,6 +44,11 @@
   --radius-md: 6px;
 }
 
+.route-map .leaflet-control-attribution a:focus-visible {
+  outline: 2px solid #184f91;
+  outline-offset: 2px;
+}
+
 @media screen and (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
@@ -707,10 +712,6 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .rjfm-airspace-credit {
   display: inline-block;
   white-space: nowrap;
-}
-.route-map .leaflet-control-attribution a:focus-visible {
-  outline: 2px solid #184f91;
-  outline-offset: 2px;
 }
 
 .rjfm-inbound-guidance {

@@ -37,9 +37,18 @@ for (const width of [1100, 1440]) {
     expect(await page.evaluate(key => localStorage.getItem(key), viewport)).toBe(viewBefore);
     expect(await strip.innerText()).toBe(routeBefore);
     expect(await map!.evaluate(el => el === document.querySelector(".route-map"))).toBe(true);
-    await expect(page.locator(".leaflet-control-attribution")).not.toContainText(/GEBCO|Leaflet|特別管制区/);
-    await expect(page.locator(".leaflet-control-attribution").getByRole("link", { name: "地理院タイル" }))
-      .toHaveAttribute("href", "https://maps.gsi.go.jp/development/ichiran.html");
+    const attribution = page.locator(".leaflet-control-attribution");
+    await expect(attribution).not.toContainText(/GEBCO|Leaflet|特別管制区/);
+    const gsi = attribution.getByRole("link", { name: "地理院タイル" });
+    await expect(gsi).toHaveAttribute("href", "https://maps.gsi.go.jp/development/ichiran.html");
+    await attribution.getByRole("link", { name: "OpenStreetMap" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(gsi).toBeFocused();
+    await expect(gsi).toHaveCSS("outline", "rgb(24, 79, 145) solid 2px");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(gsi).toHaveCSS("outline", "rgb(115, 208, 255) solid 2px");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(gsi).toHaveCSS("outline-color", "rgb(24, 79, 145)");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(page.locator(".rjfm-pca-boundary")).toBeAttached();
