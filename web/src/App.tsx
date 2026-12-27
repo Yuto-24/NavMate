@@ -58,6 +58,7 @@ import { Header, StartupLayout } from "./components/Header";
 import { InformationDialog } from "./components/InformationDialog";
 import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
+import { demSource } from "./terrainTransport";
 import { acquireSea, seaNeedsEvaluation } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
@@ -147,7 +148,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
   const geometry = routeGeometry(state?.project);
-  const terrainEnvelope = useMemo(() => new WxTerrainEnvelope(geometry), [geometry]);
+  const terrainEnvelope = useMemo(() => new WxTerrainEnvelope(geometry), [geometry, state?.project?.id]);
   const vorSelection = useMemo(() => state?.project && state.outcome
     ? navLogVorSelection(state.project, state.airports, state.outcome.display_rows, vorColumns) : null,
   [state?.project, state?.airports, state?.outcome?.display_rows, vorColumns]);
@@ -842,7 +843,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     try {
       const plan = await application.seaPlan();
       if (!current() || plan.geometry_key !== geometryKey) return;
-      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), undefined, {
+      if (force) demSource.clear();
+      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), demSource, {
         cache: seaCacheRef.current, force, onTile: terrainEnvelope.observe,
         onInterval: async (key, terrain) => {
           if (!current()) return;
@@ -883,14 +885,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setError(current => current === resolvedError ? null : current);
   };
 
+  const seaAwaitingStart = Boolean(state?.project && state.sea && application.seaPlan && application.updateSea &&
+    seaAttemptedRef.current !== `${state.project.id}/${state.sea.geometry_key}` &&
+    state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain)));
+
   // A confirmed/restored Project can evaluate terrain before the first NAV LOG.
   // Busy prevents starting during a foreground transition; it never cancels an
   // already running evaluation or disables planning/calculation.
   useEffect(() => {
-    if (busy || !state?.project || !state.sea || !application.seaPlan || !application.updateSea) return;
+    if (busy || !state?.project || !state.sea || !seaAwaitingStart) return;
     const key = `${state.project.id}/${state.sea.geometry_key}`;
-    if (seaAttemptedRef.current === key) return;
-    if (!state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain))) return;
     // Give the restored map and planning controls a paint before requesting the terrain plan.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -899,7 +903,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [application, busy, state?.project?.id, state?.sea?.geometry_key]);
+  }, [application, busy, seaAwaitingStart, state?.project?.id, state?.sea?.geometry_key]);
 
   const run = (
     action: () => Promise<WebState>,
@@ -2410,7 +2414,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </div>
 
-      <WxProfiles envelope={terrainEnvelope} planning={!buildingRoute} state={state} form={form} altitudeInputs={altitudeInputs}
+      <WxProfiles envelope={terrainEnvelope} seaBusy={seaBusy || seaAwaitingStart} planning={!buildingRoute} state={state} form={form} altitudeInputs={altitudeInputs}
         calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application}>
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
         <div className="workspace-storage-notices">
@@ -2583,7 +2587,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 setNotice(message);
               }
             }}
-            wxResult={<WxRouteProfile output={{ stale: profileStale, disabled: busy,
+            wxResult={intervals => <WxRouteProfile output={{ stale: profileStale, disabled: busy, intervals, seaPending,
               save: create => void runTask(async () => platform.files.save(await create()),
                 { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
             kmlExport={<>

@@ -667,7 +667,7 @@ export function NavLogTable({
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
-  wxResult?: ReactNode;
+  wxResult?: (intervals: SeaPlan["intervals"]) => ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
   vorSelection: ReturnType<typeof navLogVorSelection>;
@@ -1080,7 +1080,7 @@ export function NavLogTable({
           </aside>
         )}
         <FuelPlanTable outcome={outcome} />
-        {wxResult}
+        {wxResult?.(visibleSea?.intervals ?? [])}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}

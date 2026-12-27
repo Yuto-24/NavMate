@@ -77,12 +77,33 @@ async function readBounded(response: Response): Promise<Uint8Array<ArrayBuffer>>
  */
 export class GsiDemSource {
   private readonly cache = new Map<string, { bytes: Uint8Array<ArrayBuffer>; provenance: TerrainProvenance }>();
+  private readonly pending = new Map<string, Promise<TileInput>>();
   constructor(
     private readonly fetcher: typeof fetch = (...args) => fetch(...args),
     private readonly decode: typeof decodeDemPng = decodeDemPng,
   ) {}
 
-  async tile(x: number, y: number, signal?: AbortSignal): Promise<TileInput> {
+  clear() {
+    this.cache.clear();
+    this.pending.clear();
+  }
+
+  async tile(x: number, y: number, signal?: AbortSignal, priority?: RequestPriority): Promise<TileInput> {
+    const key = `${x}/${y}`;
+    const active = this.pending.get(key);
+    if (active) {
+      const result = await active;
+      if (signal?.aborted) return { status: "not-acquired", reason: "cancelled" };
+      if (result.status !== "not-acquired") return result;
+      return this.tile(x, y, signal, priority);
+    }
+    const request = this.load(x, y, signal, priority);
+    this.pending.set(key, request);
+    try { return await request; }
+    finally { if (this.pending.get(key) === request) this.pending.delete(key); }
+  }
+
+  private async load(x: number, y: number, signal?: AbortSignal, priority?: RequestPriority): Promise<TileInput> {
     if (![x, y].every(v => Number.isInteger(v) && v >= 0 && v < 2 ** DEM_ZOOM)) {
       return { status: "invalid", reason: "tile-coordinate" };
     }
@@ -97,7 +118,7 @@ export class GsiDemSource {
     } else this.cache.delete(url);
     let bytes: Uint8Array<ArrayBuffer>;
     try {
-      const response = await this.fetcher(url, { credentials: "omit", redirect: "error", cache: "no-cache",
+      const response = await this.fetcher(url, { priority, credentials: "omit", redirect: "error", cache: "no-cache",
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
       if (!response.ok) {
         await response.body?.cancel();
@@ -117,9 +138,12 @@ export class GsiDemSource {
         horizontalReference: "Web Mercator XYZ / longitude-latitude",
         verticalReference: "GSI published elevation (TP; island local datums may apply; epoch unspecified)",
         acquiredAt: new Date().toISOString(), sha256 };
+      if (signal?.aborted) return { status: "not-acquired", reason: "cancelled" };
       this.cache.set(url, { bytes, provenance });
       while (this.cache.size > CACHE_TILES) this.cache.delete(this.cache.keys().next().value!);
       return { status: "available", elevations, provenance: { ...provenance } };
     } catch { return { status: "invalid", reason: "dem-payload" }; }
   }
 }
+
+export const demSource = new GsiDemSource();

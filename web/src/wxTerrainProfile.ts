@@ -1,6 +1,6 @@
 import geographiclib from "geographiclib-geodesic";
 import { projectTerrainCoordinate, TILE_SIZE, type LonLat, type TileInput } from "./terrain";
-import { GsiDemSource } from "./terrainTransport";
+import { demSource as sharedSource, type GsiDemSource } from "./terrainTransport";
 import type { Project, VerticalProfile } from "./types";
 
 interface Sample { fraction: number; coordinate: LonLat }
@@ -34,35 +34,63 @@ export function wxTerrainSamples(nodes: Project["route_nodes"], profile?: Vertic
   });
 }
 
-// Route edits and recalculation can revisit the same DEM tiles within one session.
-const source = new GsiDemSource((url, init) => fetch(url, { ...init, priority: "low" }));
-
-export async function wxTerrainProfile(samples: Sample[], signal: AbortSignal,
-  onTile?: (x: number, y: number, tile: TileInput) => void): Promise<(Ground | null)[]> {
-  const tiles = new Map<string, { x: number; y: number; points: { index: number; pixel: number }[] }>();
-  for (const [index, s] of samples.entries()) {
-    const [x, y] = projectTerrainCoordinate(s.coordinate).map(Math.floor) as [number, number];
-    const tx = Math.floor(x / TILE_SIZE), ty = Math.floor(y / TILE_SIZE);
-    const key = `${tx}/${ty}`;
-    const tile = tiles.get(key) ?? { x: tx, y: ty, points: [] };
-    tile.points.push({ index, pixel: (y % TILE_SIZE) * TILE_SIZE + x % TILE_SIZE });
-    tiles.set(key, tile);
-  }
-  const remaining = [...tiles.values()];
-  const output: (Ground | null)[] = samples.map(() => null);
+export async function readWxTiles<T extends { x: number; y: number }>(
+  remaining: T[], signal: AbortSignal, consume: (tile: T, dem: TileInput) => void,
+  demSource: Pick<GsiDemSource, "tile"> = sharedSource,
+) {
   await Promise.all(Array.from({ length: Math.min(6, remaining.length) }, async () => {
     while (remaining.length && !signal.aborted) {
       const tile = remaining.shift()!;
-      const dem = await source.tile(tile.x, tile.y, signal);
-      onTile?.(tile.x, tile.y, dem);
-      if (dem.status !== "available") continue;
-      for (const { index, pixel } of tile.points) {
-        const elevation = dem.elevations[pixel];
-        if (typeof elevation === "number" && Number.isFinite(elevation)) {
-          output[index] = { fraction: samples[index]!.fraction, feet: elevation / 0.3048 };
-        }
-      }
+      const dem = await demSource.tile(tile.x, tile.y, signal, "low");
+      if (!signal.aborted) consume(tile, dem);
     }
   }));
-  return output;
+}
+
+interface GroundTile {
+  x: number; y: number;
+  values: Map<number, number | null | undefined>;
+}
+
+// Only retain the sampled pixels on the current route. A changed pixel within
+// the same tile still needs the DEM, even if another pixel was already read.
+export class WxGround {
+  private readonly tiles = new Map<string, GroundTile>();
+  private points: { tile: GroundTile; pixel: number; fraction: number }[] = [];
+
+  setSamples(samples: Sample[]) {
+    const previous = new Map(this.tiles);
+    this.tiles.clear();
+    this.points = samples.map(({ coordinate, fraction }) => {
+      const [x, y] = projectTerrainCoordinate(coordinate).map(Math.floor) as [number, number];
+      const tx = Math.floor(x / TILE_SIZE), ty = Math.floor(y / TILE_SIZE);
+      const key = `${tx}/${ty}`;
+      const tile = this.tiles.get(key) ?? { x: tx, y: ty, values: new Map() };
+      const pixel = (y % TILE_SIZE) * TILE_SIZE + x % TILE_SIZE;
+      tile.values.set(pixel, previous.get(key)?.values.get(pixel));
+      this.tiles.set(key, tile);
+      return { tile, pixel, fraction };
+    });
+  }
+
+  observe(key: string, dem: TileInput) {
+    const tile = this.tiles.get(key);
+    if (!tile) return;
+    for (const pixel of tile.values.keys()) {
+      const value = dem.status === "available" ? dem.elevations[pixel]
+        : dem.status === "missing" ? null : undefined;
+      tile.values.set(pixel, value);
+    }
+  }
+
+  missingTiles() {
+    return [...this.tiles.values()].filter(tile => [...tile.values.values()].includes(undefined));
+  }
+
+  profile(): (Ground | null)[] {
+    return this.points.map(({ tile, pixel, fraction }) => {
+      const metres = tile.values.get(pixel);
+      return typeof metres === "number" && Number.isFinite(metres) ? { fraction, feet: metres / 0.3048 } : null;
+    });
+  }
 }

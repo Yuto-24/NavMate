@@ -191,6 +191,14 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   // Results now arrive per interval; capture the saved project only after all finish.
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });
   await expect(first.locator("input")).toHaveCount(0);
+  const legend = page.locator(".wx-result .wx-profile-legend");
+  await legend.locator("summary").click();
+  const evidence = legend.getByRole("table", { name: "巡航区間のSEA根拠" });
+  await expect(evidence).toBeVisible();
+  const row = evidence.locator("tbody tr").first();
+  await expect(row.locator("td").nth(0)).toHaveText(partial ? "100 部分欠測" : "100");
+  await expect(row.locator("td").nth(1)).toHaveText(display);
+  await legend.locator("summary").click();
   const saved = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.metadata.sea, artifactSessionKey);
   const records = Object.values(saved.records) as { terrain: { complete: boolean; evaluated: boolean; required: number; valid: number; provenance: { url: string; acquiredAt: string; sha256: string }[] } }[];
   const terrain = records[0]!.terrain;
@@ -223,6 +231,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   const beforeFuelChange = tileRequests.length;
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("89");
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(legend.locator(".wx-terrain-legend table")).toHaveCount(0);
   await recalculate();
   await expect(first).toHaveAttribute("data-display-text", display);
   await expect(reacquire).toBeEnabled({ timeout: 90_000 });
