@@ -146,8 +146,10 @@ def render(started, finished, fragments, checks, partial, audit):
             row(label, key, note)
     if "daily_quota" in statuses:
         row("Firestore 日次枠", None, reason("daily_quota"))
-    row("Firestore 月間転送 (B)", "firestore_outbound_bytes", "転送量と観測不能の条件が未確認")
+    row("Firestore 月間転送 (B)", "firestore_outbound_bytes",
+        "月次転送量の指標と観測不能の条件が未確認")
 
+    row("GitHub Compute 付属枠 (USD)", None, "SKU の割引額からは付属枠の消費額を特定できません")
     key = "actions_cache_storage_bytes"
     usage = fragments.get("github_cache_usage")
     config = fragments.get("github_cache_configuration")
@@ -163,7 +165,7 @@ def render(started, finished, fragments, checks, partial, audit):
     else:
         row("GitHub キャッシュ (B)", key, "期限切れ" if usage else reason("github_cache_usage"))
     for sku, label in (
-        ("actions_storage", "Actions"), ("packages_storage", "Packages"),
+        ("actions_storage", "Actions ストレージ"), ("packages_storage", "Packages"),
         ("actions_cache_storage", "キャッシュ"),
     ):
         name = f"github_{sku}_summary"
@@ -207,6 +209,7 @@ def render(started, finished, fragments, checks, partial, audit):
     else:
         note = reason(name)
     row(f"Workers ({started:%Y-%m-%d} UTC・件)", "workers_requests", note)
+    row("Cloudflare 確定請求", None, "利用量だけでは請求総額と支払状態を特定できません")
     return "\n".join(lines)
 
 

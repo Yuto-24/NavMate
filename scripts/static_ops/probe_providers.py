@@ -52,6 +52,7 @@ BLOCKERS = [
 CHECKS = (
     "cloudflare_subscriptions",
     "cloudflare_billable_usage",
+    "cloudflare_billing_history",
     "cloudflare_pages_projects",
     "cloudflare_worker_invocations",
     "cloudflare_worker_settings",
@@ -272,6 +273,32 @@ def check_billable_usage(client, account):
                    for key in ("ConsumedUnit", "x_BillableMetricId", "ChargePeriodStart",
                                "ChargePeriodEnd"))
         ):
+            raise ProbeError("invalid_shape")
+    return "reachable_not_evidence"
+
+
+def check_billing_history(client, account):
+    response = client.get(
+        "cloudflare", f"/client/v4/accounts/{account}/billing/history",
+        {"page": 1, "per_page": 1},
+    )
+    if response.get("success") is not True:
+        raise ProbeError("invalid_shape")
+    rows = require_list(response.get("result"))
+    if len(rows) != 1:
+        raise ProbeError("invalid_shape")
+    row = rows[0]
+    if any(not isinstance(row[key], str) or not row[key].strip()
+           for key in ("invoice_id", "status", "currency", "occurred_at")):
+        raise ProbeError("invalid_shape")
+    try:
+        if datetime.fromisoformat(row["occurred_at"]).tzinfo is None:
+            raise ProbeError("invalid_shape")
+    except ValueError:
+        raise ProbeError("invalid_shape") from None
+    for key in ("amount", "amount_to_pay"):
+        value = row[key]
+        if type(value) is not int and (type(value) is not float or not math.isfinite(value)):
             raise ProbeError("invalid_shape")
     return "reachable_not_evidence"
 
@@ -518,6 +545,8 @@ def probe(env, now, client=None, *, only=None):
     run("cloudflare_subscriptions", lambda: check_cf_list(client, cf(), "subscriptions"))
     if only == "cloudflare_billable_usage":
         run(only, lambda: check_billable_usage(client, cf()))
+    if only == "cloudflare_billing_history":
+        run(only, lambda: check_billing_history(client, cf()))
     run("cloudflare_pages_projects", lambda: check_cf_list(client, cf(), "pages/projects"))
     run("cloudflare_worker_invocations", lambda: check_workers(client, cf(), now))
     run("cloudflare_worker_settings", lambda: check_worker_settings(client, cf(), now))

@@ -132,6 +132,19 @@ def test_monthly_gigabyte_hours_and_absent_skus_in_private_cli(monkeypatch, caps
     out = capsys.readouterr().out
     assert "1,234.567 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
     assert "明細の純額 0" in out and "42.17" not in out
+    assert "GitHub Actions ストレージ (2026-10 UTC)" in out
+    assert "| GitHub Compute 付属枠 (USD) | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |" in out
     assert "BLOCKED" in out and "80%" not in out
     for label in ("Packages", "キャッシュ"):
         assert f"| GitHub {label} (2026-10 UTC) | UNKNOWN | UNKNOWN | UNKNOWN" in out
+
+
+def test_inventory_and_spark_do_not_establish_invoice_or_outbound():
+    out = view.render(NOW, NOW, {
+        "cloudflare_subscriptions_inventory": [{}],
+        "cloudflare_worker_invocations": {"requests": 7},
+        "firebase_identity_and_spark": {},
+    }, [], {}, LIMITS)
+    assert "| Cloudflare 確定請求 | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |" in out
+    assert "| Firestore 月間転送 (B) | UNKNOWN | 10,737,418,240 | UNKNOWN | UNKNOWN |" in out
+    assert "BLOCKED" in out

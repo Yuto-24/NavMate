@@ -1341,8 +1341,8 @@ never request this mode. It uses separate request budgets for each inventory.
 - Monitoring and Cloud Quotas exposed no matching outbound counter in the inspected
   project, including checks of Service Usage and the Firestore, App Engine and
   Datastore quota lists. [Firestore Usage](https://firebase.google.com/docs/firestore/monitor-usage)
-  uses Monitoring data. The signed-in dashboard remains unverified, so the #230
-  exception does not apply. Local credentials cannot renew themselves in Actions.
+  uses Monitoring data. The [later dashboard check](#read-only-billing-checks-281) did not establish
+  a monthly counter or the #230 exception. Local credentials cannot renew themselves in Actions.
   The existing [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
   setup for releases excludes the monitoring workflow. Rules read access is
   insufficient. The [monitoring identity](#quota-monitoring-identity) is separate.
@@ -1393,6 +1393,68 @@ The summary returned `gigabyte-hours` and the itemized report used `GigabyteHour
 The private viewer accepts `gigabyte-hours` alongside `GB-hr` and `GB-hours`
 for summary quantities. Missing rows remain `UNKNOWN`. The totals alone cannot
 establish remaining shared allowance or future charge prevention.
+
+#### Read-only billing checks (#281)
+
+The 2026-12-28 JST console review used existing sessions. No new authenticated billing API
+queries were made. Private dashboard aggregates cannot serve as unattended evidence. Run the
+following checks only for an approved target with existing least-privilege access.
+
+- **GitHub**
+  Compute and storage allowances are independent. To verify monthly included Compute and
+  remaining allowance, open GitHub Settings → Billing and licensing → Overview. For API checks,
+  call
+  [REST](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user)
+  `GET /users/{username}/settings/billing/usage` and
+  `/users/{username}/settings/billing/usage/summary` with the current `year` and `month` using
+  personal `Plan` read permission. SKU totals, discounts, and net amounts do not prove remaining
+  Compute, and API `discountAmount` values do not identify whether a discount comes from
+  included allowance. Standard GitHub-hosted runners for private repositories share included
+  allowance with sandbox compute and memory, while standard public repository runs stay outside
+  included allowance
+  ([plans](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). The
+  viewer keeps Compute usage and headroom `UNKNOWN`. Rounded storage figures and cumulative
+  GB-hours use different units.
+
+- **Cloudflare**
+  Run `python3 scripts/static_ops/probe_providers.py --check cloudflare_billing_history`
+  locally with `CLOUDFLARE_ACCOUNT_ID` and `STATIC_CLOUDFLARE_READ_TOKEN` (Billing Read for the
+  target account). This standalone command sends one
+  [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
+  `GET /accounts/{account_id}/billing/history?page=1&per_page=1` request and checks only the
+  single-item response shape (`invoice_id`, `amount`, `amount_to_pay`, `currency`, `status`,
+  `occurred_at`). A matching sample returns `reachable_not_evidence` with exit code 1. The
+  default probe, Actions and the viewer never request this sample. Distinguish this current
+  endpoint from deprecated `user/billing/history`
+  ([legacy](https://developers.cloudflare.com/fundamentals/api/reference/deprecations/)) and
+  restricted v2 usage endpoints
+  ([usage](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/)).
+  Line item amounts and unpaid balances do not confirm finalized invoice totals or payment
+  state. The sample does not cover all pages or a specific period. HTTP 403 or missing data
+  leave billing `UNKNOWN`. To confirm billed totals, reconcile date, currency, total, and status
+  in Manage Account → Billing →
+  [Invoices](https://developers.cloudflare.com/billing/manage/invoices/). Other periods, metered
+  usage, and future charges remain possible.
+
+- **Firestore**
+  Firebase Usage showed a bandwidth threshold with a blank value. This confirms neither zero
+  usage nor an overage. Whether blanks are plan-specific remains unknown. Seven-day rollups
+  cannot backfill daily API counts. Earlier checks found no matching monthly counter. For the
+  same project, compare Firebase Usage with
+  [Monitoring](https://docs.cloud.google.com/monitoring/api/metrics_gcp_d_h#firestore)
+  (`monitoring.metricDescriptors.list` for `firestore.googleapis.com/` and
+  [`monitoring.timeSeries.list`](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.timeSeries/list)
+  for `consumer_quota` with service `firestore.googleapis.com`) and
+  [Cloud Quotas](https://docs.cloud.google.com/docs/quotas/reference/rest/v1/projects.locations.services.quotaInfos/list)
+  (`quotaInfos.list` with `cloudquotas.quotas.get`). The monitoring role does not include the
+  Cloud Quotas permission. Response sizes alone cannot establish billable egress. Destination matters
+  ([pricing](https://firebase.google.com/docs/firestore/pricing#network)). The documented
+  billing export needs a billing account. Linking one would upgrade
+  [Spark](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) to Blaze. Do
+  not link billing or change plans. Monthly transfer stays `UNKNOWN`. Applying the #230
+  exception requires confirming that Spark billing is off and that monthly outbound counters are
+  absent across all three views for the current configuration. Blanks or HTTP 403 cannot
+  establish this finding.
 
 ### Native collection implemented so far
 
@@ -1450,7 +1512,7 @@ Recurring publication uses the independent #123 acceptance described above.
 | Provider | Confirmed in past checks | Unresolved or not yet run |
 | --- | --- | --- |
 | Cloudflare | Workers invocation reference counts, retained Pages data | Billing v2 (HTTP 403), contract plan, total counts including rejected requests, build counts including deleted history |
-| Firestore | Local Spark plan, daily read and write counts, point-in-time storage, monitoring-only Google integration setup | Delete counts `UNKNOWN` (no time series), outbound traffic unverified (Firebase Usage still pending, no #230 exception), live token issuance and renewal on `main`, Cloud Billing API 403 `SERVICE_DISABLED` with target project as quota project |
+| Firestore | Local Spark plan, daily read and write counts, point-in-time storage, monitoring-only Google integration setup | Delete counts `UNKNOWN` (no time series), outbound traffic unverified ([blank Usage value](#read-only-billing-checks-281), no #230 exception), live token issuance and renewal on `main`, Cloud Billing API 403 `SERVICE_DISABLED` with target project as quota project |
 | GitHub | Scoped monthly [usage test](#github-personal-billing-verification-281), current cache usage | Configured cache limit (HTTP 402), shared free-tier attribution and remaining allowance, all-SKU billing, personal spending controls, current-month cache billing, public standard runner usage, personal unattended credentials not registered |
 
 Keep quota monitoring disabled until its separate acceptance and authorization.

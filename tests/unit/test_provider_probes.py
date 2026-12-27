@@ -461,6 +461,7 @@ def test_probe_continues_independent_providers_and_never_returns_report():
     class Fake:
         def get(self, service, *args, **kwargs):
             if service == "cloudflare":
+                assert "/billing/history" not in args[0]
                 raise p.ProbeError("http_403")
             if service == "billing":
                 return {"projectId": "firebase-project", "billingEnabled": False}
@@ -588,6 +589,58 @@ def test_single_account_billing_probe_redacts_rows(change, expected):
     assert result["checks"] == [{"check": "cloudflare_billable_usage", "status": expected}]
     assert result["status"] == "BLOCKED"
     assert all(x not in json.dumps(result) for x in ("198234", "PRIVATE", account, "SECRET"))
+
+
+@pytest.mark.parametrize("change,expected", [
+    ({}, "reachable_not_evidence"),
+    ({"amount": True}, "invalid_shape"),
+    ({"amount_to_pay": None}, "invalid_shape"),
+    ({"invoice_id": ""}, "invalid_shape"),
+    ({"status": None}, "invalid_shape"),
+    ({"currency": " "}, "invalid_shape"),
+    ({"occurred_at": "not-a-date"}, "invalid_shape"),
+    ({"occurred_at": "2026-01-01T00:00:00"}, "invalid_shape"),
+])
+def test_billing_history_probe_is_one_redacted_sample(change, expected, monkeypatch, capsys):
+    calls = []
+    row = {
+        "invoice_id": "PRIVATE-ID", "hosted_invoice_url": "https://example.org/PRIVATE",
+        "status": "PRIVATE-STATUS", "description": "PRIVATE", "currency": "USD",
+        "occurred_at": "2026-01-01T00:00:00Z", "amount": 817.25, "amount_to_pay": 0,
+        **change,
+    }
+    raw = json.dumps({"success": True, "result": [row]}).encode()
+    fake = client(raw, calls)
+    monkeypatch.setattr(p, "Client", lambda env: fake)
+    monkeypatch.setattr(p.os, "environ", ENV)
+    monkeypatch.setattr(sys, "argv", ["probe", "--check", "cloudflare_billing_history"])
+    with pytest.raises(SystemExit) as exit_info:
+        p.main()
+    out, err = capsys.readouterr()
+    assert exit_info.value.code == 1 and not err
+    assert len(calls) == 1 and calls[0].get_method() == "GET"
+    account = ENV["CLOUDFLARE_ACCOUNT_ID"]
+    assert calls[0].full_url == (
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/billing/history?page=1&per_page=1"
+    )
+    assert not any(x in out for x in ("817.25", "PRIVATE", "USD", account, "SECRET", "https://"))
+    result = json.loads(out)
+    assert result["status"] == "BLOCKED"
+    assert result["checks"] == [{"check": "cloudflare_billing_history", "status": expected}]
+
+
+@pytest.mark.parametrize("response,expected", [
+    ({"success": True, "result": []}, "no_data"),
+    ({"success": False, "result": []}, "provider_error"),
+    ({"success": True, "errors": [{"message": "PRIVATE"}], "result": []}, "provider_error"),
+    ({"success": True, "result": [{}, {}]}, "invalid_shape"),
+])
+def test_billing_history_missing_or_failed_sample(response, expected):
+    fake = client(json.dumps(response).encode())
+    result = p.probe(ENV, NOW, fake, only="cloudflare_billing_history")
+    assert result["status"] == "BLOCKED"
+    assert result["checks"][0]["status"] == expected
+    assert "PRIVATE" not in json.dumps(result)
 
 
 def test_repository_token_is_scoped_to_target_cache_reads_and_never_personal_usage():
