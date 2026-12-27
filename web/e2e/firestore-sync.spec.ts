@@ -269,6 +269,10 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
       { ...value, momentIndex: Infinity }, { ...value, momentIndex: NaN }, { ...value, emptyWeightLb: -1 }]) {
       await expect(setDoc(ref, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
     }
+    const instructorRef = doc(b.db, "wb", "instructor", "records", b.subject);
+    for (const name of ["\u00a0", "\ufeff", "\u000b", "\u2002\u2028\u2029\u205f"]) {
+      await expect(setDoc(instructorRef, { revision: 1, value: { name, weightLb: 150 } })).rejects.toMatchObject(denied);
+    }
     const instructor = await b.repo.save("instructor", { id: b.subject, revision: 0, value: { name: "TEST", weightLb: 150 } });
     expect(await a.repo.list("instructor")).toContainEqual(instructor);
     const baggage = (await a.repo.list("baggage"))[0] ?? { id: "baggage", revision: 0 };

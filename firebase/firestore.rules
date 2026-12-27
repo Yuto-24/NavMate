@@ -45,7 +45,7 @@ service cloud.firestore {
       return n is number && n >= 0 && n - n == 0;
     }
     function wbText(s) {
-      return s is string && s.matches('.*[^\\s　].*');
+      return s is string && s.matches('.*[^\\s\\p{Z}\\x0B\\x{FEFF}].*');
     }
     function wbPerson(v) {
       return v.keys().hasOnly(['name', 'weightLb']) && wbText(v.name)
