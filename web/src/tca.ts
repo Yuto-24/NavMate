@@ -16,12 +16,14 @@ function dms(value: number) {
 function ne(lat: number, lon: number): Point {
   return [dms(lat), dms(lon)];
 }
+function radial(center: Point, nm: number, bearing: number): Point {
+  const point = earth.Direct(...center, bearing, nm * 1852);
+  return [point.lat2!, point.lon2!];
+}
 function arc(center: Point, nm: number, start: number, end: number): Point[] {
   const steps = Math.ceil(Math.abs(end - start));
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const point = earth.Direct(...center, start + (end - start) * i / (steps || 1), nm * 1852);
-    return [point.lat2!, point.lon2!];
-  });
+  return Array.from({ length: steps + 1 }, (_, i) =>
+    radial(center, nm, i === steps ? end : start + (end - start) * i / steps));
 }
 
 const hyakuri = ne(361054, 1402453);
@@ -29,9 +31,11 @@ const kasumigaura = ne(360205, 1401134);
 const p = {
   1: ne(360023, 1401723), 2: ne(355930, 1401651), 3: ne(355626, 1403002),
   4: ne(355732, 1402939), 5: ne(355600, 1403154), 6: ne(355600, 1403535),
-  9: ne(360453, 1402703),
+  9: ne(360453, 1402703), 10: ne(361321, 1400930), 11: ne(360602, 1402056),
   14: ne(355600, 1403828), 15: ne(360407, 1403112),
   16: ne(355600, 1404746), 17: ne(360250, 1403803),
+  19: ne(360503, 1410017), 21: ne(360500, 1403600), 24: ne(361619, 1402619),
+  25: ne(361628, 1402245), 26: ne(361630, 1403849), 30: ne(361913, 1404125),
 };
 function publishedArc(center: Point, nm: number, from: Point, to: Point): Point[] {
   const start = earth.Inverse(...center, ...from).azi1!;
@@ -45,16 +49,43 @@ function publishedArc(center: Point, nm: number, from: Point, to: Point): Point[
 
 const kagoshima = ne(314812, 1304310);
 const miyazaki = ne(315238, 1312655);
+const zyt = ne(424552, 1414025);
 const cbe = ne(345128.82, 1364811.41);
 const kcc = ne(351554.96, 1365453.73);
 const gifu = ne(352340, 1365210);
 const nagoya = ne(351518, 1365528);
 
-const rjahLine10To13 = { 6: 282.8754492273879, 9: 281.8112727447098, 12: 281.279481763154 };
+function chubuNorthEdge(nm: 15 | 18, endpoint: Point): Point[] {
+  const bearing = earth.Inverse(...cbe, ...endpoint).azi1!;
+  return [endpoint, ...arc(cbe, nm, bearing, 349 - 360).slice(1)];
+}
+
+const rjahLine10To22 = {
+  at293: radial(hyakuri, 13.097710464228369, 293),
+  at323: radial(hyakuri, 17.80821118255561, 323),
+  at19nm: 326.53239031378854,
+};
+const rjahLine25To29 = { 6: 343.5556516936496, 9: 351.88181625357646, 19: 360 + 0.2905610666736 };
+const rjahCtr = {
+  line27To24: 13.483061462642187, line27To26: 61.00384212330208,
+  line23To21: 130.30201153918387, line12To11: 217.88929924013115,
+};
+const rjahOuter = {
+  line26To30: 59.44298285390278, line21To19: 113.29583272072809, line17To16: 127.34948047277058,
+};
+const rjahLine10To13 = { 5: 283.5144604043427, 6: 282.8754492273879, 9: 281.8112727447098, 12: 281.279481763154 };
+const rjahNorthWest = arc(hyakuri, 12, rjahLine10To13[12], 293);
+const rjahNorth = arc(hyakuri, 12, 293, 323);
+const rjahInner = arc(hyakuri, 6, 323, rjahLine25To29[6]);
+const rjahEast = arc(hyakuri, 14.8, rjahOuter.line26To30, rjahOuter.line21To19);
+const rjahNorthEast = arc(hyakuri, 6, rjahLine25To29[6], 360 + 33);
+
 function hyakuriWest(inner: 6 | 9, outer: 9 | 12, side: "north" | "south") {
-  const edge = (radius: 6 | 9 | 12) => side === "south"
-    ? arc(hyakuri, radius, 253, rjahLine10To13[radius])
-    : arc(hyakuri, radius, rjahLine10To13[radius], 323);
+  const edge = (radius: 6 | 9 | 12) => {
+    if (side === "south") return arc(hyakuri, radius, 253, rjahLine10To13[radius]);
+    if (radius === 12) return [...rjahNorthWest, ...rjahNorth.slice(1)];
+    return arc(hyakuri, radius, rjahLine10To13[radius], 323);
+  };
   return [...edge(outer), ...edge(inner).reverse()];
 }
 
@@ -121,6 +152,14 @@ export const tcaSectors: Sector[] = [
     ne(343718, 1365410), ...publishedArc(cbe, 18, ne(343420, 1365452), ne(343329, 1364801)),
     ...publishedArc(cbe, 15, ne(343629, 1364739), ne(343718, 1365410)).slice(0, -1),
   ], [2501, 2999]),
+  chubuSector("PCA最北西P5直上", 7001, [
+    ...chubuNorthEdge(18, ne(350801, 1363929)),
+    ...chubuNorthEdge(15, ne(350507, 1364034)).reverse(),
+  ]),
+  chubuSector("PCA最北東P8上下", 7001, [
+    ...chubuNorthEdge(18, ne(350926, 1364634)).reverse(),
+    ...chubuNorthEdge(15, ne(350628, 1364716)),
+  ], [2500, 2999]),
   aboveCtr("鹿児島", "RJFK", kagoshima, 3001, 10000, daily, "RJFK AD2-11", "2021-09-09"),
   aboveCtr("鹿児島", "RJFM", miyazaki, 3001, 10000, later, "RJFK AD2-11", "2021-09-09"),
   {
@@ -145,15 +184,59 @@ export const tcaSectors: Sector[] = [
     chart: "RJCC AD2-19", effective: "2023-06-15",
     positions: [ne(431414, 1413708), ne(431403, 1414327), ne(431055, 1413659)],
   },
+  {
+    area: "千歳", sector: "PCA南端直上", lower: 8001, upper: 20000, hours: "月–金 08:00–20:00 JST",
+    chart: "RJCC AD2-19", effective: "2023-06-15",
+    positions: [
+      ne(423442, 1413906), ne(423519, 1414609),
+      ...publishedArc(zyt, 18, ne(422836, 1414719), ne(422752, 1414005)),
+    ],
+  },
   aboveCtr("浜松", "RJNH", ne(344501, 1374211), 4001, 6000, weekdays, "RJNH AD2-8", "2012-05-03"),
   hyakuriSector(1, 1300, 1800, [...publishedArc(kasumigaura, 5, p[1], p[2]), p[3], p[4]]),
   hyakuriSector(2, 1800, 2500, [p[4], p[3], p[5], p[6]]),
   hyakuriSector(4, 1500, 3999, [p[9], p[4], p[6], p[14], p[15]]),
-  hyakuriSector(5, 1500, 4999, [p[15], p[14], p[16], p[17]]),
+  hyakuriSector(5, 1500, 4999, [
+    p[15], p[14], p[16], radial(hyakuri, 14.8, rjahOuter.line17To16), p[17],
+  ]),
+  hyakuriSector(8, 1300, 5999, [
+    p[11], p[9], p[15], p[17],
+    ...arc(hyakuri, 14.8, rjahOuter.line17To16, rjahOuter.line21To19), p[21],
+    ...arc(hyakuri, 5, rjahCtr.line23To21, rjahCtr.line12To11),
+  ]),
+  hyakuriSector(9, 1500, 8000, [p[30], p[19], ...rjahEast.slice().reverse()]),
   hyakuriSector(11, 3000, 3999, hyakuriWest(9, 12, "south")),
   hyakuriSector(12, 2200, 3999, hyakuriWest(6, 9, "south")),
+  hyakuriSector(13, 1300, 8000, [
+    p[26], ...rjahEast, p[21], ...arc(hyakuri, 5, rjahCtr.line23To21, rjahCtr.line27To26),
+  ]),
+  hyakuriSector(14, 4000, 7000, [p[10], rjahLine10To22.at293, ...rjahNorthWest.slice().reverse()]),
   hyakuriSector(15, 3000, 7000, hyakuriWest(9, 12, "north")),
   hyakuriSector(16, 2200, 7000, hyakuriWest(6, 9, "north")),
+  hyakuriSector(17, 1300, 7000, [
+    ...arc(hyakuri, 6, rjahLine10To13[6], 323), ...rjahInner.slice(1), p[25], p[24],
+    ...arc(hyakuri, 5, rjahCtr.line27To24, rjahLine10To13[5] - 360),
+  ]),
+  hyakuriSector(18, 1300, 10000, [
+    p[25], p[24], ...arc(hyakuri, 5, rjahCtr.line27To24, rjahCtr.line27To26),
+    p[26], ...arc(hyakuri, 14.8, rjahOuter.line26To30, 43),
+    ...arc(hyakuri, 14.8, 43, 33).slice(1), ...rjahNorthEast.slice().reverse(),
+  ]),
+  hyakuriSector(20, 3500, 7000, [
+    rjahLine10To22.at293, rjahLine10To22.at323, ...rjahNorth.slice().reverse(),
+  ]),
+  hyakuriSector(21, 2500, 7000, [
+    rjahLine10To22.at323, ...arc(hyakuri, 19, rjahLine10To22.at19nm, rjahLine25To29[19]),
+    ...arc(hyakuri, 9, rjahLine25To29[9], 323), radial(hyakuri, 12, 323),
+  ]),
+  hyakuriSector(22, 1500, 7000, [...rjahInner, ...arc(hyakuri, 9, rjahLine25To29[9], 323)]),
+  hyakuriSector(23, 2500, 10000, [
+    ...arc(hyakuri, 19, rjahLine25To29[19], 360 + 3), radial(hyakuri, 14.8, 3),
+    ...arc(hyakuri, 9, 360 + 3, rjahLine25To29[9]),
+  ]),
+  hyakuriSector(24, 1500, 10000, [
+    ...rjahNorthEast, ...arc(hyakuri, 14.8, 33, 3), ...arc(hyakuri, 9, 360 + 3, rjahLine25To29[9]),
+  ]),
   hyakuriSector(25, 2000, 10000, [
     ...arc(hyakuri, 24, 3, 33), ...arc(hyakuri, 30, 33, 43), ...arc(hyakuri, 14.8, 43, 3),
   ]),
