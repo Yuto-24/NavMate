@@ -1,3 +1,4 @@
+import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -6,6 +7,7 @@ import { test } from "./helpers/localArtifact";
 
 test("#376 WX updates live Planning inputs, uses FTD and returns to preview when inputs change", { tag: "@local-main" }, async ({ page }) => {
   await page.context().route("**/api/**", route => route.abort());
+  await page.context().route("**/xyz/dem_png/**", route => route.abort());
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -65,9 +67,25 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   const values = chart.getByRole("table", { name: "断面図の距離・高度・通過時刻" });
   await expect(values.getByRole("row").filter({ hasText: "出発" })).toContainText("2026/09/11 09:00");
   await expect(values.getByRole("row").filter({ hasText: "EOC" })).toContainText("2026/09/11");
+  const output = page.locator(".wx-result");
+  await expect(output.locator("svg")).toContainText("9,500");
+  await expect(output.locator("svg")).toContainText("270° / 30 kt");
+  await expect(output.locator(".wx-profile-marker").filter({ hasText: "EOC" })).toHaveCount(1);
+  await expect(output.locator(".wx-stale")).toHaveCount(0);
   await page.getByLabel("ETD JST", { exact: true }).fill("10:30");
   await expect(chart).toHaveAttribute("data-profile-kind", "preview");
   await expect(chart.locator("svg")).toContainText("10:30");
+  await expect(output.locator(".wx-stale")).toHaveText("再計算前の結果を表示中");
+  await expect(output.locator("svg")).toContainText("09:00");
+  await expect(output.locator("svg")).not.toContainText("10:30");
+  const pending = page.waitForEvent("download");
+  await output.getByRole("button", { name: "断面図をPNGで保存" }).click();
+  const png = await pending;
+  expect(png.suggestedFilename()).toMatch(/^navlog-profile_.*JST\.png$/);
+  const bytes = readFileSync(await png.path());
+  expect(bytes.toString("ascii", 1, 4)).toBe("PNG");
+  expect(bytes.readUInt32BE(16)).toBeGreaterThanOrEqual(820);
+  expect(bytes.length).toBeGreaterThan(12000);
   await expect(chart.locator(".wx-profile-marker")).toHaveCount(0);
 });
 
@@ -180,10 +198,50 @@ test("#376 WX FORECAST samples real MSM at multiple heights before altitude or N
     wxQueries: { run: string | null; stations: { time: string }[] }[];
   }).wxQueries.at(-1));
   await expect.poll(async () => (await lastQuery())?.run).toBe("20260915210000");
+  const output = page.locator(".wx-result");
+  await expect(output.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20260915210000 UTC/);
+  await expect(output.locator("svg")).toContainText("9,500");
+  await expect(output.locator("svg")).not.toContainText("11,000");
+  expect(await page.evaluate(() => (window as any).wxQueries.filter((q: any) => q.run === "20260915210000").length)).toBe(1);
   await page.getByLabel("ETD JST", { exact: true }).fill("12:45");
+  await expect(output.locator(".wx-stale")).toBeVisible();
+  await expect(output.locator("svg")).toContainText("12:30");
   await expect(chart).toHaveAttribute("data-profile-kind", "preview");
   await expect.poll(async () => (await lastQuery())?.run).toBeNull();
   await expect(winds.getByRole("row").filter({ has: page.getByRole("cell", { name: "2000", exact: true }) }).first()).toContainText("2026/09/16 12:");
+});
+
+test("#55 fillMissing updates direct ground after a failed first sample", { tag: "@local-main" }, async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/xyz/dem_png/**", route => {
+    if (!route.request().url().endsWith("/14174/6660.png")) return route.fulfill({ status: 404 });
+    return ++attempts === 1 ? route.fulfill({ status: 503 }) : route.fulfill({
+      contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+    });
+  });
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await expect.poll(() => attempts).toBe(2);
+  await expect(page.locator(".wx-result .wx-profile-terrain-point")).toHaveCount(1, { timeout: 5000 });
+});
+
+test("#55 restoring a changed route does not fetch the previous route's DEM", { tag: "@local-main" }, async ({ page }) => {
+  const tiles = new Set<string>();
+  await page.route("**/xyz/dem_png/**", route => {
+    tiles.add(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404 });
+  });
+  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await page.getByRole("button", { name: "経路を編集", exact: true }).click();
+  const list = page.getByRole("list", { name: "経路リスト" });
+  await list.getByRole("button", { name: "米ノ津を削除" }).click();
+  await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await page.reload();
+  tiles.clear();
+  await enterImportWorkflow(page);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(page.locator(".wx-profile .wx-profile-terrain-key")).toHaveText("地形データなし");
+  expect(tiles.has("/xyz/dem_png/14/14123/6647.png")).toBe(false);
 });
 
 test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { tag: "@local-main" }, async ({ page }) => {
@@ -268,7 +326,7 @@ test("#376 WX cross-section handles partial regional moisture failure, refetch, 
   await confirmImportedDraft(page);
   await page.getByLabel("DATE", { exact: true }).fill("2026-12-26");
   await page.getByLabel("ETD JST", { exact: true }).fill("21:30");
-  const altitude = page.getByLabel("RJCC出発Legの計画高度");
+  const altitude = page.getByLabel("CHE出発Legの計画高度", { exact: true });
   await altitude.fill("7500");
   await altitude.blur();
   const chart = page.locator(".wx-profile figure");

@@ -91,6 +91,7 @@ export async function acquireSea(
     force?: boolean;
     onInterval?: (key: string, terrain: SeaTerrain) => Promise<void>;
     metrics?: SeaEvaluationMetrics;
+    onTile?: (x: number, y: number, tile: TileInput) => void;
   } = {},
 ): Promise<Record<string, SeaTerrain>> {
   const result: Record<string, SeaTerrain> = {};
@@ -114,6 +115,7 @@ export async function acquireSea(
         || Array.from(tile.elevations).some(v => v !== null && !Number.isFinite(v)))) {
         tile = { status: "invalid", reason: "dem-values" };
       }
+      options.onTile?.(x, y, tile);
       // A failed request must not poison a later attempt. Missing DEM is evaluated data.
       if (tile.status !== "not-acquired") {
         tiles.set(key, tile);

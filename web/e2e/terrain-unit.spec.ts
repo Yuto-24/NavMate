@@ -403,3 +403,57 @@ test("#497 classifies only mapped ocean gaps around the Miyazaki coast and Aoshi
   expect(mixed.missing).toBeGreaterThan(0);
   expect(mixed.mlit_2021_sea_missing).toBe(mixed.missing);
 });
+
+test("#55 fetches only missing DEM10B tiles for 3NM corridor using existing cache", async () => {
+  const { acquireSea } = await import("../src/sea");
+  const { SeaEvaluationCache } = await import("../src/seaCache");
+  const { WxTerrainEnvelope } = await import("../src/wxTerrainEnvelope");
+  const cache = new SeaEvaluationCache();
+  const plan = { geometry_key: "test", intervals: [
+    { key: "a", geometry_valid: true, regions: [region] } as import("../src/sea").SeaInterval,
+  ] };
+  const requests: string[] = [];
+  const source = new GsiDemSource(async url => {
+    requests.push(String(url));
+    return new Response(Uint8Array.of(1, 2, 3));
+  }, async () => Array(65536).fill(100));
+  const signal = new AbortController().signal;
+  const geometry = JSON.stringify([coordinate(x, y), coordinate(x + 32, y)]);
+  const first = new WxTerrainEnvelope(geometry);
+  await acquireSea(plan, signal, source, { cache, onTile: first.observe });
+  expect(requests.length).toBe(4);
+  await first.fillMissing(signal, source);
+  expect(requests.length).toBeGreaterThan(4);
+  expect(new Set(requests).size).toBe(requests.length);
+  const count = requests.length;
+  const restored = new WxTerrainEnvelope(geometry);
+  const metrics = { tileRequests: 0, regionEvaluations: 0, regionHits: 0, evaluatedPixels: 0 };
+  await acquireSea(plan, signal, source, { cache, metrics, onTile: restored.observe });
+  expect(metrics.regionHits).toBe(1);
+  await restored.fillMissing(signal, source);
+  expect(requests).toHaveLength(count);
+  expect(restored.version()).toBeGreaterThan(0);
+  source.clear();
+  await Promise.all([source.tile(14174, 6668, signal), source.tile(14174, 6668, signal, "low")]);
+  expect(requests).toHaveLength(count + 1);
+});
+
+test("#55 clear isolates in-flight DEM responses from the new cache", async () => {
+  let release!: () => void;
+  const first = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  const source = new GsiDemSource(async () => {
+    const value = ++requests;
+    if (value === 1) await first;
+    return new Response(Uint8Array.of(value));
+  }, async bytes => Array(65536).fill(bytes[0]));
+  const old = source.tile(14174, 6668);
+  source.clear();
+  release();
+  await old;
+  for (let i = 0; i < 2; i++) {
+    const tile = await source.tile(14174, 6668);
+    expect(tile.status === "available" && tile.elevations[0]).toBe(2);
+  }
+  expect(requests).toBe(2);
+});
