@@ -463,7 +463,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(page, "機体登録記号").fill(registration);
     await field(page, "Basic Empty Weight (lb)").fill("2000");
     await field(page, "Moment ÷ 1000").fill("280");
-    await expect(field(page, "算出 Arm (in)")).toHaveValue("140.0");
+    await expect(wb(page)).not.toContainText("算出 Arm (in)");
     await field(page, "資料の適用情報").fill("TEST-A");
     page.once("dialog", dialog => dialog.dismiss());
     await wb(page).getByRole("radio", { name: "教官" }).click();
@@ -510,6 +510,8 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(second.getByRole("button", { name: /^アカウント（.*でログイン中/ })).toBeVisible();
     await openSettings(second);
     await field(second, "登録済み機体").selectOption(registration);
+    await expect(field(second, "Basic Empty Weight (lb)")).toHaveValue("2000");
+    await expect(field(second, "Moment ÷ 1000")).toHaveValue("280");
     await expect(field(second, "資料の適用情報")).toHaveValue("TEST-A");
     await field(second, "資料の適用情報").fill("TEST-B");
     await submit(second);

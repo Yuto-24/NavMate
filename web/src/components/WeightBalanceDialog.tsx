@@ -82,7 +82,6 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
 
   const weight = numeric(draft.emptyWeightLb);
   const moment = numeric(draft.momentIndex);
-  const arm = moment * 1000 / weight;
   async function save() {
     if (busy || retry) return;
     const id = selected?.id ?? (kind === "aircraft" ? draft.registration?.trim() ?? ""
@@ -149,7 +148,6 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
                 {field("emptyWeightLb", "Basic Empty Weight (lb)", true)}
                 {field("momentIndex", "Moment ÷ 1000", true)}
               </div>
-              <label>算出 Arm (in)<Input readOnly value={weight > 0 && moment > 0 && Number.isFinite(arm) ? arm.toFixed(1) : "—"} /></label>
               {field("applicability", "資料の適用情報")}
             </> : kind === "baggage" ? <div className="wb-pair">
               {field("fixedLb", "固定手荷物 (lb)", true)}
