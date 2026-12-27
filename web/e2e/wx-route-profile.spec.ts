@@ -236,3 +236,81 @@ test("#376 WX cancels obsolete fetches and does not block FORECAST NAV LOG", { t
     finish();
   }
 });
+
+test("#376 WX cross-section handles partial regional moisture failure, refetch, and FTD", { tag: "@local-main" }, async ({ page }) => {
+  const fixture = resolve("../tests/fixtures/wx-hokkaido");
+  const catalog = JSON.parse(readFileSync(resolve(fixture, "catalog.json"), "utf8"));
+  const wx = "wx/20261226090000/0/";
+  const requests: string[] = [];
+  let recover = false;
+  await page.context().route("**/xyz/dem_png/**", route => route.fulfill({
+    contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+  }));
+  await page.context().route("**/weather/msm/**", route => {
+    const path = new URL(route.request().url()).pathname.split("/weather/msm/")[1]!;
+    if (path === "catalog.json") return route.fulfill({ json: {
+      ...catalog, generated_at: new Date(Date.now() - 1000).toISOString(),
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    } });
+    if (path.startsWith("wx/")) requests.push(path);
+    if (!/^(?:wx\/20261226090000\/0\/(?:39|40)\/)?(?:catalog\.json|[a-f0-9]{64}\.npz)$/.test(path)) {
+      return route.fulfill({ status: 404 });
+    }
+    if (!recover && path.startsWith(wx + "40/") && path.endsWith(".npz")) {
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ path: resolve(fixture, path) });
+  });
+
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await page.locator("#route-file").setInputFiles(resolve(fixture, "RJCC-RJCM.kml"));
+  await confirmImportedDraft(page);
+  await page.getByLabel("DATE", { exact: true }).fill("2026-12-26");
+  await page.getByLabel("ETD JST", { exact: true }).fill("21:30");
+  const altitude = page.getByLabel("RJCC出発Legの計画高度");
+  await altitude.fill("7500");
+  await altitude.blur();
+  const chart = page.locator(".wx-profile figure");
+  const bands = chart.locator(".wx-profile-dew-band");
+  const retry = chart.getByRole("button", { name: "湿域を再取得" });
+  await expect(retry).toBeVisible();
+  await expect(chart.locator(".wx-profile-forecast-wind").first()).toBeVisible();
+  await expect(chart.locator("polyline title").filter({ hasText: "7,500 ft MSL" })).toHaveCount(1);
+  await expect(bands.first()).toBeAttached();
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(page.locator(".nav-log-table")).toBeVisible();
+  await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
+  await expect(retry).toBeVisible();
+  const easternCoverage = () => chart.evaluate(figure => {
+    const plot = figure.querySelector(".wx-profile-dew-missing")!.getBoundingClientRect();
+    return Array.from(figure.querySelectorAll(".wx-profile-dew-band")).some(band =>
+      band.getBoundingClientRect().right > plot.left + plot.width * 0.9);
+  });
+  await expect(bands.first()).toBeAttached();
+  expect(await easternCoverage()).toBe(false);
+  recover = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(bands.first()).toBeAttached();
+  expect(await easternCoverage()).toBe(true);
+  await expect(chart.locator(".wx-profile-wind-key")).toHaveAttribute("title", /MSM · 20261226090000 UTC/);
+  await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
+  expect(new Set(requests.filter(path => path.endsWith("catalog.json")))).toEqual(
+    new Set([wx + "39/catalog.json", wx + "40/catalog.json"]));
+
+  const before = requests.length;
+  await page.getByLabel("気象モード").selectOption("FTD");
+  await expect(bands).toHaveCount(0);
+  await page.getByLabel("ETD JST", { exact: true }).fill("21:45");
+  await expect(chart.locator("svg")).toContainText("21:45");
+  await page.getByLabel("地上風向 ° FROM").fill("360");
+  await page.getByLabel("地上風速 kt").fill("15");
+  await page.getByLabel("5,000 ft風向 ° FROM").fill("270");
+  await page.getByLabel("5,000 ft風速 kt").fill("30");
+  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
+  await expect(chart.locator("svg")).toContainText("270° / 30 kt");
+  await expect(bands).toHaveCount(0);
+  expect(requests).toHaveLength(before);
+});
