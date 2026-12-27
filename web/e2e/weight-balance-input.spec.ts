@@ -1,3 +1,5 @@
+import { strFromU8, unzipSync } from "fflate";
+import { trialWorkbook } from "../src/wbTrialWorkbook";
 import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
 import { readFileSync } from "node:fs";
@@ -166,6 +168,8 @@ for (const account of [false, true]) test(`#381 Project / checkpoint / Last Calc
   const checkpoint = working.project;
   const updated = await app.updateWb(checkpoint, selected);
   const stored = await repository.read(project.id);
+  expect((await app.readWbState(updated.project!, stored.token)).project.metadata.wb).toEqual(stored.draft.metadata.wb);
+  await expect(app.readWbState(checkpoint, stored.token)).rejects.toMatchObject({ code: "PROJECT_REVISION_CONFLICT" });
   expect(stored.checkpoint).toEqual(checkpoint);
   expect(stored.lastCalculation).toEqual(last);
   expect(sameProjectDraft(stored.draft, checkpoint)).toBe(false);
@@ -195,4 +199,89 @@ for (const account of [false, true]) test(`#381 Project / checkpoint / Last Calc
   expect(restored!.project!.metadata.sea).toEqual(terrain);
   expect((await repository.read(project.id)).lastCalculation).toEqual(last);
   app.dispose();
+});
+
+test("#382 test_export_wb_nav_bof_only_at_six_lb_per_gal_with_scatter_series", () => {
+  const data = build(fixture(), { ...selected, "frontLeft.name": "=1+1<&", "departure.qnhInHg": "29.78",
+    "departure.runway": "09", "arrival.oatC": "-2", "arrival.windKt": "0" }).confirmed!;
+  const file = trialWorkbook(data);
+  expect(file.name).not.toContain("TEST-A");
+  expect(file.name.endsWith(".xlsx")).toBe(true);
+  const parts = unzipSync(file.content);
+  const sheet = (n: number) => strFromU8(parts[`xl/worksheets/sheet${n}.xml`]!);
+  const input = sheet(1);
+  expect(input).toContain('t="inlineStr"><is><t xml:space="preserve">=1+1&lt;&amp;</t>');
+  expect(input).toContain('>09</t>');
+  for (const [cell, value] of Object.entries({ D9: 150, D10: 155, H18: 2978, E19: -2, G19: 0,
+    F6: 6, E22: 90, F22: 1.5, G22: 16 })) {
+    expect(input).toContain(`r="${cell}" s="3"><v>${value}</v>`);
+  }
+  expect(input).not.toContain('r="H19"');
+  expect(input).not.toContain('r="H22"');
+  expect(sheet(2)).toContain("COUNT(D10:D16)=7,MIN(D10:D16)&gt;0");
+  expect(sheet(2)).toContain("-INPUT!F22*INPUT!F6");
+  expect(sheet(2)).toContain('r="C18" s="0"><f>-INPUT!G22*INPUT!F6</f>');
+  expect(sheet(2)).toContain("C17+C18");
+  expect(sheet(2)).toContain("E17+E18");
+  expect(sheet(2)).not.toContain("INPUT!H22");
+  expect(sheet(2)).not.toContain('r="C21"');
+  expect(sheet(3).match(/未計算（試用対象外）/g)).toHaveLength(2);
+  const chart = strFromU8(parts["xl/charts/chart1.xml"]!);
+  expect(chart.match(/<c:ser>/g)).toHaveLength(3);
+  for (const n of [17, 19]) {
+    expect(chart).toContain(`'W&amp;B'!$F$${n}`);
+    expect(chart).toContain(`'W&amp;B'!$C$${n}`);
+  }
+  expect(chart).not.toContain("numCache");
+});
+
+test("#382 test_export_uses_section_rounded_nav_bof_without_rounding_internal_total", () => {
+  const state = fixture();
+  const { sections, fuel_plan: plan } = state.outcome!;
+  for (const [i, section] of sections.entries()) {
+    section.section_fuel_gal.adopted_source = "MANUAL";
+    section.section_fuel_gal.manual_override = [3.16, 9.96][i] ?? 0;
+  }
+  plan.tgl_gal = 0;
+  plan.additional_gal = 2.8;
+  plan.bof_gal = 15.92;
+  const data = build(state).confirmed!;
+  expect(data.flight.bof).toEqual({ gal: 16, lb: 96 });
+  const parts = unzipSync(trialWorkbook(data).content);
+  const input = strFromU8(parts["xl/worksheets/sheet1.xml"]!);
+  expect(input).toContain('r="G22" s="3"><v>16</v>');
+  expect(input).not.toContain("15.92");
+  expect(plan.bof_gal).toBe(15.92);
+});
+
+test("#382 test_export_leaves_unselected_fields_blank_while_preserving_zero_ground_fuel", () => {
+  const state = fixture();
+  state.project.run_up_included = false;
+  state.outcome!.fuel_plan.taxi_runup_gal = 0;
+  const file = trialWorkbook(build(state).confirmed!);
+  const input = strFromU8(unzipSync(file.content)["xl/worksheets/sheet1.xml"]!);
+  expect(input).toContain('r="F22" s="3"><v>0</v>');
+  expect(input).not.toContain('r="H18"');
+  expect(input).not.toContain('r="D19"');
+});
+
+test("#382 test_wb_export_blocks_on_other_tab_save_or_sync_conflict", async () => {
+  const state = fixture();
+  const factory = new IDBFactory();
+  const repo = new IndexedDbProjectRepository(async raw => structuredClone(raw) as any, undefined, () => factory);
+  const app = new LocalApplication(() => repo, () => ({
+    async request<T>() { return structuredClone(state) as T; }, dispose() {},
+  }));
+  const project = state.project;
+  const snapshot = await app.readWbState(project, null);
+  expect(build(snapshot).confirmed).toEqual(build(state).confirmed);
+  const conflict = { code: "PROJECT_REVISION_CONFLICT" };
+  await expect(app.readWbState(project, "expired")).rejects.toMatchObject(conflict);
+  app.sync = { getState: () => ({ conflicts: [{}], imports: [] }) } as any;
+  await expect(app.readWbState(project, null)).rejects.toMatchObject(conflict);
+  app.sync = undefined;
+  project.metadata.wb = { version: 2, edits: {} };
+  await expect(app.readWbState(project, null)).rejects.toMatchObject(conflict);
+  app.dispose();
+  await expect(app.readWbState(project, null)).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
 });

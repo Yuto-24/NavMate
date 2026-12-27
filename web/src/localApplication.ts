@@ -250,6 +250,22 @@ export class LocalApplication implements AutoNavLogApplication {
     return this.present(state);
   }
   seaPlan() { return this.serial(() => this.request<import("./sea").SeaPlan>("seaPlan")); }
+  readWbState(original: Project, token: string | null) {
+    return this.serial(async () => {
+      this.assertResolved();
+      const state = await this.request<WebState>("state");
+      const { project } = state;
+      const { tokens, unavailable } = await this.repository.list();
+      this.assertResolved();
+      const auth = this.auth?.getState();
+      if (auth?.signOutPending || auth?.deletionPending || !project || !readWbEdits(project)
+          || !sameProjectContent(original, project) || unavailable.includes(project.id)
+          || (this.tokens.get(project.id) ?? null) !== token || (tokens[project.id] ?? null) !== token) {
+        throw new ApplicationError("別のタブでプロジェクトが保存されています。開き直してください。", "PROJECT_REVISION_CONFLICT");
+      }
+      return { ...state, project };
+    });
+  }
   updateWb(project: Project, edits: WbEdits) {
     return this.serial(async () => {
       this.assertResolved();
