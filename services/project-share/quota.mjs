@@ -12,9 +12,9 @@ export function reservedBytes(used, bytes, limit) {
 }
 
 export class ShareQuota extends DurableObject {
-  reserve(reads, writes, deletes, issuedBytes) {
+  reserve(reads, writes, deletes, issuedBytes, headroom = 0) {
     const caps = this.env.SHARE_BUDGET;
-    if (!caps || ![reads, writes, deletes, issuedBytes, caps.reads, caps.writes,
+    if (!caps || ![reads, writes, deletes, issuedBytes, headroom, caps.reads, caps.writes,
       caps.deletes, caps.issuedBytes].every(valid)) return false;
 
     // Reserve against the Pacific day before work. Failed attempts still consume the reservation.
@@ -33,7 +33,7 @@ export class ShareQuota extends DurableObject {
       next.reservedBytes = reservedBytes(used, issuedBytes, caps.maxReservedBytes);
       if (next.reservedBytes === null) return false;
     }
-    if (next.reads > caps.reads || next.writes > caps.writes ||
+    if (next.reads + headroom > caps.reads || next.writes > caps.writes ||
         next.deletes > caps.deletes || next.issuedBytes > caps.issuedBytes) return false;
     kv.put("usage", next);
     return true;

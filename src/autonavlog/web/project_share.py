@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -75,6 +76,11 @@ def _project_path(owner: str, account: str, project: str) -> str:
 
 IDLE_MS = 60 * 86400 * 1000
 DELETE_PAGE = 5
+REVOKE_READS = 2
+
+
+def _list_prefix(owner: str, account: str) -> str:
+    return hashlib.sha256(f"{owner}/{account}".encode()).hexdigest() + ":"
 
 
 def _deadline(row: Document) -> int:
@@ -108,7 +114,7 @@ class ShareBudgetExceeded(Exception):
 class ProjectShares:
     def __init__(self, database: str, post: Callable[[str, Document], Any],
                  readiness: ReadinessService, now: Callable[[], int],
-                 reserve: Callable[[int, int, int, int], bool]) -> None:
+                 reserve: Callable[[int, int, int, int, int], bool]) -> None:
         self.root = f"projects/{database}/databases/(default)/documents"
         self.post = post
         self.readiness = readiness
@@ -116,8 +122,8 @@ class ProjectShares:
         self.reserve = reserve
 
     def _charge(self, reads: int = 0, writes: int = 0, deletes: int = 0,
-                issued_bytes: int = 0) -> None:
-        if not self.reserve(reads, writes, deletes, issued_bytes):
+                issued_bytes: int = 0, headroom: int = 0) -> None:
+        if not self.reserve(reads, writes, deletes, issued_bytes, headroom):
             raise ShareBudgetExceeded
 
     @contextmanager
@@ -130,12 +136,12 @@ class ProjectShares:
                 self.post(":rollback", {"transaction": tx})
             raise
 
-    def _get(self, tx: str, path: str, *fields: str) -> Document:
+    def _get(self, tx: str, path: str, *fields: str, headroom: int = 0) -> Document:
         name = f"{self.root}/{path}"
         body: Document = {"documents": [name], "transaction": tx}
         if fields:
             body["mask"] = {"fieldPaths": list(fields)}
-        self._charge(reads=1)
+        self._charge(reads=1, headroom=headroom)
         rows = self.post(":batchGet", body)
         found = rows[0].get("found")
         if not found or found["name"] != name:
@@ -148,8 +154,8 @@ class ProjectShares:
             self._charge(writes=len(writes) - deletes, deletes=deletes, issued_bytes=issued_bytes)
         self.post(":commit", {"transaction": tx, "writes": list(writes)})
 
-    def _account(self, tx: str, owner: str, account: str) -> None:
-        current = self._get(tx, f"googleAccounts/{owner}")
+    def _account(self, tx: str, owner: str, account: str, *, headroom: int = 0) -> None:
+        current = self._get(tx, f"googleAccounts/{owner}", headroom=headroom)
         if current != {"schema": 1, "accountId": account, "state": "ACTIVE"}:
             raise LookupError("SHARE_UNAVAILABLE")
 
@@ -184,6 +190,8 @@ class ProjectShares:
             }
             if delete_with_project:
                 row["linkedSource"] = _project_path(owner, account, str(project))
+            row["listOrder"] = (_list_prefix(owner, account)
+                                + f"{row['issuedAt']:016d}-{secrets.token_hex(16)}")
             row["expires"] = expiry_time(row["issuedAt"], expiry)
             row["nextCheck"] = _deadline(row)
             payload = encode_payload(json.dumps(public, ensure_ascii=False, allow_nan=False))
@@ -293,16 +301,20 @@ class ProjectShares:
             name = f"{self.root}/projectShares/{after}"
             query["startAt"] = {"values": [{"referenceValue": name}], "before": False}
         self._charge(reads=page)
-        rows = [(doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"]))
-                for result in self.post(":runQuery", body) if (doc := result.get("document"))]
+        rows = self._run_query(body)
         return rows, rows[-1][0] if len(rows) == page else ""
 
-    def _deadlines(self, tx: str, rows: list[tuple[str, Document]]) -> dict[str, int | None]:
+    def _run_query(self, body: Document) -> list[tuple[str, Document]]:
+        return [(doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"]))
+                for result in self.post(":runQuery", body) if (doc := result.get("document"))]
+
+    def _deadlines(self, tx: str, rows: list[tuple[str, Document]],
+                   headroom: int = 0) -> dict[str, int | None]:
         names = {f"{self.root}/" + _project_path(row["owner"], row["account"], row["project"]):
                  row["project"] for _, row in rows if row["deleteWithProject"]}
         if not names:
             return {}
-        self._charge(reads=len(names))
+        self._charge(reads=len(names), headroom=headroom)
         results = self.post(":batchGet", {
             "documents": list(names), "transaction": tx,
             "mask": {"fieldPaths": ["id", "schema", "deletion", "undoUntil"]},
@@ -326,16 +338,46 @@ class ProjectShares:
             self._account(tx, identity.subject, account)
             rows, cursor = self._query("owner", "EQUAL", {"stringValue": identity.subject},
                                        128 if after else 16, tx=tx, after=after)
-            rows = [(key, row) for key, row in rows
-                    if row["account"] == account and _deadline(row) > self.now()]
-            deadlines = self._deadlines(tx, rows)
-            links = []
-            for key, row in rows:
-                until = deadlines[row["project"]] if row["deleteWithProject"] else None
-                if until is None or until > self.now():
-                    links.append(self._link(key, row))
+            links = self._links(tx, rows, identity.subject, account)
             self._commit(tx)
         return links, cursor
+
+    def _links(self, tx: str, rows: list[tuple[str, Document]], owner: str,
+               account: str, headroom: int = 0) -> list[Document]:
+        rows = [(key, row) for key, row in rows if row["owner"] == owner
+                and row["account"] == account and _deadline(row) > self.now()]
+        deadlines = self._deadlines(tx, rows, headroom)
+        links = []
+        for key, row in rows:
+            until = deadlines[row["project"]] if row["deleteWithProject"] else None
+            if until is None or until > self.now():
+                links.append(self._link(key, row))
+        return links
+
+    def list_page(self, identity: GoogleIdentity, account: str, cursor: str) -> Document:
+        owner = identity.subject
+        prefix = _list_prefix(owner, account)
+        with self._transaction() as tx:
+            # Even the smallest page needs a row, a lookahead and one possible source.
+            self._account(tx, owner, account, headroom=3 + REVOKE_READS)
+            for limit in (16, 8, 4, 2, 1):
+                if self.reserve(limit + 1, 0, 0, 0, limit + REVOKE_READS):
+                    break
+            else:
+                raise ShareBudgetExceeded
+            query = {
+                "from": [{"collectionId": "projectShares"}],
+                "orderBy": [{"field": {"fieldPath": "listOrder"}, "direction": "DESCENDING"}],
+                "startAt": {"values": [{"stringValue": prefix + (cursor or "~")}], "before": False},
+                "endAt": {"values": [{"stringValue": prefix}], "before": False},
+                "limit": limit + 1,
+            }
+            rows = self._run_query({"transaction": tx, "structuredQuery": query})
+            # Advance even if every link on this page has expired or lost its source.
+            after = rows[limit - 1][1]["listOrder"][len(prefix):] if len(rows) > limit else ""
+            links = self._links(tx, rows[:limit], owner, account, REVOKE_READS)
+            self._commit(tx)
+        return {"items": links, "next": after}
 
     def _refresh(self, key: str) -> None:
         with self._transaction() as tx:

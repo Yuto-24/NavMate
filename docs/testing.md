@@ -156,7 +156,7 @@ Firestore Emulator を試用環境と自動テストで同じ project ID のま�
 2. `workerd test services/project-share/trial.capnp -d sqlite="$trial_dir"` で同時予約と上限超過を検証する。
 3. `workerd serve services/project-share/trial.capnp -d sqlite="$trial_dir"` を起動する（127.0.0.1 のポート 17957 のみ待受）
 4. `scripts/share_trial.py` の `trial_shares` へ、`demo-` で始まる専用ID、ループバックの Firestore Emulator、readiness、ミリ秒時計を渡して `share_router` へ接続する
-5. 新しい試験専用の Emulator を使い、`nextCheck` のない旧試用データは混在させない
+5. 新しい試験専用の Emulator を使い、`nextCheck` や `listOrder` のない旧試用データは混在させない
 6. 単体テストは予算判定をテスト用の関数に差し替えるため、workerd は不要。環境変数 `SHARE_TEST_EMULATOR` に Emulator の `127.0.0.1:ポート` を設定し、`PYTHONPATH=src:. python -m pytest tests/unit/test_project_share.py` を実行する
 
 SQLite DO は太平洋時間の日付ごとに、読み取り・書き込み・削除と、2文書および標準の単一フィールド索引を含む発行量の見積もりを事前に予約する。検索はページ上限で予約し、失敗分は戻さない。試験用の値は本番の上限や保存容量の残量を示さない。
@@ -188,6 +188,14 @@ JS Worker、内部 Python DO、日次予算を予約する SQLite DO をロー�
 `tests/unit/test_project_share.py` は異なる Project の共有1,000件を用意し、先頭16件の元 Project が削除済みでも、続く984件を取得できることを確認します。
 [Workers Free の外部通信上限](https://developers.cloudflare.com/workers/platform/limits/#subrequests) と照合する際は、Python DO の1回の実行ごとに Firestore への HTTP 通信を数えます。入口の認証と予算用 DO への内部呼び出しは別に集計します。
 `services/project-share/test_edge.py` は workerd を通して、複数ページにまたがる一覧の順序と、Account 削除時に管理情報と本文が両方消えることを確認します。
+
+### 共有一覧の必要なページだけを取得（#320）
+
+空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。
+
+- 新しい順に最大16件を表示し、「さらに読み込む」を押したときだけ続きの1ページを取得します。元 Project が同じ場合は累計733件（残り3回）、すべて異なる場合は412件（残り2回）で止まります。非連動の共有を含めると件数は変わります。
+- 503での表示保持と同じ位置からの再試行、429での表示保持と1件の手動終了を確認します。枠不足で次の終了に失敗しても項目は残り、404では再取得するまでURLを破棄します。通常保存と同期も確認します。
+- 別の空の環境で同一発行時刻の1,000件のうち先頭16件を期限切れにし、別の発行者の20件を加えます。空のページから続きを取得し、ページ末尾の1件を終了して、残る983件を重複・欠落なく取得できることを確認します。取得中に閉じる操作と、削除中の Account での一覧取得拒否も確認します。
 
 ## 必須ブラウザテストを追加するとき
 

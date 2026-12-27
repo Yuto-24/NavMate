@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PlatformCapabilities } from "../platform";
-import type { AutoNavLogApplication } from "../application";
+import { ApplicationError, type AutoNavLogApplication } from "../application";
 import type { WorkingRecovery } from "../types";
-import { importShare, manageShare, readShare, shareUrl, type PublicShare, type ShareLink } from "../projectShare";
+import { importShare, manageShare, readShare, listSharePage, shareUrl, type PublicShare, type ShareLink } from "../projectShare";
 import { DisplayCell, NavLogTotals } from "./NavLogTable";
 import { Button, Dialog, Input, ModeCheckbox, Section, Select } from "./ui";
 
@@ -19,23 +19,60 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
   const [linked, setLinked] = useState(true);
   const [notice, setNotice] = useState("");
   const [ending, setEnding] = useState<ShareLink>();
-  const [busy, setBusy] = useState(Boolean(account && mode === "list"));
+  const [busy, setBusy] = useState(false);
+  const [cursor, setCursor] = useState("");
+  const [loading, setLoading] = useState(mode === "list");
+  const [pageError, setPageError] = useState("");
+  const [emptyPage, setEmptyPage] = useState(false);
+
+  function invalidate(error: unknown) {
+    if (!(error instanceof ApplicationError) || error.code !== "SHARE_UNAVAILABLE") return false;
+    setLinks([]);
+    setEnding(undefined);
+    setLoading(false);
+    setCursor("");
+    setNotice("");
+    setPageError("共有中のリンクを読み込めませんでした。通信状況を確認して再試行してください");
+    return true;
+  }
+
   useEffect(() => {
-    if (!account || mode !== "list") return;
+    if (!account || !loading) return;
     let active = true;
-    manageShare(account, { action: "list" }).then(items => {
-      if (active) setLinks(items);
-    }).catch(() => { if (active) setNotice("共有中のリンクを読み込めませんでした"); })
-      .finally(() => { if (active) setBusy(false); });
+    async function load(owner: string) {
+      await Promise.resolve();
+      if (!active) return;
+      try {
+        const page = await listSharePage(owner, cursor);
+        if (!active) return;
+        setLinks(current => current.concat(page.items));
+        setCursor(page.next);
+        setEmptyPage(!page.items.length && Boolean(page.next));
+        setPageError("");
+      } catch (error) {
+        if (!active) return;
+        if (invalidate(error)) return;
+        const target = cursor ? "続きのリンク" : "共有中のリンク";
+        setPageError(error instanceof ApplicationError && error.code === "SHARE_LIMIT"
+          ? `一時的に利用制限がかかっているため、${target}を読み込めません。しばらく時間を置いてから再試行してください`
+          : `${target}を読み込めませんでした。通信状況を確認して再試行してください`);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load(account);
     return () => { active = false; };
-  }, [account, mode]);
+  }, [account, cursor, loading]);
 
   async function run(operation: () => Promise<void>) {
     if (busy) return;
     setNotice("");
     setBusy(true);
     try { await operation(); }
-    catch (error) { setNotice(error instanceof Error && error.message === "再計算・同期待ち" ? error.message : failed); }
+    catch (error) {
+      if (mode === "list" && invalidate(error)) return;
+      setNotice(error instanceof Error && error.message === "再計算・同期待ち" ? error.message : failed);
+    }
     finally { setBusy(false); }
   }
 
@@ -73,7 +110,7 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
           }}>終了</Button>}
         </div>
       </section>)
-      : list ? !busy && !notice && <p>現在共有中のリンクはありません。</p>
+      : list ? !loading && !cursor && !pageError && <p>現在共有中のリンクはありません。</p>
       : !project || !token ? <p>計算が未実行、または計画変更後に再計算されていません。最新の計算を反映してから発行してください。</p>
       : <>
         <label>有効期限<Select value={expiry} disabled={busy} onChange={event => setExpiry(event.target.value)}>
@@ -93,6 +130,18 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
             })}>リンクを作成</Button>
         </div>
       </>}
+    {account && list && !ending && <>
+      {(cursor || pageError) && <div className="modal-actions">
+        <Button disabled={loading || busy} onClick={() => setLoading(true)}>
+          {loading ? "読み込み中" : pageError ? "再試行" : "さらに読み込む"}
+        </Button>
+      </div>}
+      {loading ? <p role="status">{cursor ? "続きのリンクを読み込んでいます" : "共有中のリンクを読み込んでいます"}</p>
+        : pageError ? <p role="status">{pageError}</p>
+        : emptyPage && <p role="status">{links.length
+          ? "今回の範囲では追加のリンクが見つかりませんでした。さらに読み込むと続きを確認できます"
+          : "この範囲では共有中のリンクが見つかりませんでした。さらに読み込むと続きを確認できます"}</p>}
+    </>}
     {notice && <p role="status">{notice}</p>}
   </Dialog>;
 }

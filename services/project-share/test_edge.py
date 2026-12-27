@@ -115,7 +115,10 @@ def test_workerd(calculated):
                 assert other != key
                 path = f"projectShares/{other}"
                 past = int(time.time() * 1000) - IDLE_MS - 1
-                row = dict(db.get(path), issuedAt=past - 1, lastViewed=past if viewed else None,
+                row = db.get(path)
+                prefix, suffix = row["listOrder"].split(":")
+                row.update(issuedAt=past - 1, lastViewed=past if viewed else None,
+                           listOrder=f"{prefix}:{past - 1:016d}-{suffix.split('-')[1]}",
                            nextCheck=past + IDLE_MS)
                 db.commit([db.put(path, row, create=False)])
                 call("read", None, 404, key=other)
@@ -123,15 +126,32 @@ def test_workerd(calculated):
             detached = call("issue", deleteWithProject=False, **params)["key"]
             template = db.get(f"projectShares/{detached}")
             keys = [str(i).zfill(43) for i in range(45)]
-            db.commit([db.put(f"projectShares/{key}", dict(template, issuedAt=now * 1000 - i - 1))
-                       for i, key in enumerate(keys)])
+            prefix = template["listOrder"].split(":")[0]
+            issued = now * 1000 - 1
+            db.commit([
+                db.put(f"projectShares/{key}", dict(
+                    template, issuedAt=issued, listOrder=f"{prefix}:{issued:016d}-{nonce:032x}"))
+                for nonce, key in enumerate(reversed(keys))
+            ])
             db.commit([db.put(f"projectSharePayloads/{key}", {"payload": "{}"}) for key in keys])
             assert [item["key"] for item in call("list")] == [detached, *keys]
             call("list", status=422, after=keys[-1])
+            call("listPage", None, 401)
+            call("listPage", cursor=keys[0], status=422)
+            page = call("listPage")
+            assert [item["key"] for item in page["items"]] == [detached, *keys[:15]]
+            assert "listOrder" not in page["items"][0]
+            call("revoke", key=keys[14])
+            page = call("listPage", cursor=page["next"])
+            assert [item["key"] for item in page["items"]] == keys[15:31]
+            page = call("listPage", cursor=page["next"])
+            assert [item["key"] for item in page["items"]] == keys[31:]
+            assert not page["next"]
             record.draft.total_usable_fuel_gal = 75
             save()
             call("issue", status=409, **params)
             db.commit([db.put(owner, dict(active, state="DELETING"), create=False)])
+            call("listPage", status=404)
             call("read", None, 404, key=detached)
             assert call("purge") == {}
             for key in [detached, *keys]:

@@ -16,7 +16,7 @@ from autonavlog.local import LocalApplication
 from autonavlog.local_persistence import migrate_record
 from autonavlog.project_exchange import import_project
 from autonavlog.web.migration_remote import GoogleIdentity
-from autonavlog.web.project_share import IDLE_MS, expiry_time, snapshot
+from autonavlog.web.project_share import IDLE_MS, _list_prefix, expiry_time, snapshot
 from autonavlog.web.share_api import share_router
 from autonavlog.web.share_operation import ShareRequest
 from autonavlog.web.sync_payload import encode_payload
@@ -196,11 +196,11 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
 
     shares.post = due_only
     shares.sweep()
-    assert charges == [(1, 0, 0, 0)]
+    assert charges == [(1, 0, 0, 0, 0)]
     shares.post = post
     now += IDLE_MS - 1
     assert call("check", None, key=idle).json() == {}
-    shares.reserve = lambda reads, writes, deletes, size: not writes
+    shares.reserve = lambda reads, writes, deletes, size, headroom: not writes
     assert read(renewed).status_code == 429
     assert db.get(f"projectShares/{renewed}")["lastViewed"] is None
     assert call("issue", **params).status_code == 429
@@ -300,7 +300,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     save(other, "DELETED")
     delete_batches = []
 
-    def stop_second_page(reads, writes, deletes, size):
+    def stop_second_page(reads, writes, deletes, size, headroom):
         if deletes:
             delete_batches.append(deletes)
         return len(delete_batches) < 2
@@ -338,6 +338,7 @@ def test_share_management_pages(calculated):
     active = {"accountId": account, "state": "ACTIVE", "schema": 1}
     db.commit([db.put(owner, active)])
     keys = [str(i).zfill(43) for i in range(1000)]
+    prefix = _list_prefix(identity.subject, account)
     writes = []
     for i, key in enumerate(keys):
         project = str(uuid4())
@@ -346,6 +347,7 @@ def test_share_management_pages(calculated):
                                       "deletion": "DELETED" if i < 16 else "ACTIVE"}))
         writes.append(db.put(f"projectShares/{key}", {
             "owner": identity.subject, "account": account, "project": project,
+            "listOrder": f"{prefix}{NOW - 1000 + i:016d}-{i:032x}",
             "issuedAt": NOW - 1000 + i, "lastViewed": None, "expires": None,
             "name": "demo", "deleteWithProject": 1, "linkedSource": source,
         }))
@@ -362,7 +364,7 @@ def test_share_management_pages(calculated):
         result = db.request(path, body)
         return result[::-1] if path == ":batchGet" else result
 
-    def reserve(reads, _writes, _deletes, _bytes):
+    def reserve(reads, _writes, _deletes, _bytes, _headroom):
         reservations.append(reads)
         return True
 
@@ -383,3 +385,35 @@ def test_share_management_pages(calculated):
     assert [link["key"] for link in links] == keys[16:]
     assert 2000 <= sum(reservations) < 2200
     assert [link["key"] for link in operation.execute(shares, identity)[1]] == keys[:15:-1]
+
+    remaining = 880
+
+    def budget(reads, _writes, _deletes, _bytes, headroom):
+        nonlocal remaining
+        if remaining < reads + headroom:
+            return False
+        remaining -= reads
+        return True
+
+    shares.reserve = budget
+    cursor = ""
+    seen = []
+    while True:
+        requests.clear()
+        request = ShareRequest(action="listPage", account=account, cursor=cursor)
+        status, page = request.execute(shares, identity)
+        if status == 429:
+            assert requests == [":beginTransaction", ":rollback"]
+            break
+        assert status == 200 and len(requests) == 5
+        if not cursor:
+            assert remaining == 846 and len(page["items"]) == 16
+        assert page["next"] and page["next"] != cursor
+        cursor = page["next"]
+        seen.extend(item["key"] for item in page["items"])
+    assert seen == keys[:999 - len(seen):-1]
+    assert len(seen) == 412
+    assert remaining == 2
+    assert request.execute(shares, identity) == (429, {})
+    shares.revoke(identity, account, seen[0])
+    assert remaining == 0 and db.get(f"projectShares/{seen[0]}") is None

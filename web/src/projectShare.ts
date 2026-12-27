@@ -1,4 +1,4 @@
-import type { AutoNavLogApplication } from "./application";
+import { ApplicationError, type AutoNavLogApplication } from "./application";
 import { devSharedMode, localMode } from "./executionMode";
 import type { CalculationOutcome, Project } from "./types";
 
@@ -27,28 +27,38 @@ async function request(body: object, token?: string) {
     headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(response.status === 404 ? unavailable : response.status === 409
-    ? "再計算・同期待ち" : "通信失敗。再試行してください");
+  if ([401, 403, 404].includes(response.status)) throw new ApplicationError(unavailable, "SHARE_UNAVAILABLE");
+  if (!response.ok) throw new ApplicationError(response.status === 409 ? "再計算・同期待ち" : "通信失敗。再試行してください",
+    response.status === 429 ? "SHARE_LIMIT" : "SHARE_FAILED");
   return response.json();
 }
 
 export async function manageShare(account: string, operation:
   | { action: "issue"; project: string; token: string; expiry: "default" | number | null; deleteWithProject: boolean }
-  | { action: "list" }
+  | { action: "listPage"; cursor: string }
   | { action: "reconcile"; projects: string[] }
   | { action: "revoke"; key: string }
   | { action: "purge"; project?: string }) {
   if (shareEnabled && import.meta.env.MODE === "share-trial") {
     const token = sessionStorage.getItem("share-trial");
-    if (!token) throw new Error(unavailable);
+    if (!token) throw new ApplicationError(unavailable, "SHARE_UNAVAILABLE");
     return request({ ...operation, account }, token);
   }
   const { getAuth } = await import("firebase/auth");
   const user = getAuth().currentUser;
-  if (!user || !account) throw new Error("共有URLを発行するには Google アカウントでログインしてください。");
+  if (!user || !account) throw new ApplicationError("共有URLを発行するには Google アカウントでログインしてください。", "SHARE_UNAVAILABLE");
   const token = await user.getIdToken();
-  if (!token || user !== getAuth().currentUser) throw new Error(unavailable);
+  if (!token || user !== getAuth().currentUser) throw new ApplicationError(unavailable, "SHARE_UNAVAILABLE");
   return request({ ...operation, account }, token);
+}
+
+export async function listSharePage(account: string, cursor: string): Promise<{ items: ShareLink[]; next: string }> {
+  const page = await manageShare(account, { action: "listPage", cursor });
+  if (!Array.isArray(page?.items) || typeof page.next !== "string" ||
+      (page.next && (!/^[0-9]{16}-[a-f0-9]{32}$/.test(page.next) || (cursor && page.next >= cursor)))) {
+    throw new Error();
+  }
+  return page;
 }
 
 export async function readShare(key: string): Promise<PublicShare> {

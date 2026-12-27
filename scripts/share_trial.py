@@ -11,10 +11,10 @@ from autonavlog.web.project_share import ProjectShares
 from scripts.static_ops.migration_firestore import Firestore
 
 
-def reserve(reads: int, writes: int, deletes: int, issued_bytes: int) -> bool:
+def reserve(reads: int, writes: int, deletes: int, issued_bytes: int, headroom: int = 0) -> bool:
     conn = HTTPConnection("127.0.0.1", 17957, timeout=2)
     try:
-        conn.request("POST", "/", json.dumps([reads, writes, deletes, issued_bytes]),
+        conn.request("POST", "/", json.dumps([reads, writes, deletes, issued_bytes, headroom]),
                      {"Content-Type": "application/json"})
         response = conn.getresponse()
         return response.status == 200 and response.read(5) == b"true"

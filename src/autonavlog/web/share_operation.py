@@ -11,12 +11,13 @@ from .project_share import ProjectShares, ShareBudgetExceeded
 
 class ShareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["read", "check", "issue", "revoke", "list", "purge", "reconcile"]
+    action: Literal["read", "check", "issue", "revoke", "list", "listPage", "purge", "reconcile"]
     account: str | None = None
     project: UUID | None = None
     projects: list[UUID] | None = Field(default=None, min_length=1, max_length=30)
     token: UUID | None = None
     key: str | None = None
+    cursor: str = Field(default="", pattern=r"^(?:[0-9]{16}-[0-9a-f]{32})?$")
     deleteWithProject: StrictBool = True
     expiry: Literal["default"] | StrictInt | None = "default"
 
@@ -37,6 +38,8 @@ class ShareRequest(BaseModel):
             if self.action == "revoke" and self.key:
                 shares.revoke(identity, self.account, self.key)
                 return 200, {}
+            if self.action == "listPage":
+                return 200, shares.list_page(identity, self.account, self.cursor)
             cursor = after or ""
             links = []
             pages = 0

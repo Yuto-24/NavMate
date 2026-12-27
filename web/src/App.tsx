@@ -2311,7 +2311,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
           }
         });
       }} />
-      {shareEnabled && shareOpen && <ShareDialog mode={shareOpen} key={state.project?.id} clipboard={platform.clipboard}
+      {shareEnabled && shareOpen && <ShareDialog mode={shareOpen} clipboard={platform.clipboard}
+        key={JSON.stringify([shareOpen, state.project?.id, application.auth?.getState().account?.account_id])}
         account={application.auth?.getState().account?.account_id} project={state.project?.id}
         token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
           && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
