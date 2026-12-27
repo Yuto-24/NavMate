@@ -144,6 +144,12 @@ git diff -- ci/python-constraints.txt
 runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期の `contracts` と
 移行証跡の検査で新しい組み合わせを確認します。
 
+## 共有リンクの期限テスト
+
+Firestore Emulator を試用環境と自動テストで同じ project ID のまま同時使用すると、時計を将来へ進める全件清掃テストが「期限なし・削除連動オフ」の試用データまで削除する事象が起きました。
+`tests/unit/test_project_share.py` では試験ごとに異なる `demo-share-` 接頭辞の project ID を割り当てます。
+`SHARE_TEST_EMULATOR` の接続先は loopback に限定し、試験では未閲覧時の発行から 60 日、最終有効閲覧から 60 日、固定期限、閲覧処理中の削除猶予の終了による失効を検証します。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。

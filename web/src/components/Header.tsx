@@ -33,7 +33,7 @@ interface HeaderProps {
   informationUnread: boolean;
   knownIssuesUnread: boolean;
   onProjectImport?: (file: File) => void;
-  onProjectShare?: () => void;
+  onProjectShare?: (mode: "issue" | "list") => void;
   onProjectExport?: () => void;
   onInformation: () => void;
   onRecalculate?: () => void;
@@ -221,10 +221,16 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               </button>
               {resetsWind && <small id="menu-wind-reset">再計算すると手入力の風は自動に戻ります</small>}
             </div>}
-            {onProjectShare && <button className="more-item exchange-item" type="button" disabled={busy}
-              onClick={() => { closePanel(); onProjectShare(); }}>
-              <Share2 aria-hidden="true" size={18} /><span>共有</span>
-            </button>}
+            {onProjectShare && <>
+              {revision !== null && <button className="more-item exchange-item" type="button" disabled={busy}
+                onClick={() => { closePanel(); onProjectShare("issue"); }}>
+                <Share2 aria-hidden="true" size={18} /><span>共有リンクを作成</span>
+              </button>}
+              <button className="more-item exchange-item" type="button" disabled={busy}
+                onClick={() => { closePanel(); onProjectShare("list"); }}>
+                <Share2 aria-hidden="true" size={18} /><span>共有中のリンク</span>
+              </button>
+            </>}
             {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
               onClick={() => { closePanel(); onProjectExport(); }}>
               <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>

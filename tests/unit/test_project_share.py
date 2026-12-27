@@ -15,7 +15,7 @@ from autonavlog.local import LocalApplication
 from autonavlog.local_persistence import migrate_record
 from autonavlog.project_exchange import import_project
 from autonavlog.web.migration_remote import GoogleIdentity
-from autonavlog.web.project_share import ProjectShares, expiry_time, snapshot
+from autonavlog.web.project_share import IDLE_MS, ProjectShares, expiry_time, snapshot
 from autonavlog.web.share_api import share_router
 from autonavlog.web.sync_payload import encode_payload
 from scripts.static_ops.migration_firestore import Firestore
@@ -64,6 +64,8 @@ def test_issue_share_url_persists_specified_expiry_datetime():
 
 def test_fetch_shared_plan_returns_view_plan_and_navlog(calculated):
     record, readiness = calculated
+    record.draft.pilot_name = "PRIVATE PILOT"
+    record.draft.ship_identifier = "PRIVATE SHIP"
     record.draft.metadata["owner"] = "PRIVATE"
     last = record.lastCalculation
     last.forecast_metadata["token"] = "PRIVATE"
@@ -77,6 +79,10 @@ def test_fetch_shared_plan_returns_view_plan_and_navlog(calculated):
     assert public["calculation"]["selected_forecast_run_id"] == "ftd-fixed-v1"
     assert public["calculation"]["display_rows"]
     recipient = import_project(json.dumps(public["project"]))
+    assert record.draft.pilot_name == "PRIVATE PILOT"
+    assert record.draft.ship_identifier == "PRIVATE SHIP"
+    assert recipient.pilot_name == recipient.ship_identifier == ""
+    recipient.pilot_name = "NEW"
     assert recipient.id != record.id and recipient.revision == 0
     assert recipient.selected_forecast_run_id is None
     assert recipient.route_nodes == record.draft.route_nodes
@@ -103,7 +109,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     host = os.getenv("SHARE_TEST_EMULATOR")
     if not host:
         pytest.skip("SHARE_TEST_EMULATOR")
-    db = Firestore("demo-autonavlog-sync", emulator=host)
+    db = Firestore(f"demo-share-{uuid4().hex[:16]}", emulator=host)
     record, readiness = calculated
     identity = GoogleIdentity(str(uuid4()), "account_v1_" + "a" * 64)
     account = identity.account_id if generation == "v1" else f"account_v2_{uuid4()}"
@@ -159,7 +165,26 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert call("issue", project=str(record.id), token=str(uuid4())).status_code == 409
     assert call("issue", expiry=NOW, **params).status_code == 409
     assert read("../invalid").status_code == 404
-    limited = issue(record, expiry=NOW + 2)
+    assert call("list", "other").status_code == 404
+    idle = issue(record, expiry=None)
+    never = issue(record)
+    renewed = issue(record, expiry=None)
+    now += IDLE_MS - 1
+    assert call("check", None, key=idle).json() == {}
+    assert read(renewed).status_code == 200
+    links = {row["key"]: row for row in call("list").json()}
+    assert links[never]["lastViewed"] is None
+    assert links[never]["deleteWithProject"] is True
+    assert links[renewed]["deadline"] == now + IDLE_MS
+    now += 1
+    assert read(idle).status_code == read(never).status_code == 404
+    assert [item["key"] for item in call("list").json()] == [renewed]
+    shares.sweep()
+    assert db.get(f"projectSharePayloads/{idle}") is None
+    assert db.get(f"projectShares/{never}") is None
+    now += IDLE_MS - 1
+    assert call("check", None, key=renewed).status_code == 404
+    limited = issue(record, expiry=now + 2)
     unlimited = issue(record, expiry=None)
     revoked = issue(record)
     assert len(call("list", project=str(record.id)).json()) == 3
@@ -167,6 +192,9 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert read(revoked).status_code == 200
     assert call("revoke", key=revoked).status_code == 200
     assert read(revoked).status_code == 404
+    detached = issue(record, deleteWithProject=False)
+    assert detached != revoked
+    assert db.get(f"projectSharePayloads/{revoked}") is None
     now += 1
     before = read(limited).json()
     independent = import_project(json.dumps(before["project"]))
@@ -177,13 +205,33 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert read(limited).status_code == 404
     assert read(unlimited).json() == before
     save(record, "PENDING_DELETE", now + 10000)
+    assert read(unlimited).json() == before
+    shares.sweep()
     assert call("purge", project=str(record.id)).status_code == 404
     save(record)
     assert read(unlimited).status_code == 200
     save(record, "PENDING_DELETE", now + 10000)
-    now += 10000
+    last_viewed = now
+    now += 9999
+
+    def cross_undo_deadline(path, body):
+        nonlocal now
+        result = db.request(path, body)
+        if path == ":batchGet" and "/projectSharePayloads/" in body["documents"][0]:
+            now += 1
+        return result
+
+    shares.post = cross_undo_deadline
     assert read(unlimited).status_code == 404
+    shares.post = db.request
+    assert now == last_viewed + 10000
+    assert db.get(f"projectShares/{unlimited}")["lastViewed"] == last_viewed
+    assert read(unlimited).status_code == 404
+    assert read(detached).json() == before
     assert call("purge", project=str(record.id)).status_code == 200
+    assert [item["key"] for item in call("list").json()] == [detached]
+    assert read(detached).json() == before
+    assert call("revoke", key=detached).status_code == 200
     for key in (limited, unlimited, revoked):
         assert db.get(f"projectShares/{key}") is None
 
@@ -191,7 +239,11 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     other.id = other.draft.id = uuid4()
     other.lastCalculation.project.id = other.lastCalculation.outcome.project_id = other.id
     save(other)
-    keys = [issue(other, expiry=None), issue(other)]
+    keys = [issue(other, expiry=None, deleteWithProject=False), issue(other)]
+    save(other, "DELETED")
+    shares.sweep()
+    assert read(keys[0]).status_code == 200
+    assert db.get(f"projectShares/{keys[1]}") is None
     assert call("purge").status_code == 404
     db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
                       create=False)])

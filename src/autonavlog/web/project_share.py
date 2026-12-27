@@ -46,8 +46,7 @@ def snapshot(record: LocalProjectRecord, readiness: ReadinessService) -> Documen
                 or any(i.effective_severity == IssueSeverity.BLOCKER
                        for i in result.evaluation.effective_issues)):
             raise ValueError("SHARE_RECALCULATE")
-    if record.draft.pilot_name or record.draft.ship_identifier:
-        raise ValueError("SHARE_SCOPE_UNCONFIRMED")
+    inputs = record.draft.model_copy(update={"pilot_name": "", "ship_identifier": ""})
     outcome = last.outcome.model_copy(deep=True)
     if record.draft.weather_mode == "FORECAST" and (
         not outcome.selected_forecast_model or not outcome.selected_forecast_run_id
@@ -56,7 +55,7 @@ def snapshot(record: LocalProjectRecord, readiness: ReadinessService) -> Documen
     refresh_thirty_degree_cut(outcome)
     return {
         "format": "navmate.share", "version": 1,
-        "project": json.loads(export_project(record.draft)),
+        "project": json.loads(export_project(inputs)),
         "calculation": outcome.model_dump(mode="json", include={
             "display_rows", "summary", "fuel_plan", "selected_forecast_model",
             "selected_forecast_run_id", "policy_version", "performance_table_version",
@@ -71,6 +70,21 @@ def _project_path(owner: str, account: str, project: str) -> str:
     if account.startswith("account_v2_"):
         prefix += f"/generations/{account}"
     return f"{prefix}/projects/{UUID(project)}"
+
+
+IDLE_MS = 60 * 86400 * 1000
+
+
+def _deadline(row: Document) -> int:
+    start: int = row["issuedAt"] if row["lastViewed"] is None else row["lastViewed"]
+    idle = start + IDLE_MS
+    return idle if row["expires"] is None else min(idle, row["expires"])
+
+
+def _deleted(source: Document, now: int) -> bool:
+    return source["deletion"] == "DELETED" or (
+        source["deletion"] == "PENDING_DELETE" and int(source["undoUntil"]) <= now
+    )
 
 
 class ProjectShares:
@@ -90,9 +104,12 @@ class ProjectShares:
             self.post(":rollback", {"transaction": tx})
             raise
 
-    def _get(self, tx: str, path: str) -> Document:
+    def _get(self, tx: str, path: str, *fields: str) -> Document:
         name = f"{self.root}/{path}"
-        rows = self.post(":batchGet", {"documents": [name], "transaction": tx})
+        body: Document = {"documents": [name], "transaction": tx}
+        if fields:
+            body["mask"] = {"fieldPaths": list(fields)}
+        rows = self.post(":batchGet", body)
         found = rows[0].get("found")
         if not found or found["name"] != name:
             raise LookupError("SHARE_UNAVAILABLE")
@@ -101,23 +118,28 @@ class ProjectShares:
     def _commit(self, tx: str, *writes: Document) -> None:
         self.post(":commit", {"transaction": tx, "writes": list(writes)})
 
-    def _source(self, tx: str, owner: str, account: str, project: str) -> Document:
-        path = _project_path(owner, account, project)
+    def _account(self, tx: str, owner: str, account: str) -> None:
         current = self._get(tx, f"googleAccounts/{owner}")
         if current != {"schema": 1, "accountId": account, "state": "ACTIVE"}:
             raise LookupError("SHARE_UNAVAILABLE")
-        source = self._get(tx, path)
+
+    def _source(self, tx: str, owner: str, account: str, project: str,
+                *, payload: bool = False) -> Document:
+        path = _project_path(owner, account, project)
+        fields = () if payload else ("id", "schema", "deletion", "undoUntil")
+        source = self._get(tx, path, *fields)
         if source["schema"] != 1 or source["id"] != project:
             raise LookupError("SHARE_UNAVAILABLE")
         return source
 
     def issue(self, identity: GoogleIdentity, account: str, project: UUID, token: UUID,
-              expiry: Expiry = "default") -> Document:
+              expiry: Expiry = "default", delete_with_project: bool = True) -> Document:
         owner = identity.subject
         if account.startswith("account_v1_") and account != identity.account_id:
             raise PermissionError("SHARE_ACCOUNT")
         with self._transaction() as tx:
-            source = self._source(tx, owner, account, str(project))
+            self._account(tx, owner, account)
+            source = self._source(tx, owner, account, str(project), payload=True)
             if source["deletion"] != "ACTIVE":
                 raise LookupError("SHARE_UNAVAILABLE")
             record = migrate_record(json.loads(decode_payload(source["payload"])))
@@ -125,66 +147,108 @@ class ProjectShares:
                 raise ValueError("SHARE_NOT_SYNCED")
             public = snapshot(record, self.readiness)
             key = secrets.token_urlsafe(32)
-            expires = expiry_time(self.now(), expiry)
-            fields = encode_fields({
+            row: Document = {
                 "owner": owner, "account": account, "project": str(project),
-                "expires": expires,
-                "payload": encode_payload(json.dumps(public, ensure_ascii=False, allow_nan=False)),
-            })
-            self._commit(tx, {
-                "update": {"name": f"{self.root}/projectShares/{key}", "fields": fields},
+                "issuedAt": self.now(), "lastViewed": None, "name": record.draft.name,
+                "deleteWithProject": int(delete_with_project),
+            }
+            row["expires"] = expiry_time(row["issuedAt"], expiry)
+            payload = encode_payload(json.dumps(public, ensure_ascii=False, allow_nan=False))
+            self._commit(tx, *({
+                "update": {"name": f"{self.root}/{collection}/{key}",
+                           "fields": encode_fields(data)},
                 "currentDocument": {"exists": False},
-            })
-        return {"key": key, "expires": expires}
+            } for collection, data in (("projectShares", row),
+                                       ("projectSharePayloads", {"payload": payload}))))
+        return self._link(key, row)
+
+    @staticmethod
+    def _link(key: str, row: Document) -> Document:
+        return {"key": key, "name": row["name"], "expires": row["expires"],
+                "issuedAt": row["issuedAt"], "lastViewed": row["lastViewed"],
+                "deadline": _deadline(row), "deleteWithProject": bool(row["deleteWithProject"])}
 
     def _share(self, tx: str, key: str) -> Document:
         if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", key):
             raise LookupError("SHARE_UNAVAILABLE")
         return self._get(tx, f"projectShares/{key}")
 
-    def read(self, key: str) -> Document:
+    def _valid_until(self, tx: str, row: Document) -> int:
+        deadline = _deadline(row)
+        try:
+            self._account(tx, row["owner"], row["account"])
+            if row["deleteWithProject"]:
+                source = self._source(tx, row["owner"], row["account"], row["project"])
+                if source["deletion"] == "PENDING_DELETE":
+                    return min(deadline, int(source["undoUntil"]))
+                if source["deletion"] != "ACTIVE":
+                    return 0
+        except LookupError:
+            return 0
+        return deadline
+
+    def read(self, key: str, *, check: bool = False) -> Document:
         with self._transaction() as tx:
             row = self._share(tx, key)
-            source = self._source(tx, row["owner"], row["account"], row["project"])
-            if source["deletion"] != "ACTIVE":
+            deadline = self._valid_until(tx, row)
+            if self.now() >= deadline:
                 raise LookupError("SHARE_UNAVAILABLE")
-            self._commit(tx)
-        public: Document = json.loads(decode_payload(row["payload"]))
-        if row["expires"] is not None and self.now() >= row["expires"]:
-            raise LookupError("SHARE_UNAVAILABLE")
+            if check:
+                self._commit(tx)
+                return {}
+            data = self._get(tx, f"projectSharePayloads/{key}")
+            public: Document = json.loads(decode_payload(data["payload"]))
+            viewed = self.now()
+            if viewed >= deadline:
+                raise LookupError("SHARE_UNAVAILABLE")
+            self._commit(tx, {
+                "update": {"name": f"{self.root}/projectShares/{key}",
+                           "fields": encode_fields({"lastViewed": viewed})},
+                "updateMask": {"fieldPaths": ["lastViewed"]},
+            })
         return public
+
+    def _remove(self, tx: str, key: str) -> None:
+        self._commit(tx, {"delete": f"{self.root}/projectShares/{key}"},
+                     {"delete": f"{self.root}/projectSharePayloads/{key}"})
 
     def revoke(self, identity: GoogleIdentity, account: str, key: str) -> None:
         with self._transaction() as tx:
             row = self._share(tx, key)
             if row["owner"] != identity.subject or row["account"] != account:
                 raise LookupError("SHARE_UNAVAILABLE")
-            self._source(tx, identity.subject, account, row["project"])
-            self._commit(tx, {"delete": f"{self.root}/projectShares/{key}"})
+            self._account(tx, identity.subject, account)
+            self._remove(tx, key)
 
-    def _inventory(self, owner: str, account: str, project: str | None) -> list[Document]:
-        rows = self.post(":runQuery", {"structuredQuery": {
-            "from": [{"collectionId": "projectShares"}],
-            "select": {"fields": [{"fieldPath": field}
-                                  for field in ("account", "project", "expires")]},
-            "where": {"fieldFilter": {"field": {"fieldPath": "owner"}, "op": "EQUAL",
-                                      "value": {"stringValue": owner}}},
-        }})
-        result = []
-        for item in rows:
-            if "document" not in item:
-                continue
-            doc = item["document"]
-            data = decode_fields(doc["fields"])
-            if data["account"] == account and (project is None or data["project"] == project):
-                result.append({"key": doc["name"].rsplit("/", 1)[1], "expires": data["expires"]})
-        return result
+    def _inventory(self, owner: str | None = None) -> Iterator[tuple[str, Document]]:
+        query: Document = {"from": [{"collectionId": "projectShares"}]}
+        if owner is not None:
+            query["where"] = {"fieldFilter": {"field": {"fieldPath": "owner"}, "op": "EQUAL",
+                                               "value": {"stringValue": owner}}}
+        for item in self.post(":runQuery", {"structuredQuery": query}):
+            if doc := item.get("document"):
+                yield doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"])
 
-    def listing(self, identity: GoogleIdentity, account: str, project: UUID) -> list[Document]:
+    def listing(self, identity: GoogleIdentity, account: str) -> list[Document]:
         with self._transaction() as tx:
-            self._source(tx, identity.subject, account, str(project))
+            self._account(tx, identity.subject, account)
+            links = [self._link(key, row) for key, row in self._inventory(identity.subject)
+                     if row["account"] == account and self._valid_until(tx, row) > self.now()]
             self._commit(tx)
-        return self._inventory(identity.subject, account, str(project))
+        return sorted(links, key=lambda link: link["issuedAt"], reverse=True)
+
+    def sweep(self) -> None:
+        for key, _ in self._inventory():
+            with self._transaction() as tx:
+                try:
+                    row = self._share(tx, key)
+                except LookupError:
+                    self._commit(tx)
+                    continue
+                if self._valid_until(tx, row) > self.now():
+                    self._commit(tx)
+                else:
+                    self._remove(tx, key)
 
     def purge(self, identity: GoogleIdentity, account: str, project: UUID | None) -> None:
         owner = identity.subject
@@ -194,15 +258,12 @@ class ProjectShares:
                 if record["state"] != "DELETING" or record["accountId"] != account:
                     raise PermissionError("SHARE_ACCOUNT")
             else:
-                source = self._source(tx, owner, account, str(project))
-                if not (source["deletion"] == "DELETED" or (
-                    source["deletion"] == "PENDING_DELETE" and source["undoUntil"] <= self.now()
-                )):
+                self._account(tx, owner, account)
+                if not _deleted(self._source(tx, owner, account, str(project)), self.now()):
                     raise PermissionError("SHARE_PROJECT")
             self._commit(tx)
-        rows = self._inventory(owner, account, str(project) if project else None)
-        for start in range(0, len(rows), 100):
-            self.post(":commit", {"writes": [
-                {"delete": f"{self.root}/projectShares/{row['key']}"}
-                for row in rows[start:start + 100]
-            ]})
+        for key, row in self._inventory(owner):
+            if row["account"] == account and (project is None or (
+                    row["deleteWithProject"] and row["project"] == str(project))):
+                with self._transaction() as tx:
+                    self._remove(tx, key)

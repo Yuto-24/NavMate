@@ -117,12 +117,12 @@ function patternRequestBasis(next: WebState, projectId = next.project?.id): stri
   ].join("|");
 }
 
-type AppProps = { application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
+type AppProps = { start?: import("./types").WorkingRecovery; application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
 
-function App({ application, platform, FileInput, onNewWork }: AppProps & { onNewWork?: () => void }) {
+function App({ start, application, platform, FileInput, onNewWork }: AppProps & { onNewWork?: () => void }) {
   const [informationState] = useState(() => createInformationState(platform.persistence.values));
   const { hasUnreadInformation, hasUnreadKnownIssues, markInformationSeen } = informationState;
-  const [recovery] = useState(() => readSession(platform.session));
+  const [recovery] = useState(() => readSession(start ? { ...platform.session, isReload: () => false } : platform.session));
   const previous = recovery.session;
   const restoringRoute = Boolean(previous && (
     previous.working.project !== null || previous.working.import_result !== null ||
@@ -212,7 +212,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
-  const [shareOpen, setShareOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState<"issue" | "list">();
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -563,7 +563,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       let failed = recovery.failed;
       let next: WebState;
       try {
-        next = await application.bootstrap(restored?.working, restored?.continuation, restored?.recoveryKey);
+        next = await application.bootstrap(start ?? restored?.working, restored?.continuation, restored?.recoveryKey);
       } catch (reason) {
         if (!restored || !(reason instanceof ApplicationError) ||
             !["VALIDATION_FAILED", "SESSION_RECOVERY_INVALID", "PROJECT_NOT_FOUND"].includes(reason.code)) throw reason;
@@ -2311,18 +2311,18 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
-      {shareEnabled && shareOpen && state.project && <ShareDialog key={state.project.id} clipboard={platform.clipboard}
-        account={application.auth?.getState().account?.account_id} project={state.project.id}
+      {shareEnabled && shareOpen && <ShareDialog mode={shareOpen} key={state.project?.id} clipboard={platform.clipboard}
+        account={application.auth?.getState().account?.account_id} project={state.project?.id}
         token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
           && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
-        onClose={() => setShareOpen(false)} />}
+        onClose={() => setShareOpen(undefined)} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
         onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
         canCalculate={canCalculate}
         resetsWind={resetsWind}
-        onProjectShare={shareEnabled && state.project ? () => setShareOpen(true) : undefined}
+        onProjectShare={shareEnabled ? setShareOpen : undefined}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
@@ -2715,7 +2715,7 @@ export default function ApplicationWorkspace(props: AppProps) {
   const [generation, setGeneration] = useState(0);
   // Remount every UI draft/ref and invalidate pending component callbacks, without
   // replacing the same-account Application. Legacy retains its page-reload boundary.
-  return <App key={generation} {...props}
+  return <App key={generation} {...props} start={generation === 0 ? props.start : undefined}
     onNewWork={localMode ? () => {
       props.application.startup?.restart();
       setGeneration(value => value + 1);

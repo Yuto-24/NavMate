@@ -370,7 +370,7 @@ function displayCellClass(cell: NavLogDisplayCell): string {
   ].filter(Boolean).join(" ");
 }
 
-function DisplayCell({
+export function DisplayCell({
   cell,
   extraClass = "",
   paired = false,
@@ -623,7 +623,7 @@ function DestinationWindSummary({
   );
 }
 
-function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
+export function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   return (
     <dl className="nav-log-summary-totals">
       <div>

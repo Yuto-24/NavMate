@@ -876,8 +876,9 @@ for (const signedIn of [false, true]) test(`#320 import_shared_plan_saves_inputs
     expect(url).toBe("/project-share");
     expect(init?.cache).toBe("no-store");
     expect(init?.credentials).toBe("omit");
-    expect(JSON.parse(String(init?.body))).toEqual({ action: "read", key });
-    return available ? Response.json(snapshot) : new Response(null, { status: 404 });
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({ action: expect.stringMatching(/^(read|check)$/), key });
+    return available ? Response.json(body.action === "read" ? snapshot : {}) : new Response(null, { status: 404 });
   };
   let repo!: IndexedDbProjectRepository | AccountProjectRepository;
   let revokeDuringValidation = true;
@@ -902,21 +903,27 @@ for (const signedIn of [false, true]) test(`#320 import_shared_plan_saves_inputs
     }, dispose() {},
   }));
   try {
-    expect((await readShare(key)).calculation.selected_forecast_run_id).toBe("synthetic");
-    await expect(importShare(key, app)).rejects.toThrow();
+    const view = await readShare(key);
+    expect(view.calculation.selected_forecast_run_id).toBe("synthetic");
+    await expect(importShare(key, app, view)).rejects.toThrow();
     expect((await repo.list()).projects).toHaveLength(0);
     available = true;
     revokeDuringValidation = false;
-    const result = await importShare(key, app);
+    const result = await importShare(key, app, view);
     expect(result.added).toBe(1);
+    expect(result.start?.project?.id).toBe(result.savedProjects[0]!.id);
+    const second = await importShare(key, app, view);
+    expect(second.start?.project?.id).not.toBe(result.start?.project?.id);
+    expect(second.savedProjects).toHaveLength(2);
+    expect((await app.importProject(JSON.stringify(original))).duplicate).toBe(1);
     available = false;
-    await expect(importShare(key, app)).rejects.toThrow();
+    await expect(importShare(key, app, view)).rejects.toThrow();
     const stored = await repo.read(result.savedProjects[0]!.id);
     expect(stored.lastCalculation).toBeNull();
     expect(stored.draft.revision).toBe(0);
     if (repo instanceof AccountProjectRepository) {
       const pending = (await repo.pending()).flat();
-      expect(pending).toHaveLength(1);
+      expect(pending).toHaveLength(2);
       expect(pending[0].expectedVersion).toBeNull();
     }
   } finally { app.dispose(); }

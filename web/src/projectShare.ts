@@ -2,11 +2,13 @@ import type { AutoNavLogApplication } from "./application";
 import { devSharedMode, localMode } from "./executionMode";
 import type { CalculationOutcome, Project } from "./types";
 
-export const shareEnabled = import.meta.env?.DEV && localMode && !devSharedMode && location.hostname === "127.0.0.1" &&
+export const shareEnabled = localMode && !devSharedMode &&
+  (import.meta.env.MODE === "share-trial" || (import.meta.env.DEV && location.hostname === "127.0.0.1")) &&
   import.meta.env.VITE_FIREBASE_PROJECT_ID === "demo-autonavlog-sync" &&
   import.meta.env.VITE_PROJECT_SHARE_EMULATOR === "1";
 
-export type ShareLink = { key: string; expires: number | null };
+export type ShareLink = { key: string; expires: number | null; name: string; issuedAt: number;
+  lastViewed: number | null; deadline: number; deleteWithProject: boolean };
 export type PublicShare = {
   format: "navmate.share"; version: 1;
   project: { format: "navmate.project"; version: 1; inputs: Pick<Project,
@@ -31,10 +33,15 @@ async function request(body: object, token?: string) {
 }
 
 export async function manageShare(account: string, operation:
-  | { action: "issue"; project: string; token: string; expiry: "default" | number | null }
-  | { action: "list"; project: string }
+  | { action: "issue"; project: string; token: string; expiry: "default" | number | null; deleteWithProject: boolean }
+  | { action: "list" }
   | { action: "revoke"; key: string }
   | { action: "purge"; project?: string }) {
+  if (shareEnabled && import.meta.env.MODE === "share-trial") {
+    const token = sessionStorage.getItem("share-trial");
+    if (!token) throw new Error(unavailable);
+    return request({ ...operation, account }, token);
+  }
   const { getAuth } = await import("firebase/auth");
   const user = getAuth().currentUser;
   if (!user || !account) throw new Error("共有URLを発行するには Google アカウントでログインしてください。");
@@ -53,13 +60,11 @@ export async function readShare(key: string): Promise<PublicShare> {
   return value;
 }
 
-export async function importShare(key: string, application: AutoNavLogApplication, signal?: AbortSignal) {
+export async function importShare(key: string, application: AutoNavLogApplication, snapshot: PublicShare, signal?: AbortSignal) {
   if (!application.importProject) throw new Error(unavailable);
-  const { project } = await readShare(key);
-  signal?.throwIfAborted();
-  const text = JSON.stringify(project);
-  return application.importProject(text, async () => {
-    if (JSON.stringify((await readShare(key)).project) !== text) throw new Error(unavailable);
+  if (!validKey.test(key)) throw new Error(unavailable);
+  return application.importProject(JSON.stringify(snapshot.project), { check: async () => {
+    await request({ action: "check", key });
     signal?.throwIfAborted();
-  });
+  } });
 }

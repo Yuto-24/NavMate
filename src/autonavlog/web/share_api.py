@@ -6,7 +6,7 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 
 from .migration_remote import FirebaseTokenVerifier
 from .project_share import ProjectShares
@@ -14,11 +14,12 @@ from .project_share import ProjectShares
 
 class ShareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["read", "issue", "revoke", "list", "purge"]
+    action: Literal["read", "check", "issue", "revoke", "list", "purge"]
     account: str | None = None
     project: UUID | None = None
     token: UUID | None = None
     key: str | None = None
+    deleteWithProject: StrictBool = True
     expiry: Literal["default"] | StrictInt | None = "default"
 
 
@@ -28,7 +29,7 @@ def share_router(shares: ProjectShares, verifier: FirebaseTokenVerifier) -> APIR
     @router.post("/project-share")
     def handle(request: ShareRequest, authorization: str = Header("")) -> JSONResponse:
         headers = {"Cache-Control": "no-store"}
-        if request.action != "read":
+        if request.action not in ("read", "check"):
             if not authorization.startswith("Bearer ") or not request.account:
                 raise HTTPException(401, headers=headers)
             try:
@@ -36,16 +37,18 @@ def share_router(shares: ProjectShares, verifier: FirebaseTokenVerifier) -> APIR
             except (ValueError, jwt.InvalidTokenError) as error:
                 raise HTTPException(401, headers=headers) from error
         try:
-            if request.action == "read":
-                return JSONResponse(shares.read(request.key or ""), headers=headers)
+            if request.action in ("read", "check"):
+                return JSONResponse(shares.read(request.key or "", check=request.action == "check"),
+                                    headers=headers)
             account = request.account
             if not account:
                 raise HTTPException(400, headers=headers)
             if request.action == "issue" and request.project and request.token:
                 return JSONResponse(shares.issue(identity, account, request.project,
-                                                 request.token, request.expiry), headers=headers)
-            if request.action == "list" and request.project:
-                return JSONResponse(shares.listing(identity, account, request.project),
+                                                 request.token, request.expiry,
+                                                 request.deleteWithProject), headers=headers)
+            if request.action == "list":
+                return JSONResponse(shares.listing(identity, account),
                                     headers=headers)
             if request.action == "revoke" and request.key:
                 shares.revoke(identity, account, request.key)

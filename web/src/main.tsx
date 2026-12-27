@@ -30,10 +30,11 @@ startApplication(browserPlatform, ({ application, platform }) => {
   if (migrationStartup) application.startup?.restart(true);
   migrationStartup = undefined;
   // Unmount the previous account immediately, including dialogs and pending UI work.
-  const app = <App key={++generation} application={application} platform={platform} FileInput={BrowserFileInput} />;
+  generation++;
+  const app = (start?: import("./types").WorkingRecovery) => <App start={start} key={generation} application={application} platform={platform} FileInput={BrowserFileInput} />;
   flushSync(() => view.render(
     <StrictMode>{shareEnabled ? <ShareBoundary key={generation} application={application}>{app}</ShareBoundary>
-      : localMode ? app : <LegacyMigrationBoundary>{app}</LegacyMigrationBoundary>}</StrictMode>,
+      : localMode ? app() : <LegacyMigrationBoundary>{app()}</LegacyMigrationBoundary>}</StrictMode>,
   ));
 }, progress => {
   migrationStartup ??= new StartupProgressStore(authenticationProgress);
