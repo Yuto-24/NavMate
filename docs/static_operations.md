@@ -1034,9 +1034,9 @@ The plan, remaining quota and overall status cannot pass on this basis.
 
 The quota job's automatic `GITHUB_TOKEN` has [Actions read](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-storage-limit-for-a-repository)
 for the target repository's cache usage and storage-limit GETs. A separate
-`STATIC_GITHUB_READ_TOKEN` is required for personal monthly billing. A local
-Plan read test requires the owner to issue a fine-grained token in personal
-settings. Never paste credentials in chat, logs or artifacts. If Google
+`STATIC_GITHUB_READ_TOKEN` is required for personal monthly billing. See the
+[Plan read verification](#github-personal-billing-verification-281).
+Never paste credentials in chat, logs or artifacts. If Google
 authentication fails after checkout, the other checks still run and the job fails.
 The existing opt-in, schedule and publication settings are unchanged.
 
@@ -1329,8 +1329,22 @@ never request this mode. It uses separate request budgets for each inventory.
   and repository Settings → Actions → General separately. The
   [REST reference](https://docs.github.com/en/rest/billing/usage) lists fine-grained
   Plan read access but the [automation tutorial](https://docs.github.com/en/billing/tutorials/automate-usage-reporting)
-  specifies classic credentials. Verify support before proposing new credentials. Neither status establishes a
-  zero charge, the configured limit, or automatic spending prevention.
+  specifies classic credentials. Neither HTTP status establishes a zero charge,
+  the configured limit, or automatic spending prevention.
+
+#### GitHub personal billing verification (#281)
+
+On 2026-12-28 JST a temporary fine-grained token with only Plan read access
+returned HTTP 200 for both the [personal usage report](https://docs.github.com/en/rest/billing/usage#get-billing-usage-report-for-a-user)
+and the [summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user)
+for the current UTC month. This account's results agreed with the REST reference.
+The SKU-filtered quantity matched the corresponding unfiltered summary and the
+sum of the matching usage records. No token was registered for unattended use.
+
+The summary returned `gigabyte-hours` and the itemized report used `GigabyteHours`.
+The private viewer accepts `gigabyte-hours` alongside `GB-hr` and `GB-hours`
+for summary quantities. Missing rows remain `UNKNOWN`. The totals alone cannot
+establish remaining shared allowance or future charge prevention.
 
 ### Native collection implemented so far
 
@@ -1369,7 +1383,7 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   Equivalent timezone offsets and trailing fractional zeros are accepted.
 - The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
 - The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. GitHub cache usage GET requests prioritize authenticated access when a dedicated token is configured and use anonymous access for public repositories only when that token is absent. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
-- The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. Actual units and coverage remain unverified.
+- The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. See [observed units](#github-personal-billing-verification-281). Complete billing coverage remains unverified.
 
 Incomplete evidence keeps `status` at `BLOCKED` and `quota_status` at `UNKNOWN`. Failed collection checks preserve fixed reason codes in `status` and report `observation` as `UNKNOWN`.
 

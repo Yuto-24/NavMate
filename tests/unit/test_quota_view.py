@@ -3,6 +3,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,3 +102,36 @@ def test_missing_billing_never_grants_spark_or_remaining_capacity():
     assert "Cloud Billing HTTP 429" in out and "Spark" not in out
     assert "900,000,000 | 1,073,741,824 | UNKNOWN" in out
     assert "80%" not in out
+
+
+def test_monthly_gigabyte_hours_and_absent_skus_in_private_cli(monkeypatch, capsys):
+    class Client:
+        def get(self, service, path, query=None):
+            if path.endswith("/actions/cache/usage"):
+                raise view.native.api.ProbeError("missing_credential")
+            assert service == "github" and path == "/users/owner/settings/billing/usage/summary"
+            row = {
+                "product": "Actions", "sku": "actions_storage", "unitType": "gigabyte-hours",
+                "grossQuantity": 1234.567, "grossAmount": 42.17, "discountAmount": 42.17,
+                "netAmount": 0,
+            }
+            return {
+                "user": "owner", "timePeriod": {k: query[k] for k in ("year", "month")},
+                "usageItems": [row] if query["sku"] == "actions_storage" else [],
+            }
+
+    monkeypatch.setattr(view, "datetime", SimpleNamespace(now=lambda zone: NOW))
+    monkeypatch.setattr(view.os, "environ", {
+        "GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "owner",
+    })
+    for stream in (sys.stdin, sys.stdout):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    monkeypatch.setattr(view.native.api, "Client", lambda *a, **kw: Client())
+    monkeypatch.setattr(view.verify_limits, "audit", lambda started: LIMITS)
+    assert view.main(["--details"]) == 1
+    out = capsys.readouterr().out
+    assert "1,234.567 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
+    assert "明細の純額 0" in out and "42.17" not in out
+    assert "BLOCKED" in out and "80%" not in out
+    for label in ("Packages", "キャッシュ"):
+        assert f"| GitHub {label} (2026-10 UTC) | UNKNOWN | UNKNOWN | UNKNOWN" in out

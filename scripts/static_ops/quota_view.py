@@ -171,7 +171,7 @@ def render(started, finished, fragments, checks, partial, audit):
         label = f"GitHub {label} ({started:%Y-%m} UTC)"
         if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
             row(label, None, "期間切替・期限切れ")
-        elif summary and summary["unit"].lower() in ("gb-hr", "gb-hours"):
+        elif summary and summary["unit"].lower() in ("gb-hr", "gb-hours", "gigabyte-hours"):
             net = "明細の純額あり" if summary["netAmount"] > 0 else "明細の純額 0"
             row(label, None, f"総数量 GB-hours / {net}（共有枠・課金抑止は未確認）",
                 summary["grossQuantity"])
