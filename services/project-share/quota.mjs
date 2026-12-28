@@ -12,15 +12,17 @@ export function reservedBytes(used, bytes, limit) {
 }
 
 export class ShareQuota extends DurableObject {
-  reserve(reads, writes, deletes, issuedBytes, headroom = 0) {
-    const caps = this.env.SHARE_BUDGET;
+  reserve(reads, writes, deletes, issuedBytes, headroom = 0, maintenance = false) {
+    if (typeof maintenance !== "boolean") return false;
+    const caps = maintenance ? this.env.SHARE_MAINTENANCE : this.env.SHARE_BUDGET;
+    const counter = maintenance ? "maintenance" : "usage";
     if (!caps || ![reads, writes, deletes, issuedBytes, headroom, caps.reads, caps.writes,
       caps.deletes, caps.issuedBytes].every(valid)) return false;
 
     // Reserve against the Pacific day before work. Failed attempts still consume the reservation.
     const today = day.format(Date.now());
     const kv = this.ctx.storage.kv;
-    const used = kv.get("usage");
+    const used = kv.get(counter);
     const daily = used?.day === today ? used : { reads: 0, writes: 0, deletes: 0, issuedBytes: 0 };
     const next = {
       day: today,
@@ -35,7 +37,7 @@ export class ShareQuota extends DurableObject {
     }
     if (next.reads + headroom > caps.reads || next.writes > caps.writes ||
         next.deletes > caps.deletes || next.issuedBytes > caps.issuedBytes) return false;
-    kv.put("usage", next);
+    kv.put(counter, next);
     return true;
   }
 }

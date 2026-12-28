@@ -72,13 +72,15 @@ class ShareAPI(DurableObject):
     def _reserve(self, *units):
         return run_sync(self.env.QUOTA.getByName("shares").reserve(*units)) is True
 
-    async def _schedule(self):
-        await self.ctx.storage.setAlarm(self.shares.now() + int(self.env.CLEANUP_INTERVAL_MS))
+    async def _schedule(self, *, backlog=False):
+        delay = 60_000 if backlog else int(self.env.CLEANUP_INTERVAL_MS)
+        await self.ctx.storage.setAlarm(self.shares.now() + delay)
 
     async def alarm(self, *_args):
         await self._schedule()
         try:
-            self.shares.sweep(batch_size=4)
+            if self.shares.sweep(batch_size=4):
+                await self._schedule(backlog=True)
         except ShareBudgetExceeded:
             return
 

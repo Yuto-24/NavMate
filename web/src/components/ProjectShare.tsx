@@ -71,6 +71,10 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
     try { await operation(); }
     catch (error) {
       if (mode === "list" && invalidate(error)) return;
+      if (mode === "issue" && error instanceof ApplicationError && error.code === "SHARE_LIMIT") {
+        setNotice("現在、新規の共有リンク発行が制限されています。");
+        return;
+      }
       setNotice(error instanceof Error && error.message === "再計算・同期待ち" ? error.message : failed);
     }
     finally { setBusy(false); }

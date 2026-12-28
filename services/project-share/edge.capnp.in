@@ -15,7 +15,8 @@ const config :Workerd.Config = (
         (name = "FIREBASE_API_KEY", text = "demo-only"),
         (name = "IDENTITY", service = "identity"),
         (name = "API", durableObjectNamespace = (className = "ShareAPI", serviceName = "python")),
-        (name = "SHARE_BUDGET", json = "{\"reads\":4000,\"writes\":2500,\"deletes\":500,\"issuedBytes\":10000000,\"maxReservedBytes\":100000000}")
+        (name = "SHARE_BUDGET", json = "{\"reads\":3600,\"writes\":2000,\"deletes\":0,\"issuedBytes\":10000000}"),
+        (name = "SHARE_MAINTENANCE", json = "{\"reads\":400,\"writes\":500,\"deletes\":500,\"issuedBytes\":0}")
       ]
     )),
     (name = "python", worker = (
@@ -25,7 +26,7 @@ const config :Workerd.Config = (
       bindings = [
         (name = "PROJECT", text = "demo-autonavlog-sync"),
         (name = "QUOTA", durableObjectNamespace = (className = "ShareQuota", serviceName = "gateway")),
-        (name = "CLEANUP_INTERVAL_MS", text = "60000"),
+        (name = "CLEANUP_INTERVAL_MS", text = "3600000"),
         (name = "FIRESTORE", service = "emulator")
       ],
       modules = [PYTHON_MODULES]

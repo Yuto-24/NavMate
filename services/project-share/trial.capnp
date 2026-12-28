@@ -8,7 +8,8 @@ const config :Workerd.Config = (
       durableObjectStorage = (localDisk = "sqlite"),
       bindings = [
         (name = "QUOTA", durableObjectNamespace = "ShareQuota"),
-        (name = "SHARE_BUDGET", json = "{\"reads\":4000,\"writes\":2500,\"deletes\":500,\"issuedBytes\":10000000}")
+        (name = "SHARE_BUDGET", json = "{\"reads\":3600,\"writes\":2000,\"deletes\":0,\"issuedBytes\":10000000}"),
+        (name = "SHARE_MAINTENANCE", json = "{\"reads\":400,\"writes\":500,\"deletes\":500,\"issuedBytes\":0}")
       ],
       modules = [
         (name = "trial.mjs", esModule = embed "trial.mjs"),

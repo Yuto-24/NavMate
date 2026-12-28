@@ -16,7 +16,14 @@ from autonavlog.local import LocalApplication
 from autonavlog.local_persistence import migrate_record
 from autonavlog.project_exchange import import_project
 from autonavlog.web.migration_remote import GoogleIdentity
-from autonavlog.web.project_share import IDLE_MS, _list_prefix, expiry_time, snapshot
+from autonavlog.web.project_share import (
+    IDLE_MS,
+    STORAGE_LIMIT,
+    STORAGE_PATH,
+    _list_prefix,
+    expiry_time,
+    snapshot,
+)
 from autonavlog.web.share_api import share_router
 from autonavlog.web.share_operation import ShareRequest
 from autonavlog.web.sync_payload import encode_payload
@@ -177,11 +184,47 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert call("issue", expiry=NOW, **params).status_code == 409
     assert read("../invalid").status_code == 404
     assert call("list", "other").status_code == 404
+    def used():
+        return db.get(STORAGE_PATH)["used"]
+
+    def lose_response(path, body):
+        result = post(path, body)
+        if path == ":commit" and body["writes"]:
+            shares.post = post
+            raise TimeoutError
+        return result
+
+    shares.post = lose_response
+    with pytest.raises(TimeoutError):
+        call("issue", **params)
+    [recovered] = call("listPage").json()["items"]
+    lost = recovered["key"]
+    reserved = db.get(f"projectShares/{lost}")["reservedBytes"]
+    assert used() == reserved
+    shares.post = lose_response
+    with pytest.raises(TimeoutError):
+        call("revoke", key=lost)
+    assert call("revoke", key=lost).status_code == 404
+    assert used() == 0 and db.get(f"projectSharePayloads/{lost}") is None
+
+    db.commit([db.put(STORAGE_PATH, {"used": STORAGE_LIMIT - reserved}, create=False)])
+    last = issue(record)
+    assert used() == STORAGE_LIMIT
+    assert call("issue", **params).status_code == 429
+    assert read(last).status_code == 200
+    assert call("check", None, key=last).status_code == 200
+    assert used() == STORAGE_LIMIT
+    charges.clear()
+    assert call("revoke", key=last).status_code == 200
+    assert all(cost[-1] for cost in charges)
+    assert used() == STORAGE_LIMIT - reserved
+    db.commit([db.put(STORAGE_PATH, {"used": 0}, create=False)])
+
     idle = issue(record, expiry=None)
     never = issue(record)
     renewed = issue(record, expiry=None)
     assert db.get(f"projectShares/{never}")["nextCheck"] == NOW + IDLE_MS
-    assert charges[-1][1:3] == (2, 0)
+    assert charges[-1][1:3] == (3, 0)
     assert charges[-1][3] > len(db.get(f"projectSharePayloads/{renewed}")["payload"].encode())
     charges.clear()
 
@@ -196,11 +239,11 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
 
     shares.post = due_only
     shares.sweep()
-    assert charges == [(1, 0, 0, 0, 0)]
+    assert charges == [(1, 0, 0, 0, 0, True)]
     shares.post = post
     now += IDLE_MS - 1
     assert call("check", None, key=idle).json() == {}
-    shares.reserve = lambda reads, writes, deletes, size, headroom: not writes
+    shares.reserve = lambda reads, writes, deletes, size, headroom, maintenance: not writes
     assert read(renewed).status_code == 429
     assert db.get(f"projectShares/{renewed}")["lastViewed"] is None
     assert call("issue", **params).status_code == 429
@@ -227,6 +270,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     shares.sweep()
     assert db.get(f"projectSharePayloads/{idle}") is None
     assert db.get(f"projectShares/{never}") is None
+    assert used() == db.get(f"projectShares/{renewed}")["reservedBytes"]
     now += IDLE_MS - 1
     assert call("check", None, key=renewed).status_code == 404
     limited = issue(record, expiry=now + 2)
@@ -300,7 +344,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     save(other, "DELETED")
     delete_batches = []
 
-    def stop_second_page(reads, writes, deletes, size, headroom):
+    def stop_second_page(reads, writes, deletes, size, headroom, maintenance):
         if deletes:
             delete_batches.append(deletes)
         return len(delete_batches) < 2
@@ -323,6 +367,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert call("purge").status_code == 200
     assert call("purge").status_code == 200
     assert all(db.get(f"projectShares/{key}") is None for key in keys)
+    assert used() == 0
     assert independent.name != record.draft.name
 
 
@@ -364,7 +409,7 @@ def test_share_management_pages(calculated):
         result = db.request(path, body)
         return result[::-1] if path == ":batchGet" else result
 
-    def reserve(reads, _writes, _deletes, _bytes, _headroom):
+    def reserve(reads, _writes, _deletes, _bytes, _headroom, _maintenance):
         reservations.append(reads)
         return True
 
@@ -388,7 +433,7 @@ def test_share_management_pages(calculated):
 
     remaining = 880
 
-    def budget(reads, _writes, _deletes, _bytes, headroom):
+    def budget(reads, _writes, _deletes, _bytes, headroom, _maintenance):
         nonlocal remaining
         if remaining < reads + headroom:
             return False

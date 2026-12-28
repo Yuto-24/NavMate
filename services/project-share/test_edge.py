@@ -10,7 +10,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from autonavlog.web.project_share import IDLE_MS
+from autonavlog.web.project_share import IDLE_MS, STORAGE_LIMIT, STORAGE_PATH
 from autonavlog.web.sync_payload import encode_payload
 from scripts.static_ops.migration_firestore import Firestore
 from tests.unit.test_project_share import calculated as calculated
@@ -110,6 +110,29 @@ def test_workerd(calculated):
             assert db.get(path)["lastViewed"]
             call("revoke", key=key)
             call("read", None, 404, key=key)
+            assert db.get(STORAGE_PATH)["used"] == 0
+            # The threefold peak scenario, not a daily limit on link count.
+            batch = [call("issue", **params)["key"] for _ in range(42)]
+            assert len(set(batch)) == len(batch)
+            total = db.get(STORAGE_PATH)["used"]
+            assert total == sum(db.get(f"projectShares/{k}")["reservedBytes"] for k in batch)
+            assert 0 < total < 10_000_000
+            for k in batch:
+                for _ in range(10):
+                    assert call("read", None, key=k) == public
+                call("check", None, key=k)
+                assert len(call("listPage")["items"]) == 16
+            print("peak", len(batch), 10 * len(batch), total)
+            db.commit([db.put(STORAGE_PATH, {"used": STORAGE_LIMIT}, create=False)])
+            call("issue", status=429, **params)
+            assert call("read", None, key=batch[0]) == public
+            assert call("listPage")["items"]
+            for k in batch:
+                call("revoke", key=k)
+            assert db.get(STORAGE_PATH)["used"] == STORAGE_LIMIT - total
+            call("revoke", status=404, key=batch[0])
+            assert db.get(STORAGE_PATH)["used"] == STORAGE_LIMIT - total
+            db.commit([db.put(STORAGE_PATH, {"used": 0}, create=False)])
             for viewed in (False, True):
                 other = call("issue", **params)["key"]
                 assert other != key
@@ -125,6 +148,7 @@ def test_workerd(calculated):
                 call("check", None, 404, key=other)
             detached = call("issue", deleteWithProject=False, **params)["key"]
             template = db.get(f"projectShares/{detached}")
+            template.pop("reservedBytes")  # Unmetered pagination fixtures.
             keys = [str(i).zfill(43) for i in range(45)]
             prefix = template["listOrder"].split(":")[0]
             issued = now * 1000 - 1
@@ -157,5 +181,6 @@ def test_workerd(calculated):
             for key in [detached, *keys]:
                 assert db.get(f"projectShares/{key}") is None
                 assert db.get(f"projectSharePayloads/{key}") is None
+            assert db.get(STORAGE_PATH)["used"] == 0
         finally:
             server.shutdown()

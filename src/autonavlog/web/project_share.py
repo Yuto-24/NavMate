@@ -7,6 +7,7 @@ import secrets
 from calendar import monthrange
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from copy import copy
 from datetime import datetime
 from typing import Any, Literal
 from urllib.error import HTTPError
@@ -77,6 +78,8 @@ def _project_path(owner: str, account: str, project: str) -> str:
 IDLE_MS = 60 * 86400 * 1000
 DELETE_PAGE = 5
 REVOKE_READS = 2
+STORAGE_LIMIT = 256 * 1024 * 1024
+STORAGE_PATH = "shareStorage/current"
 
 
 def _list_prefix(owner: str, account: str) -> str:
@@ -114,16 +117,23 @@ class ShareBudgetExceeded(Exception):
 class ProjectShares:
     def __init__(self, database: str, post: Callable[[str, Document], Any],
                  readiness: ReadinessService, now: Callable[[], int],
-                 reserve: Callable[[int, int, int, int, int], bool]) -> None:
+                 reserve: Callable[[int, int, int, int, int, bool], bool]) -> None:
         self.root = f"projects/{database}/databases/(default)/documents"
         self.post = post
         self.readiness = readiness
         self.now = now
         self.reserve = reserve
+        self._maintenance = False
+
+    def maintenance(self) -> ProjectShares:
+        # Do not switch the quota of other requests sharing this instance.
+        scoped = copy(self)
+        scoped._maintenance = True
+        return scoped
 
     def _charge(self, reads: int = 0, writes: int = 0, deletes: int = 0,
                 issued_bytes: int = 0, headroom: int = 0) -> None:
-        if not self.reserve(reads, writes, deletes, issued_bytes, headroom):
+        if not self.reserve(reads, writes, deletes, issued_bytes, headroom, self._maintenance):
             raise ShareBudgetExceeded
 
     @contextmanager
@@ -148,7 +158,27 @@ class ProjectShares:
             raise LookupError("SHARE_UNAVAILABLE")
         return decode_fields(found["fields"])
 
-    def _commit(self, tx: str, *writes: Document, issued_bytes: int = 0) -> None:
+    def _storage_write(self, tx: str, delta: int) -> Document:
+        name = f"{self.root}/{STORAGE_PATH}"
+        self._charge(reads=1)
+        [result] = self.post(":batchGet", {"documents": [name], "transaction": tx})
+        if result.get("missing") == name:
+            used = 0
+        else:
+            doc = result["found"]
+            used = decode_fields(doc["fields"])["used"]
+            if doc["name"] != name or type(used) is not int or used < 0:
+                raise RuntimeError("SHARE_STORAGE")
+        if used + delta < 0:
+            raise RuntimeError("SHARE_STORAGE")
+        if delta > 0 and used + delta > STORAGE_LIMIT:
+            raise ShareBudgetExceeded
+        return {"update": {"name": name, "fields": encode_fields({"used": used + delta})}}
+
+    def _commit(self, tx: str, *writes: Document, issued_bytes: int = 0,
+                released_bytes: int = 0) -> None:
+        if issued_bytes or released_bytes:
+            writes = (*writes, self._storage_write(tx, issued_bytes - released_bytes))
         if writes:
             deletes = sum("delete" in w for w in writes)
             self._charge(writes=len(writes) - deletes, deletes=deletes, issued_bytes=issued_bytes)
@@ -195,8 +225,10 @@ class ProjectShares:
             row["expires"] = expiry_time(row["issuedAt"], expiry)
             row["nextCheck"] = _deadline(row)
             payload = encode_payload(json.dumps(public, ensure_ascii=False, allow_nan=False))
+            row["reservedBytes"] = 0
             documents = [("projectShares", row), ("projectSharePayloads", {"payload": payload})]
             size = sum(_issued_size(name, key, fields) for name, fields in documents)
+            row["reservedBytes"] = size
             self._commit(tx, *({
                 "update": {"name": f"{self.root}/{collection}/{key}",
                            "fields": encode_fields(data)},
@@ -270,6 +302,14 @@ class ProjectShares:
             self._commit(tx, self._patch(key, lastViewed=viewed, nextCheck=due))
         return public
 
+    @staticmethod
+    def _released(row: Document) -> int:
+        # Unmetered legacy trial rows never contributed to the ledger.
+        size = row.get("reservedBytes", 0)
+        if type(size) is not int or not 0 <= size <= STORAGE_LIMIT:
+            raise RuntimeError("SHARE_STORAGE")
+        return size
+
     def _deletes(self, key: str) -> list[Document]:
         return [{"delete": f"{self.root}/{collection}/{key}"}
                 for collection in ("projectShares", "projectSharePayloads")]
@@ -280,7 +320,7 @@ class ProjectShares:
             if row["owner"] != identity.subject or row["account"] != account:
                 raise LookupError("SHARE_UNAVAILABLE")
             self._account(tx, identity.subject, account)
-            self._commit(tx, *self._deletes(key))
+            self._commit(tx, *self._deletes(key), released_bytes=self._released(row))
 
     def _query(
         self, field: str, op: str, value: Document, page: int, *,
@@ -361,7 +401,7 @@ class ProjectShares:
             # Even the smallest page needs a row, a lookahead and one possible source.
             self._account(tx, owner, account, headroom=3 + REVOKE_READS)
             for limit in (16, 8, 4, 2, 1):
-                if self.reserve(limit + 1, 0, 0, 0, limit + REVOKE_READS):
+                if self.reserve(limit + 1, 0, 0, 0, limit + REVOKE_READS, False):
                     break
             else:
                 raise ShareBudgetExceeded
@@ -397,21 +437,25 @@ class ProjectShares:
                     if until is not None:
                         due = min(due, until)
             if due <= self.now():
-                self._commit(tx, *self._deletes(key))
+                self._commit(tx, *self._deletes(key), released_bytes=self._released(row))
             elif due != row.get("nextCheck"):
                 self._commit(tx, self._patch(key, nextCheck=due))
             else:
                 self._commit(tx)
 
-    def sweep(self, *, batch_size: int | None = None) -> None:
+    def sweep(self, *, batch_size: int | None = None) -> bool:
+        return self.maintenance()._sweep(batch_size)
+
+    def _sweep(self, batch_size: int | None) -> bool:
         cutoff = {"integerValue": str(self.now())}
         while batch_size is None or batch_size > 0:
             rows, _ = self._query("nextCheck", "LESS_THAN_OR_EQUAL", cutoff, 1)
             if not rows:
-                break
+                return False
             self._refresh(rows[0][0])
             if batch_size is not None:
                 batch_size -= 1
+        return True
 
     def reconcile(self, identity: GoogleIdentity, account: str, projects: list[UUID],
                   after: str) -> str:
@@ -425,6 +469,7 @@ class ProjectShares:
                     and row["account"] == account and row["deleteWithProject"]]
             deadlines = self._deadlines(tx, rows)
             writes = []
+            released = 0
             for key, row in rows:
                 due = _deadline(row)
                 until = deadlines[row["project"]]
@@ -432,9 +477,10 @@ class ProjectShares:
                     due = min(due, until)
                 if due <= self.now():
                     writes.extend(self._deletes(key))
+                    released += self._released(row)
                 elif due != row.get("nextCheck"):
                     writes.append(self._patch(key, nextCheck=due))
-            self._commit(tx, *writes)
+            self._commit(tx, *writes, released_bytes=released)
         return cursor
 
     def purge(self, identity: GoogleIdentity, account: str, project: UUID | None,
@@ -454,10 +500,12 @@ class ProjectShares:
             rows, cursor = self._query(field, "EQUAL", {"stringValue": value},
                                        DELETE_PAGE, tx=tx, after=after)
             writes = []
+            released = 0
             for key, row in rows:
                 if row["owner"] != owner or row["account"] != account:
                     continue
                 if project is None or row["deleteWithProject"] and row["project"] == str(project):
                     writes.extend(self._deletes(key))
-            self._commit(tx, *writes)
+                    released += self._released(row)
+            self._commit(tx, *writes, released_bytes=released)
         return cursor

@@ -35,6 +35,8 @@ class ShareRequest(BaseModel):
             if self.action == "issue" and self.project and self.token:
                 return 200, shares.issue(identity, self.account, self.project, self.token,
                                          self.expiry, self.deleteWithProject)
+            if self.action in ("revoke", "purge", "reconcile"):
+                shares = shares.maintenance()
             if self.action == "revoke" and self.key:
                 shares.revoke(identity, self.account, self.key)
                 return 200, {}
@@ -54,7 +56,7 @@ class ShareRequest(BaseModel):
                 else:
                     return 400, {}
                 pages += 1
-                # Five Firestore calls per page leave room for rollback after eight pages.
+                # At most six Firestore calls per page leave room for rollback after eight pages.
                 if after is not None and (not cursor or pages == 8):
                     return 200, {"items": links, "next": cursor}
                 if not cursor:
