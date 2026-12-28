@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import geographiclib from "geographiclib-geodesic";
 import { tcaSectors, tcaOverview } from "../src/tca";
 import { expect, test } from "@playwright/test";
@@ -650,6 +651,8 @@ test("#504 RJFF AD2-22/24, RJOO AD2-19, RJGG AD2-28", () => {
 test("TCA overview retains approved outer and inner reference geometry", () => {
   expect(tcaOverview.outer).toHaveLength(54);
   expect(tcaOverview.inner).toHaveLength(855);
+  expect([...tcaOverview.outer, ...tcaOverview.inner].reduce((total, line) => total + line.length, 0)).toBe(24718);
+  expect(createHash("sha256").update(JSON.stringify(tcaOverview)).digest("hex")).toBe("05d56d9b1dd77b10e47e8e8b432bbb16dc51396744e4a3011b3d251777d72fab");
   for (const line of [...tcaOverview.outer, ...tcaOverview.inner]) {
     expect(line.length).toBeGreaterThanOrEqual(2);
     for (const [lat, lon] of line) {
