@@ -47,7 +47,7 @@ def timestamp(value):
         fail("invalid_inventory_timestamp")
 
 
-def envelope(response, page):
+def envelope(response, page, *, allow_empty=False):
     """Require explicit counts instead of treating omitted metadata as complete."""
     if not isinstance(response, dict) or response.get("success") is not True:
         fail("invalid_inventory_response")
@@ -66,12 +66,14 @@ def envelope(response, page):
         or len(rows) > counts["total_count"]
     ):
         fail("inconsistent_page_metadata")
-    if not rows:
+    if not rows and not allow_empty:
         fail("no_data")
     return rows, info, counts
 
 
-def paginated(client, path, normalize, *, per_page=PAGE_SIZE, plan_requests=False):
+def paginated(
+    client, path, normalize, *, per_page=PAGE_SIZE, plan_requests=False, allow_empty=False,
+):
     """Read every declared Pages page; reject gaps, repeats and observed drift."""
     result = []
     ids = set()
@@ -79,8 +81,15 @@ def paginated(client, path, normalize, *, per_page=PAGE_SIZE, plan_requests=Fals
     page = 1
     while True:
         response = client.get("cloudflare", path, {"page": page, "per_page": per_page})
-        rows, info, counts = envelope(response, page)
+        rows, info, counts = envelope(response, page, allow_empty=allow_empty)
         total_pages = integer(info.get("total_pages"))
+        if not rows:
+            if (page != 1 or counts["per_page"] != per_page
+                    or counts["total_count"] != 0 or total_pages != 0):
+                fail("inconsistent_page_metadata")
+            if plan_requests:
+                client.plan_inventory(1)  # Final Project reread only.
+            return []
         if (
             not page <= total_pages
             or counts["per_page"] != per_page

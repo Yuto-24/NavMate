@@ -234,7 +234,7 @@ def pages_activity(client_factory, account, now):
     path = f"/client/v4/accounts/{account}/pages/projects"
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     client = client_factory()
-    projects = cf.paginated(client, path, cf.project, per_page=10)
+    projects = cf.paginated(client, path, cf.project, per_page=10, allow_empty=True)
     if len({item["name"] for item in projects}) != len(projects):
         fail("duplicate_project_name")
     counts = dict.fromkeys(("started", "skipped", "direct", "other"), 0)
@@ -244,14 +244,14 @@ def pages_activity(client_factory, account, now):
         rows = cf.paginated(
             scoped, base + "/deployments",
             lambda row, target=project: deployment_activity(row, target, start, now),
-            per_page=pages_target.DEPLOYMENTS_PER_PAGE, plan_requests=True,
+            per_page=pages_target.DEPLOYMENTS_PER_PAGE, plan_requests=True, allow_empty=True,
         )
         if cf.project(pages_target.read_project(scoped, base)) != project:
             fail("inventory_changed_during_pagination")
         for row in rows:
             if row["kind"]:
                 counts[row["kind"]] += 1
-    after = cf.paginated(client_factory(), path, cf.project, per_page=10)
+    after = cf.paginated(client_factory(), path, cf.project, per_page=10, allow_empty=True)
     if sorted(after, key=lambda p: p["id"]) != sorted(projects, key=lambda p: p["id"]):
         fail("inventory_changed_during_pagination")
     return counts

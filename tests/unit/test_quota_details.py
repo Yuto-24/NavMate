@@ -224,6 +224,54 @@ def test_all_projects_verified_again_after_inventory():
         assert plans == [1]
 
 
+def empty_page(size):
+    return {"success": True, "result": [], "result_info": {
+        "page": 1, "total_count": 0, "count": 0, "total_pages": 0, "per_page": size,
+    }}
+
+
+def test_empty_pages_inventory_is_zero_only_for_detail():
+    clients = iter((client(empty_page(10)), client(empty_page(10))))
+    assert details.pages_activity(clients.__next__, "a" * 32, NOW) == {
+        "started": 0, "skipped": 0, "direct": 0, "other": 0,
+    }
+    with pytest.raises(details.api.ProbeError, match="no_data"):
+        details.cf.paginated(client(empty_page(10)), "/test", details.cf.project, per_page=10)
+
+
+def test_empty_deployment_does_not_hide_other_project_activity():
+    projects = [{"id": "p", "name": "empty"}, {"id": "q", "name": "active"}]
+    project_page = {"success": True, "result": projects, "result_info": {
+        "page": 1, "total_count": 2, "count": 2, "total_pages": 1, "per_page": 10,
+    }}
+    deployment = {
+        "id": "record", "project_name": "active", "project_id": "q",
+        "created_on": START, "modified_on": END, "is_skipped": False, "environment": "preview",
+        "deployment_trigger": {"type": "ad_hoc"}, "stages": [{"name": "deploy"}],
+    }
+    active = {"success": True, "result": [deployment], "result_info": {
+        "page": 1, "total_count": 1, "count": 1, "total_pages": 1, "per_page": 25,
+    }}
+    empty_client = client(empty_page(25), {"success": True, "result": projects[0]})
+    active_client = client(active, {"success": True, "result": projects[1]})
+    plans = []
+    empty_client.plan_inventory = plans.append
+    active_client.plan_inventory = plans.append
+    clients = iter((client(project_page), empty_client, active_client, client(project_page)))
+    assert details.pages_activity(clients.__next__, "a" * 32, NOW) == {
+        "started": 0, "skipped": 0, "direct": 1, "other": 0,
+    }
+    assert plans == [1, 1]
+
+
+@pytest.mark.parametrize("field,value", [("total_count", 1), ("total_pages", 1), ("per_page", 9)])
+def test_incomplete_empty_pages_inventory_rejected(field, value):
+    response = empty_page(10)
+    response["result_info"][field] = value
+    with pytest.raises(details.api.ProbeError, match="inconsistent_page_metadata"):
+        details.pages_activity(iter((client(response),)).__next__, "a" * 32, NOW)
+
+
 def test_billing_failure_keeps_verified_quota_usage_only(monkeypatch):
     def read_quota(client, project, now):
         assert project == PROJECT

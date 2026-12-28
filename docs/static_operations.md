@@ -1429,8 +1429,9 @@ following checks only for an approved target with existing least-privilege acces
   allowance with sandbox compute and memory, while standard public repository runs stay outside
   included allowance
   ([plans](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). The
-  viewer labels standard public OSS runner compute outside the allowance; paid runners and
-  separate storage/cache remain distinguishable. Rounded storage figures and cumulative
+  viewer labels standard public OSS runner compute outside the allowance. It does not show
+  paid runner compute usage; check paid runner usage in GitHub billing separately. Storage and
+  cache are shown as separate SKU summaries. Rounded storage figures and cumulative
   GB-hours use different units.
 
 - **Cloudflare**
