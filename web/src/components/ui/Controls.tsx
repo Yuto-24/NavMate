@@ -8,7 +8,7 @@ function classes(base: string, extra?: string) {
 }
 
 export function Button({ variant = "secondary", size, className, ...props }: ButtonProps & {
-  size?: "large" | "map" | "import" | "clock";
+  size?: "large" | "map" | "import" | "clock" | "table";
   variant?: "action" | "primary" | "secondary" | "danger" | "plain" | "outline";
 }) {
   const base = variant === "outline" ? "secondary-button orange-outline"

@@ -28,7 +28,7 @@ import type {
   FlightPhase,
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
 } from "../types";
-import { SeaCell } from "./SeaCell";
+import { SeaCell, type SeaPeakSelection } from "./SeaCell";
 import { seaCruiseCautions, seaCruiseIntervals, seaIntervalsByRow, seaOnlyRowsByParent } from "../seaDisplay";
 import { SeaPanel } from "./SeaPanel";
 import type { SeaPlan } from "../sea";
@@ -639,7 +639,7 @@ function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
 }
 
 export function NavLogTable({
-  sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
+  sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire, peakSelection,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
   radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
@@ -659,6 +659,7 @@ export function NavLogTable({
   seaDisabled?: boolean;
   seaPending?: ReadonlySet<string>;
   seaMessage?: string;
+  peakSelection?: SeaPeakSelection;
   onSeaAcquire?: () => Promise<void>;
   roundingMode?: boolean;
   radReciprocal?: boolean;
@@ -1030,7 +1031,7 @@ export function NavLogTable({
                   >
                     {toName}
                   </td>
-                  <SeaCell interval={seaInterval} loading={seaInterval && seaPending.has(seaInterval.key)} />
+                  <SeaCell selection={peakSelection} interval={seaInterval} loading={seaInterval && seaPending.has(seaInterval.key)} />
                   <DisplayResultCells
                     inputLabel={source
                       ? `${endpointName(source.from_node_id, source.from_name)}→${endpointName(source.to_node_id, source.to_name)}`
@@ -1055,7 +1056,7 @@ export function NavLogTable({
                     {vorColumns.map(column => <td key={column.id} />)}
                     <td className="route-name-cell route-from-cell" />
                     <td className="route-name-cell route-to-cell" data-display-text={interval.to_name}>{interval.to_name}</td>
-                    <SeaCell interval={interval} loading={seaPending.has(interval.key)} />
+                    <SeaCell selection={peakSelection} interval={interval} loading={seaPending.has(interval.key)} />
                     {Array.from({ length: navLogColumnCount - vorColumns.length - 3 }, (_, index) => <td key={index} />)}
                   </tr>
                 ))}

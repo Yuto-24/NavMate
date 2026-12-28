@@ -59,7 +59,8 @@ import { InformationDialog } from "./components/InformationDialog";
 import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
 import { demSource } from "./terrainTransport";
-import { acquireSea, seaNeedsEvaluation } from "./sea";
+import { SeaPeaks } from "./components/SeaPeak";
+import { acquireSea, seaNeedsEvaluation, type SeaPeak } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
@@ -184,9 +185,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const [altitudeInputs, setAltitudeInputs] = useState<Record<string, string>>({});
   const altitudeInputsRef = useRef(altitudeInputs);
   altitudeInputsRef.current = altitudeInputs;
+  const [seaDetail, setSeaDetail] = useState<{ key: string; focus: boolean } | null>(null);
+  const [seaProgress, setSeaProgress] = useState<{ key: string; peak: SeaPeak } | null>(null);
   const [seaBusy, setSeaBusy] = useState(false);
   const [seaPending, setSeaPending] = useState<ReadonlySet<string>>(new Set());
-  const [seaMessage, setSeaMessage] = useState("");
+  const [failedSeaIntervals, setFailedSeaIntervals] = useState<ReadonlySet<string> | null>(null);
   const seaControllerRef = useRef<AbortController | null>(null);
   const seaCacheRef = useRef(new SeaEvaluationCache(true));
   const seaAttemptedRef = useRef("");
@@ -194,12 +197,13 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const cancelSeaAcquisition = () => {
     seaControllerRef.current?.abort();
     seaControllerRef.current = null;
-    setSeaMessage("");
+    setFailedSeaIntervals(null);
     setSeaBusy(false);
     setSeaPending(new Set());
+    setSeaProgress(null);
     seaAttemptedRef.current = "";
   };
-  useEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
+  useLayoutEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
   const [navLogDrafts, setNavLogDrafts] = useState<NavLogEditDrafts>({});
   const [notamData, setNotamData] = useState<{ scope: string; items: readonly NotamExportEntry[] } | null>(null);
   const reportNotams = useCallback((scope: string, items: readonly NotamExportEntry[]) => {
@@ -212,6 +216,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const loadingProjectRef = useRef(false);
   const [calculationInputsAreLocallyCurrent, setCalculationInputsAreLocallyCurrent] =
     useState(true);
+  useEffect(() => {
+    setSeaDetail(null);
+  }, [state?.project?.id, state?.sea?.geometry_key, state?.outcome, calculationInputsAreLocallyCurrent, editingRouteProjectId]);
   const [navLogEditStatus, setNavLogEditStatus] = useState<{
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
@@ -322,10 +329,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     ...state.sea,
     intervals: state.sea.intervals.map(interval => ({
       ...interval,
+      peak: failedSeaIntervals?.has(interval.key) ? null : interval.peak,
       from_name: endpointName(interval.from_id, interval.from_name),
       to_name: endpointName(interval.to_id, interval.to_name),
     })),
-  }), [state?.sea, endpointName]);
+  }), [state?.sea, endpointName, failedSeaIntervals]);
 
   const altitudeGuidanceBySection = useMemo(
     () => new Map(
@@ -812,14 +820,19 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const geometryKey = state.sea?.geometry_key;
     const controller = new AbortController();
     seaControllerRef.current = controller;
+    if (force) setSeaDetail(null);
     setSeaBusy(true);
-    setSeaPending(new Set(state.sea?.intervals.filter(item => item.geometry_valid
-      && (force || seaNeedsEvaluation(item.terrain))).map(item => item.key)));
-    setSeaMessage("");
+    let pending = new Set(state.sea?.intervals.filter(item => item.geometry_valid
+      && (force || seaNeedsEvaluation(item.terrain))).map(item => item.key));
+    setSeaPending(pending);
+    setFailedSeaIntervals(null);
     const current = () => !controller.signal.aborted && epoch === lifecycle.current
       && projectIdRef.current === projectId && seaGeometryRef.current === geometryKey;
-    const adopt = (next: WebState) => {
+    const adopt = (next: WebState, key: string) => {
       if (!current()) return;
+      pending = new Set([...pending].filter(value => value !== key));
+      setSeaPending(pending);
+      setSeaProgress(null);
       // Only terrain belongs to this background result. Preserve simultaneous inputs,
       // route edits, calculation outcomes and their UI state.
       if (canonicalProjectRef.current && next.project) canonicalProjectRef.current = {
@@ -846,35 +859,41 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       if (force) demSource.clear();
       await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), demSource, {
         cache: seaCacheRef.current, force, onTile: terrainEnvelope.observe,
+        onPeak: (key, peak) => {
+          if (current()) setSeaProgress({ key, peak });
+        },
         onInterval: async (key, terrain) => {
           if (!current()) return;
-          const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
-            terrain: { [key]: terrain } });
-          if (!current()) return;
-          adopt(next);
-          setSeaPending(previous => new Set([...previous].filter(value => value !== key)));
+          try {
+            const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
+              terrain: { [key]: terrain } });
+            adopt(next, key);
+          } catch (reason) {
+            if (reason instanceof ApplicationError && reason.code === "LOCAL_STORAGE_FAILED" && reason.committedState) {
+              adopt(reason.committedState, key);
+            }
+            throw reason;
+          }
         },
       });
       if (current()) {
-        setSeaMessage("");
         clearSeaSaveError();
       }
     } catch (reason) {
-      if (seaControllerRef.current === controller && !controller.signal.aborted
-        && epoch === lifecycle.current && projectIdRef.current === projectId) {
+      if (seaControllerRef.current === controller && current()) {
         if (reason instanceof ApplicationError && reason.code === "LOCAL_STORAGE_FAILED") {
-          if (reason.committedState) adopt(reason.committedState);
           recordOperationError("sea-save", reason.message);
           setError(reason.message);
         }
-        setSeaMessage("地形データを反映できませんでした。現在の経路を確認し、「地形を再取得」を押してください。");
+        setFailedSeaIntervals(pending);
       }
     } finally {
       if (seaControllerRef.current === controller) {
         seaControllerRef.current = null;
         setSeaBusy(false);
+        setSeaProgress(null);
         setSeaPending(new Set());
-        if (controller.signal.aborted) setSeaMessage("");
+        if (controller.signal.aborted) setFailedSeaIntervals(null);
       }
     }
   };
@@ -2521,6 +2540,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           outcome={state.outcome}
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
+          seaPeaks={showCalculatedRoutePoints && displaySea && <SeaPeaks intervals={displaySea.intervals}
+            pending={seaPending} progress={seaProgress} detail={seaDetail} onDetail={setSeaDetail} />}
           altitudeInputs={altitudeInputs}
           corrections={corrections.fields}
           invalidAltitudes={display.invalidAltitudes}
@@ -2570,7 +2591,9 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
             seaPending={seaPending}
-            seaMessage={seaMessage}
+            peakSelection={showCalculatedRoutePoints ? { key: seaDetail?.key,
+              select: key => setSeaDetail(key ? { key, focus: true } : null) } : undefined}
+            seaMessage={failedSeaIntervals ? "地形データを反映できませんでした。現在の経路を確認し、「地形を再取得」を押してください。" : ""}
             onSeaAcquire={application.seaPlan && application.updateSea ? () => acquireSeaForProject(true) : undefined}
             radReciprocal={radReciprocal}
             onRadReciprocalChange={setRadReciprocal}

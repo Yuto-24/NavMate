@@ -131,6 +131,7 @@ interface RouteWorkspaceProps {
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
   showCalculatedRoutePoints: boolean;
+  seaPeaks?: ReactNode;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   corrections: ReadonlyMap<string, string>;
@@ -284,7 +285,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
-  showCalculatedRoutePoints,
+  showCalculatedRoutePoints, seaPeaks,
   altitudeGuidance,
   rjfmMapReference,
   corrections,
@@ -1005,6 +1006,7 @@ export function RouteWorkspace({
               </Fragment>
             );
           })}
+          <Pane name="sea-peaks" style={{ zIndex: 660 }}>{seaPeaks}</Pane>
           {pickedCoordinate && (
             <CircleMarker
               className="checkpoint-draft-marker"
