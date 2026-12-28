@@ -88,14 +88,26 @@ startApplication(browserPlatform, ({ application, platform }) => {
     };
   }
   const reviewSea = new URLSearchParams(location.search).get("review-sea");
-  if (reviewSea === "failure" && application.updateSea) {
+  if (reviewSea === "failure" && application.seaPlan && application.updateSea) {
+    const plan = application.seaPlan.bind(application);
+    let lastKey: string | undefined;
+    application.seaPlan = async () => {
+      const result = await plan();
+      lastKey = result.intervals.at(-1)?.key;
+      return result;
+    };
     const update = application.updateSea.bind(application);
+    let failNext = true;
     const control = {
-      failNext: true,
+      failed: Promise.withResolvers<void>(),
+      failNextSave() {
+        this.failed = Promise.withResolvers<void>();
+        failNext = true;
+      },
       paused: false,
       started: Promise.withResolvers<void>(),
       resume: Promise.withResolvers<void>(),
-      pauseNext() {
+      pauseFinalSave() {
         this.started = Promise.withResolvers<void>();
         this.resume = Promise.withResolvers<void>();
         this.paused = true;
@@ -103,14 +115,15 @@ startApplication(browserPlatform, ({ application, platform }) => {
     };
     (window as any).seaReview = control;
     application.updateSea = async input => {
-      if (control.paused) {
+      if (control.paused && lastKey && input.terrain?.[lastKey]) {
         control.paused = false;
         control.started.resolve();
         await control.resume.promise;
       }
       const result = await update(input);
-      if (control.failNext) {
-        control.failNext = false;
+      if (failNext) {
+        failNext = false;
+        control.failed.resolve();
         throw new ApplicationError("Test: SEA save failed", "LOCAL_STORAGE_FAILED", {}, result);
       }
       return result;
