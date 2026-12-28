@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -55,14 +56,14 @@ def write_window(root: Path, model: ForecastModel, client, selection, times, fir
     write_payload(root, model, str(run), times, first, codec.from_forecast(forecast))
 
 
-def write_payload(root, model, run, times, first, data, region=None) -> None:
+def write_payload(root, model, run, times, first, data, region=None, *, nationwide=False) -> None:
     codec = MsmPreparedData if model == "MSM" else GsmPreparedData
     payload = data.to_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     if len(payload) > 25 * 1024**2:
         raise ValueError("WX window exceeds the Static asset limit")
     decoded = codec.from_bytes(payload, expected_sha256=digest)
-    if region is not None:
+    if region is not None or nationwide:
         validate_grid(decoded, region)
     asset = PreparedAsset(run=run, file=f"{digest}.npz", sha256=digest, bytes=len(payload))
     window = MoistureWindow(
@@ -77,7 +78,7 @@ def write_payload(root, model, run, times, first, data, region=None) -> None:
 
 
 def write_regional_window(
-    root, client, selection, times, first, legacy_bounds, forecast=None
+    root, client, selection, times, first, legacy_bounds, forecast=None, *, regions=None
 ) -> int:
     run = RunId(selection.run_utc)
     req = ForecastRequirements(tuple(times), WX_VARIABLES)
@@ -91,7 +92,7 @@ def write_regional_window(
     failed = 0
     # The full-country decode is shared by all tiles. Keep the existing legacy
     # window for still-open previous app versions, without reacquiring GRIB.
-    for region in (None, *range(len(REGIONS))):
+    for region in (None, *range(len(REGIONS))) if regions is None else regions:
         try:
             if region is None:
                 surface = crop_records_at_bounds(surface_records, legacy_bounds)
@@ -100,11 +101,47 @@ def write_regional_window(
                 surface = crop_records(surface_records, region)
                 pressure = crop_records(pressure_records, region)
             data = MsmPreparedData(forecast.selection, surface, pressure, forecast.source_hashes)
-            write_payload(root, "MSM", str(run), times, first, data, region)
+            write_payload(root, "MSM", str(run), times, first, data, region,
+                          nationwide=region is None and legacy_bounds == DOMAIN)
         except Exception:
             logging.exception("WX unavailable: MSM %s FH%s region %s", run, first, region)
             failed += 1
     return failed
+
+
+def reusable_msm_window(root, client, selection, valid, first, region, hashes):
+    """A retained window is reusable only for the same complete source and coverage."""
+    run = str(RunId(selection.run_utc))
+    folder = root / "wx" / run / str(first)
+    if region is not None:
+        folder /= str(region)
+    manifest = Path(os.path.abspath(folder / "catalog.json"))
+    folder = manifest.parent
+    try:
+        if manifest.resolve() != manifest or manifest.stat().st_size > 4096:
+            return None
+        window = MoistureWindow.model_validate_json(manifest.read_bytes())
+        asset = window.asset
+        path = folder / asset.file
+        if (window.model != "MSM" or window.region != region or asset.run != run
+                or window.start != min(valid) or window.end != max(valid)
+                or path.is_symlink() or not 0 < asset.bytes <= 25 * 1024**2
+                or path.stat().st_size != asset.bytes):
+            return None
+        data = MsmPreparedData.from_bytes(path.read_bytes(), expected_sha256=asset.sha256)
+        if (not hashes or data.selection.run_utc != selection.run_utc
+                or data.source_hashes != hashes):
+            return None
+        validate_grid(data, region)
+        # The portable-data path validates all required variables and never acquires GRIB.
+        client.prepare_run(
+            RunId(selection.run_utc), ForecastRequirements(tuple(valid), WX_VARIABLES),
+            available_runs=(selection,), prepared_data=data,
+        )
+        return data
+    except Exception:
+        # Invalid retained data never prevents the ordinary fresh-generation path.
+        return None
 
 
 def generate(
@@ -140,6 +177,7 @@ def generate(
             raise ValueError("Wind asset Run mismatch")
         times = sorted({key[0] for key in wind.surface})
         selection = wind.selection
+        hashes = wind.source_hashes
         del wind
         if "first_hour" in item:
             begin, end = item["first_hour"], item["last_hour"]
@@ -149,18 +187,7 @@ def generate(
         # endpoint at 24h. Restrict the final window to the official Run horizon.
         last_endpoint = min(end + 1, gsm_horizon(initial)) if "first_hour" in item else end
         regional_forecast = None
-        if isinstance(asset, RegionalAsset):
-            try:
-                req = ForecastRequirements(
-                    tuple(initial + timedelta(hours=h) for h in range(begin, end + 1)),
-                    WX_VARIABLES,
-                )
-                regional_forecast = nationwide_client.prepare_run(
-                    RunId(initial), req, available_runs=(selection,)
-                )
-            except Exception:
-                # A missing field in one period must not discard other windows.
-                logging.exception("WX full Run unavailable: MSM %s; retrying by window", run)
+        attempted_full = False
         for first in range(begin // 12 * 12, end + 1, 12):
             # Include the upper endpoint for fractional passage times. GSM wind
             # windows contain the interpolation endpoint beyond their last_hour.
@@ -168,6 +195,38 @@ def generate(
             try:
                 valid = [initial + timedelta(hours=h) for h in hours]
                 if isinstance(asset, RegionalAsset):
+                    # The previous compatible national window can seed just the missing
+                    # regional assets without decoding the same Run again.
+                    retained = None if bounds is not None else reusable_msm_window(
+                        feed, nationwide_client, selection, valid, first, None, hashes
+                    )
+                    if retained is not None:
+                        missing = [
+                            region for region in range(len(REGIONS))
+                            if reusable_msm_window(
+                                feed, nationwide_client, selection, valid, first, region, hashes
+                            ) is None
+                        ]
+                        if missing:
+                            failed += write_regional_window(
+                                feed, nationwide_client, selection, valid, first, DOMAIN,
+                                retained, regions=missing
+                            )
+                        continue
+                    if not attempted_full:
+                        attempted_full = True
+                        try:
+                            req = ForecastRequirements(
+                                tuple(initial + timedelta(hours=h) for h in range(begin, end + 1)),
+                                WX_VARIABLES,
+                            )
+                            regional_forecast = nationwide_client.prepare_run(
+                                RunId(initial), req, available_runs=(selection,)
+                            )
+                        except Exception:
+                            logging.exception(
+                                "WX full Run unavailable: MSM %s; retrying by window", run
+                            )
                     failed += write_regional_window(
                         feed, nationwide_client, selection, valid, first, bounds or DOMAIN,
                         regional_forecast
