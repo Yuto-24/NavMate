@@ -663,6 +663,28 @@ test.beforeEach(async ({ page, request }) => {
   await installGsiAirspaceRoute(page);
 });
 
+test("#774 legacy list keeps missing/invalid planned dates last in both orders and preserves tie order", async ({ page }) => {
+  await page.route("**/api/application-session", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.state.savedProjects = [undefined, "2026-06-20", "2026-02-30", "2026-04-10", "2026-06-20"]
+      .map((flightDate, i) => ({
+        id: crypto.randomUUID(), kind: "SAVED", name: `2026-01-0${i + 1}`, flightDate,
+        updatedAt: "2026-12-01T00:00:00Z", status: "DRAFT", revision: 1,
+      }));
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  const order = page.getByLabel("保存済みプロジェクトの並び順");
+  const options = page.locator("#saved-project option");
+  await order.selectOption({ label: "計画日（古い順）" });
+  await expect(options).toHaveText(["選択", "2026-01-04", "2026-01-02", "2026-01-05", "2026-01-01", "2026-01-03"]);
+  await order.selectOption({ label: "計画日（新しい順）" });
+  await expect(options).toHaveText(["選択", "2026-01-02", "2026-01-05", "2026-01-04", "2026-01-01", "2026-01-03"]);
+});
+
 test("#529 Legacy reload preserves the explicit save as the New comparison baseline", async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);

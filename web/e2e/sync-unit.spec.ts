@@ -80,9 +80,16 @@ test("union, full Last Calculation, fresh device offline copies and account isol
 test("Latest moves only on edit; own open discards durably, another device's Latest survives", async () => {
   const a = repo("A").repository, b = repo("B").repository, remote = new Remote();
   const aLatest = record(undefined, false), bLatest = record(undefined, false), saved = record();
+  aLatest.draft.flight_date = "2026-11-05";
+  saved.draft.flight_date = "2026-04-10";
+  saved.checkpoint!.flight_date = "2026-06-20";
   await a.write(aLatest, null, true); await a.write(saved, null, false); await b.write(bLatest, null, true);
   await remote.sync(a); await remote.sync(b); await remote.sync(a);
   expect((await a.list()).projects).toHaveLength(3);
+  expect((await b.list()).projects).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: aLatest.id, flightDate: "2026-11-05" }),
+    expect.objectContaining({ id: saved.id, flightDate: "2026-06-20" }),
+  ]));
   await b.open(await b.read(aLatest.id));
   await remote.sync(b);
   expect(remote.rows.get(aLatest.id)?.latestDeviceId).toBe("A");

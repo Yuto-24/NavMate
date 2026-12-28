@@ -202,6 +202,7 @@ class LocalProjectRepository:
             id=project.id,
             name=project.name,
             updated_at=project.updated_at,
+            flight_date=project.flight_date,
             status=project.status,
             revision=project.revision,
             web_owner_id=web_owner_id,
@@ -306,22 +307,22 @@ class LocalProjectRepository:
             return self._summary(project)
         return None
 
-    def _is_autosave_only_for_owner_locked(
+    def _autosave_only_for_owner_locked(
         self,
         project_id: UUID,
         owner_key: str,
-    ) -> bool:
+    ) -> Project | None:
         if self._has_valid_checkpoint_locked(project_id):
-            return False
+            return None
         path = self._project_path(project_id, "autosave.json")
         if not path.exists():
-            return False
+            return None
         try:
             project = _read_migrated_project(path)
             self._validate_project_path_identity(project, project_id)
         except JsonStorageError:
-            return False
-        return self._project_owner_key(project) == owner_key
+            return None
+        return project if self._project_owner_key(project) == owner_key else None
 
     def _read_owner_state_locked(
         self,
@@ -342,7 +343,7 @@ class LocalProjectRepository:
             last_opened_project_id=project_id,
             latest_draft_project_id=(
                 project_id
-                if self._is_autosave_only_for_owner_locked(project_id, owner_key)
+                if self._autosave_only_for_owner_locked(project_id, owner_key) is not None
                 else None
             ),
         )
@@ -382,7 +383,7 @@ class LocalProjectRepository:
         remaining: list[UUID] = []
         for project_id in state.pending_cleanup_project_ids:
             try:
-                if self._is_autosave_only_for_owner_locked(project_id, owner_key):
+                if self._autosave_only_for_owner_locked(project_id, owner_key) is not None:
                     self._delete_locked(project_id)
             except FileNotFoundError:
                 pass
@@ -440,8 +441,11 @@ class LocalProjectRepository:
                     summary_owner_key is not None
                     and latest_by_owner.get(summary_owner_key) == summary.id
                 ):
-                    if self._is_autosave_only_for_owner_locked(summary.id, summary_owner_key):
-                        visible.append(summary.model_copy(update={"kind": "LATEST"}))
+                    draft = self._autosave_only_for_owner_locked(summary.id, summary_owner_key)
+                    if draft is not None:
+                        visible.append(summary.model_copy(
+                            update={"kind": "LATEST", "flight_date": draft.flight_date}
+                        ))
             return self._sort_summaries(visible)
 
     @staticmethod

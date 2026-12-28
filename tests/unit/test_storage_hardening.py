@@ -65,7 +65,8 @@ def test_project_index_is_rebuilt_by_directory_scan_when_corrupt(
     assert [summary.id for summary in summaries] == [project.id]
     assert summaries[0].revision == saved.project.revision
     rebuilt = read_json_model(repository.index_path, ProjectIndex)
-    assert rebuilt.projects == summaries
+    assert summaries[0].flight_date == saved.project.flight_date
+    assert rebuilt.projects == [summaries[0].model_copy(update={"flight_date": None})]
 
 
 def test_project_index_v1_rebuilds_with_web_owner_metadata(

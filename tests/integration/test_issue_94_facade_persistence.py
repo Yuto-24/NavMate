@@ -293,11 +293,14 @@ def test_owner_list_keeps_only_latest_draft_and_named_checkpoints(tmp_path: Path
     first_session, first_state = _new_project(application)
     first_id = first_state["project"]["id"]
     first_summaries = application.present(first_session)["savedProjects"]
+    assert first_summaries[0]["flightDate"] == first_state["project"]["flight_date"]
     assert [(item["id"], item["kind"]) for item in first_summaries] == [
         (first_id, "LATEST")
     ]
 
     named = application.save(first_session, SaveProjectRequest(name="checkpoint"))
+    assert named["savedProjects"][0]["flightDate"] == named["project"]["flight_date"]
+    assert "flight_date" not in (storage_root / "projects/index.json").read_text()
     assert [
         (item["name"], item["kind"], item["revision"])
         for item in named["savedProjects"]
@@ -786,6 +789,7 @@ def test_explicit_save_survives_post_checkpoint_draft_refresh_failure(
             "status": saved["project"]["status"],
             "revision": 1,
             "updatedAt": saved["savedProjects"][0]["updatedAt"],
+            "flightDate": saved["project"]["flight_date"],
             "kind": "SAVED",
         }
     ]

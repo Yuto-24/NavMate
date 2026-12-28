@@ -1,5 +1,5 @@
 import { IconButton, Input, Select } from "./ui";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LegacyAccountControl } from "./LegacyAccountControl";
 import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
@@ -7,6 +7,7 @@ import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
 import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
+import { validFlightDate } from "../forms";
 import type { SavedProject } from "../types";
 
 const noSubscribe = () => () => {};
@@ -16,6 +17,41 @@ const projectListMessages = {
   waiting: { label: "同期待ち", message: "保存済みプロジェクトを同期できませんでした。自動で再試行します。" },
   unavailable: { label: "読込エラー", message: projectListReadError },
 };
+
+const projectOrders = {
+  updatedDesc: "最終更新日時（新しい順）",
+  updatedAsc: "最終更新日時（古い順）",
+  dateDesc: "計画日（新しい順）",
+  dateAsc: "計画日（古い順）",
+  nameAsc: "名称（昇順）",
+  nameDesc: "名称（降順）",
+};
+type ProjectOrder = keyof typeof projectOrders;
+
+function projectLabel(project: SavedProject) {
+  return project.kind === "LATEST" ? "自動保存" : project.name;
+}
+
+function orderedProjects(projects: SavedProject[], order: ProjectOrder) {
+  const direction = order.endsWith("Asc") ? 1 : -1;
+  const rows = projects.map(project => {
+    if (order.startsWith("name")) return { project, value: projectLabel(project)?.trim() || null };
+    if (order.startsWith("date")) {
+      const date = project.flightDate;
+      return { project, value: date && validFlightDate(date) ? date : null };
+    }
+    const time = Date.parse(project.updatedAt);
+    if (!Number.isFinite(time)) return { project, value: null };
+    const utcSecond = new Date(time).toISOString().slice(0, 19);
+    const fraction = project.updatedAt.match(/\.(\d+)/)?.[1] ?? "";
+    return { project, value: utcSecond + fraction.padEnd(6, "0") };
+  });
+  rows.sort(({ value: a }, { value: b }) => {
+    if (a === null || b === null) return Number(a === null) - Number(b === null);
+    return direction * a.localeCompare(b, "ja");
+  });
+  return rows.map(row => row.project);
+}
 
 interface HeaderProps {
   savedProjectsStatus?: keyof typeof projectListMessages;
@@ -80,6 +116,8 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   const personal = useSyncExternalStore(auth?.subscribe ?? noSubscribe, () => !!auth?.getState().account);
 
   const [panel, setPanel] = useState<"project" | "more" | null>(null);
+  const [order, setOrder] = useState<ProjectOrder>("updatedDesc");
+  const displayedProjects = useMemo(() => orderedProjects(savedProjects, order), [savedProjects, order]);
   const pointerInPanel = useRef(false);
   const projectControl = useRef<HTMLDivElement>(null);
   const moreControl = useRef<HTMLDivElement>(null);
@@ -164,13 +202,19 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
             onChange={(event) => onProjectNameChange?.(event.target.value)} />
           {revision !== null && <span className="header-revision">rev.{revision}</span>}
           <div className="saved-project-control">
-            <label htmlFor="saved-project">保存済み</label>
+            <div className="saved-project-heading">
+              <label htmlFor="saved-project">保存済み</label>
+              <Select density="header" aria-label="保存済みプロジェクトの並び順" value={order}
+                disabled={busy || !savedProjects.length} onChange={event => setOrder(event.target.value as ProjectOrder)}>
+                {Object.entries(projectOrders).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </Select>
+            </div>
             {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
             <Select density="header" id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
               onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
               <option value="">選択</option>
-              {savedProjects.map((project) => (
-                <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
+              {displayedProjects.map((project) => (
+                <option key={project.id} value={project.id}>{projectLabel(project)}</option>
               ))}
             </Select>
             <IconButton size="header" className="header-icon-button" data-project-open="" onClick={onLoad}

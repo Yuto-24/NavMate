@@ -210,6 +210,7 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
 
   protected rememberRecord(record: LocalProjectRecord) {
     const project: SavedProject = { id: record.id, kind: record.checkpoint ? "SAVED" : "LATEST",
+      flightDate: (record.checkpoint ?? record.draft).flight_date,
       name: record.checkpoint?.name ?? "Latest", status: record.draft.status,
       revision: record.draft.revision, updatedAt: record.updatedAt };
     const summary = { token: record.token, project };

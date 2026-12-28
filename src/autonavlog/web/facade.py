@@ -2137,6 +2137,7 @@ class AutoNavLogWebApplication:
                     "status": summary.status.value,
                     "revision": summary.revision,
                     "updatedAt": summary.updated_at.isoformat(),
+                    "flightDate": summary.flight_date.isoformat() if summary.flight_date else None,
                     "kind": summary.kind,
                 }
                 for summary in summaries

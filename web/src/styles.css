@@ -166,8 +166,10 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .header-project-name[aria-invalid="true"] { border-color: var(--red-700); }
 .header-revision { display: block; margin-top: 4px; color: var(--slate-500); font-size: 12px; }
 .saved-project-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-.saved-project-control label, .saved-projects-status { flex-basis: 100%; }
-.saved-project-control select { flex: 1; min-width: 0; width: 0; }
+.saved-project-heading, .saved-projects-status { flex-basis: 100%; }
+.saved-project-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.saved-project-heading select { max-width: 100%; }
+.saved-project-control > select { flex: 1; min-width: 0; width: 0; }
 .app-header .information-warning, .more-item.information-warning svg { color: #82500a; }
 .information-icon-wrap { position: relative; display: inline-flex; }
 .information-unread-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; background: var(--brand-accent); border: 1px solid #ffffff; border-radius: 50%; }

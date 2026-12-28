@@ -513,6 +513,47 @@ test("quota evicts only Weather cache, preserves last good records, and notifies
   expect((await records(page))[0].lastCalculation).toEqual(before.lastCalculation);
 });
 
+test("#774 sorts saved projects across all six sort orders locally", { tag: "@local-main" }, async ({ page }) => {
+  await start(page);
+  const sample = calculatedRecord("ftd-with-terrain");
+  const rows = [
+    ["Bravo 1224", "06-20", "2026-12-04T00:00:00.000002Z"],
+    ["Alpha 0915", "06-20", "2026-12-04T00:00:00.000001Z"],
+    ["Charlie 0707", "04-10", "2026-12-02T00:00:00Z"],
+    ["Delta 0301", "11-05", "2026-12-01T00:00:00Z"],
+  ].map(([name, date, updatedAt]) => {
+    const id = crypto.randomUUID();
+    const project = { ...sample.draft, id, name, updated_at: updatedAt,
+      flight_date: `2026-${date}`, planned_departure_time_jst: `2026-${date}T09:00:00+09:00` };
+    return { ...sample, id, token: crypto.randomUUID(), updatedAt, draft: { ...project }, checkpoint: project, lastCalculation: null };
+  });
+  rows[0].draft.flight_date = "2026-01-01";
+  rows[0].draft.planned_departure_time_jst = "2026-01-01T09:00:00+09:00";
+  rows[2].schemaVersion = 1;
+  delete rows[2].updatedAt;
+  await put(page, rows);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  const saved = page.getByLabel("保存済み", { exact: true });
+  const order = page.getByLabel("保存済みプロジェクトの並び順");
+  const before = await records(page);
+  await expect(saved.locator("option")).toHaveText(["選択", ...rows.map(row => row.checkpoint.name)]);
+  await saved.selectOption(rows[2].id);
+  for (const [label, indices] of [
+    ["最終更新日時（古い順）", [3, 2, 1, 0]], ["計画日（古い順）", [2, 0, 1, 3]],
+    ["計画日（新しい順）", [3, 0, 1, 2]], ["名称（昇順）", [1, 0, 2, 3]],
+    ["名称（降順）", [3, 2, 0, 1]], ["最終更新日時（新しい順）", [0, 1, 2, 3]],
+  ] as const) {
+    await order.selectOption({ label });
+    await expect(saved.locator("option")).toHaveText(["選択", ...indices.map(i => rows[i].checkpoint.name)]);
+    await expect(saved).toHaveValue(rows[2].id);
+  }
+  expect(await records(page)).toEqual(before);
+  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await expect(page.getByLabel("DATE", { exact: true })).toHaveValue("2026-04-10");
+});
+
 test("migration and corruption are isolated per Project, originals survive failed migration writes", { tag: "@local-manual" }, async ({ page }) => {
   await start(page); await confirm(page); await save(page, "Good");
   const good = (await records(page))[0];
