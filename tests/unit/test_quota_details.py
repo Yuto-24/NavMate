@@ -109,7 +109,8 @@ def test_midnight_waits_for_visibility():
 
 
 def test_empty_artifact_inventory_is_confirmed_zero():
-    assert details.artifacts(client({"total_count": 0, "artifacts": []}), "owner/repo", NOW) == (0, 0)
+    empty = client({"total_count": 0, "artifacts": []})
+    assert details.artifacts(empty, "owner/repo", NOW) == (0, 0)
     for rows in (None, {}, "", ()):
         with pytest.raises(details.api.ProbeError, match="invalid_shape"):
             details.artifacts(client({"total_count": 0, "artifacts": rows}), "owner/repo", NOW)
