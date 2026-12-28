@@ -25,6 +25,7 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS = 40
 HOSTS = {
     "cloudflare": "api.cloudflare.com",
+    "cloudflare_billing": "api.cloudflare.com",
     "github": "api.github.com",
     "billing": "cloudbilling.googleapis.com",
     "firestore": "firestore.googleapis.com",
@@ -33,6 +34,7 @@ HOSTS = {
 }
 TOKEN_ENV = {
     "cloudflare": "STATIC_CLOUDFLARE_READ_TOKEN",
+    "cloudflare_billing": "STATIC_CLOUDFLARE_BILLING_READ_TOKEN",
     "github": "STATIC_GITHUB_READ_TOKEN",
     "billing": "STATIC_GOOGLE_ACCESS_TOKEN",
     "firestore": "STATIC_GOOGLE_ACCESS_TOKEN",
@@ -141,6 +143,10 @@ class Client:
         self.next_request_at = self.clock() + 0.5
 
     def get(self, service, path, query=None, *, graphql=None):
+        if service == "cloudflare_billing":
+            account = identifier(self.env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
+            if path != f"/client/v4/accounts/{account}/billing/history" or graphql is not None:
+                raise ProbeError("invalid_scope")
         token = self.env.get(TOKEN_ENV[service], "")
         if service == "github" and not query and self.env.get("STATIC_ACTIONS_READ_TOKEN"):
             repo = self.env.get("GITHUB_REPOSITORY", "")
@@ -279,7 +285,7 @@ def check_billable_usage(client, account):
 
 def check_billing_history(client, account):
     response = client.get(
-        "cloudflare", f"/client/v4/accounts/{account}/billing/history",
+        "cloudflare_billing", f"/client/v4/accounts/{account}/billing/history",
         {"page": 1, "per_page": 1},
     )
     if response.get("success") is not True:

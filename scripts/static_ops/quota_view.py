@@ -149,7 +149,8 @@ def render(started, finished, fragments, checks, partial, audit):
     row("Firestore 月間転送 (B)", "firestore_outbound_bytes",
         "月次転送量の指標と観測不能の条件が未確認")
 
-    row("GitHub Compute 付属枠 (USD)", None, "SKU の割引額からは付属枠の消費額を特定できません")
+    row("GitHub Compute 付属枠 (USD)", None,
+        "公開OSSの標準GitHub-hosted runnerは対象外（キャッシュ等は別）")
     key = "actions_cache_storage_bytes"
     usage = fragments.get("github_cache_usage")
     config = fragments.get("github_cache_configuration")
@@ -209,7 +210,22 @@ def render(started, finished, fragments, checks, partial, audit):
     else:
         note = reason(name)
     row(f"Workers ({started:%Y-%m-%d} UTC・件)", "workers_requests", note)
-    row("Cloudflare 確定請求", None, "利用量だけでは請求総額と支払状態を特定できません")
+    history = fragments.get("cloudflare_billing_history")
+    if (history and clock_ok and history["month"] == started.strftime("%Y-%m")
+            and (started.year, started.month) == (finished.year, finished.month)):
+        for currency, value in sorted(history["currencies"].items()):
+            row(f"Cloudflare 請求イベント ({currency}, {history['month']} UTC)", None,
+                f"{value['events']} 件 / 未払い残額 {value['amount_to_pay']:f} "
+                "（未請求利用額・確定請求総額とは別）", value["amount"])
+        if not history["currencies"]:
+            row("Cloudflare 請求イベント", None, "当月 charge 記録なし（未請求利用額は未確認）")
+        if history["other_events"]:
+            row("Cloudflare その他請求イベント", None, "charge 以外は集計対象外",
+                history["other_events"])
+    else:
+        row("Cloudflare 確定請求", None,
+            reason("cloudflare_billing_history") if "cloudflare_billing_history" in statuses
+            else "利用量だけでは請求総額と支払状態を特定できません")
     return "\n".join(lines)
 
 

@@ -22,6 +22,7 @@ ENV = {
     "GITHUB_REPOSITORY_OWNER": "owner",
     "GITHUB_REPOSITORY": "owner/repo",
     "STATIC_CLOUDFLARE_READ_TOKEN": "SECRET-CF",
+    "STATIC_CLOUDFLARE_BILLING_READ_TOKEN": "SECRET-BILLING",
     "STATIC_GITHUB_READ_TOKEN": "SECRET-GH",
     "STATIC_GOOGLE_ACCESS_TOKEN": "SECRET-GCP",
 }
@@ -623,6 +624,7 @@ def test_billing_history_probe_is_one_redacted_sample(change, expected, monkeypa
     assert calls[0].full_url == (
         f"https://api.cloudflare.com/client/v4/accounts/{account}/billing/history?page=1&per_page=1"
     )
+    assert calls[0].get_header("Authorization") == "Bearer SECRET-BILLING"
     assert not any(x in out for x in ("817.25", "PRIVATE", "USD", account, "SECRET", "https://"))
     result = json.loads(out)
     assert result["status"] == "BLOCKED"
@@ -658,3 +660,21 @@ def test_repository_token_is_scoped_to_target_cache_reads_and_never_personal_usa
     with pytest.raises(p.ProbeError, match="missing_credential"):
         api.get("github", "/users/owner/settings/billing/usage/summary")
     assert len(requests) == 5
+
+
+def test_cf_billing_credential_is_scoped_and_no_fallback():
+    calls = []
+    env = dict(ENV)
+    api = p.Client(env, opener=client(b"{}", calls).opener)
+    account = ENV["CLOUDFLARE_ACCOUNT_ID"]
+    path = f"/client/v4/accounts/{account}/billing/history"
+    api.get("cloudflare_billing", path, {"page": 1})
+    assert calls[-1].get_header("Authorization") == "Bearer SECRET-BILLING"
+    with pytest.raises(p.ProbeError, match="invalid_scope"):
+        api.get("cloudflare_billing", f"/client/v4/accounts/{account}/subscriptions")
+    with pytest.raises(p.ProbeError, match="invalid_scope"):
+        api.get("cloudflare_billing", path, graphql="mutation {}")
+    del env["STATIC_CLOUDFLARE_BILLING_READ_TOKEN"]
+    with pytest.raises(p.ProbeError, match="missing_credential"):
+        api.get("cloudflare_billing", path)
+    assert len(calls) == 1

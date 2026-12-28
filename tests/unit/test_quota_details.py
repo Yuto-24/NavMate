@@ -312,3 +312,49 @@ def test_monitor_uses_current_daily_quota_and_storage_with_bounded_reads(
         assert {"check": "firestore_deletes", "status": "no_data",
                 "observation": "UNKNOWN"} in result["collection"]
     assert all(value not in str(result) for value in ("41000", "12345678", PROJECT))
+
+
+def billing_page(rows, *, page=1, total=None):
+    return {"success": True, "result": rows, "result_info": {
+        "page": page, "per_page": 50, "count": len(rows),
+        "total_count": len(rows) if total is None else total,
+    }}
+
+
+def billing_event(i, *, occurred="2026-12-12T00:00:00Z", kind="charge", amount=0.25):
+    return {"id": f"PRIVATE-{i}", "type": kind, "currency": "USD", "status": "paid",
+            "occurred_at": occurred, "amount": amount, "amount_to_pay": 0}
+
+
+def test_billing_history_complete_paginated_account_events_and_private_totals():
+    rows = [billing_event(i) for i in range(50)]
+    other = billing_event(50, kind="credit")
+    old = billing_event(51, occurred="2026-11-30T23:00:00Z", amount=999)
+    connection = client(billing_page(rows, total=52), billing_page([other, old], page=2, total=52))
+    values = details.cloudflare_billing_history(connection, "a" * 32, NOW)
+    assert values["currencies"]["USD"]["amount"] == 12.5
+    assert values["other_events"] == 1
+    assert len(connection.calls) == 2
+    assert connection.calls[0][0] == "cloudflare_billing"
+    assert connection.calls[1][2] == {"page": 2, "per_page": 50}
+    out = view.render(NOW, NOW, {"cloudflare_billing_history": values}, [], {}, LIMITS)
+    assert "12.50" in out and "PRIVATE" not in out and "999" not in out
+    assert "未請求利用額" in out
+
+
+@pytest.mark.parametrize("bad", [
+    billing_page([], total=1),
+    billing_page([billing_event(0)], page=2),
+    billing_page([billing_event(0, amount=-0.5)]),
+    billing_page([billing_event(0, occurred="2026-12-31T00:00:00Z")]),
+    billing_page([billing_event(0), billing_event(0)]),
+])
+def test_billing_history_invalid_or_incomplete_fails_closed(bad):
+    with pytest.raises(details.api.ProbeError):
+        details.cloudflare_billing_history(client(bad), "a" * 32, NOW)
+
+
+def test_billing_history_empty_is_not_unbilled_zero():
+    values = details.cloudflare_billing_history(client(billing_page([])), "a" * 32, NOW)
+    out = view.render(NOW, NOW, {"cloudflare_billing_history": values}, [], {}, LIMITS)
+    assert "当月 charge 記録なし" in out and "未請求利用額は未確認" in out

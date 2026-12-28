@@ -1429,18 +1429,27 @@ following checks only for an approved target with existing least-privilege acces
   allowance with sandbox compute and memory, while standard public repository runs stay outside
   included allowance
   ([plans](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). The
-  viewer keeps Compute usage and headroom `UNKNOWN`. Rounded storage figures and cumulative
+  viewer labels standard public OSS runner compute outside the allowance; paid runners and
+  separate storage/cache remain distinguishable. Rounded storage figures and cumulative
   GB-hours use different units.
 
 - **Cloudflare**
   Run `python3 scripts/static_ops/probe_providers.py --check cloudflare_billing_history`
-  locally with `CLOUDFLARE_ACCOUNT_ID` and `STATIC_CLOUDFLARE_READ_TOKEN` (Billing Read for the
-  target account). This standalone command sends one
+  locally with `CLOUDFLARE_ACCOUNT_ID` and the dedicated
+  `STATIC_CLOUDFLARE_BILLING_READ_TOKEN` (Billing Read only, target account only).
+  Keep this credential in the private operator environment, never a public Actions workflow.
+  The billing client accepts only this account's history GET and never falls back to another token. This standalone command sends one
   [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
   `GET /accounts/{account_id}/billing/history?page=1&per_page=1` request and checks only the
   single-item response shape (`invoice_id`, `amount`, `amount_to_pay`, `currency`, `status`,
   `occurred_at`). A matching sample returns `reachable_not_evidence` with exit code 1. The
-  default probe, Actions and the viewer never request this sample. Distinguish this current
+  default probe, Actions and the viewer never request this sample. The private viewer's
+  `--details` mode instead fetches complete billing history with 50 records per page,
+  verifies pagination and unique event identifiers, and sums current UTC calendar-month
+  charge amounts and remaining payable amounts separately per currency. Non-charge
+  events are counted, not netted against charges. No invoice identifiers, hosted invoice
+  URLs or raw responses are printed. Missing or changed pagination leaves the result unknown.
+  An empty month does not prove zero current unbilled usage. Distinguish this current
   endpoint from deprecated `user/billing/history`
   ([legacy](https://developers.cloudflare.com/fundamentals/api/reference/deprecations/)) and
   restricted v2 usage endpoints

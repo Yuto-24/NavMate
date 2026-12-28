@@ -1,6 +1,7 @@
 """Collect optional free-tier detail totals for local operator inspection."""
 
 from datetime import UTC, timedelta
+from decimal import Decimal
 
 try:
     from . import cloudflare_inventory as cf
@@ -132,6 +133,74 @@ def artifacts(client, repository, now):
     fail("request_budget_exhausted")
 
 
+
+def cloudflare_billing_history(client, account, now):
+    """Account-wide billing events, not an estimate of current unbilled usage."""
+    start = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    path = f"/client/v4/accounts/{account}/billing/history"
+    seen = set()
+    total = None
+    currencies = {}
+    other = 0
+    for page in range(1, api.MAX_REQUESTS + 1):
+        data = client.get("cloudflare_billing", path, {"page": page, "per_page": 50})
+        if data.get("success") is not True or data.get("errors"):
+            fail("provider_error")
+        meta = data.get("result_info")
+        rows = data.get("result")
+        if not isinstance(meta, dict) or not isinstance(rows, list):
+            fail("incomplete_inventory")
+        count = native.integer(meta["total_count"])
+        if total is None:
+            total = count
+        if total != count or total < len(seen):
+            fail("inventory_changed_during_pagination")
+        if (native.integer(meta["page"]) != page or native.integer(meta["per_page"]) != 50
+                or native.integer(meta["count"]) != len(rows)
+                or len(rows) != min(50, total - len(seen))):
+            fail("incomplete_inventory")
+        for row in rows:
+            identity = row["id"]
+            if not isinstance(identity, str) or not identity.strip() or identity in seen:
+                fail("invalid_billing_event")
+            seen.add(identity)
+            occurred = native.timestamp(row["occurred_at"])
+            if occurred.tzinfo is None or occurred > now:
+                fail("invalid_billing_event")
+            if occurred < start:
+                continue
+            kind = row["type"]
+            if not isinstance(kind, str) or not kind.strip():
+                fail("invalid_billing_event")
+            if kind != "charge":
+                other += 1
+                continue
+            currency = row["currency"]
+            status = row["status"]
+            if (not isinstance(currency, str) or len(currency) != 3
+                    or not currency.isascii() or not currency.isupper() or not currency.isalpha()
+                    or not isinstance(status, str) or not status.strip()):
+                fail("invalid_billing_event")
+            amounts = []
+            for key in ("amount", "amount_to_pay"):
+                value = row[key]
+                if type(value) not in (int, float):
+                    fail("invalid_billing_event")
+                amount = Decimal(str(value))
+                if not amount.is_finite() or amount < 0:
+                    fail("invalid_billing_event")
+                amounts.append(amount)
+            result = currencies.setdefault(currency, {"events": 0, "amount": Decimal(0),
+                                                      "amount_to_pay": Decimal(0)})
+            result["events"] += 1
+            result["amount"] += amounts[0]
+            result["amount_to_pay"] += amounts[1]
+        if len(seen) == total:
+            return {"month": start.strftime("%Y-%m"), "currencies": currencies,
+                    "other_events": other, "history_count": total}
+    fail("request_budget_exhausted")
+
+
 def deployment_activity(row, project, start, now):
     item = cf.deployment(row, project)
     created = cf.timestamp(item["created_on"])
@@ -204,6 +273,9 @@ def collect(env, now, fragments, checks, partial):
     cache = fragments.get("github_cache_usage")
     if cache:
         run("artifacts", lambda: artifacts(api.Client(env), cache["scope"], now))
+    run("cloudflare_billing_history", lambda: cloudflare_billing_history(
+        api.Client(env), api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}"), now
+    ))
     run("pages_activity", lambda: pages_activity(
         lambda: api.Client(env), api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}"), now
     ))
