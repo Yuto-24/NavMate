@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
+import { buildFuelPlanDisplay, snapshotFuelFields } from "../src/fuelPlanDisplay";
 
 import type {
   AdoptedValue,
@@ -106,4 +107,34 @@ test("Fuel Plan display arithmetic uses already-rounded visible operands", () =>
     display.minRequiredMinutes! + display.extraMinutes!,
   );
   expect(outcome).toEqual(exactBefore);
+});
+
+function recordedFuelPlan(sample: string): CalculationOutcome {
+  const path = new URL(`fixtures/calculated-${sample}.json`, import.meta.url);
+  return JSON.parse(readFileSync(path, "utf8")).outcome;
+}
+
+test("matches synthetic share published Fuel Plan display values with normal Fuel Plan", () => {
+  for (const sample of ["visual-cp", "inbound", "ftd", "msm", "msm-latest"]) {
+    const outcome = recordedFuelPlan(sample);
+    const { fuel_plan, display_rows } = outcome;
+    expect(snapshotFuelFields({ fuel_plan, display_rows }), sample).toEqual({
+      ...buildFuelPlanDisplay(outcome),
+      descentMinutes: null,
+      minRequiredMinutes: null,
+      totalMinutes: null,
+    });
+  }
+});
+
+test("withholds missing Fuel Plan display values when published fields are absent", () => {
+  const { fuel_plan, display_rows } = recordedFuelPlan("visual-cp");
+  const leg = display_rows.find(row => row.row_type === "PHYSICAL_LEG_SUMMARY")!;
+  leg.fuel.text = null;
+  expect(snapshotFuelFields({ fuel_plan, display_rows })).toMatchObject({
+    cruiseGal: 0.3, descentGal: null, bofGal: null, extraGal: null, extraMinutes: null,
+  });
+  const cruise = display_rows.find(row => row.row_type === "CALCULATION_ZONE" && row.phase === "CRUISE")!;
+  expect(snapshotFuelFields({ fuel_plan, display_rows: display_rows.filter(row => row !== cruise) }))
+    .toMatchObject({ cruiseGal: null, cruiseMinutes: null });
 });

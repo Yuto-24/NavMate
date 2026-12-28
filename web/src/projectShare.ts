@@ -1,13 +1,14 @@
 import { ApplicationError, type AutoNavLogApplication } from "./application";
 import { devSharedMode, localMode } from "./executionMode";
 import type { FlightPlanInputs } from "./forms";
-import type { CalculationOutcome, Project } from "./types";
+import type { CalculationOutcome, Project, WorkingRecovery } from "./types";
 
 export const shareEnabled = localMode && !devSharedMode &&
   (import.meta.env.MODE === "share-trial" || (import.meta.env.DEV && location.hostname === "127.0.0.1")) &&
   import.meta.env.VITE_FIREBASE_PROJECT_ID === "demo-autonavlog-sync" &&
   import.meta.env.VITE_PROJECT_SHARE_EMULATOR === "1";
 
+export type WorkspaceStart = WorkingRecovery | "resume";
 export type ShareLink = { key: string; expires: number | null; name: string; issuedAt: number;
   lastViewed: number | null; deadline: number; deleteWithProject: boolean };
 export type PublicShare = {

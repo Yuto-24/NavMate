@@ -304,7 +304,13 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     now += 1
     assert read(limited).status_code == 404
     assert read(unlimited).json() == before
+    early = issue(record, expiry=now + 5000)
     save(record, "PENDING_DELETE", now + 10000)
+    for listing in (call("list").json(), call("listPage").json()["items"]):
+        assert {link["key"]: link["deadline"] for link in listing} == {
+            old: now + 10000, unlimited: now + 10000, early: now + 5000,
+        }
+    assert call("revoke", key=early).status_code == 200
     assert call("reconcile", "other", projects=[str(record.id)]).status_code == 404
     assert call("reconcile", None, projects=[str(record.id)]).status_code == 401
     assert call("reconcile", projects=[str(record.id)]).status_code == 200
@@ -315,6 +321,10 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     shares.sweep()
     assert call("purge", project=str(record.id)).status_code == 404
     save(record)
+    for listing in (call("list").json(), call("listPage").json()["items"]):
+        assert {link["key"]: link["deadline"] for link in listing} == {
+            old: now + IDLE_MS, unlimited: now + IDLE_MS,
+        }
     now += 10000
     shares.sweep()
     assert db.get(f"projectShares/{unlimited}")["nextCheck"] > now
@@ -429,11 +439,43 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
                       create=False)])
     assert all(read(key).status_code == 404 for key in keys)
+    shares.reserve = lambda reads, writes, deletes, size, headroom, maintenance: not maintenance
+    assert call("purge").status_code == 429
+    assert all(call("check", None, key=key).status_code == 404 for key in keys)
+    assert used() > 0
+    shares.reserve = reserve
     assert call("purge").status_code == 200
     assert call("purge").status_code == 200
     assert all(db.get(f"projectShares/{key}") is None for key in keys)
     assert used() == 0
     assert independent.name != record.draft.name
+
+    shares.reserve = lambda reads, writes, deletes, size, headroom, maintenance: not maintenance
+    assert call("purge").status_code == 429
+    shares.reserve = reserve
+    db.commit([db.put(owner, {"accountId": account, "state": "DELETED", "schema": 1},
+                      create=False)])
+    account = f"account_v2_{uuid4()}"
+    prefix = f"{owner}/generations/{account}"
+    db.commit([db.put(owner, {"accountId": account, "state": "ACTIVE", "schema": 1},
+                      create=False)])
+    save(other)
+    orphan = issue(other, expiry=None)
+    db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
+                      create=False)])
+    db.commit([{"delete": f"{db.root}/{prefix}/projects/{other.id}"}])
+    for state, generation_id in (("DELETED", account), ("ACTIVE", f"account_v2_{uuid4()}")):
+        db.commit([db.put(owner, {"accountId": generation_id, "state": state, "schema": 1},
+                          create=False)])
+        assert read(orphan).status_code == call("check", None, key=orphan).status_code == 404
+        assert call("purge").status_code == 404
+    shares.sweep()
+    assert used() > 0
+    now += IDLE_MS
+    shares.sweep()
+    assert db.get(f"projectShares/{orphan}") is None
+    assert db.get(f"projectSharePayloads/{orphan}") is None
+    assert used() == 0
 
 
 def test_share_management_pages(calculated):

@@ -86,10 +86,11 @@ def _list_prefix(owner: str, account: str) -> str:
     return hashlib.sha256(f"{owner}/{account}".encode()).hexdigest() + ":"
 
 
-def _deadline(row: Document) -> int:
+def _deadline(row: Document, source_deadline: int | None = None) -> int:
     start: int = row["issuedAt"] if row["lastViewed"] is None else row["lastViewed"]
     idle = start + IDLE_MS
-    return idle if row["expires"] is None else min(idle, row["expires"])
+    deadline = idle if row["expires"] is None else min(idle, row["expires"])
+    return deadline if source_deadline is None else min(deadline, source_deadline)
 
 
 def _dated_fields(doc: Document) -> Document:
@@ -243,10 +244,10 @@ class ProjectShares:
         return self._link(key, row)
 
     @staticmethod
-    def _link(key: str, row: Document) -> Document:
+    def _link(key: str, row: Document, source_deadline: int | None = None) -> Document:
         return {"key": key, "name": row["name"], "expires": row["expires"],
                 "issuedAt": row["issuedAt"], "lastViewed": row["lastViewed"],
-                "deadline": _deadline(row), "deleteWithProject": True}
+                "deadline": _deadline(row, source_deadline), "deleteWithProject": True}
 
     def _share(self, tx: str, key: str) -> Document:
         if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", key):
@@ -279,9 +280,7 @@ class ProjectShares:
             row = self._share(tx, key)
             self._account(tx, row["owner"], row["account"])
             source_deadline = self._deadlines(tx, [(key, row)])[key]
-            deadline = _deadline(row)
-            if source_deadline is not None:
-                deadline = min(deadline, source_deadline)
+            deadline = _deadline(row, source_deadline)
             if self.now() >= deadline:
                 raise LookupError("SHARE_UNAVAILABLE")
             if check:
@@ -293,9 +292,7 @@ class ProjectShares:
             if viewed >= deadline:
                 raise LookupError("SHARE_UNAVAILABLE")
             row["lastViewed"] = viewed
-            due = _deadline(row)
-            if source_deadline is not None:
-                due = min(due, source_deadline)
+            due = _deadline(row, source_deadline)
             self._commit(tx, self._patch(key, lastViewed=viewed, nextCheck=due))
         return public
 
@@ -398,9 +395,9 @@ class ProjectShares:
         deadlines = self._deadlines(tx, rows, headroom)
         links = []
         for key, row in rows:
-            until = deadlines[key]
-            if until is None or until > self.now():
-                links.append(self._link(key, row))
+            link = self._link(key, row, deadlines[key])
+            if link["deadline"] > self.now():
+                links.append(link)
         return links
 
     def list_page(self, identity: GoogleIdentity, account: str, cursor: str) -> Document:
@@ -481,10 +478,7 @@ class ProjectShares:
             writes = []
             released = 0
             for key, row in rows:
-                due = _deadline(row)
-                until = deadlines[key]
-                if until is not None:
-                    due = min(due, until)
+                due = _deadline(row, deadlines[key])
                 if due <= self.now():
                     writes.extend(self._deletes(key))
                     released += self._released(row)

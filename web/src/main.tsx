@@ -7,7 +7,7 @@ import "./app.css";
 import "@fontsource-variable/noto-sans-jp";
 import App from "./App";
 import { ShareBoundary } from "./components/ProjectShare";
-import { shareEnabled } from "./projectShare";
+import { shareEnabled, type WorkspaceStart } from "./projectShare";
 import { localMode } from "./executionMode";
 import { LegacyMigrationBoundary } from "./components/LegacyAccountControl";
 import { browserPlatform } from "./browserPlatform";
@@ -31,7 +31,7 @@ startApplication(browserPlatform, ({ application, platform }) => {
   migrationStartup = undefined;
   // Unmount the previous account immediately, including dialogs and pending UI work.
   generation++;
-  const app = (start?: import("./types").WorkingRecovery) => <App start={start} key={generation} application={application} platform={platform} FileInput={BrowserFileInput} />;
+  const app = (start?: WorkspaceStart) => <App start={start} key={generation} application={application} platform={platform} FileInput={BrowserFileInput} />;
   flushSync(() => view.render(
     <StrictMode>{shareEnabled ? <ShareBoundary key={generation} application={application}>{app}</ShareBoundary>
       : localMode ? app() : <LegacyMigrationBoundary>{app()}</LegacyMigrationBoundary>}</StrictMode>,

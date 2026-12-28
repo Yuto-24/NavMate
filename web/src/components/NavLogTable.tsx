@@ -667,6 +667,12 @@ function NavLogSummary({ outcome, destinationWind }: {
   );
 }
 
+function snapshotShortage(extra: number | null) {
+  if (extra == null || extra >= 0) return undefined;
+  const amount = extra > -0.05 ? "< 0.1" : roundHalfUp(-extra, 0.1).toFixed(1);
+  return `燃料不足 ${amount} gal`;
+}
+
 export function ReadOnlyNavLog({ outcome, endpointName }: {
   outcome: LogSnapshot;
   endpointName: (id: string | null, label: string) => string;
@@ -680,7 +686,8 @@ export function ReadOnlyNavLog({ outcome, endpointName }: {
       </header>
       <NavLogGrid displayRows={outcome.display_rows} endpointName={endpointName} />
       <div className="nav-log-footer">
-        <FuelPlanTable display={snapshotFuelFields(outcome.fuel_plan)} />
+        <FuelPlanTable display={snapshotFuelFields(outcome)}
+          shortage={snapshotShortage(outcome.fuel_plan.extra_gal)} />
       </div>
     </section>
   );

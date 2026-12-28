@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PlatformCapabilities } from "../platform";
 import { ApplicationError, type AutoNavLogApplication } from "../application";
 import type { WorkingRecovery } from "../types";
-import { importShare, manageShare, readShare, listSharePage, shareUrl, type PublicShare, type ShareLink } from "../projectShare";
+import { importShare, manageShare, readShare, listSharePage, shareUrl, type PublicShare, type ShareLink, type WorkspaceStart } from "../projectShare";
 import { MapContainer, useMap } from "react-leaflet";
 import { planningRoutePaths } from "../planningRouteGeometry";
 import { routeEndpointName, routeNodeName } from "../routePointDisplay";
@@ -161,10 +161,14 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener("hashchange", listener);
 }
 
-export function ShareBoundary({ application, children }: { application: AutoNavLogApplication; children: (start?: WorkingRecovery) => ReactNode }) {
-  const [start, setStart] = useState<WorkingRecovery>();
+export function ShareBoundary({ application, children }: { application: AutoNavLogApplication; children: (start?: WorkspaceStart) => ReactNode }) {
+  const [start, setStart] = useState<WorkspaceStart>();
   const hash = useSyncExternalStore(subscribe, () => location.hash);
-  return hash.startsWith("#share=")
+  const shared = hash.startsWith("#share=");
+  useLayoutEffect(() => {
+    if (!shared) setStart("resume");
+  }, [shared]);
+  return shared
     ? <SharedProject key={hash} application={application} shareKey={hash.slice(7)}
         onStart={working => {
           history.replaceState(null, "", location.pathname);

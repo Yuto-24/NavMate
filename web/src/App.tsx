@@ -27,7 +27,7 @@ import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
 import type { FileInputProps } from "./BrowserFileInput";
 import { ShareDialog } from "./components/ProjectShare";
-import { shareEnabled } from "./projectShare";
+import { shareEnabled, type WorkspaceStart } from "./projectShare";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
@@ -120,12 +120,17 @@ function patternRequestBasis(next: WebState, projectId = next.project?.id): stri
   ].join("|");
 }
 
-type AppProps = { start?: import("./types").WorkingRecovery; application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
+type AppProps = { start?: WorkspaceStart; application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
 
-function App({ start, application, platform, FileInput, onNewWork }: AppProps & { onNewWork?: () => void }) {
+function App({ start: entry, application, platform, FileInput, onNewWork }: AppProps & { onNewWork?: () => void }) {
   const [informationState] = useState(() => createInformationState(platform.persistence.values));
   const { hasUnreadInformation, hasUnreadKnownIssues, markInformationSeen } = informationState;
-  const [recovery] = useState(() => readSession(start ? { ...platform.session, isReload: () => false } : platform.session));
+  const [{ start, recovery }] = useState(() => ({
+    start: entry === "resume" ? undefined : entry,
+    recovery: readSession(entry === undefined ? platform.session : {
+      ...platform.session, isReload: () => entry === "resume",
+    }),
+  }));
   const previous = recovery.session;
   const restoringRoute = Boolean(previous && (
     previous.working.project !== null || previous.working.import_result !== null ||
