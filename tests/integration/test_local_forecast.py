@@ -313,8 +313,31 @@ def test_wb_mslp_reads_only_the_calculated_run(
     assert query(**dict(target, runId="20260915210000" if pinned else "20260915180000")) is None
     assert query(**dict(target, model="GSM")) is None
     assert local.dispatch("state") == before
+    expected = query(**target)
+    metadata = state["workingRecovery"]["last_calculation"]["forecast_metadata"]
+    samples = metadata["wb_mslp_samples_v1"]
+    assert len(samples) == 2 and samples[-1] == expected
+    # The live query remains current-worker only. Previous values are explicitly
+    # read from the last calculation snapshot by the W&B input consumer.
     local.begin_weather()
     assert query(**target) is None
+    restored = LocalApplication(ROOT / "data")
+    try:
+        loaded = json.loads(restored.dispatch("bootstrap", state["workingRecovery"]))
+        assert not restored.local_weather.clients["MSM"].payloads
+        saved = loaded["workingRecovery"]["last_calculation"]["forecast_metadata"]
+        assert saved["wb_mslp_samples_v1"] == samples
+        assert restored.dispatch("wbMslp", target) == "null"
+        restored.session.project.planned_departure_time_jst += timedelta(hours=1)
+        assert restored.dispatch("wbMslp", target) == "null"
+        restored.session.project.selected_forecast_run_id = "20260916000000"
+        assert restored.dispatch("wbMslp", target) == "null"
+        restored.session.project.selected_forecast_model = "GSM"
+        assert restored.dispatch("wbMslp", target) == "null"
+        restored.session.project.departure_airport_id = "RJFK"
+        assert restored.dispatch("wbMslp", target) == "null"
+    finally:
+        restored.close()
 
 
 def test_wb_mslp_uses_the_matching_tile_digest_and_never_requests_another(local):
