@@ -1077,6 +1077,22 @@ account and shape of returned usage records. It emits only a fixed diagnostic
 status. The response does not establish current quota coverage or costs.
 This request runs only when explicitly selected.
 
+Local subscriptions and usage checks returned HTTP 403 using a different credential from
+Actions. Historical runs shared variable names without guaranteeing identical tokens or
+permissions. [Run 51985270677](https://github.com/Yuto-24/NavMate/actions/runs/51985270677)
+reached [subscriptions](https://developers.cloudflare.com/api/accounts/subscriptions/methods/get/) as `reachable_not_evidence`.
+[Run 52126161407](https://github.com/Yuto-24/NavMate/actions/runs/52126161407) returned HTTP 403 on
+the [restricted v2 endpoint](https://developers.cloudflare.com/api/billing/usage/methods/get-account-usage-v2/).
+Both paths require [Account Billing Read](https://developers.cloudflare.com/billing/understand/billing-permissions/) for read-only access.
+The probe discards HTTP error bodies. Check account scope, IP limits, expiry
+and v2 eligibility before any authorized probe.
+
+Check existing `Account > Billing > Read` permissions under `My Profile > API Tokens` or
+`Account Settings > Access management > Account API tokens`, and do not grant additional
+permissions when it is already present. A 403 rejection on the restricted v2 endpoint does not
+by itself prove that Billing Read is missing. Standalone billing history diagnostics also
+require the same read-only permission.
+
 References: [GitHub repository secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets),
 [manual workflow/default-branch requirement](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
@@ -1294,6 +1310,40 @@ It exits with code 1 and does not treat missing data as zero or success.
   A skipped job cannot trigger a quota failure notification. Use the private
   viewer for measurements.
 
+#### Observed Firestore API response bytes (#281)
+
+Run `python3 scripts/static_ops/quota_view.py --details --response-sizes` in a private terminal
+to see partial Firestore response bytes over the previous 30 days. Because `--response-sizes`
+extends `--details`, this command also queries other configured providers. The default viewer,
+plain `--details`, and all workflows skip this query.
+
+For a verified project with a single free database, the viewer uses `STATIC_GOOGLE_ACCESS_TOKEN`
+and a separate request budget for one [PromQL GET](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v1/projects.location.prometheus.api.v1/query).
+The [monitoring identity](#quota-monitoring-identity) already includes the `monitoring.read` scope and
+[`monitoring.timeSeries.list`](https://docs.cloud.google.com/monitoring/audit-logging) permission.
+Live issuance on `main` is unverified. The query evaluates `sum by (project_id)` of [increase](https://docs.cloud.google.com/stackdriver/docs/managed-prometheus/promql-differences) over 30 days.
+It uses the [`_sum` suffix](https://docs.cloud.google.com/monitoring/promql) on
+[`serviceruntime.googleapis.com/api/response_sizes`](https://docs.cloud.google.com/monitoring/api/metrics_gcp_p_z#serviceruntime) for `consumed_api`,
+`firestore.googleapis.com`, and the exact `project_id` to isolate the project within a
+[metrics scope](https://docs.cloud.google.com/stackdriver/docs/managed-prometheus/query-api-ui).
+
+Cloud Monitoring samples completed requests every 60 seconds with up to 180 seconds delay, and
+`increase` may interpolate fractional values. The viewer requires one vector sample matching the
+project and evaluation second. An empty result, warnings, info annotations, invalid values or
+HTTP errors leave this row `UNKNOWN`. This partial metric never proves billing totals, remaining
+quota, outbound transfer, or #230 status.
+This aggregation alone does not establish that all methods, including `Listen`, are covered.
+An explicit zero only describes the returned series.
+
+Cloud Console reads are free except for Cloud Shell. Under [Cloud Monitoring pricing](https://cloud.google.com/products/observability/pricing) as
+of 2026-12-28, this API read counts at least one series even for an empty result. Each billing
+account gets one million free series monthly, then $0.50 per million, with no free guarantee.
+
+After explicit approval, compare any live measurement against a Metrics Explorer query using the
+same project, the same UTC evaluation second, and a `[30d]` window. The timestamp marks query
+evaluation at viewer start. The latest observation may be older. Do not treat the returned
+partial API response bytes as an invoice total or a guaranteed lower bound.
+
 #### Manual quota details
 
 Run `python3 scripts/static_ops/quota_view.py --details` on the same private terminal
@@ -1455,6 +1505,20 @@ following checks only for an approved target with existing least-privilege acces
   exception requires confirming that Spark billing is off and that monthly outbound counters are
   absent across all three views for the current configuration. Blanks or HTTP 403 cannot
   establish this finding.
+
+#### Unattended operation prerequisites
+
+Keep unattended quota collection off until the required evidence is complete and activation is
+separately approved. The temporary personal Plan read test file is already removed. For future
+automated personal SKU collection, wait for later approval and isolate a dedicated Plan read
+credential with expiration tracking and rotation. Compute headroom has only private
+point-in-time Billing Overview checks, so never substitute routine manual entry.
+
+First verify fail-closed and non-public behavior offline, then run one budgeted read-only check
+on `main` after approval and confirm owner failure alerts. Keep catalog checks independent.
+Required gaps still produce `BLOCKED`. Scheduled retries would repeatedly alert on known gaps.
+Keep response bytes outside the quota decision and isolate any future approved sampling from the
+main diagnostic budget.
 
 ### Native collection implemented so far
 

@@ -1,6 +1,9 @@
 """Collect optional free-tier detail totals for local operator inspection."""
 
+import math
+import re
 from datetime import UTC, timedelta
+from decimal import Decimal
 
 try:
     from . import cloudflare_inventory as cf
@@ -99,6 +102,41 @@ def firestore_quota(client, project, now):
     }
 
 
+def firestore_response_sizes(client, project, now):
+    end = int(api.utc_observation_time(now).timestamp())
+    query = (
+        'sum by (project_id) (increase({'
+        '"__name__"="serviceruntime.googleapis.com/api/response_sizes_sum",'
+        '"monitored_resource"="consumed_api","service"="firestore.googleapis.com",'
+        f'"project_id"="{project}"'
+        '}[30d]))'
+    )
+    response = client.get(
+        "monitoring", f"/v1/projects/{project}/location/global/prometheus/api/v1/query",
+        {"query": query, "time": end},
+    )
+    if (response.get("status") != "success" or response.get("warnings") or response.get("infos")
+            or response.get("nextPageToken") or response.get("executionErrors")):
+        fail("incomplete_response_sizes")
+    data = response["data"]
+    samples = api.require_list(data["result"])
+    if data["resultType"] != "vector" or len(samples) != 1:
+        fail("incomplete_response_sizes")
+    sample = samples[0]
+    value = sample["value"]
+    if (sample["metric"] != {"project_id": project} or not isinstance(value, list)
+            or len(value) != 2 or type(value[0]) not in (float, int) or value[0] != end):
+        fail("incomplete_response_sizes")
+    raw = value[1]
+    if (not isinstance(raw, str) or len(raw) > 64
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", raw)):
+        fail("invalid_response_size")
+    size = Decimal(raw)
+    if not math.isfinite(float(size)) or (size and not float(size)):
+        fail("invalid_response_size")
+    return int(size) if size == size.to_integral_value() else size
+
+
 def artifacts(client, repository, now):
     path = f"/repos/{repository}/actions/artifacts"
     seen = set()
@@ -186,7 +224,7 @@ def pages_activity(client_factory, account, now):
     return counts
 
 
-def collect(env, now, fragments, checks, partial):
+def collect(env, now, fragments, checks, partial, *, response_sizes=False):
     def run(name, action):
         try:
             fragments[name] = action()
@@ -199,6 +237,11 @@ def collect(env, now, fragments, checks, partial):
     project = identity["project"] if identity else partial.get("verified_project")
     if project:
         run("daily_quota", lambda: firestore_quota(api.Client(env), project, now))
+    if response_sizes:
+        if project:
+            run("response_sizes", lambda: firestore_response_sizes(api.Client(env), project, now))
+        else:
+            checks.append({"check": "response_sizes", "status": "missing_verified_database"})
     cache = fragments.get("github_cache_usage")
     if cache:
         run("artifacts", lambda: artifacts(api.Client(env), cache["scope"], now))

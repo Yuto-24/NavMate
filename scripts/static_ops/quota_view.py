@@ -64,6 +64,8 @@ def render(started, finished, fragments, checks, partial, audit):
             "quota_limit_mismatch": "日次上限が公式枠と不一致",
             "quota_not_visible": "日次リセット直後の計測待ち",
             "invalid_quota_interval": "集計期間が不一致",
+            "incomplete_response_sizes": "PromQL の警告または不完全な応答",
+            "invalid_response_size": "計測値の形式または範囲が不正",
         }.get(code, "取得・検証失敗")
 
     def status(key, success):
@@ -148,6 +150,13 @@ def render(started, finished, fragments, checks, partial, audit):
         row("Firestore 日次枠", None, reason("daily_quota"))
     row("Firestore 月間転送 (B)", "firestore_outbound_bytes",
         "月次転送量の指標と観測不能の条件が未確認")
+    if "response_sizes" in fragments or "response_sizes" in statuses:
+        label = "Firestore 観測API応答量、部分値（直近30日、B）"
+        if "response_sizes" in fragments and clock_ok:
+            row(label, None, "Listen 等の欠測があり得るため、月間転送量や残量には換算しません",
+                fragments["response_sizes"], f"評価時刻 {local_time(started)}")
+        else:
+            row(label, None, reason("response_sizes") if clock_ok else "期限切れ")
 
     row("GitHub Compute 付属枠 (USD)", None, "SKU の割引額からは付属枠の消費額を特定できません")
     key = "actions_cache_storage_bytes"
@@ -216,7 +225,7 @@ def render(started, finished, fragments, checks, partial, audit):
 def main(argv=()):
     if (
         "CI" in os.environ or "GITHUB_ACTIONS" in os.environ
-        or tuple(argv) not in ((), ("--details",))
+        or tuple(argv) not in ((), ("--details",), ("--details", "--response-sizes"))
         or not sys.stdin.isatty() or not sys.stdout.isatty()
     ):
         return 2
@@ -224,7 +233,8 @@ def main(argv=()):
     partial = {}
     fragments, checks = native.collect_fragments(os.environ, started, partial=partial)
     if argv:
-        quota_details.collect(os.environ, started, fragments, checks, partial)
+        quota_details.collect(os.environ, started, fragments, checks, partial,
+                              response_sizes="--response-sizes" in argv)
     audit = verify_limits.audit(started)
     print(render(started, datetime.now(UTC), fragments, checks, partial, audit))
     return 1
