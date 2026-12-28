@@ -112,6 +112,13 @@ An expired catalog with a complete newer Run may recover through all existing ga
 the summary explicitly records its expiry. Preflight retains dependency installation
 and source checks, so a healthy no-op still incurs runner startup work.
 
+Check the Actions **Summary** for the failing step and the last observed generation
+time, expiry and freshness of the **published** catalog (UTC). These times do not
+describe the candidate. During validation, `HTTP 未確認` means no HTTP status was
+observed for the missing or invalid listing. For example, crossing midnight UTC
+can add a required date after generation. Validation uses the saved listings
+without fetching the new directory. Only an observed HTTP response establishes a 404.
+
 Manual dispatch, including `publish=false`, uses the same preflight gate. Without a
 newer complete Run, a healthy no-op skips build/test and upload for either trigger.
 All runs retain the shared `static-production` concurrency group with cancellation

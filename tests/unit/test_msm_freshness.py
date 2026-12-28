@@ -5,6 +5,7 @@ import json
 import pytest
 
 from scripts.static_ops import freshness as gate
+from scripts.static_ops import msm_summary, operations
 
 COMMIT = "b" * 40
 
@@ -82,3 +83,67 @@ def test_inventory_failure_and_transport_errors_never_become_success(deployment)
     with pytest.raises(TimeoutError):
         gate.canonical("https://canonical.test", COMMIT,
                        lambda *_: (_ for _ in ()).throw(TimeoutError()))
+
+
+def test_canonical_failure_summary_does_not_expose_credentials(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "canonical")
+    result = subprocess.run(
+        [sys.executable, gate.__file__, "--origin", "https://user:secret@example.test",
+         "--commit", COMMIT], capture_output=True)
+    assert result.returncode != 0
+    text = summary.read_text()
+    assert "公開カタログ確認 失敗" in text
+    assert "生成・期限・鮮度は未確認" in text
+    assert "RISH 一覧取得はスキップ" in text
+    assert "secret" not in text
+
+
+@pytest.mark.parametrize("stage", ["canonical", "restore"])
+def test_summary_identifies_failed_asset_without_losing_catalog_times(
+        deployment, monkeypatch, stage):
+    from datetime import UTC, datetime
+
+    summary = deployment / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", stage)
+    payload = next((deployment / "weather/msm").glob("*.npz"))
+    payload.write_bytes(b"secret response")
+    monkeypatch.setattr(operations, "fetch", lambda url, *args: fetcher(deployment)(url, 10**6))
+    with pytest.raises(operations.VerificationError), msm_summary.stage():
+        if stage == "canonical":
+            gate.canonical("https://canonical.test", COMMIT, fetcher(deployment),
+                           on_catalog=msm_summary.published)
+        else:
+            operations.restore("https://canonical.test", deployment / "restore",
+                               datetime(2026, 10, 25, 7, tzinfo=UTC),
+                               on_catalog=msm_summary.published)
+    text = summary.read_text()
+    assert payload.name in text and "整合性検証で不一致" in text
+    assert "生成 2026-10-25 06:00:00" in text and "期限 2026-10-25 12:00:00" in text
+    assert "未確認" not in text and "secret" not in text
+
+
+@pytest.mark.parametrize("bad", ["invalid", "missing", "catalog"])
+def test_summary_reports_valid_canonical_catalog_before_hint_failure(deployment, monkeypatch, bad):
+    gate.write(deployment)
+    summary = deployment / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "canonical")
+    if bad == "invalid":
+        (deployment / gate.NAME).write_bytes(b"invalid")
+    elif bad == "missing":
+        (deployment / gate.NAME).unlink()
+    else:
+        (deployment / "weather/msm/catalog.json").write_bytes(b"{}")
+    with pytest.raises((ValueError, FileNotFoundError)), msm_summary.stage():
+        gate.canonical("https://canonical.test", COMMIT, fetcher(deployment),
+                       on_catalog=msm_summary.published)
+    text = summary.read_text()
+    assert ("生成 2026-10-25 06:00:00" in text) == (bad != "catalog")
+    assert ("生成・期限・鮮度は未確認" in text) == (bad == "catalog")
+    assert "失敗" in text
