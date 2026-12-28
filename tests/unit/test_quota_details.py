@@ -108,6 +108,15 @@ def test_midnight_waits_for_visibility():
         details.firestore_quota(client(), PROJECT, datetime.fromisoformat(START))
 
 
+def test_empty_artifact_inventory_is_confirmed_zero():
+    assert details.artifacts(client({"total_count": 0, "artifacts": []}), "owner/repo", NOW) == (0, 0)
+    for rows in (None, {}, "", ()):
+        with pytest.raises(details.api.ProbeError, match="invalid_shape"):
+            details.artifacts(client({"total_count": 0, "artifacts": rows}), "owner/repo", NOW)
+    with pytest.raises(details.api.ProbeError, match="incomplete_inventory"):
+        details.artifacts(client({"total_count": 1, "artifacts": []}), "owner/repo", NOW)
+
+
 def test_expired_artifacts_excluded_and_page_drift_rejected():
     rows = [{
         "id": i, "size_in_bytes": 32, "expired": i == 0,
@@ -199,11 +208,12 @@ def test_all_projects_verified_again_after_inventory():
 
     for drift in (False, True):
         after = dict(project, id="changed") if drift else project
-        listing = client(page(project, 10), page(after, 10))
+        listing = client(page(project, 10))
+        final_listing = client(page(after, 10))
         deployments = client(page(row, 25), {"result": project, "success": True})
         plans = []
         deployments.plan_inventory = plans.append
-        clients = iter((listing, deployments))
+        clients = iter((listing, deployments, final_listing))
         if drift:
             with pytest.raises(details.api.ProbeError, match="inventory_changed"):
                 details.pages_activity(clients.__next__, "a" * 32, NOW)

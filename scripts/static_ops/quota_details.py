@@ -111,7 +111,9 @@ def artifacts(client, repository, now):
             total = count
         if count != total:
             fail("inventory_changed_during_pagination")
-        rows = api.require_list(data["artifacts"])
+        rows = data["artifacts"]
+        if not isinstance(rows, list):
+            fail("invalid_shape")
         if len(rows) != min(100, total - len(seen)):
             fail("incomplete_inventory")
         for item in rows:
@@ -180,7 +182,7 @@ def pages_activity(client_factory, account, now):
         for row in rows:
             if row["kind"]:
                 counts[row["kind"]] += 1
-    after = cf.paginated(client, path, cf.project, per_page=10)
+    after = cf.paginated(client_factory(), path, cf.project, per_page=10)
     if sorted(after, key=lambda p: p["id"]) != sorted(projects, key=lambda p: p["id"]):
         fail("inventory_changed_during_pagination")
     return counts
