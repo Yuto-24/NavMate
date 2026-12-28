@@ -40,6 +40,15 @@
   font-size: 12px;
 }
 
+.plain-button.button-table {
+  min-height: var(--nav-log-cell-height);
+  color: var(--brand-900);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.plain-button.button-table[aria-pressed=true] { background: var(--selection-background); }
+
 .icon-button {
   padding: 0;
   width: var(--field-height);

@@ -3,6 +3,7 @@ import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
 import { Button, IconButton, Input, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
+import { tcaPreferenceKey } from "../tca";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
 import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
@@ -132,6 +133,7 @@ interface RouteWorkspaceProps {
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
   showCalculatedRoutePoints: boolean;
+  seaPeaks?: ReactNode;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   corrections: ReadonlyMap<string, string>;
@@ -263,7 +265,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
-  showCalculatedRoutePoints,
+  showCalculatedRoutePoints, seaPeaks,
   altitudeGuidance,
   rjfmMapReference,
   corrections,
@@ -307,6 +309,14 @@ export function RouteWorkspace({
   const togglePca = (visible: boolean) => {
     setPcaVisible(visible);
     try { viewportStorage.setItem(pcaPreferenceKey, String(visible)); } catch { /* Device storage may be blocked. */ }
+  };
+  const [tcaVisible, setTcaVisible] = useState(() => {
+    try { return viewportStorage.getItem(tcaPreferenceKey) !== "false"; }
+    catch { return true; }
+  });
+  const toggleTca = (visible: boolean) => {
+    setTcaVisible(visible);
+    try { viewportStorage.setItem(tcaPreferenceKey, String(visible)); } catch {}
   };
   useEffect(() => {
     if (!localMode) return;
@@ -774,7 +784,7 @@ export function RouteWorkspace({
               {selectedNotam && <NotamMapOverlay key={selectedNotam.detailId} item={selectedNotam} imagery={imageryAirspace} highlighted onInspect={inspectNotam} />}
             </Pane>
           </>}
-          {localMode && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
+          {localMode && <AipAirspaceLayers tcaVisible={tcaVisible} data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && <PcaAirspace color={pcaColor} reference={rjfmMapReference} />}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon
@@ -917,6 +927,7 @@ export function RouteWorkspace({
               </Fragment>
             );
           })}
+          <Pane name="sea-peaks" style={{ zIndex: 660 }}>{seaPeaks}</Pane>
           {pickedCoordinate && (
             <CircleMarker
               className="checkpoint-draft-marker"
@@ -1283,7 +1294,7 @@ export function RouteWorkspace({
               );
             })}
       </RouteTimeline>}
-      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
+      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} tcaVisible={tcaVisible} onTcaChange={toggleTca} pcaColor={pcaColor} imagery={imageryAirspace} />}
       {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
         key={notamKey}
         route={coordinates}

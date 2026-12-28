@@ -20,6 +20,8 @@ function Catalog() {
       <Button variant="outline">NAV LOGを再計算</Button>
       <Button variant="danger">削除</Button>
       <Button variant="plain">詳細</Button>
+      <Button variant="plain" size="table" aria-pressed={false}>4000</Button>
+      <Button variant="plain" size="table" aria-pressed>4000*</Button>
       <Button disabled>保存</Button>
     </Section>
     <Section title="Input / Select / Checkbox / TextArea">
