@@ -192,8 +192,9 @@ def copy_windows(
                     if (not expected or data.source_hashes != expected
                             or str(RunId(data.selection.run_utc)) != run):
                         raise ValueError("WX source differs from wind Run")
-                    from autonavlog.weather.msm_grid import validate_grid
-                    validate_grid(data, region)
+                    if region is not None:
+                        from autonavlog.weather.msm_grid import validate_grid
+                        validate_grid(data, region)
                 folder = destination / "wx" / run / first
                 if region is not None:
                     folder /= str(region)

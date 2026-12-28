@@ -49,6 +49,37 @@ def test_staging_skips_corrupt_optional_window_and_keeps_verified_neighbors(tmp_
     assert not (target / "wx" / RUN / "12").exists()
 
 
+def test_staging_keeps_legacy_partial_grid_with_matching_wind_source(tmp_path):
+    from jma_gpv_weather import MsmPreparedData
+
+    raw = (FIXTURES / "msm.npz").read_bytes()
+    data = MsmPreparedData.from_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    name = f"{digest}.npz"
+    feed = tmp_path / "feed"
+    # The legacy partial grid is valid, but cannot be labeled as Hokkaido region 39.
+    for region in (None, 39):
+        folder = feed / "wx" / RUN / "0"
+        if region is not None:
+            folder /= str(region)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(raw)
+        (folder / "catalog.json").write_text(json.dumps({
+            "schema_version": 1, "model": "MSM",
+            "start": "2026-09-12T00:00:00Z", "end": "2026-09-12T00:00:00Z",
+            "asset": {"run": RUN, "bytes": len(raw), "file": name, "sha256": digest},
+            **({"region": region} if region is not None else {}),
+        }))
+    target = tmp_path / "published"
+    copy_windows(feed, target, "MSM", {RUN}, msm_source_hashes={RUN: data.source_hashes})
+    assert (target / "wx" / RUN / "0" / name).read_bytes() == raw
+    assert not (target / "wx" / RUN / "0" / "39").exists()
+    incompatible = tmp_path / "incompatible"
+    copy_windows(feed, incompatible, "MSM", {RUN},
+                 msm_source_hashes={RUN: {"changed": "0" * 64}})
+    assert not list(incompatible.rglob("catalog.json"))
+
+
 def test_restore_only_retained_wind_runs_with_intact_window_inventory(tmp_path, monkeypatch):
     from scripts.static_ops import operations
 
