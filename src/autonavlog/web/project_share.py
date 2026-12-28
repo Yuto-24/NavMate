@@ -92,6 +92,11 @@ def _deadline(row: Document) -> int:
     return idle if row["expires"] is None else min(idle, row["expires"])
 
 
+def _dated_fields(doc: Document) -> Document:
+    # Use the database clock for both documents, including shares from older clients.
+    return {**decode_fields(doc["fields"]), "_created": datetime.fromisoformat(doc["createTime"])}
+
+
 def _deleted(source: Document, now: int) -> bool:
     return source["deletion"] == "DELETED" or (
         source["deletion"] == "PENDING_DELETE" and int(source["undoUntil"]) <= now
@@ -156,6 +161,8 @@ class ProjectShares:
         found = rows[0].get("found")
         if not found or found["name"] != name:
             raise LookupError("SHARE_UNAVAILABLE")
+        if path.startswith("projectShares/"):
+            return _dated_fields(found)
         return decode_fields(found["fields"])
 
     def _storage_write(self, tx: str, delta: int) -> Document:
@@ -199,7 +206,7 @@ class ProjectShares:
         return source
 
     def issue(self, identity: GoogleIdentity, account: str, project: UUID, token: UUID,
-              expiry: Expiry = "default", delete_with_project: bool = True) -> Document:
+              expiry: Expiry = "default") -> Document:
         owner = identity.subject
         if account.startswith("account_v1_") and account != identity.account_id:
             raise PermissionError("SHARE_ACCOUNT")
@@ -216,10 +223,9 @@ class ProjectShares:
             row: Document = {
                 "owner": owner, "account": account, "project": str(project),
                 "issuedAt": self.now(), "lastViewed": None, "name": record.draft.name,
-                "deleteWithProject": int(delete_with_project),
+                "deleteWithProject": 1,
+                "linkedSource": _project_path(owner, account, str(project)),
             }
-            if delete_with_project:
-                row["linkedSource"] = _project_path(owner, account, str(project))
             row["listOrder"] = (_list_prefix(owner, account)
                                 + f"{row['issuedAt']:016d}-{secrets.token_hex(16)}")
             row["expires"] = expiry_time(row["issuedAt"], expiry)
@@ -240,21 +246,12 @@ class ProjectShares:
     def _link(key: str, row: Document) -> Document:
         return {"key": key, "name": row["name"], "expires": row["expires"],
                 "issuedAt": row["issuedAt"], "lastViewed": row["lastViewed"],
-                "deadline": _deadline(row), "deleteWithProject": bool(row["deleteWithProject"])}
+                "deadline": _deadline(row), "deleteWithProject": True}
 
     def _share(self, tx: str, key: str) -> Document:
         if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", key):
             raise LookupError("SHARE_UNAVAILABLE")
         return self._get(tx, f"projectShares/{key}")
-
-    def _source_deadline(self, tx: str, row: Document) -> int | None:
-        if not row["deleteWithProject"]:
-            return None
-        try:
-            source = self._source(tx, row["owner"], row["account"], row["project"])
-        except LookupError:
-            return 0
-        return self._deletion_deadline(source)
 
     @staticmethod
     def _deletion_deadline(source: Document) -> int | None:
@@ -281,7 +278,7 @@ class ProjectShares:
         with self._transaction() as tx:
             row = self._share(tx, key)
             self._account(tx, row["owner"], row["account"])
-            source_deadline = self._source_deadline(tx, row)
+            source_deadline = self._deadlines(tx, [(key, row)])[key]
             deadline = _deadline(row)
             if source_deadline is not None:
                 deadline = min(deadline, source_deadline)
@@ -324,7 +321,7 @@ class ProjectShares:
 
     def _query(
         self, field: str, op: str, value: Document, page: int, *,
-        tx: str | None = None, after: str = "",
+        tx: str | None = None, after: str = "", scope: tuple[str, str] | None = None,
     ) -> tuple[list[tuple[str, Document]], str]:
         query: Document = {
             "from": [{"collectionId": "projectShares"}],
@@ -332,6 +329,14 @@ class ProjectShares:
                                       "value": value}},
             "limit": page,
         }
+        if scope:
+            # Older opt-out rows lack linkedSource. Scope their project IDs to this account.
+            query["where"] = {"compositeFilter": {"op": "AND", "filters": [
+                query["where"],
+                *({"fieldFilter": {"field": {"fieldPath": name}, "op": "EQUAL",
+                                   "value": {"stringValue": text}}}
+                  for name, text in zip(("owner", "account"), scope, strict=True)),
+            ]}}
         if op != "LESS_THAN_OR_EQUAL":
             query["orderBy"] = [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]
         body: Document = {"structuredQuery": query}
@@ -345,13 +350,13 @@ class ProjectShares:
         return rows, rows[-1][0] if len(rows) == page else ""
 
     def _run_query(self, body: Document) -> list[tuple[str, Document]]:
-        return [(doc["name"].rsplit("/", 1)[1], decode_fields(doc["fields"]))
+        return [(doc["name"].rsplit("/", 1)[1], _dated_fields(doc))
                 for result in self.post(":runQuery", body) if (doc := result.get("document"))]
 
     def _deadlines(self, tx: str, rows: list[tuple[str, Document]],
                    headroom: int = 0) -> dict[str, int | None]:
         names = {f"{self.root}/" + _project_path(row["owner"], row["account"], row["project"]):
-                 row["project"] for _, row in rows if row["deleteWithProject"]}
+                 row["project"] for _, row in rows}
         if not names:
             return {}
         self._charge(reads=len(names), headroom=headroom)
@@ -359,18 +364,22 @@ class ProjectShares:
             "documents": list(names), "transaction": tx,
             "mask": {"fieldPaths": ["id", "schema", "deletion", "undoUntil"]},
         })
-        deadlines: dict[str, int | None] = {}
+        sources: dict[str, Document] = {}
         for result in results:
             found = result.get("found")
             project = names.pop(found["name"] if found else result["missing"])
-            source = decode_fields(found["fields"]) if found else None
+            source = _dated_fields(found) if found else None
             if source and source["id"] == project and source["schema"] == 1:
-                deadlines[project] = self._deletion_deadline(source)
-            else:
-                deadlines[project] = 0
+                sources[project] = source
         if names:
             raise RuntimeError("SHARE_INCOMPLETE_BATCH")
-        return deadlines
+        # A recreated document with the same ID must not revive an earlier snapshot.
+        return {
+            key: self._deletion_deadline(source)
+            if (source := sources.get(row["project"])) and source["_created"] <= row["_created"]
+            else 0
+            for key, row in rows
+        }
 
     def listing(self, identity: GoogleIdentity, account: str,
                 after: str) -> tuple[list[Document], str]:
@@ -389,7 +398,7 @@ class ProjectShares:
         deadlines = self._deadlines(tx, rows, headroom)
         links = []
         for key, row in rows:
-            until = deadlines[row["project"]] if row["deleteWithProject"] else None
+            until = deadlines[key]
             if until is None or until > self.now():
                 links.append(self._link(key, row))
         return links
@@ -433,7 +442,7 @@ class ProjectShares:
                 except LookupError:
                     due = 0
                 else:
-                    until = self._source_deadline(tx, row)
+                    until = self._deadlines(tx, [(key, row)])[key]
                     if until is not None:
                         due = min(due, until)
             if due <= self.now():
@@ -459,20 +468,21 @@ class ProjectShares:
 
     def reconcile(self, identity: GoogleIdentity, account: str, projects: list[UUID],
                   after: str) -> str:
-        paths = [{"stringValue": _project_path(identity.subject, account, str(project))}
-                 for project in projects]
+        ids = {str(project) for project in projects}
         with self._transaction() as tx:
             self._account(tx, identity.subject, account)
-            rows, cursor = self._query("linkedSource", "IN", {"arrayValue": {"values": paths}},
-                                       DELETE_PAGE, tx=tx, after=after)
+            values = [{"stringValue": project} for project in sorted(ids)]
+            rows, cursor = self._query("project", "IN", {"arrayValue": {"values": values}},
+                                       DELETE_PAGE, tx=tx, after=after,
+                                       scope=(identity.subject, account))
             rows = [(key, row) for key, row in rows if row["owner"] == identity.subject
-                    and row["account"] == account and row["deleteWithProject"]]
+                    and row["account"] == account and row["project"] in ids]
             deadlines = self._deadlines(tx, rows)
             writes = []
             released = 0
             for key, row in rows:
                 due = _deadline(row)
-                until = deadlines[row["project"]]
+                until = deadlines[key]
                 if until is not None:
                     due = min(due, until)
                 if due <= self.now():
@@ -496,15 +506,16 @@ class ProjectShares:
                 self._account(tx, owner, account)
                 if not _deleted(self._source(tx, owner, account, str(project)), self.now()):
                     raise PermissionError("SHARE_PROJECT")
-                field, value = "linkedSource", _project_path(owner, account, str(project))
+                field, value = "project", str(project)
             rows, cursor = self._query(field, "EQUAL", {"stringValue": value},
-                                       DELETE_PAGE, tx=tx, after=after)
+                                       DELETE_PAGE, tx=tx, after=after,
+                                       scope=(owner, account) if project else None)
             writes = []
             released = 0
             for key, row in rows:
                 if row["owner"] != owner or row["account"] != account:
                     continue
-                if project is None or row["deleteWithProject"] and row["project"] == str(project):
+                if project is None or row["project"] == str(project):
                     writes.extend(self._deletes(key))
                     released += self._released(row)
             self._commit(tx, *writes, released_bytes=released)

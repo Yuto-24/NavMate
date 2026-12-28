@@ -18,6 +18,7 @@ class ShareRequest(BaseModel):
     token: UUID | None = None
     key: str | None = None
     cursor: str = Field(default="", pattern=r"^(?:[0-9]{16}-[0-9a-f]{32})?$")
+    # Accept legacy booleans on the wire only. All shares end with the source.
     deleteWithProject: StrictBool = True
     expiry: Literal["default"] | StrictInt | None = "default"
 
@@ -34,7 +35,7 @@ class ShareRequest(BaseModel):
                 return 401, {}
             if self.action == "issue" and self.project and self.token:
                 return 200, shares.issue(identity, self.account, self.project, self.token,
-                                         self.expiry, self.deleteWithProject)
+                                         self.expiry)
             if self.action in ("revoke", "purge", "reconcile"):
                 shares = shares.maintenance()
             if self.action == "revoke" and self.key:

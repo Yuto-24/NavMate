@@ -4,7 +4,7 @@ import { ApplicationError, type AutoNavLogApplication } from "../application";
 import type { WorkingRecovery } from "../types";
 import { importShare, manageShare, readShare, listSharePage, shareUrl, type PublicShare, type ShareLink } from "../projectShare";
 import { DisplayCell, NavLogTotals } from "./NavLogTable";
-import { Button, Dialog, Input, ModeCheckbox, Section, Select } from "./ui";
+import { Button, Dialog, Input, Section, Select } from "./ui";
 
 const failed = "通信失敗。再試行してください";
 const time = (ms: number) => new Date(ms).toLocaleString("ja-JP");
@@ -16,7 +16,6 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
   const [links, setLinks] = useState<ShareLink[]>([]);
   const [expiry, setExpiry] = useState("default");
   const [date, setDate] = useState("");
-  const [linked, setLinked] = useState(true);
   const [notice, setNotice] = useState("");
   const [ending, setEnding] = useState<ShareLink>();
   const [busy, setBusy] = useState(false);
@@ -122,13 +121,11 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
         </Select></label>
         {expiry === "date" && <label>終了日時<Input type="datetime-local" value={date}
           disabled={busy} onChange={event => setDate(event.target.value)} /></label>}
-        <p><ModeCheckbox checked={linked} disabled={busy} onChange={event => setLinked(event.target.checked)}>
-          元の計画を削除したら共有も終了する</ModeCheckbox></p>
-        <p>60日間閲覧がない場合も自動で終了します。操縦者名・機体識別は共有に含まれません。</p>
+        <p>60日間閲覧がない場合も自動で終了します。</p>
         <div className="modal-actions">
           <Button variant="primary" disabled={busy || (expiry === "date" && !(Date.parse(date) > Date.now()))}
             onClick={() => run(async () => {
-              const link = await manageShare(account, { action: "issue", project, token, deleteWithProject: linked,
+              const link = await manageShare(account, { action: "issue", project, token,
                 expiry: expiry === "date" ? Date.parse(date) : expiry === "none" ? null : "default" });
               setLinks([link]);
             })}>リンクを作成</Button>

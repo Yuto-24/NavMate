@@ -34,7 +34,7 @@ async function request(body: object, token?: string) {
 }
 
 export async function manageShare(account: string, operation:
-  | { action: "issue"; project: string; token: string; expiry: "default" | number | null; deleteWithProject: boolean }
+  | { action: "issue"; project: string; token: string; expiry: "default" | number | null }
   | { action: "listPage"; cursor: string }
   | { action: "reconcile"; projects: string[] }
   | { action: "revoke"; key: string }

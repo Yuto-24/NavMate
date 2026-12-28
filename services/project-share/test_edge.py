@@ -146,8 +146,37 @@ def test_workerd(calculated):
                 db.commit([db.put(path, row, create=False)])
                 call("read", None, 404, key=other)
                 call("check", None, 404, key=other)
-            detached = call("issue", deleteWithProject=False, **params)["key"]
-            template = db.get(f"projectShares/{detached}")
+            old_client = call("issue", deleteWithProject=False, **params)
+            assert old_client["deleteWithProject"] is True
+            old = old_client["key"]
+            path = f"projectShares/{old}"
+            row = db.get(path)
+            assert row.pop("linkedSource") == source and row["deleteWithProject"] == 1
+            db.commit([db.put(path, dict(row, deleteWithProject=0), create=False)])
+            assert call("read", None, key=old) == public
+            assert call("listPage")["items"][0]["deleteWithProject"] is True
+            db.commit([{"delete": f"{db.root}/{source}"}])
+            call("read", None, 404, key=old)
+            save()
+            call("check", None, 404, key=old)
+            assert not call("listPage")["items"]
+            current = call("issue", **params)["key"]
+            # Exercise a full sync batch, including a second deleted source.
+            projects = [str(uuid4()) for _ in range(29)] + [str(record.id)]
+            missing = "m" * 43
+            legacy = dict(row, project=projects[0], deleteWithProject=0)
+            legacy.pop("reservedBytes")
+            db.commit([db.put(f"projectShares/{missing}", legacy),
+                       db.put(f"projectSharePayloads/{missing}", {"payload": "{}"})])
+            call("reconcile", projects=projects)
+            assert db.get(f"projectShares/{missing}") is None
+            assert db.get(f"projectSharePayloads/{missing}") is None
+            assert db.get(path) is None and db.get(f"projectSharePayloads/{old}") is None
+            assert call("read", None, key=current) == public
+            template = db.get(f"projectShares/{current}")
+            assert db.get(STORAGE_PATH)["used"] == template["reservedBytes"]
+            template.pop("linkedSource")
+            template["deleteWithProject"] = 0
             template.pop("reservedBytes")  # Unmetered pagination fixtures.
             keys = [str(i).zfill(43) for i in range(45)]
             prefix = template["listOrder"].split(":")[0]
@@ -158,12 +187,12 @@ def test_workerd(calculated):
                 for nonce, key in enumerate(reversed(keys))
             ])
             db.commit([db.put(f"projectSharePayloads/{key}", {"payload": "{}"}) for key in keys])
-            assert [item["key"] for item in call("list")] == [detached, *keys]
+            assert [item["key"] for item in call("list")] == [current, *keys]
             call("list", status=422, after=keys[-1])
             call("listPage", None, 401)
             call("listPage", cursor=keys[0], status=422)
             page = call("listPage")
-            assert [item["key"] for item in page["items"]] == [detached, *keys[:15]]
+            assert [item["key"] for item in page["items"]] == [current, *keys[:15]]
             assert "listOrder" not in page["items"][0]
             call("revoke", key=keys[14])
             page = call("listPage", cursor=page["next"])
@@ -176,9 +205,9 @@ def test_workerd(calculated):
             call("issue", status=409, **params)
             db.commit([db.put(owner, dict(active, state="DELETING"), create=False)])
             call("listPage", status=404)
-            call("read", None, 404, key=detached)
+            call("read", None, 404, key=current)
             assert call("purge") == {}
-            for key in [detached, *keys]:
+            for key in [current, *keys]:
                 assert db.get(f"projectShares/{key}") is None
                 assert db.get(f"projectSharePayloads/{key}") is None
             assert db.get(STORAGE_PATH)["used"] == 0

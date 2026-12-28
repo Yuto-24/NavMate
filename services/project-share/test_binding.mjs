@@ -3,6 +3,8 @@ const base = "https://firestore.googleapis.com/v1/" + root;
 const key = prefix => prefix + "a".repeat(42);
 const account = "account_v2_00000000-0000-4000-8000-000000000001";
 
+const project = "00000000-0000-4000-8000-000000000002";
+const createTime = "2026-12-01T00:00:00Z";
 const statuses = new Map([
   [root + "/projectShares/" + key("b"), 401],
   [root + "/projectShares/" + key("c"), 403],
@@ -42,8 +44,14 @@ export default {
         state: { stringValue: "ACTIVE" },
       } } }]);
     }
+    if (name === root + "/googleAccounts/demo/generations/" + account + "/projects/" + project) {
+      return Response.json([{ found: { name, createTime, fields: {
+        id: { stringValue: project }, schema: { integerValue: "1" }, deletion: { stringValue: "ACTIVE" },
+      } } }]);
+    }
     if (name === root + "/projectShares/" + key("a")) {
-      return Response.json([{ found: { name, fields: {
+      return Response.json([{ found: { name, createTime, fields: {
+        project: { stringValue: project },
         owner: { stringValue: "demo" }, account: { stringValue: account },
         issuedAt: { integerValue: String(Date.now()) }, deleteWithProject: { integerValue: "0" },
         expires: { nullValue: null }, lastViewed: { nullValue: null },

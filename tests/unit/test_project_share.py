@@ -281,8 +281,19 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert read(revoked).status_code == 200
     assert call("revoke", key=revoked).status_code == 200
     assert read(revoked).status_code == 404
-    detached = issue(record, deleteWithProject=False)
-    assert detached != revoked
+    def legacy(value):
+        key = issue(value, expiry=None, deleteWithProject=False)
+        path = f"projectShares/{key}"
+        row = db.get(path)
+        assert row["deleteWithProject"] == 1
+        assert row.pop("linkedSource") == f"{prefix}/projects/{value.id}"
+        db.commit([db.put(path, dict(row, deleteWithProject=0), create=False)])
+        return key
+
+    assert call("issue", deleteWithProject="false", **params).status_code == 422
+    old = legacy(record)
+    assert old != revoked and read(old).status_code == 200
+    assert all(item["deleteWithProject"] for item in call("listPage").json()["items"])
     assert db.get(f"projectSharePayloads/{revoked}") is None
     now += 1
     before = read(limited).json()
@@ -297,7 +308,9 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert call("reconcile", "other", projects=[str(record.id)]).status_code == 404
     assert call("reconcile", None, projects=[str(record.id)]).status_code == 401
     assert call("reconcile", projects=[str(record.id)]).status_code == 200
-    assert db.get(f"projectShares/{unlimited}")["nextCheck"] == now + 10000
+    for key in (old, unlimited):
+        assert db.get(f"projectShares/{key}")["nextCheck"] == now + 10000
+        assert read(key).json() == before
     assert read(unlimited).json() == before
     shares.sweep()
     assert call("purge", project=str(record.id)).status_code == 404
@@ -324,24 +337,35 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert now == last_viewed + 10000
     assert db.get(f"projectShares/{unlimited}")["lastViewed"] == last_viewed
     assert read(unlimited).status_code == 404
-    assert read(detached).json() == before
+    assert read(old).status_code == call("check", None, key=old).status_code == 404
+    assert not call("listPage").json()["items"]
     shares.sweep()
     assert db.get(f"projectSharePayloads/{unlimited}") is None
     assert call("purge", project=str(record.id)).status_code == 200
-    assert [item["key"] for item in call("list").json()] == [detached]
-    assert read(detached).json() == before
-    assert call("revoke", key=detached).status_code == 200
-    for key in (limited, unlimited, revoked):
+    assert call("list").json() == []
+    assert used() == 0
+    for key in (limited, unlimited, revoked, old):
         assert db.get(f"projectShares/{key}") is None
 
     other = record.model_copy(deep=True)
     other.id = other.draft.id = uuid4()
     other.lastCalculation.project.id = other.lastCalculation.outcome.project_id = other.id
     save(other)
-    keys = [issue(other, expiry=None, deleteWithProject=False), issue(other)]
+    keys = [legacy(other), issue(other, deleteWithProject=False)]
     keys.extend(issue(other) for _ in range(15))
     assert len(call("list").json()) == len(keys)
-    save(other, "DELETED")
+    def delete_before_commit(path, body):
+        if path == ":commit" and body["writes"]:
+            post(":rollback", {"transaction": body["transaction"]})
+            shares.post = post
+            save(other, "DELETED")
+            raise HTTPError("http://localhost", 409, "ABORTED", {}, None)
+        return post(path, body)
+
+    shares.post = delete_before_commit
+    assert read(keys[0]).status_code == 404
+    assert shares.post is post and db.get(f"projectShares/{keys[0]}")["lastViewed"] is None
+    assert not call("listPage").json()["items"]
     delete_batches = []
 
     def stop_second_page(reads, writes, deletes, size, headroom, maintenance):
@@ -352,14 +376,55 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     shares.reserve = stop_second_page
     assert call("reconcile", projects=[str(other.id)]).status_code == 429
     shares.reserve = reserve
-    for i, key in enumerate(sorted(keys[1:])):
+    for i, key in enumerate(sorted(keys)):
         removed = i < delete_batches[0] // 2
         assert (db.get(f"projectShares/{key}") is None) == removed
         assert (db.get(f"projectSharePayloads/{key}") is None) == removed
         assert read(key).status_code == 404
     assert call("reconcile", projects=[str(other.id)]).status_code == 200
-    assert read(keys[0]).status_code == 200
-    assert all(db.get(f"projectShares/{key}") is None for key in keys[1:])
+    assert all(db.get(f"projectShares/{key}") is None for key in keys)
+    assert used() == 0
+
+    def recreate():
+        db.commit([{"delete": f"{db.root}/{prefix}/projects/{other.id}"}])
+        save(other)
+
+    recreate()
+    stale = [legacy(other), issue(other, deleteWithProject=True)]
+    recreate()
+    fresh = issue(other, expiry=None)
+    for key in stale:
+        assert read(key).status_code == call("check", None, key=key).status_code == 404
+    assert read(fresh).status_code == 200
+    assert [x["key"] for x in call("listPage").json()["items"]] == [fresh]
+    assert [x["key"] for x in call("list").json()] == [fresh]
+    assert call("reconcile", projects=[str(other.id)]).status_code == 200
+    assert all(db.get(f"projectSharePayloads/{key}") is None for key in stale)
+    assert used() == db.get(f"projectShares/{fresh}")["reservedBytes"]
+    old = legacy(other)
+    row = db.get(f"projectShares/{old}")
+    # Matching project IDs must not authorize cross-account cleanup.
+    foreign = f"projectShares/{'z' * 43}"
+    db.commit([db.put(foreign, dict(row, account=f"account_v2_{uuid4()}"))])
+    total = used()
+    db.commit([db.put(STORAGE_PATH, {"used": STORAGE_LIMIT}, create=False)])
+    save(other, "DELETED")
+    assert call("purge", project=str(other.id)).status_code == 200
+    assert call("purge", project=str(other.id)).status_code == 200
+    assert db.get(foreign) is not None and db.get(f"projectSharePayloads/{old}") is None
+    assert used() == STORAGE_LIMIT - total
+    db.commit([{"delete": f"{db.root}/{foreign}"}, db.put(STORAGE_PATH, {"used": 0}, create=False)])
+
+    recreate()
+    shares.post = delete_before_commit
+    with pytest.raises(HTTPError) as abort:
+        issue(other, deleteWithProject=False)
+    assert abort.value.code == 409 and used() == 0
+    assert call("issue", project=str(other.id), token=str(other.token)).status_code == 404
+    assert not call("list").json()
+
+    recreate()
+    keys = [legacy(other), issue(other, expiry=None)]
     assert call("purge").status_code == 404
     db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
                       create=False)])
