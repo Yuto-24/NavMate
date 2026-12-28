@@ -1,4 +1,4 @@
-import { Button, Dialog, IconButton, Select } from "./components/ui";
+import { Button, Dialog, IconButton, Input, Select } from "./components/ui";
 import { notamProjectScope } from "./notamPresentation";
 import type { NotamExportEntry } from "./notamPresentation";
 import { routeEndpointName } from "./routePointDisplay";
@@ -11,7 +11,7 @@ import { useNotificationState } from "./useNotificationState";
 import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
-import { canConfirmMapDraft, validMapDraft, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
+import { canConfirmMapDraft, canRenameDraftPoint, validMapDraft, moveMapRoutePoint, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
 import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
@@ -60,13 +60,15 @@ import { Header, StartupLayout } from "./components/Header";
 import { InformationDialog } from "./components/InformationDialog";
 import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
+import { demSource } from "./terrainTransport";
 import { acquireSea, seaNeedsEvaluation } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
-import { WxRouteProfile } from "./components/WxRouteProfile";
+import { routeGeometry, WxTerrainEnvelope } from "./wxTerrainEnvelope";
+import { WxRouteProfile, WxProfiles } from "./components/WxRouteProfile";
 import { calculationChanges } from "./calculationChanges";
 import { correctionFields, readinessDisplay } from "./readinessDisplay";
 import { showFirstCorrection } from "./components/CalculationCorrection";
@@ -147,6 +149,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
+  const geometry = routeGeometry(state?.project);
+  const terrainEnvelope = useMemo(() => new WxTerrainEnvelope(geometry), [geometry, state?.project?.id]);
   const vorSelection = useMemo(() => state?.project && state.outcome
     ? navLogVorSelection(state.project, state.airports, state.outcome.display_rows, vorColumns) : null,
   [state?.project, state?.airports, state?.outcome?.display_rows, vorColumns]);
@@ -164,6 +168,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
   }, [state?.project, state?.airports, vorColumns, vorSelection]);
 
   const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
+  const [draftRename, setDraftRename] = useState<{ id: string; initial: string; value: string } | null>(null);
+  const renameTrigger = useRef<HTMLButtonElement>(null);
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
   const [editingRouteProjectId, updateEditingRouteProjectId] = useState<string | null>(null);
   const editingRouteProjectIdRef = useRef<string | null>(null);
@@ -840,8 +846,9 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
     try {
       const plan = await application.seaPlan();
       if (!current() || plan.geometry_key !== geometryKey) return;
-      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), undefined, {
-        cache: seaCacheRef.current, force,
+      if (force) demSource.clear();
+      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), demSource, {
+        cache: seaCacheRef.current, force, onTile: terrainEnvelope.observe,
         onInterval: async (key, terrain) => {
           if (!current()) return;
           const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
@@ -881,14 +888,16 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
     setError(current => current === resolvedError ? null : current);
   };
 
+  const seaAwaitingStart = Boolean(state?.project && state.sea && application.seaPlan && application.updateSea &&
+    seaAttemptedRef.current !== `${state.project.id}/${state.sea.geometry_key}` &&
+    state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain)));
+
   // A confirmed/restored Project can evaluate terrain before the first NAV LOG.
   // Busy prevents starting during a foreground transition; it never cancels an
   // already running evaluation or disables planning/calculation.
   useEffect(() => {
-    if (busy || !state?.project || !state.sea || !application.seaPlan || !application.updateSea) return;
+    if (busy || !state?.project || !state.sea || !seaAwaitingStart) return;
     const key = `${state.project.id}/${state.sea.geometry_key}`;
-    if (seaAttemptedRef.current === key) return;
-    if (!state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain))) return;
     // Give the restored map and planning controls a paint before requesting the terrain plan.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -897,7 +906,7 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [application, busy, state?.project?.id, state?.sea?.geometry_key]);
+  }, [application, busy, seaAwaitingStart, state?.project?.id, state?.sea?.geometry_key]);
 
   const run = (
     action: () => Promise<WebState>,
@@ -1088,7 +1097,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
     const confirmed = await run(() => application.confirmRoute({
       departure_origin: departureOriginForAirport(form, from),
       edit_project_id: editingRouteProjectId ?? undefined,
-      candidate_kind: "map", map_points: points.map(({ id: _id, ...point }) => point),
+      candidate_kind: "map", map_points: points.map(({ id: _id, user_name, ...point }, index) =>
+        user_name && canRenameDraftPoint(points, index) ? { ...point, user_name } : point),
       route_use_confirmed: true, use_penultimate_as_vrep: true,
       flight_date: defaults.flightDate, departure_time_jst: defaults.departureTimeJst,
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
@@ -2173,6 +2183,9 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
       latitude_deg: latitude, longitude_deg: longitude,
     }]),
     onRemove: (id: string) => setMapRouteDraft(current => current.filter(point => point.id !== id)),
+    renameTarget: draftRename && { id: draftRename.id, ref: renameTrigger },
+    onEditName: (id: string, name: string) => setDraftRename({ id, initial: name, value: name }),
+    onMove: (id: string, offset: -1 | 1) => setMapRouteDraft(current => moveMapRoutePoint(current, id, offset)),
     onClear: () => { if (confirmDiscardMapDraft()) { setMapRouteDraft([]); setPendingImportDraft(false); } },
     onConfirm: () => {
       if (state) void handleConfirmMapRoute();
@@ -2182,6 +2195,41 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
       }
     },
   } : undefined;
+
+  const trimmedName = draftRename?.value.trim() ?? "";
+  const nameError = !trimmedName ? "地点名を入力してください。"
+    : [...trimmedName].length > 100 ? "地点名は100文字以内で入力してください。" : null;
+  const saveDraftName = () => {
+    if (!draftRename || nameError || !mapBuilder || mapBuilder.busy) return;
+    if (trimmedName !== draftRename.initial) {
+      setMapRouteDraft(current => current.map((point, index) =>
+        point.id === draftRename.id && canRenameDraftPoint(current, index)
+          ? { ...point, user_name: trimmedName } : point));
+    }
+    setDraftRename(null);
+  };
+  const nameDialog = draftRename && mapBuilder && <Dialog open className="compact-modal"
+    labelledBy="draft-name-title" returnFocusRef={renameTrigger} onClose={() => setDraftRename(null)}>
+    <h2 id="draft-name-title">地点名を変更</h2>
+    <label className="field-group"><span>地点名</span>
+      <Input data-modal-autofocus value={draftRename.value}
+        aria-invalid={!!nameError} aria-describedby={nameError ? "draft-name-error" : undefined}
+        onChange={event => setDraftRename({ ...draftRename, value: event.target.value })}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation();
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            saveDraftName();
+          }
+        }} />
+    </label>
+    {nameError && <small id="draft-name-error" className="field-error" role="alert">{nameError}</small>}
+    <div className="modal-actions">
+      <Button variant="secondary" onClick={() => setDraftRename(null)}>取消</Button>
+      <Button variant="primary" disabled={mapBuilder.busy || !!nameError} onClick={saveDraftName}>保存</Button>
+    </div>
+  </Dialog>;
 
   if (!state) {
     const retry = error && <Button variant="secondary" onClick={() => {
@@ -2195,6 +2243,7 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
     }}>起動を再試行</Button>;
     const failure = error && <p role="alert">{error}<br /><code>{bootstrapErrorCode}</code></p>;
     return <StartupLayout savedProjectsStatus={savedProjectsStatus}>
+      {nameDialog}
       {localMode && !restoringRoute && mapBuilder ? <StartupRoute builder={mapBuilder} storage={platform.persistence.values} scope={viewportScope}
         confirmDisabled={Boolean(error)} retry={retry}>
         {failure}
@@ -2250,8 +2299,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
   const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
-  const kmlStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
-  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : kmlStale ? kmlCopy.staleNotice : null;
+  const profileStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
+  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : profileStale ? kmlCopy.staleNotice : null;
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2375,6 +2424,8 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
 
       </div>
 
+      <WxProfiles envelope={terrainEnvelope} seaBusy={seaBusy || seaAwaitingStart} planning={!buildingRoute} state={state} form={form} altitudeInputs={altitudeInputs}
+        calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application}>
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
         <div className="workspace-storage-notices">
           {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
@@ -2419,9 +2470,7 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
           fileInput={<FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />}
           onPaste={() => void handlePasteImport("clipboard")}
         />}
-          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
-            state={state} form={form} altitudeInputs={altitudeInputs}
-            calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
+          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id} />}
           readinessPanel={buildingRoute ? undefined : createStatusPanel({
             issues: corrections.remaining,
             blockerCount: display.issues.filter(i => i.severity === "BLOCKER").length,
@@ -2548,11 +2597,14 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
                 setNotice(message);
               }
             }}
+            wxResult={intervals => <WxRouteProfile output={{ stale: profileStale, disabled: busy, intervals, seaPending,
+              save: create => void runTask(async () => platform.files.save(await create()),
+                { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
             kmlExport={<>
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
-                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, kmlStale,
+                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, profileStale,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
@@ -2582,6 +2634,7 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
           />
         </div>
       )}
+      </WxProfiles>
       {currentRjfmInboundGuidance && (
         <aside className="rjfm-inbound-guidance" aria-label="RJFM帰路の経路延長案内">
           <div className="rjfm-guidance-heading">
@@ -2624,6 +2677,7 @@ function App({ start, application, platform, FileInput, onNewWork }: AppProps & 
         onCancel={() => setPendingImportDraft(false)}
         onConfirm={() => adoptImportCandidate(state, selectedImportCandidate)} />
 
+      {nameDialog}
       <PasteDialog
         open={pasteOpen}
         value={pastedKml}

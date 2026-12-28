@@ -83,12 +83,14 @@ function touchesPixel(ring: readonly XY[], x: number, y: number): boolean {
 /** Simple open ring, straight edges in Web Mercator. Caller constructs the evaluation area.
  * No holes or antimeridian wrapping. Invalid/budget-exceeding areas never become complete.
  */
-function* coverageRows(region: readonly LonLat[]): Generator<void, TerrainCoverage> {
+type ScanRow = (left: number, right: number, y: number) => void;
+
+function* coverageRows(region: readonly LonLat[], scan?: ScanRow): Generator<void, TerrainCoverage> {
   const result: TerrainCoverage = { status: "invalid-input", zoom: DEM_ZOOM,
     region: region.map(p => [...p]), tiles: [],
     counts: { required: 0, valid: 0, missing: 0, notAcquired: 0, invalid: 0 } };
   const invalid = (reason: string) => ({ ...result, reason });
-  if (region.length < 3 || region.length > 128 || region.some(p => p.length !== 2 ||
+  if (region.length < (scan ? 2 : 3) || region.length > 128 || region.some(p => p.length !== 2 ||
       !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || Math.abs(p[0]) >= 180 ||
       Math.abs(p[1]) >= LAT_LIMIT)) return invalid("coordinates");
   if (Math.max(...region.map(p => p[0])) - Math.min(...region.map(p => p[0])) >= 180) {
@@ -105,7 +107,7 @@ function* coverageRows(region: readonly LonLat[]): Generator<void, TerrainCovera
       if (intersects(a, b, ring[j]!, ring[(j + 1) % ring.length]!)) return invalid("self-intersection");
     }
   }
-  if (Math.abs(area) < EPS) return invalid("empty-region");
+  if (ring.length > 2 && Math.abs(area) < EPS) return invalid("empty-region");
   const minX = Math.max(0, Math.floor(Math.min(...ring.map(p => p[0])) - EPS));
   const maxX = Math.min(WORLD - 1, Math.floor(Math.max(...ring.map(p => p[0])) + EPS));
   const minY = Math.max(0, Math.floor(Math.min(...ring.map(p => p[1])) - EPS));
@@ -138,6 +140,11 @@ function* coverageRows(region: readonly LonLat[]): Generator<void, TerrainCovera
   for (let y = minY; y <= maxY; y++) {
     const extent = convex ? rowExtent(y) : [minX, maxX];
     if (!extent) continue;
+    if (scan) {
+      if (!convex) return invalid("non-convex");
+      scan(extent[0]!, extent[1]!, y);
+      continue;
+    }
     for (let x = extent[0]!; x <= extent[1]!; x++) {
       // Concave rings require an edge test per pixel, even for empty rows.
       if (!convex && (x - minX) % 32 === 0) yield;
@@ -157,6 +164,10 @@ function* coverageRows(region: readonly LonLat[]): Generator<void, TerrainCovera
   result.counts.notAcquired = result.counts.required;
   result.status = "incomplete";
   return result;
+}
+
+export function scanTerrainSection(region: readonly LonLat[], scan: ScanRow): boolean {
+  return coverageRows(region, scan).next().value?.status === "incomplete";
 }
 
 export function planTerrainCoverage(region: readonly LonLat[]): TerrainCoverage {

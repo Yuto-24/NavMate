@@ -15,10 +15,11 @@ from datetime import UTC, datetime
 
 try:
     from . import collect_providers as native
-    from . import operations, verify_limits
+    from . import operations, quota_details, verify_limits
 except ImportError:
     import collect_providers as native
     import operations
+    import quota_details
     import verify_limits
 
 
@@ -76,7 +77,9 @@ def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publicat
 
 def evaluate(env, now, *, client=None, limits_client=None, publication=False, clock=None):
     """Attempt independent sources and expose fixed statuses only, even on failure."""
-    fragments, checks = native.collect_fragments(env, now, client)
+    fragments, checks = native.collect_fragments(
+        env, now, client, daily_quota=None if publication else quota_details.firestore_quota,
+    )
     limits = verify_limits.audit(now, limits_client)
     plans = {}
     plan_observations = {}
@@ -85,7 +88,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         plans["firebase"] = identity["plan"]
         plan_observations["firebase"] = identity["observed_at"]
     metrics = {name: fragments[name] for name in METRICS if name in fragments}
-    cache = fragments.get("github_cache_usage_and_configuration")
+    cache = fragments.get("github_cache_configuration")
     if cache is not None:
         metrics["actions_cache_storage_bytes"] = cache
     scopes = {
@@ -101,6 +104,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         "cloudflare_plans_and_account_coverage",
         "workers_quota_coverage",
         "firestore_outbound_current_audit",
+        "github_public_standard_runner",
         "github_owner_shared_allowance_and_billing_control",
         "github_cache_accrued_billing",
     ]
@@ -119,6 +123,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         status = "BLOCKED"
     return {
         "status": status,
+        "quota_status": "OK" if status == "OK" else "UNKNOWN",
         "gate": "publication" if publication else "monitor",
         "attempted_at": now.isoformat(),
         "evaluated_at": evaluated_at.isoformat(),

@@ -31,11 +31,11 @@ def crop_records_at_bounds(records: dict[Any, Any], bounds: Bounds) -> dict[Any,
     return {key: (values[index], *coordinates) for key, (values, _, _) in records.items()}
 
 
-def validate_grid(data: Any, region: int) -> None:
+def validate_grid(data: Any, region: int | None) -> None:
     """Reject swapped or truncated grids before interpreting missing values as coverage."""
     import numpy as np
 
-    bounds = interpolation_bounds(REGIONS[region])
+    bounds = interpolation_bounds(DOMAIN if region is None else REGIONS[region])
     for records, step in ((data.surface, 1), (data.pressure, 2)):
         latitude = np.arange(952, 447, -step) / 20
         longitude = np.arange(1920, 2401, step) / 16

@@ -308,6 +308,7 @@ jobs:
       - name: Record successful Web source checks
         # Keep the evidence reader/writer regression with its Node toolchain.
         run: |
+          node --test web/scripts/prepare-test-pyodide.test.mjs
           node --test web/scripts/source-ci-inventory.test.mjs
           node --test scripts/static_ops/check_migration_browser.test.mjs
           node web/scripts/source-ci-inventory.mjs write "$RUNNER_TEMP/source-ci-web.json"
@@ -385,6 +386,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: python -m pip install "setuptools>=69" wheel vendor/jma_gpv_weather-0.8.0-py3-none-any.whl ".[test]"
       - run: npm --prefix web ci
+      - uses: actions/cache@v4
+        with:
+          path: web/node_modules/.cache/test-pyodide
+          key: test-pyodide-${{ hashFiles('web/node_modules/pyodide/pyodide-lock.json', 'web/scripts/prepare-test-pyodide.mjs') }}
       - run: npm --prefix web run test:terrain
         if: matrix.suite == 'local' && matrix.shard == 1
       - run: npm --prefix web run build:local
@@ -518,6 +523,10 @@ jobs:
       - run: sh ci/install-python.sh sync
       - run: python -m pip list --format=freeze
       - run: npm --prefix web ci
+      - uses: actions/cache@v4
+        with:
+          path: web/node_modules/.cache/test-pyodide
+          key: test-pyodide-${{ hashFiles('web/node_modules/pyodide/pyodide-lock.json', 'web/scripts/prepare-test-pyodide.mjs') }}
       - run: npm --prefix web run prepare:local
         env:
           AUTONAVLOG_TEST_FIXTURES: "1"

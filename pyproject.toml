@@ -33,6 +33,7 @@ test = [
   "pytest-cov>=5,<7",
   "PyYAML>=6,<7",
   # Build-time AIP source decoding and geometry validation; never installed in Pyodide.
+  "pypdf==6.21.4",
   "pyshp==2.3.1",
   "shapely==2.1.2",
   "ruff>=0.6,<1",

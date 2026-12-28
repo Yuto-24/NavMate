@@ -60,19 +60,20 @@ def test_missing_invalid_and_partial_maxima_never_become_automatic():
         complete(float("nan"))
 
 
-def test_three_nm_boundary_with_both_normal_end_planes():
+@pytest.mark.parametrize("side", [-90, 90])
+def test_three_nm_boundary_with_both_normal_end_planes(side):
     coordinates = [[131, 32], [131.1, 32]]
     assert contains_point(coordinates, coordinates[0])
     line = Geodesic.WGS84.InverseLine(32, 131, 32, 131.1)
     mid = line.Position(line.s13 / 2)
     for delta, expected in [(0, True), (-0.01, True), (0.01, False)]:
-        p = Geodesic.WGS84.Direct(mid["lat2"], mid["lon2"], mid["azi2"] - 90, RADIUS_M + delta)
+        p = Geodesic.WGS84.Direct(mid["lat2"], mid["lon2"], mid["azi2"] + side, 5556 + delta)
         assert contains_point(coordinates, [p["lon2"], p["lat2"]]) is expected
     end = line.Position(line.s13)
     p = Geodesic.WGS84.Direct(end["lat2"], end["lon2"], end["azi2"], RADIUS_M)
     assert not contains_point(coordinates, [p["lon2"], p["lat2"]])
     for station in [line.Position(0), end]:
-        p = Geodesic.WGS84.Direct(station["lat2"], station["lon2"], station["azi2"] - 90, RADIUS_M)
+        p = Geodesic.WGS84.Direct(station["lat2"], station["lon2"], station["azi2"] + side, 5556)
         assert contains_point(coordinates, [p["lon2"], p["lat2"]])
     rear = Geodesic.WGS84.Direct(32, 131, line.azi1 + 180, 0.01)
     assert not contains_point(coordinates, [rear["lon2"], rear["lat2"]])
@@ -341,6 +342,8 @@ def _turn_project(latitude):
 @pytest.mark.parametrize("latitude,bearing,angle", [(-0.1, 45, 90), (0.1, 135, -90)])
 def test_outer_turn_sector_shared_by_both_intervals_and_kml_maximum(latitude, bearing, angle):
     from autonavlog.application.sea import _sector_contains
+    from autonavlog.domain.calculation import SectionResult
+    from autonavlog.domain.enums import FlightPhase
 
     project = _turn_project(latitude)
     a, b = sea_plan(project, regions=True)["intervals"]
@@ -360,6 +363,30 @@ def test_outer_turn_sector_shared_by_both_intervals_and_kml_maximum(latitude, be
             "demCompatibilityEvidence": "same datum and epoch",
         }, "points": [{"coordinate": coordinate, "elevationM": 304.8}]}))
     assert [item["automatic_ft"] for item in sea_plan(project)["intervals"]] == [2000, 2000]
+
+    inbound, outbound = [
+        SectionResult.model_construct(
+            section_id=section.id, phase=FlightPhase.CRUISE,
+            from_longitude_deg=start[0], from_latitude_deg=start[1], from_name=start[2],
+            to_longitude_deg=end[0], to_latitude_deg=end[1], to_name=end[2],
+            from_node_id=None, to_node_id=None,
+        )
+        for section, start, end in [
+            (project.sections[0], (-0.05, 0, "RCA"), (0, 0, "B")),
+            (project.sections[1], (0, 0, "B"), (0, latitude / 2, "EOC")),
+        ]
+    ]
+    for zones, expected in [
+        ([inbound, outbound], [2000, 2000]), ([inbound], [1100]), ([outbound], [1100]),
+    ]:
+        plan = sea_plan(project, cruise_results=zones)
+        update = SeaUpdate(
+            project_id=project.id, geometry_key=plan["geometry_key"],
+            terrain={item["key"]: complete(30.48) for item in plan["intervals"]},
+        )
+        apply_sea(project, update, cruise_results=zones)
+        items = sea_plan(project, cruise_results=zones)["intervals"]
+        assert [item["automatic_ft"] for item in items] == expected
 
 
 def test_straight_physical_boundary_has_no_sector_or_longitudinal_extension():

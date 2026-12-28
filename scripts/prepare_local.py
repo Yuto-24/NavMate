@@ -83,7 +83,7 @@ for model in ("MSM", "GSM"):
     if (weather_target / "wx").is_dir():
         shutil.rmtree(weather_target / "wx")
     if feed_directory := os.environ.get(f"AUTONAVLOG_{model}_FEED"):
-        from autonavlog.weather.local_msm import WeatherCatalog
+        from autonavlog.weather.local_msm import RegionalAsset, WeatherCatalog
 
         feed = Path(feed_directory).resolve()
         catalog = WeatherCatalog.model_validate_json((feed / "catalog.json").read_text())
@@ -99,4 +99,16 @@ for model in ("MSM", "GSM"):
         if (feed / "wx").is_dir():
             from autonavlog.weather.wx_moisture import copy_windows
 
-            copy_windows(feed, weather_target, model, {asset.run for asset in catalog.assets})
+            source_hashes = None
+            if model == "MSM" and any(isinstance(a, RegionalAsset) for a in catalog.assets):
+                from jma_gpv_weather import MsmPreparedData
+
+                source_hashes = {}
+                for asset in catalog.assets:
+                    if asset.run not in source_hashes:
+                        data = MsmPreparedData.from_bytes(
+                            (feed / asset.file).read_bytes(), expected_sha256=asset.sha256
+                        )
+                        source_hashes[asset.run] = data.source_hashes
+            copy_windows(feed, weather_target, model, {asset.run for asset in catalog.assets},
+                         msm_source_hashes=source_hashes)
