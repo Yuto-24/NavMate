@@ -31,5 +31,8 @@ export function returnFlightInputs({ project, outcome, airports, readiness }: We
   const totalUsableFuelGal = String(Math.round((totalGal - bofGal - taxiRunupGal) * 10) / 10);
   if (usableFuelGal({ totalUsableFuelGal }) === null) return null;
   return { airport, flightDate: iso.slice(0, 10), departureTimeJst: iso.slice(11, 16),
-    totalUsableFuelGal, runUpIncluded: false };
+    totalUsableFuelGal, runUpIncluded: false,
+    airConditioningEnabled: project.air_conditioning_enabled,
+    noseFairingEnabled: project.nose_fairing_enabled,
+    eocOneMinute: project.eoc_one_minute ?? true };
 }

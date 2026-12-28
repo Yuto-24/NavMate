@@ -46,7 +46,8 @@ function outbound() {
   const automatic = (automatic_value: number) => ({ adopted_source: "AUTOMATIC", automatic_value });
   return {
     project: { id: "out", destination_airport_id: "RJFS", flight_date: "2026-12-31",
-      planned_departure_time_jst: "2026-12-31T10:00:00+09:00", total_usable_fuel_gal: 90 },
+      planned_departure_time_jst: "2026-12-31T10:00:00+09:00", total_usable_fuel_gal: 90,
+      air_conditioning_enabled: false, nose_fairing_enabled: true, eoc_one_minute: false },
     airports: [{ id: "RJFS" }],
     readiness: { calculationIsCurrent: true },
     outcome: {
@@ -63,7 +64,8 @@ test("#767 builds return route initial values from a valid calculated outbound n
   const state = outbound();
   const before = structuredClone(state);
   expect(returnFlightInputs(state)).toEqual({ airport: state.airports[0], flightDate: "2026-12-31",
-    departureTimeJst: "10:30", totalUsableFuelGal: "71.7", runUpIncluded: false });
+    departureTimeJst: "10:30", totalUsableFuelGal: "71.7", runUpIncluded: false,
+    airConditioningEnabled: false, noseFairingEnabled: true, eocOneMinute: false });
   expect(state).toEqual(before);
   const ete = state.outcome!.sections[0]!.cumulative_ete_seconds;
   ete.adopted_source = "MANUAL";
