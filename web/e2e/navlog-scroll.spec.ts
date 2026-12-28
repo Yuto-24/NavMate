@@ -331,3 +331,73 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   await expectNavLogPaperGrid(page);
   await table.screenshot({ path: info.outputPath("short-names.png") });
 });
+
+if (process.env.VITE_PROJECT_SHARE_EMULATOR === "1") {
+  for (const sample of ["visual-cp", "inbound"] as const) {
+    test(`#320 read_only_snapshot_route_and_nav_log (${sample})`, async ({ page, baseURL }) => {
+      const { draft, lastCalculation } = calculatedRecord(sample);
+      const { name, flight_date, planned_departure_time_jst, route_nodes, visual_references, weather_mode } = draft;
+      const { display_rows, summary, fuel_plan, selected_forecast_model, selected_forecast_run_id } = lastCalculation.outcome;
+      const snapshot = {
+        format: "navmate.share", version: 1,
+        project: { format: "navmate.project", version: 1, inputs: {
+          name, flight_date, planned_departure_time_jst, route_nodes, visual_references, weather_mode,
+          sections: draft.sections, ftd_weather: draft.ftd_weather, total_usable_fuel_gal: draft.total_usable_fuel_gal,
+          run_up_included: draft.run_up_included, descent_rate_fpm: draft.descent_rate_fpm, tgl_count: draft.tgl_count,
+          air_conditioning_enabled: draft.air_conditioning_enabled, nose_fairing_enabled: draft.nose_fairing_enabled,
+          eoc_one_minute: draft.eoc_one_minute,
+        } },
+        calculation: { display_rows, summary, fuel_plan, selected_forecast_model, selected_forecast_run_id },
+      };
+      const unexpected: string[] = [];
+      await page.route("**/*", route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === new URL(baseURL!).origin) {
+          if (url.pathname === "/project-share" && request.postDataJSON().action === "read") {
+            return route.fulfill({ json: snapshot });
+          }
+          if (request.method() === "GET" && !["xhr", "fetch"].includes(request.resourceType())) return route.continue();
+        }
+        unexpected.push(url.pathname);
+        return route.abort();
+      });
+      await page.goto("/#share=" + "x".repeat(43));
+      await expect(page.locator(".app-header .header-revision")).toHaveText("閲覧専用");
+      await expect(page.locator(".app-header .project-menu-button")).toHaveText(name);
+      const panel = page.locator(".app-workspace > .route-workspace > .planning-pane > .planning-pane-scroll");
+      await expect(panel.locator(".input-rail .flight-plan-section")).toBeVisible();
+      await expect(panel.getByLabel("DATE", { exact: true })).toHaveValue(flight_date);
+      await expect(panel.getByLabel("ETD JST", { exact: true })).toHaveValue(planned_departure_time_jst.slice(11, 16));
+      await expect(panel.getByLabel("気象モード")).toHaveValue(weather_mode);
+      await expect(panel.getByLabel("FUEL gal")).toHaveValue(String(draft.total_usable_fuel_gal));
+      await expect(panel.locator(".timeline-leg")).toHaveCount(draft.sections.length);
+      await expect(panel.locator(".timeline-leg-metrics").first()).toContainText("TC " + display_rows[0].tc.text);
+      await expect(panel.locator(".timeline-altitude input").first()).toHaveValue(String(draft.sections[0].planned_altitude_ft_msl));
+      await expect(page.locator(".nav-log-focus-target .fuel-plan-table tr:last-child .fuel-amount"))
+        .toHaveText(fuel_plan.total_usable_gal.toFixed(1) + "G");
+      await expect(page.locator(".fuel-plan-table .fuel-extra-row .fuel-time")).toBeEmpty();
+      await expect(page.locator(".planning-route-line")).toBeAttached();
+      await expect(page.locator(".timeline-stop")).toHaveCount(route_nodes.length);
+      await expect(page.locator(".checkpoint-confirmed-marker")).toHaveCount(
+        visual_references.filter((point: { role: string }) => point.role === "CHECK_POINT").length,
+      );
+      await expect(page.locator(".nav-log-summary dd")).toHaveText([summary.distance.text + " NM", summary.time.text]);
+      const table = page.locator(".official-nav-log-table");
+      await expect(table.locator(".nav-leg-heading-row").first()).toBeVisible();
+      await expect(table.locator(".nav-leg-spacer-row").first()).toBeAttached();
+      if (sample === "visual-cp") {
+        await expect(table.locator(".nav-log-pair").first()).toHaveText("5 / 5");
+      } else {
+        const omaru = panel.locator(".timeline-stop").filter({ hasText: "OMARU" });
+        await expect(omaru).toHaveCount(1);
+        await expect(omaru.locator(".timeline-leg-metrics")).toHaveCount(0);
+        const leg = table.locator(".nav-leg-heading-row").filter({ has: page.locator(".route-from-cell", { hasText: "OMARU" }) });
+        await expect(leg.locator(".route-to-cell")).toHaveText("SHIRAHAMA");
+      }
+      await expect(page.locator("input:enabled, textarea, select:enabled, .nav-log-sea-column, .nav-log-vor-column, .notam-panel, .leaflet-tile")).toHaveCount(0);
+      await expect(page.locator("button")).toHaveText(["コピーして編集"]);
+      expect(unexpected).toEqual([]);
+    });
+  }
+}

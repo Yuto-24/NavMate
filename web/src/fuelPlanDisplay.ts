@@ -86,17 +86,35 @@ function sumKnown(values: Array<number | null>): number | null {
     : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 }
 
+function fuelQuantities(plan: CalculationOutcome["fuel_plan"]) {
+  return {
+    taxiFuel: fuelTenths(plan.taxi_runup_gal),
+    tglFuel: fuelTenths(plan.tgl_gal),
+    additionalFuel: fuelTenths(plan.additional_gal),
+    reserveFuel: fuelTenths(plan.reserve_gal),
+    totalFuel: fuelTenths(plan.total_usable_gal),
+  };
+}
+
+export function snapshotFuelFields(plan: CalculationOutcome["fuel_plan"], quantities = fuelQuantities(plan)) {
+  return {
+    taxiRunupMinutes: plan.taxi_runup_minutes,
+    taxiRunupGal: quantities.taxiFuel / 10,
+    tglGal: quantities.tglFuel / 10,
+    additionalGal: quantities.additionalFuel / 10,
+    reserveGal: quantities.reserveFuel / 10,
+    totalGal: quantities.totalFuel / 10,
+  };
+}
+
 /** Build every Fuel Plan cell from the operands visible to the user. */
 export function buildFuelPlanDisplay(outcome: CalculationOutcome): FuelPlanDisplay {
   const exact = outcome.fuel_plan;
   const climbFuel = phaseFuelTenths(outcome, CLIMB_PHASES);
   const cruiseFuel = phaseFuelTenths(outcome, CRUISE_PHASES);
   const descentFuel = phaseFuelTenths(outcome, DESCENT_PHASES);
-  const taxiFuel = fuelTenths(exact.taxi_runup_gal);
-  const tglFuel = fuelTenths(exact.tgl_gal);
-  const additionalFuel = fuelTenths(exact.additional_gal);
-  const reserveFuel = fuelTenths(exact.reserve_gal);
-  const totalFuel = fuelTenths(exact.total_usable_gal);
+  const quantities = fuelQuantities(exact);
+  const { taxiFuel, tglFuel, additionalFuel, reserveFuel, totalFuel } = quantities;
   const bofFuel = sumKnown([
     climbFuel,
     cruiseFuel,
@@ -130,8 +148,7 @@ export function buildFuelPlanDisplay(outcome: CalculationOutcome): FuelPlanDispl
     : minRequiredTime + extraTime;
 
   return {
-    taxiRunupMinutes: exact.taxi_runup_minutes,
-    taxiRunupGal: taxiFuel / 10,
+    ...snapshotFuelFields(exact, quantities),
     climbMinutes: climbTime,
     climbGal: gallons(climbFuel),
     cruiseMinutes: cruiseTime,
@@ -139,17 +156,13 @@ export function buildFuelPlanDisplay(outcome: CalculationOutcome): FuelPlanDispl
     descentMinutes: descentTime,
     descentGal: gallons(descentFuel),
     tglMinutes: tglTime,
-    tglGal: tglFuel / 10,
     additionalMinutes: ADDITIONAL_MINUTES,
-    additionalGal: additionalFuel / 10,
     reserveMinutes: RESERVE_MINUTES,
-    reserveGal: reserveFuel / 10,
     bofGal: gallons(bofFuel),
     minRequiredMinutes: minRequiredTime,
     minRequiredGal: gallons(minRequiredFuel),
     extraMinutes: extraTime,
     extraGal: gallons(extraFuel),
     totalMinutes: totalTime,
-    totalGal: totalFuel / 10,
   };
 }

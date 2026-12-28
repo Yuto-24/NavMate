@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PlatformCapabilities } from "../platform";
 import { ApplicationError, type AutoNavLogApplication } from "../application";
 import type { WorkingRecovery } from "../types";
 import { importShare, manageShare, readShare, listSharePage, shareUrl, type PublicShare, type ShareLink } from "../projectShare";
-import { DisplayCell, NavLogTotals } from "./NavLogTable";
-import { Button, Dialog, Input, Section, Select } from "./ui";
+import { MapContainer, useMap } from "react-leaflet";
+import { planningRoutePaths } from "../planningRouteGeometry";
+import { routeEndpointName, routeNodeName } from "../routePointDisplay";
+import { AppHeader } from "./Header";
+import { ReadOnlyNavLog } from "./NavLogTable";
+import { flightPlanFields } from "../forms";
+import { FlightPlanSection } from "./ImportPlanPanel";
+import { MapResizeHandle } from "./MapResizeHandle";
+import { AltitudeInput, CheckPointMarker, RouteLine, RouteMarkers, RouteTimeline, RouteTimelineStop, RouteWorkspaceLayout } from "./RoutePresentation";
+import { RouteLabelLayout } from "./RouteLabelLayout";
+import { Button, Dialog, Input, Select } from "./ui";
 
 const failed = "通信失敗。再試行してください";
 const time = (ms: number) => new Date(ms).toLocaleString("ja-JP");
@@ -81,7 +90,7 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
 
   const list = mode === "list";
   const title = list ? "共有中のリンク" : links.length ? "共有リンクを作成しました" : "共有リンクを作成";
-  return <Dialog open onClose={onClose} busy={busy} labelledBy="share-title">
+  return <Dialog open onClose={onClose} busy={busy} labelledBy="share-title" className={!list && !ending && !links.length && account && project && token ? "share-create-dialog" : undefined}>
     <div className="modal-heading"><h2 id="share-title">{ending ? "共有を終了しますか？" : title}</h2>
       <Button disabled={busy} onClick={onClose}>閉じる</Button></div>
     {!account ? <p>Google アカウントでログインすると、共有リンクの作成と管理ができます。</p>
@@ -116,12 +125,12 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
       : list ? !loading && !cursor && !pageError && <p>現在共有中のリンクはありません。</p>
       : !project || !token ? <p>計算が未実行、または計画変更後に再計算されていません。最新の計算を反映してから発行してください。</p>
       : <>
-        <label>有効期限<Select value={expiry} disabled={busy} onChange={event => setExpiry(event.target.value)}>
+        <label className="share-expiry-field">有効期限<Select value={expiry} disabled={busy} onChange={event => setExpiry(event.target.value)}>
           <option value="default">6か月</option><option value="date">日時を指定</option><option value="none">期限なし</option>
         </Select></label>
-        {expiry === "date" && <label>終了日時<Input type="datetime-local" value={date}
+        {expiry === "date" && <label className="share-expiry-field share-expiry-datetime">終了日時<Input type="datetime-local" value={date}
           disabled={busy} onChange={event => setDate(event.target.value)} /></label>}
-        <p>60日間閲覧がない場合も自動で終了します。</p>
+        <p className="share-expiry-note">60日間閲覧がない場合も自動で終了します。</p>
         <div className="modal-actions">
           <Button variant="primary" disabled={busy || (expiry === "date" && !(Date.parse(date) > Date.now()))}
             onClick={() => run(async () => {
@@ -146,9 +155,6 @@ export function ShareDialog({ account, project, token, clipboard, onClose, mode 
     {notice && <p role="status">{notice}</p>}
   </Dialog>;
 }
-
-const columns = ["pa", "toat", "cas", "tas", "tc", "variation", "mc", "wind", "wca", "mh",
-  "distance", "gs", "ete", "eto", "ato", "ate", "fuel"] as const;
 
 function subscribe(listener: () => void) {
   window.addEventListener("hashchange", listener);
@@ -197,31 +203,121 @@ function SharedProject({ application, shareKey, onStart }: {
       } else setNotice("新しい計画を作成できませんでした");
     } finally { setSaving(false); }
   }
-  const inputs = value?.project.inputs, result = value?.calculation;
-  return <main>
-    <Section title="閲覧専用" actions={<a href="/">トップへ戻る</a>}>
-      {notice && <p role="status">{notice}</p>}
-      {inputs && result && <>
-        <h3>{inputs.name}</h3>
-        <p>{inputs.planned_departure_time_jst} · {inputs.route_nodes.map(node => node.name).join(" → ")}</p>
-        <p>{inputs.visual_references.filter(point => point.role === "CHECK_POINT").map(point => point.name).join(" · ")}</p>
-        <p>予報モデル：{result.selected_forecast_model ?? inputs.weather_mode} / Run：{result.selected_forecast_run_id}</p>
-        <Button variant="primary" disabled={saving} onClick={save}>{saving ? "作成中..." : "作業を開始"}</Button>
+  const inputs = value?.project.inputs;
+  return (
+    <div className="app-shell">
+      <AppHeader homeLink={!!value}>
+        <div className="header-project">
+          {inputs && <span className="header-button project-menu-button" title={inputs.name}>
+            <span>{inputs.name}</span>
+          </span>}
+        </div>
+        <div className="header-actions">
+          <span className="header-revision">閲覧専用</span>
+          {value ? (
+            <Button variant="action" size="large" disabled={saving} onClick={save}
+              title="この共有計画を新しいプロジェクトとして取り込みます">
+              {saving ? "作成中..." : "コピーして編集"}
+            </Button>
+          ) : <a href="/">トップへ戻る</a>}
+        </div>
+      </AppHeader>
+      {notice && <div role="status" className="message-bar message-error">{notice}</div>}
+      {!value && !notice && <p role="status">共有計画を読み込んでいます...</p>}
+      {value && inputs && <>
+        <main className="app-workspace">
+          <SharedRoute snapshot={value} />
+        </main>
+        <div className="nav-log-focus-target" aria-label="計算済みNAV LOG">
+          <ReadOnlyNavLog outcome={value.calculation} endpointName={routeEndpointName(inputs.route_nodes)} />
+        </div>
       </>}
-    </Section>
-    {result && <Section title="NAV LOG（閲覧用）">
-      <div className="table-scroll nav-log-scroll"><table className="nav-log-table">
-        <thead><tr><th>FROM</th><th>TO</th>
-          {columns.map(field => <th key={field}>{field === "variation" ? "VAR" :
-            field === "distance" ? "DIST" : field.toUpperCase()}</th>)}<th>30° CUT</th></tr></thead>
-        <tbody>{result.display_rows.map(row => <tr key={row.sequence}>
-          <td>{row.from_name}</td><td>{row.to_name}</td>
-          {columns.map(field => <DisplayCell key={field} cell={row[field]}
-            paired={field === "distance" || field === "ete" || field === "fuel"}
-            omitIntegralDecimal={field === "distance" || field === "ete"} />)}<td>{row.thirty_degree_cut_seconds}</td>
-        </tr>)}</tbody>
-      </table></div>
-      <NavLogTotals summary={result.summary} />
-    </Section>}
-  </main>;
+    </div>
+  );
 }
+
+const fitOptions = { padding: [48, 44] as [number, number], maxZoom: 16, animate: false };
+
+function FitSharedRoute({ bounds }: { bounds: [number, number][] }) {
+  const map = useMap();
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false });
+      map.fitBounds(bounds, fitOptions);
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map, bounds]);
+  return null;
+}
+
+const SharedRoute = memo(function SharedRoute({ snapshot }: { snapshot: PublicShare }) {
+  const { inputs } = snapshot.project;
+  const nodes = [...inputs.route_nodes].sort((a, b) => a.sequence - b.sequence);
+  const checkPoints = inputs.visual_references.filter(point => point.role === "CHECK_POINT");
+  const coordinates = nodes.map<[number, number]>(node => [node.latitude_deg, node.longitude_deg]);
+  const bounds = coordinates.concat(checkPoints.map<[number, number]>(point => [point.latitude_deg, point.longitude_deg]));
+  const sections = new Map(inputs.sections.map(section => [section.from_node_id, section]));
+  const legs = new Map(snapshot.calculation.display_rows
+    .filter(row => row.row_type === "PHYSICAL_LEG_SUMMARY")
+    .map(row => [row.section_id, row]));
+  return (
+    <RouteWorkspaceLayout hasProject map={
+        <div id="route-map-frame" className="map-frame">
+          {bounds.length > 0 && (
+            <MapContainer className="route-map arrange-labels" aria-label="飛行経路地図" bounds={bounds} boundsOptions={fitOptions}
+              zoomControl={false} attributionControl={false} scrollWheelZoom={false} keyboard={false}
+              dragging={false} doubleClickZoom={false} touchZoom={false} boxZoom={false}>
+              <FitSharedRoute bounds={bounds} />
+              <RouteLabelLayout compact />
+              {coordinates.length >= 2 && <RouteLine positions={planningRoutePaths(coordinates)} />}
+              <RouteMarkers nodes={nodes} />
+              {checkPoints.map(point => <CheckPointMarker key={point.id} checkPoint={point} />)}
+            </MapContainer>
+          )}
+          <MapResizeHandle />
+        </div>
+    }>
+      <aside className="input-rail" aria-label="経路と飛行計画">
+        <FlightPlanSection form={flightPlanFields(inputs)} />
+      </aside>
+      <RouteTimeline>
+        {nodes.map((node, index) => {
+          const name = routeNodeName(node);
+          const section = sections.get(node.id);
+          const row = section && legs.get(section.id);
+          const leg = section && row?.from_node_id === section.from_node_id && row.to_node_id === section.to_node_id
+            ? row : undefined;
+          const distance = leg?.distance.text?.split(" / ")[0];
+          const points = section && checkPoints.filter(point => point.linked_section_id === section.id);
+          const approach = section?.phase === "VISUAL_ARRIVAL";
+          return (
+            <RouteTimelineStop key={node.id} node={node} index={index} section={section} displayName={name}
+              altitude={section && <div className="timeline-altitude">
+                {approach && <div className="timeline-altitude-label">VREP通過高度</div>}
+                <div className="altitude-controls"><div className="altitude-input-row">
+                  <AltitudeInput className="table-number-input" disabled value={String(section.planned_altitude_ft_msl)}
+                    aria-label={approach ? name + "のVREP通過高度" : name + "出発Legの計画高度"} />
+                </div></div>
+              </div>}
+              metrics={leg && <div className="timeline-leg-metrics">
+                {leg.tc.text && <span>TC {leg.tc.text}</span>}
+                {leg.mc.text && <span>MC {leg.mc.text}</span>}
+                {distance && <span>Dist {distance} NM</span>}
+              </div>}
+              details={points && points.length > 0 && <div className="timeline-cps">
+                {points.map(point => <article className="checkpoint-item" key={point.id}>
+                  <div><strong>{point.name}</strong></div>
+                </article>)}
+              </div>}>
+              <div className="route-point-content">
+                <span className="point-index" aria-hidden="true" />
+                <div className="route-name-display"><strong>{name}</strong></div>
+              </div>
+            </RouteTimelineStop>
+          );
+        })}
+      </RouteTimeline>
+    </RouteWorkspaceLayout>
+  );
+});

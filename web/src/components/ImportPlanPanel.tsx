@@ -3,7 +3,7 @@ import { Button, Checkbox, ModeCheckbox, SegmentedControl, Input, Section, Selec
 import { Time24Picker } from "./Time24Picker";
 import { ClipboardPaste, Route } from "lucide-react";
 import type { Dispatch, ReactNode, Ref, SetStateAction } from "react";
-import type { PlanningForm } from "../forms";
+import type { flightPlanFields, PlanningForm } from "../forms";
 import type { AirportOption, ImportState } from "../types";
 
 interface ImportPlanPanelProps {
@@ -167,6 +167,25 @@ export function ImportPlanPanel({
         ))}
       </section>
 
+      <FlightPlanSection form={form} update={update} corrections={corrections} busy={busy}
+        departure={selectedDeparture} destination={selectedDestination} />
+    </aside>
+  );
+}
+
+type PlanFields = ReturnType<typeof flightPlanFields> & Partial<Pick<PlanningForm, "departureOrigin" | "candidateKey">>;
+
+export function FlightPlanSection({ form, update, corrections = new Map(), busy,
+  departure: selectedDeparture, destination: selectedDestination }: {
+  form: PlanFields;
+  update?: <K extends keyof PlanFields>(key: K, value: PlanningForm[K]) => void;
+  corrections?: ReadonlyMap<string, string>;
+  busy?: boolean;
+  departure?: AirportOption;
+  destination?: AirportOption;
+}) {
+  const readOnly = !update;
+  return (
       <Section className="flight-plan-section" title="飛行計画">
         <div
           className={`form-grid${
@@ -175,22 +194,22 @@ export function ImportPlanPanel({
         >
           <div className="plan-upper-band span-two">
             <div className="plan-mode-row">
-              <div className="tracking">
+              {!readOnly && <div className="tracking">
                 <ModeCheckbox className="departure-vor-option"
                   checked={form.departureOrigin === "VOR"}
                   disabled={!selectedDeparture?.vorIdentifier}
                   onChange={(event) =>
-                    update("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
+                    update?.("departureOrigin", event.target.checked ? "VOR" : "AIRPORT")
                   }
                 >VOR Tracking Mode</ModeCheckbox>
-              </div>
+              </div>}
               <label className="weather-mode-field">
                 <span>気象モード</span>
-                <Select
+                <Select disabled={readOnly}
                   aria-label="気象モード"
                   value={form.weatherMode}
                   onChange={(event) =>
-                    update("weatherMode", event.target.value as "FORECAST" | "FTD")
+                    update?.("weatherMode", event.target.value as "FORECAST" | "FTD")
                   }
                 >
                   <option value="FORECAST">予報気象</option>
@@ -204,16 +223,16 @@ export function ImportPlanPanel({
                 <h3 className="plan-category">日時</h3>
                 <label className="flight-date-field">
                   <span>DATE</span>
-                  <Input
+                  <Input disabled={readOnly}
                     type="date"
                     {...correctionProps("date", corrections.get("date"))}
                     value={form.flightDate}
-                    onChange={(event) => update("flightDate", event.target.value)}
+                    onChange={(event) => update?.("flightDate", event.target.value)}
                   />
                 </label>
                 <Time24Picker
                   value={form.departureTimeJst}
-                  onChange={(value) => update("departureTimeJst", value)}
+                  onChange={update && ((value) => update("departureTimeJst", value))}
                   disabled={busy}
                 />
                 <CorrectionMessage field="date" message={corrections.get("date")} />
@@ -232,49 +251,49 @@ export function ImportPlanPanel({
                   <strong>5,000 ft</strong>
                   <label>
                     <span className="visually-hidden">5,000 ft風向 ° FROM</span>
-                    <Input
+                    <Input disabled={readOnly}
                       type="number"
                       min="1"
                       max="360"
                       step="1"
                       value={form.ftdWind5000Direction}
-                      onChange={(event) => update("ftdWind5000Direction", event.target.value)}
+                      onChange={(event) => update?.("ftdWind5000Direction", event.target.value)}
                     />
                   </label>
                   <label>
                     <span className="visually-hidden">5,000 ft風速 kt</span>
-                    <Input
+                    <Input disabled={readOnly}
                       type="number"
                       min="0"
                       max="200"
                       step="1"
                       value={form.ftdWind5000Speed}
-                      onChange={(event) => update("ftdWind5000Speed", event.target.value)}
+                      onChange={(event) => update?.("ftdWind5000Speed", event.target.value)}
                     />
                   </label>
                   <strong>地上</strong>
                   <label>
                     <span className="visually-hidden">地上風向 ° FROM</span>
-                    <Input
+                    <Input disabled={readOnly}
                       type="number"
                       min="1"
                       max="360"
                       step="1"
                       value={form.ftdSurfaceWindDirection}
                       onChange={(event) =>
-                        update("ftdSurfaceWindDirection", event.target.value)
+                        update?.("ftdSurfaceWindDirection", event.target.value)
                       }
                     />
                   </label>
                   <label>
                     <span className="visually-hidden">地上風速 kt</span>
-                    <Input
+                    <Input disabled={readOnly}
                       type="number"
                       min="0"
                       max="200"
                       step="1"
                       value={form.ftdSurfaceWindSpeed}
-                      onChange={(event) => update("ftdSurfaceWindSpeed", event.target.value)}
+                      onChange={(event) => update?.("ftdSurfaceWindSpeed", event.target.value)}
                     />
                   </label>
                   <CorrectionMessage field="wind" message={corrections.get("wind")} />
@@ -288,33 +307,33 @@ export function ImportPlanPanel({
             <div className="plan-fuel-group">
               <label className="fuel-field">
                 <span>FUEL gal</span>
-                <Input
+                <Input disabled={readOnly}
                   type="number"
                   min="0.1"
                   max="200"
                   step="0.1"
                   {...correctionProps("fuel", corrections.get("fuel"))}
                   value={form.totalUsableFuelGal}
-                  onChange={(event) => update("totalUsableFuelGal", event.target.value)}
+                  onChange={(event) => update?.("totalUsableFuelGal", event.target.value)}
                 />
               </label>
               <label className="tgl-field">
                 <span>TGL</span>
-                <Input
+                <Input disabled={readOnly}
                   type="number"
                   min="0"
                   max="20"
                   step="1"
                   value={form.tglCount}
-                  onChange={(event) => update("tglCount", event.target.value)}
+                  onChange={(event) => update?.("tglCount", event.target.value)}
                 />
               </label>
               <CorrectionMessage field="fuel" message={corrections.get("fuel")} />
               <div className="control-offset-row">
                 <label className="checkbox-row">
-                  <Checkbox
+                  <Checkbox disabled={readOnly}
                     checked={form.runUpIncluded}
-                    onChange={(event) => update("runUpIncluded", event.target.checked)}
+                    onChange={(event) => update?.("runUpIncluded", event.target.checked)}
                   />
                   <span>RUN UP あり</span>
                 </label>
@@ -323,41 +342,40 @@ export function ImportPlanPanel({
             <div className="plan-nav-group">
               <div className="control-offset-row">
                 <label className="checkbox-row">
-                  <Checkbox
+                  <Checkbox disabled={readOnly}
                     checked={form.airConditioningEnabled}
-                    onChange={(event) => update("airConditioningEnabled", event.target.checked)}
+                    onChange={(event) => update?.("airConditioningEnabled", event.target.checked)}
                   />
                   <span>A/C ON <small>(巡航速度 -2 kt)</small></span>
                 </label>
               </div>
               <div className="control-offset-row nose-fairing-row">
                 <label className="checkbox-row nose-fairing-option">
-                  <Checkbox
+                  <Checkbox disabled={readOnly}
                     checked={form.noseFairingEnabled}
-                    onChange={(event) => update("noseFairingEnabled", event.target.checked)}
+                    onChange={(event) => update?.("noseFairingEnabled", event.target.checked)}
                   />
                   <span>ノーズフェアリング <small>(OFF -10 kt)</small></span>
                 </label>
               </div>
-              <div className="control-offset-row">
+              {form.eocOneMinute !== undefined && <div className="control-offset-row">
                 <label className="checkbox-row">
-                  <Checkbox
+                  <Checkbox disabled={readOnly}
                     checked={form.eocOneMinute}
-                    onChange={(event) => update("eocOneMinute", event.target.checked)}
+                    onChange={(event) => update?.("eocOneMinute", event.target.checked)}
                   />
                   <span>EOC 1分前</span>
                 </label>
-              </div>
+              </div>}
               <fieldset className="descent-rate-control">
                 <legend>降下率</legend>
-                <SegmentedControl className="descent-rate-segments" label="降下率" name="descent-rate-fpm"
+                <SegmentedControl disabled={readOnly} className="descent-rate-segments" label="降下率" name="descent-rate-fpm"
                   options={[{ value: 500, label: "500 fpm" }, { value: 1000, label: "1000 fpm" }]}
-                  value={form.descentRateFpm} onChange={rate => update("descentRateFpm", rate)} />
+                  value={form.descentRateFpm} onChange={rate => update?.("descentRateFpm", rate)} />
               </fieldset>
             </div>
           </div>
         </div>
       </Section>
-    </aside>
   );
 }

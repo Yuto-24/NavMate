@@ -413,11 +413,13 @@
 
 /* Size the flex container so its route child fills the actual remaining viewport. */
 @media (width > 700px) {
- .app-workspace:has(> .route-workspace.has-wx-profile) {
+ .app-workspace:has(> .route-workspace.has-project) {
   height: max(546px, calc(100dvh - var(--workspace-top, 56px)));
  }
- .app-workspace > .route-workspace.has-wx-profile {
+ .app-workspace > .route-workspace.has-project {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+ }
+ .app-workspace > .route-workspace.has-wx-profile {
   grid-template-rows: minmax(320px, 2fr) minmax(220px, 1fr);
   row-gap: 0;
  }
@@ -434,8 +436,8 @@
  }
 }
 
-@media (max-width: 700px) {
-  .route-map .route-map-label {
+.route-map.arrange-labels {
+  .route-map-label {
     padding: 2px 6px;
     font-size: 11px;
     width: max-content;
@@ -443,8 +445,8 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .route-map .route-map-label::before { display: none; }
-  .route-map .route-map-label::after {
+  .route-map-label::before { display: none; }
+  .route-map-label::after {
     content: "";
     position: absolute;
     left: var(--leader-x);

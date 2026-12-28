@@ -1704,3 +1704,32 @@ tbody tr:last-child td { border-bottom: 0; }
 .project-export-dialog input { grid-row: span 2; }
 .project-export-dialog time { font-size: 12px; }
 .project-export-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+
+/* Share creation uses a compact single-field dialog, not the wider management panel. */
+.modal-panel.share-create-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px 24px;
+}
+.share-create-dialog .share-expiry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.share-create-dialog .share-expiry-field select,
+.share-create-dialog .share-expiry-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.share-create-dialog .share-expiry-datetime { margin-top: 8px; }
+.share-create-dialog .share-expiry-note { margin: 12px 0 0; }
+.share-create-dialog .modal-actions { margin-top: 16px; }
+@media (max-width: 480px) {
+  .modal-panel.share-create-dialog {
+    width: calc(100vw - 24px);
+    padding: 16px;
+  }
+}

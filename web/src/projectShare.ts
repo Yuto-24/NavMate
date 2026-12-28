@@ -1,5 +1,6 @@
 import { ApplicationError, type AutoNavLogApplication } from "./application";
 import { devSharedMode, localMode } from "./executionMode";
+import type { FlightPlanInputs } from "./forms";
 import type { CalculationOutcome, Project } from "./types";
 
 export const shareEnabled = localMode && !devSharedMode &&
@@ -11,8 +12,8 @@ export type ShareLink = { key: string; expires: number | null; name: string; iss
   lastViewed: number | null; deadline: number; deleteWithProject: boolean };
 export type PublicShare = {
   format: "navmate.share"; version: 1;
-  project: { format: "navmate.project"; version: 1; inputs: Pick<Project,
-    "name" | "flight_date" | "planned_departure_time_jst" | "route_nodes" | "visual_references" | "weather_mode"> };
+  project: { format: "navmate.project"; version: 1; inputs: FlightPlanInputs &
+    Pick<Project, "name" | "route_nodes" | "visual_references" | "sections"> };
   calculation: Pick<CalculationOutcome, "display_rows" | "selected_forecast_model" |
     "selected_forecast_run_id" | "summary" | "fuel_plan">;
 };

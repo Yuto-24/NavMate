@@ -199,6 +199,44 @@ export function initialPlanningForm(airports: AirportOption[] = []): PlanningFor
   };
 }
 
+export type FlightPlanInputs = Pick<Project,
+  "flight_date" | "planned_departure_time_jst" | "total_usable_fuel_gal" | "tgl_count" |
+  "run_up_included" | "nose_fairing_enabled" | "air_conditioning_enabled" | "descent_rate_fpm" |
+  "eoc_one_minute" | "weather_mode" | "ftd_weather">;
+
+export function flightPlanFields(project: FlightPlanInputs, previous?: PlanningForm) {
+  return {
+    flightDate: project.flight_date,
+    departureTimeJst: project.planned_departure_time_jst.slice(11, 16),
+    totalUsableFuelGal: String(project.total_usable_fuel_gal),
+    runUpIncluded: project.run_up_included,
+    noseFairingEnabled: project.nose_fairing_enabled,
+    airConditioningEnabled: project.air_conditioning_enabled,
+    descentRateFpm: project.descent_rate_fpm,
+    eocOneMinute: project.eoc_one_minute,
+    tglCount: String(project.tgl_count),
+    weatherMode: project.weather_mode,
+    ftdSurfaceWindDirection: String(
+      (project.ftd_weather?.surface_wind.direction_deg_from === 0
+        ? 360
+        : project.ftd_weather?.surface_wind.direction_deg_from) ??
+        previous?.ftdSurfaceWindDirection ?? "",
+    ),
+    ftdSurfaceWindSpeed: String(
+      project.ftd_weather?.surface_wind.speed_kt ?? previous?.ftdSurfaceWindSpeed ?? "",
+    ),
+    ftdWind5000Direction: String(
+      (project.ftd_weather?.wind_at_5000_ft.direction_deg_from === 0
+        ? 360
+        : project.ftd_weather?.wind_at_5000_ft.direction_deg_from) ??
+        previous?.ftdWind5000Direction ?? "",
+    ),
+    ftdWind5000Speed: String(
+      project.ftd_weather?.wind_at_5000_ft.speed_kt ?? previous?.ftdWind5000Speed ?? "",
+    ),
+  };
+}
+
 export function formFromProject(
   project: Project,
   previous: PlanningForm,
@@ -210,8 +248,9 @@ export function formFromProject(
   );
   return {
     ...previous,
-    flightDate: project.flight_date,
-    departureTimeJst: project.planned_departure_time_jst.slice(11, 16),
+    ...flightPlanFields(project, previous),
+    variationDegEast: project.default_variation_deg_east,
+    eocOneMinute: project.eoc_one_minute ?? true,
     departureAirportId: project.departure_airport_id,
     departureOrigin: project.metadata.ui_state?.departure_vor ? "VOR" : "AIRPORT",
     departureOriginExplicit: true,
@@ -222,33 +261,6 @@ export function formFromProject(
       (!destinationMaster && previous.destinationAirportId === project.destination_airport_id
         ? previous.destinationPatternAltitudeFtMsl
         : ""),
-    ),
-    totalUsableFuelGal: String(project.total_usable_fuel_gal),
-    variationDegEast: project.default_variation_deg_east,
-    runUpIncluded: project.run_up_included,
-    noseFairingEnabled: project.nose_fairing_enabled,
-    airConditioningEnabled: project.air_conditioning_enabled,
-    descentRateFpm: project.descent_rate_fpm,
-    eocOneMinute: project.eoc_one_minute ?? true,
-    tglCount: String(project.tgl_count),
-    weatherMode: project.weather_mode,
-    ftdSurfaceWindDirection: String(
-      (project.ftd_weather?.surface_wind.direction_deg_from === 0
-        ? 360
-        : project.ftd_weather?.surface_wind.direction_deg_from) ??
-        previous.ftdSurfaceWindDirection,
-    ),
-    ftdSurfaceWindSpeed: String(
-      project.ftd_weather?.surface_wind.speed_kt ?? previous.ftdSurfaceWindSpeed,
-    ),
-    ftdWind5000Direction: String(
-      (project.ftd_weather?.wind_at_5000_ft.direction_deg_from === 0
-        ? 360
-        : project.ftd_weather?.wind_at_5000_ft.direction_deg_from) ??
-        previous.ftdWind5000Direction,
-    ),
-    ftdWind5000Speed: String(
-      project.ftd_weather?.wind_at_5000_ft.speed_kt ?? previous.ftdWind5000Speed,
     ),
   };
 }
