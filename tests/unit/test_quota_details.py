@@ -171,104 +171,17 @@ def test_details_only_on_explicit_terminal_request(monkeypatch, capsys):
     for stream in (view.sys.stdin, view.sys.stdout):
         monkeypatch.setattr(stream, "isatty", lambda: True)
     monkeypatch.setattr(view.native, "collect_fragments", lambda *a, **k: ({}, []))
-    monkeypatch.setattr(details, "collect",
-                        lambda *args, response_sizes: calls.append(response_sizes))
+    monkeypatch.setattr(details, "collect", lambda *args: calls.append(True))
     monkeypatch.setattr(view.verify_limits, "audit", lambda started: LIMITS)
     assert view.main() == 1
     assert view.main(["--other"]) == 2
-    assert view.main(["--response-sizes"]) == 2
     assert calls == []
     assert view.main(["--details"]) == 1
-    assert calls == [False]
-    assert view.main(["--details", "--response-sizes"]) == 1
-    assert calls == [False, True]
+    assert calls == [True]
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     assert view.main(["--details"]) == 2
-    assert view.main(["--details", "--response-sizes"]) == 2
-    assert calls == [False, True]
+    assert calls == [True]
     assert "BLOCKED" in capsys.readouterr().out
-
-
-def response_sizes(value):
-    sample = {"metric": {"project_id": PROJECT}, "value": [NOW.timestamp(), value]}
-    return {"status": "success", "data": {"resultType": "vector", "result": [sample]}}
-
-
-@pytest.mark.parametrize("value,display", [("0", "0"), ("1.2505e3", "1,250.5")])
-def test_response_sizes_are_scoped_private_and_never_transfer_evidence(
-    monkeypatch, capsys, value, display,
-):
-    connection = client(response_sizes(value))
-    monkeypatch.setattr(view, "datetime", SimpleNamespace(now=lambda zone: NOW))
-    monkeypatch.setattr(view.os, "environ", {"VITE_FIREBASE_PROJECT_ID": PROJECT})
-    for stream in (view.sys.stdin, view.sys.stdout):
-        monkeypatch.setattr(stream, "isatty", lambda: True)
-    monkeypatch.setattr(view.verify_limits, "audit", lambda now: LIMITS)
-    monkeypatch.setattr(view.native, "collect_fragments", lambda *a, **k: (
-        {"firebase_identity_and_spark": {"project": PROJECT}}, [],
-    ))
-    monkeypatch.setattr(details, "firestore_quota", lambda *args: {})
-    monkeypatch.setattr(details.api, "Client", lambda env: connection)
-    assert view.main(["--details"]) == 1
-    assert not connection.calls and "観測API応答量" not in capsys.readouterr().out
-    assert view.main(["--details", "--response-sizes"]) == 1
-    assert connection.calls == [(
-        "monitoring", f"/v1/projects/{PROJECT}/location/global/prometheus/api/v1/query",
-        {"query": 'sum by (project_id) (increase({'
-                  '"__name__"="serviceruntime.googleapis.com/api/response_sizes_sum",'
-                  '"monitored_resource"="consumed_api","service"="firestore.googleapis.com",'
-                  '"project_id"="private-project"}[30d]))',
-         "time": int(NOW.timestamp())},
-    )]
-    out = capsys.readouterr().out
-    assert "観測API応答量、部分値" in out and "Listen" in out
-    assert f"| {display} | UNKNOWN | UNKNOWN | 評価時刻 {view.local_time(NOW)}" in out
-    assert "| Firestore 月間転送 (B) | UNKNOWN | 10,737,418,240 | UNKNOWN" in out
-    assert "BLOCKED" in out and "80%" not in out and PROJECT not in out
-
-
-@pytest.mark.parametrize("bad", [
-    "empty", "several", "warning", "info", "status", "matrix", "project", "time",
-    "NaN", "Inf", "1e999", "-1", "1e-999", "SECRET", None, True, 0,
-])
-def test_response_sizes_reject_uncertain_samples(monkeypatch, bad):
-    data = response_sizes("7654321")
-    rows = data["data"]["result"]
-    if bad == "empty":
-        rows.clear()
-    elif bad == "several":
-        rows *= 2
-    elif bad in ("warning", "info"):
-        data[bad + "s"] = ["SECRET"]
-    elif bad == "status":
-        data["status"] = "error"
-    elif bad == "matrix":
-        data["data"]["resultType"] = "matrix"
-    elif bad == "project":
-        rows[0]["metric"]["project_id"] = "other"
-    elif bad == "time":
-        rows[0]["value"][0] -= 1
-    else:
-        rows[0]["value"][1] = bad
-    connection = client(data)
-    monkeypatch.setattr(details.api, "Client", lambda env: connection)
-    monkeypatch.setattr(details, "firestore_quota", lambda *args: {})
-    fragments, checks = {}, []
-    details.collect({}, NOW, fragments, checks, {"verified_project": PROJECT}, response_sizes=True)
-    assert "response_sizes" not in fragments
-    out = view.render(NOW, NOW, fragments, checks, {}, LIMITS)
-    line = next(line for line in out.splitlines() if "観測API応答量" in line)
-    assert "| UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |" in line
-    assert "SECRET" not in out and "7654321" not in out and "BLOCKED" in out
-
-
-def test_response_sizes_need_verified_scope_and_current_clock(monkeypatch):
-    monkeypatch.setattr(details, "firestore_response_sizes", lambda *a: pytest.fail())
-    checks = []
-    details.collect({}, NOW, {}, checks, {}, response_sizes=True)
-    assert {"check": "response_sizes", "status": "missing_verified_database"} in checks
-    out = view.render(NOW, NOW + timedelta(hours=37), {"response_sizes": 987654}, [], {}, LIMITS)
-    assert "987,654" not in out and "期限切れ" in out
 
 
 def test_all_projects_verified_again_after_inventory():
