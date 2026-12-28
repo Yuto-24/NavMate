@@ -1,3 +1,4 @@
+import { selectAirport } from "./helpers/mapCandidates";
 import { observeProjectEdits } from "./helpers/projectEdits";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectCalculatedSea } from "./helpers/fixtureSea";
@@ -1144,3 +1145,39 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
   } finally { await receiver.close(); }
   expect((await working(page)).project.id).toBe(source.project.id);
 });
+
+test("#767 keeps the saved outbound route unchanged after creating and saving a return route",
+  { tag: "@local-manual" }, async ({ page }) => {
+    await page.route("https://cyberjapandata.gsi.go.jp/xyz/dem*/**", route => route.fulfill({ status: 404 }));
+    await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+    const [outbound] = await records(page);
+    const create = page.getByRole("button", { name: "復路を作成", exact: true });
+    const fuel = page.getByLabel("FUEL gal", { exact: true });
+    await expect(create).toBeEnabled();
+    await fuel.fill("");
+    await expect(create).toBeDisabled();
+    await fuel.fill("90");
+    await expect(create).toBeEnabled();
+    await create.click();
+    const points = page.locator(".route-strip li");
+    await expect(points).toHaveCount(1);
+    await expect(points).toContainText(["RJFS"]);
+    const confirmRoute = page.getByRole("button", { name: "経路を確定", exact: true });
+    await expect(confirmRoute).toBeDisabled();
+    await page.reload();
+    await expect(points).toContainText(["RJFS"]);
+    await selectAirport(page, "RJFM");
+    await confirmRoute.click();
+    await expect(page.getByLabel("DATE", { exact: true })).toHaveValue("2026-09-11");
+    await expect(page.getByLabel("ETD JST", { exact: true })).toHaveValue("10:05");
+    await expect(fuel).toHaveValue("71.5");
+    await expect(page.getByLabel("RUN UP あり")).not.toBeChecked();
+    await fuel.fill("72");
+    await save(page, "Return");
+    const saved = await records(page);
+    expect(saved.find(row => row.id === outbound.id)).toEqual(outbound);
+    expect(saved.find(row => row.id !== outbound.id)).toMatchObject({
+      checkpoint: { departure_airport_id: "RJFS", destination_airport_id: "RJFM",
+        total_usable_fuel_gal: 72, run_up_included: false }, lastCalculation: null,
+    });
+  });
