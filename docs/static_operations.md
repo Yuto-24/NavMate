@@ -121,12 +121,19 @@ Merging this cadence change affects an already-enabled schedule immediately; it 
 not change the authorization variable or create a separate scheduler.
 
 For a newer Run, the workflow restores recent immutable NPZ files from
-production, verifies byte lengths/hashes, and seeds the existing producer. Seven-day
-Run retention survives runner replacement and cache eviction. No Project data is sent.
+production, verifies byte lengths/hashes, and seeds the existing producer.
+Restoration excludes Runs past their forecast end at restore time (78h for 00/12 UTC initial
+times and 39h for others). Generation filters Runs again at generation time, while publication
+validation rejects invalid Runs using the generation timestamp. Active Run retention remains
+independent of runner replacement and cache eviction. The seven-day window only deletes
+unreferenced NPZ files, as detailed in [MSM feed](static_production.md#msm-feedの手動更新).
+No Project data is sent.
 A failed read/hash check/producer/build/test stops before upload. A retained-only
 producer result with no newly prepared Run newer than the retained latest Run is rejected; renewing only the timestamp
-is not a successful refresh. The previous deployment
-is retained, and expired weather still fails closed in the browser.
+is not a successful refresh.
+The previous deployment is retained. Publication and monitoring still enforce catalog expiry.
+[Local calculations](local_weather.md) can continue with an expired MSM catalog when verified
+data covers the required range ([#356](https://github.com/Yuto-24/NavMate/issues/356)).
 
 The producer's six-hour catalog lifetime and each validator's 24-hour coverage check
 remain unchanged. Hourly preflight offers another opportunity after delay/failure;
@@ -147,8 +154,9 @@ inventory, and the same response must pass the existing MSM freshness monitor ch
 (nonempty assets, at least two hours remaining, no future generation timestamp).
 Publication freshness is evaluated at catalog receipt, including body-read time.
 Failed checks retry after 10 seconds for up to 300 seconds (monotonic deadline).
-For MSM publication, each check runs `check_candidate.py --remote --verify-payloads`
-in a child process with at most 30 seconds, clipped to the remaining overall budget.
+For MSM publication, each check runs `check_candidate.py --remote --verify-payloads` in a
+child process bounded by the remaining 300-second overall budget. The 30-second cap
+applies to metadata-only checks.
 The same attempt verifies the exact candidate release, catalog hash/size/freshness,
 freshness hint agreement and inventory, and every catalog NPZ's actual hash/size.
 Release and catalog are each fetched once per attempt; no successful partial check is
@@ -186,11 +194,11 @@ publication timing, expiry policy, or authorizing recovery publication.
 No large build artifacts or raw MSM caches are stored in Actions. Production itself is
 the next retention source; job summaries record release hash and size/freshness report.
 For an app release, retain the reviewed archive and report in the operator's existing
-private local release store as in #121. Seven-day retained weather increases transfer
-and build duration; the full artifact size/file count checks still run every time.
-Measure duration and transfer before activation; increase neither paid quota nor retries
-implicitly. An outage beyond retention requires a fresh feed; historical Runs older than
-seven days are intentionally unavailable.
+private local release store as in #121.
+Retained active weather Runs increase transfer and build duration, and the full artifact
+size/file count checks still run every time. Measure duration and transfer before activation,
+and increase neither paid quota nor retries implicitly. If an outage leaves no retained Run
+within its forecast window, recovery requires a fresh feed.
 
 Recovery: inspect the failed run and independent monitor, correct the upstream/configuration
 problem, then dispatch the same pinned SHA. Do not use `--allow-dirty`, expired-weather
