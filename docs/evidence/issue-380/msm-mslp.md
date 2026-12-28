@@ -6,13 +6,13 @@
 
 2026-12-27 JST（NavMate `77e6893b`）の拡大検証（2026 年 16 空港・5,376 対）では、全体の平均絶対差が `0.0341 inHg`（Excel 相当 `34.44 ft`）、最大絶対差が `0.1967 inHg`（`200 ft`、松本 RJAF）だった。詳細は [再現手順](reproduction.md)、[照合表](samples.csv)、[集計](summary.csv) を参照する。
 
-2026-12-28 JST の本人指示で、W&B 予想 QNH 参考値を上流の正式版へ接続する承認を得た。上流 [PR #29 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/pull/29) は `7729ee1b` でマージ済み。[PR #30 配布準備](https://github.com/Yuto-24/jma-gpv-weather/pull/30) の [0.9.0 候補 wheel](../../../vendor/README.md) はローカル検証専用で、正式マージ SHA の確認と再ビルド・照合を終えるまで push は行わない。
+2026-12-28 JST の本人指示で、W&B 予想 QNH 参考値を上流の正式版へ接続する承認を得た。上流 [PR #29 MSLP 単独照会](https://github.com/Yuto-24/jma-gpv-weather/pull/29) は `7729ee1b` でマージ済み。[PR #30 配布準備](https://github.com/Yuto-24/jma-gpv-weather/pull/30) は `56d82de99bd8e3e4806dc78af208ecc36438548e` でマージされ、main CIも成功した。[0.9.0 wheel](../../../vendor/README.md) を正式マージツリーから再現ビルドし、検証済み候補との全バイト一致を確認した。
 
 [PR #753 W&B 共通入力](https://github.com/Yuto-24/NavMate/pull/753)（`a4247fd8`）の画面はまだ `main` 未収録のため、一時統合で検証した。固定 Run の取得済み MSM による W&B の出発 ETD・到着 ETA の QNH 欄のみを対象とした。追加通信や NAV LOG の変更、対象地域・丸め方に関する製品仕様の追加判断、本番反映は行っていない。
 
 同じ `main`（`c0a82fe5`）取込環境と保存済み `msm-portable` を用い、Python で 0.9.0 候補と既存 vendor 0.8.0 を比較した。最新 21Z・固定 18Z の正常、`assets` 空、先頭バイト破損の計 6 ケースで、計算値・取得要求列・エラーはいずれも一致した。変化したのは `forecast_provenance.package_version` と Project の `calculated_against_fingerprint` のみで、[既存規則](../../../src/autonavlog/application/project_fingerprints.py#L239)（FTD では MSM 版は判定対象外）に沿っている。
 
-0.8.0 の両 Run の作業状態を候補版の `bootstrap` で復元すると旧結果と選択 Run が残り、`RECALCULATION_REQUIRED` となる。再計算は利用者操作のみ。0.9.0 候補の作業状態を読み込み直すと計算は有効だが、 MSM データを保持しない新規 Worker では W&B の予想 QNH は未取得となり、手入力できる。外部試用は固定 Run の計算済み画面サンプルのみとし、未公開 wheel の配布は行わない。
+0.8.0 の両 Run の作業状態を候補版の `bootstrap` で復元すると旧結果と選択 Run が残り、`RECALCULATION_REQUIRED` となる。再計算は利用者操作のみ。0.9.0 候補の作業状態を読み込み直すと計算は有効だが、 MSM データを保持しない新規 Worker では W&B の予想 QNH は未取得となり、手入力できる。これは候補版の局所照会契約の検証結果である。本人の後続指示により、#381側で最終成功時のW&B用MSLPを同一Project・Run・空港・対象時刻に紐づけて保存し、前回計算値と明示して再利用する統合試用を実施済み。製品の永続化・Account Sync との整合は #381 の独立で検証する。
 
 初回調査（NavMate `cb9bd037`）では、[Issue #380（W&B 専用の MSLP 由来推定 QNH 参考値）](https://github.com/Yuto-24/NavMate/issues/380) に向け、公開 API の仕様を確認し、配信ファイル・原本・観測を比較した。
 
