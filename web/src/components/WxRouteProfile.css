@@ -84,7 +84,7 @@
 
 .wx-profile-missing-key::before {
   content: ""; display: inline-block; width: 13px; height: 8px; margin-right: 4px;
-  background: repeating-linear-gradient(135deg, transparent 0 3px, #c3cbd3 3px 4px);
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--wx-hatch, #c3cbd3) 3px 4px);
 }
 
 .wx-profile-terrain { fill: #d9cfb2; stroke: #877b62; stroke-width: 0.75; }

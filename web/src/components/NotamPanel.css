@@ -1,8 +1,8 @@
 .notam-panel {
   min-width: 0;
   padding: 0;
-  background: #ffffff;
-  color: #162420;
+  background: var(--surface);
+  color: var(--heading);
   overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.45;
@@ -14,7 +14,7 @@
   font-size: 14px;
   font-weight: 700;
   line-height: 1.35;
-  color: #162420;
+  color: var(--heading);
 }
 .notam-panel h4 {
   font-size: 12px;
@@ -51,9 +51,9 @@
 
 .notam-trial {
   padding: 4px 0;
-  background: #fffaf0;
+  background: var(--dark-warning-bg, #fffaf0);
   border-bottom: 1px solid #e7cd9b;
-  color: #77500e;
+  color: var(--dark-warning, #77500e);
   font-size: 11px;
   font-weight: 600;
 }
@@ -82,16 +82,16 @@
   line-height: 1.35;
 }
 .notam-disclosure > summary:hover {
-  background: #edf5f2;
-  border-color: #b9ccc6;
+  background: var(--dark-hover, #edf5f2);
+  border-color: var(--dark-line, #b9ccc6);
 }
 .notam-disclosure > summary:focus-visible {
   outline: 2px solid var(--brand-900, #225c4d);
   outline-offset: 1px;
 }
 :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary {
-  background: #ffffff;
-  color: #364c45;
+  background: var(--surface);
+  color: var(--control-text);
 }
 :is(.notam-broad, .notam-training, .notam-routes, .notam-distant) > summary > h4 {
   font-weight: 600;
@@ -138,7 +138,7 @@
   cursor: pointer;
   padding: 2px 4px;
   border-radius: var(--radius-sm, 4px);
-  color: #162420;
+  color: var(--heading);
   line-height: 1.4;
 }
 .notam-row-heading:hover {
@@ -153,7 +153,7 @@
 }
 .notam-explanation {
   margin-inline-start: 6px;
-  color: #243b35;
+  color: var(--dark-text, #243b35);
 }
 .notam-row-heading--excerpt {
   overflow: hidden;
@@ -165,7 +165,7 @@
 }
 .notam-validity {
   margin-top: 3px;
-  color: #243b35;
+  color: var(--dark-text, #243b35);
   font: 11px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre-wrap;
 }
@@ -194,7 +194,7 @@
   border-inline-start: 3px solid var(--brand-900, #225c4d);
   border-radius: var(--radius-sm, 4px);
   background: var(--band, #f6f8f7);
-  color: #162420;
+  color: var(--heading);
   font: 11px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 .notam-original-label {

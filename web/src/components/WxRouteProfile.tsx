@@ -17,6 +17,7 @@ import { routeGeometry, WxTerrainEnvelope } from "../wxTerrainEnvelope";
 import { wxProfilePng } from "../wxProfilePng";
 import type { PlatformFile } from "../platform";
 import "./WxRouteProfile.css";
+import "./WxRouteProfile.dark.css";
 
 // UI copy is provisional pending the repository's Gemini wording review.
 const copy = {
@@ -505,7 +506,7 @@ function WxChart({ data, output, limit, projectName, visual, envelope }: {
           width={plot.right - plot.left} height={plot.bottom - plot.top} /></clipPath>
           {showDewCoverage && <>
             <pattern id={dewHatchId} patternUnits="userSpaceOnUse" width="7" height="7">
-              <path d="M-2 2 L2 -2 M0 7 L7 0 M5 9 L9 5" stroke="#c3cbd3" strokeWidth="1" />
+              <path d="M-2 2 L2 -2 M0 7 L7 0 M5 9 L9 5" stroke="var(--wx-hatch, #c3cbd3)" strokeWidth="1" />
             </pattern>
             <mask id={dewMissingId} maskUnits="userSpaceOnUse" x={plot.left} y={plot.top}
               width={plot.right - plot.left} height={plot.bottom - plot.top}>
@@ -564,7 +565,7 @@ function WxChart({ data, output, limit, projectName, visual, envelope }: {
             <line className="wx-profile-grid" x1={plot.left} x2={plot.right} y1={vertical} y2={vertical} />
             {ticks.has(altitude) &&
               <text x="50" y={vertical + 3} textAnchor="end">{altitude.toLocaleString("ja-JP")}</text>}
-            {wind && <g>
+            {wind && <g className="wx-profile-ftd-wind">
               {wind.direction !== null && <path className="wx-profile-wind-arrow"
                 d="M0 -6 V6 M-3 3 L0 6 L3 3"
                 transform={`translate(${plot.right + 12} ${vertical}) rotate(${wind.direction})`} />}

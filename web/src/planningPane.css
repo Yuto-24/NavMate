@@ -10,13 +10,13 @@
   --control-offset: calc(var(--label) + var(--field-gap));
   --col-gap: 14px;
   --row-gap: 7px;
-  background: #ffffff;
-  color: #162420;
+  background: var(--surface);
+  color: var(--heading);
   container-type: inline-size;
 }
 
 .planning-pane :is(.input-rail, .rail-section, .checkpoint-editor, .status-rail, .planning-pane-footer) {
-  background: #ffffff;
+  background: var(--surface);
 }
 
 
@@ -139,7 +139,7 @@
 .planning-pane .form-grid .ftd-weather-fields > strong {
   font-size: 12px;
   font-weight: 600;
-  color: #162420;
+  color: var(--heading);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

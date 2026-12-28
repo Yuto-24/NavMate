@@ -58,7 +58,10 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   }
   await expect(chart.locator("polyline title").filter({ hasText: "7,500 ft MSL" })).toHaveCount(1);
   await expect(chart).toHaveAttribute("data-profile-kind", "preview");
-  await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  const calculate = page.getByRole("button", { name: "NAV LOGを作る", exact: true });
+  await expect(calculate).toHaveCSS("background-color", "rgb(194, 65, 12)");
+  await calculate.click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(chart).toHaveAttribute("data-profile-kind", "calculated");
   await expect(chart.locator(".wx-profile-marker").filter({ hasText: "EOC" })).toHaveCount(1);
@@ -88,6 +91,8 @@ test("#376 WX updates live Planning inputs, uses FTD and returns to preview when
   expect(bytes.readUInt32BE(16)).toBeGreaterThanOrEqual(820);
   expect(bytes.length).toBeGreaterThan(12000);
   await expect(chart.locator(".wx-profile-marker")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "NAV LOGを再計算", exact: true }))
+    .toHaveCSS("background-color", "rgb(194, 65, 12)");
 });
 
 test("#376 WX FORECAST samples real MSM at multiple heights before altitude or NAV LOG", { tag: "@local-main" }, async ({ page }) => {

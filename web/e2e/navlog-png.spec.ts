@@ -70,6 +70,7 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
             airports: box("header strong"),
             totals: box(".nav-log-png-totals"),
             windWidth: box(".nav-log-table thead th:nth-last-child(11)").width,
+            fuelHeader: getComputedStyle(paper.querySelector(".fuel-plan-table th")!).backgroundColor,
             fuelWidth: box(".fuel-plan-table").width,
             fuelRowHeight: box(".fuel-extra-row").height,
             cellPadding: getComputedStyle(paper.querySelector(".route-from-cell")!).padding,
@@ -185,6 +186,7 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
   const expectedRoute = points.slice(1, -1).join(" → ") || "DCT";
   const expectedDate = await page.locator('.flight-plan-section input[type="date"]').inputValue();
   const expectedTotals = await page.locator(".nav-log-summary-totals :is(dt, dd)").allTextContents();
+  if (info.project.name === "chromium") await page.emulateMedia({ colorScheme: "dark" });
   const downloadPromise = page.waitForEvent("download");
   await output.click();
   const download = await downloadPromise;
@@ -227,6 +229,7 @@ test("#477 clean PNG includes both tables, selected VORs and flight details with
   expect(snapshot.snapshot.controls).toBe(0);
   expect(snapshot.snapshot.tableWidth).toBeLessThan(1680);
   expect(snapshot.snapshot.windWidth).toBeLessThan(80);
+  expect(snapshot.snapshot.fuelHeader).toBe("rgb(245, 247, 249)");
   expect(snapshot.snapshot.fuelWidth).toBeCloseTo(420, 0);
   expect(snapshot.snapshot.fuelRowHeight).toBeCloseTo(24, 0);
   expect(snapshot.snapshot.cellPadding).toBe("4px 6px");

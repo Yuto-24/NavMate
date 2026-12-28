@@ -37,9 +37,18 @@ for (const width of [1100, 1440]) {
     expect(await page.evaluate(key => localStorage.getItem(key), viewport)).toBe(viewBefore);
     expect(await strip.innerText()).toBe(routeBefore);
     expect(await map!.evaluate(el => el === document.querySelector(".route-map"))).toBe(true);
-    await expect(page.locator(".leaflet-control-attribution")).not.toContainText(/GEBCO|Leaflet|特別管制区/);
-    await expect(page.locator(".leaflet-control-attribution").getByRole("link", { name: "地理院タイル" }))
-      .toHaveAttribute("href", "https://maps.gsi.go.jp/development/ichiran.html");
+    const attribution = page.locator(".leaflet-control-attribution");
+    await expect(attribution).not.toContainText(/GEBCO|Leaflet|特別管制区/);
+    const gsi = attribution.getByRole("link", { name: "地理院タイル" });
+    await expect(gsi).toHaveAttribute("href", "https://maps.gsi.go.jp/development/ichiran.html");
+    await attribution.getByRole("link", { name: "OpenStreetMap" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(gsi).toBeFocused();
+    await expect(gsi).toHaveCSS("outline", "rgb(24, 79, 145) solid 2px");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(gsi).toHaveCSS("outline", "rgb(115, 208, 255) solid 2px");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(gsi).toHaveCSS("outline-color", "rgb(24, 79, 145)");
     await page.getByRole("button", { name: "経路を確定", exact: true }).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(page.locator(".rjfm-pca-boundary")).toBeAttached();
@@ -258,9 +267,11 @@ for (const width of [390, 1100, 1440]) {
     expect(aipRequests(requests).sort()).toEqual(defaults.sort());
     await expect(pca).toBeChecked();
     await expect(page.locator(".pca-airspace").first()).toBeAttached();
+    await page.emulateMedia({ colorScheme: "dark" });
     await pca.focus();
     await page.keyboard.press("Space");
     await expect(pca).not.toBeChecked();
+    await expect(pca).toHaveCSS("background-color", "rgb(36, 41, 54)");
     await expect(page.locator(".pca-airspace")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(pca).toBeChecked();
@@ -269,7 +280,9 @@ for (const width of [390, 1100, 1440]) {
     await selectAirport(page, "RJFK");
     await summary.click();
     await expect(control).toHaveAttribute("open");
-    await page.getByRole("button", { name: "経路を確定", exact: true }).click();
+    const confirmRoute = page.getByRole("button", { name: "経路を確定", exact: true });
+    await expect(confirmRoute).toHaveCSS("background-color", "rgb(194, 65, 12)");
+    await confirmRoute.click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await expect(control).not.toHaveAttribute("open");
     await expectAirspacePane(page, width);
@@ -294,6 +307,7 @@ for (const width of [390, 1100, 1440]) {
           await expect(shape).toBeAttached();
           const stroke = await shape.evaluate(el => getComputedStyle(el).stroke);
           await expect(checkbox).toHaveCSS("border-top-color", stroke);
+          await expect(checkbox).toHaveCSS("background-color", stroke);
           await expect(shape).not.toHaveAttribute("stroke", "#315caa");
           await expect(shape).toHaveAttribute("stroke-width", background === "imagery" ? "2.5" : "1.5");
           await checkbox.uncheck();
@@ -309,9 +323,12 @@ for (const width of [390, 1100, 1440]) {
       await expect(boundary).toHaveCSS("filter", "none");
       const pcaStroke = await boundary.evaluate(el => getComputedStyle(el).stroke);
       await expect(pca).toHaveCSS("border-top-color", pcaStroke);
+      await expect(pca).toHaveCSS("background-color", pcaStroke);
     }
     await page.getByLabel("背景地図").selectOption("map");
     await pca.uncheck();
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(pca).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await page.getByLabel("回廊", { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`airspace-planning-${width}.png`), fullPage: true });
     await summary.click();

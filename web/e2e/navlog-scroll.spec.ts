@@ -331,3 +331,50 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   await expectNavLogPaperGrid(page);
   await table.screenshot({ path: info.outputPath("short-names.png") });
 });
+
+test("#57 updates UI palette live when system color scheme changes", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openCalculatedProject(page);
+  const header = page.locator(".app-header");
+  const mapPicker = page.getByLabel("背景地図");
+  const fixedCell = page.locator(".nav-leg-detail-row .route-from-cell").first();
+  const unit = page.locator(".nav-log-table thead small").first();
+  const detail = page.locator(".nav-leg-detail-row .vor-reference-cell").first();
+  const fuel = page.locator(".fuel-plan-table .fuel-gray").first();
+  const editor = page.locator(".nav-log-number-input").first();
+  const altitude = page.locator(".wx-profile-line").first();
+  const save = page.locator(".header-save-button");
+  const recalculate = page.locator(".status-actions .orange-outline");
+  await expect(save).toHaveCSS("background-color", "rgb(34, 92, 77)");
+  await expect(recalculate).toHaveCSS("border-top-color", "rgb(222, 118, 55)");
+  await expect(page.locator(".ui-segments input:checked + span").first()).toHaveCSS("background-color", "rgb(36, 59, 58)");
+  await expect(header).toHaveCSS("background-color", "rgb(36, 41, 54)");
+  await expect(mapPicker).toHaveCSS("color-scheme", "dark");
+  await expect(editor).toHaveCSS("background-color", "rgb(29, 34, 45)");
+  await expect(unit).toHaveCSS("color", "rgb(183, 194, 208)");
+  await expect(unit).toHaveCSS("font-weight", "700");
+  await expect(detail).toHaveCSS("color", "rgb(204, 202, 194)");
+  await expect(detail).toHaveCSS("font-weight", "500");
+  const automaticColor = () => editor.evaluate(input => getComputedStyle(input, "::placeholder").color);
+  expect(await automaticColor()).toBe("rgb(146, 206, 236)");
+  await expect(altitude).toHaveCSS("stroke", "rgb(115, 208, 255)");
+  await expect(fixedCell).toHaveCSS("background-color", "rgb(40, 46, 59)");
+  await expect(fuel).toHaveCSS("background-color", "rgb(40, 46, 59)");
+
+  await openInformation(page);
+  const dialog = page.getByRole("dialog", { name: "お知らせ", exact: true });
+  await expect(dialog).toHaveCSS("background-color", "rgb(42, 49, 64)");
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const element of [header, mapPicker, fixedCell, editor, dialog]) {
+    await expect(element).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
+  await expect(save).toHaveCSS("background-color", "rgb(34, 92, 77)");
+  await expect(recalculate).toHaveCSS("color", "rgb(173, 77, 19)");
+  await expect(unit).toHaveCSS("font-weight", "650");
+  await expect(detail).toHaveCSS("font-weight", "400");
+  expect(await automaticColor()).toBe("rgb(23, 59, 94)");
+  await expect(altitude).toHaveCSS("stroke", "rgb(141, 40, 109)");
+  await expect(fuel).toHaveCSS("background-color", "rgb(223, 228, 232)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(dialog).toHaveCSS("background-color", "rgb(42, 49, 64)");
+});
