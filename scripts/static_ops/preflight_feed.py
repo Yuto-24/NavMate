@@ -157,8 +157,8 @@ def require_newer_candidate(origin: str, candidate: Path, now: datetime | None =
     checked = now or datetime.now(UTC)
     published = WeatherCatalog.model_validate_json(fetch(
         origin.rstrip("/") + "/weather/msm/catalog.json", 8 * 1024 * 1024))
-    proposed = WeatherCatalog.model_validate_json(candidate.read_text())
-    for catalog in (published, proposed):
+
+    def validate_catalog(catalog: WeatherCatalog) -> None:
         if (not catalog.assets or catalog.generated_at > checked
                 or catalog.expires_at - catalog.generated_at != timedelta(hours=6)):
             raise ValueError("Invalid catalog before publication")
@@ -166,7 +166,11 @@ def require_newer_candidate(origin: str, candidate: Path, now: datetime | None =
             run = datetime.strptime(asset.run, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
             if run > catalog.generated_at or run.hour % 3 or run.minute or run.second:
                 raise ValueError("Invalid Run before publication")
+
+    validate_catalog(published)
     msm_summary.published(published.generated_at, published.expires_at, checked)
+    proposed = WeatherCatalog.model_validate_json(candidate.read_text())
+    validate_catalog(proposed)
     previous = max(asset.run for asset in published.assets)
     newest = max(asset.run for asset in proposed.assets)
     if expected_run and newest != expected_run:

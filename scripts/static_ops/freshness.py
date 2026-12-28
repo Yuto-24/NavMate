@@ -124,10 +124,10 @@ def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = Non
         raise mismatch("weather/msm/catalog.json",
                        release["files"].get("weather/msm/catalog.json", {}), inventory(raw))
     hint = document(catalog, commit)
-    if NAME in release["files"]:
-        check(fetcher(base + "/" + NAME, LIMIT), catalog, release)
     if on_catalog is not None:
         on_catalog(hint["generated_at"], hint["expires_at"], received)
+    if NAME in release["files"]:
+        check(fetcher(base + "/" + NAME, LIMIT), catalog, release)
 
     def verify_asset(asset: dict) -> None:
         if (not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"])

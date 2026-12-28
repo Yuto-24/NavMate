@@ -126,3 +126,24 @@ def test_summary_identifies_failed_asset_without_losing_catalog_times(
     assert payload.name in text and "整合性検証で不一致" in text
     assert "生成 2026-10-25 06:00:00" in text and "期限 2026-10-25 12:00:00" in text
     assert "未確認" not in text and "secret" not in text
+
+
+@pytest.mark.parametrize("bad", ["invalid", "missing", "catalog"])
+def test_summary_reports_valid_canonical_catalog_before_hint_failure(deployment, monkeypatch, bad):
+    gate.write(deployment)
+    summary = deployment / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "canonical")
+    if bad == "invalid":
+        (deployment / gate.NAME).write_bytes(b"invalid")
+    elif bad == "missing":
+        (deployment / gate.NAME).unlink()
+    else:
+        (deployment / "weather/msm/catalog.json").write_bytes(b"{}")
+    with pytest.raises((ValueError, FileNotFoundError)), msm_summary.stage():
+        gate.canonical("https://canonical.test", COMMIT, fetcher(deployment),
+                       on_catalog=msm_summary.published)
+    text = summary.read_text()
+    assert ("生成 2026-10-25 06:00:00" in text) == (bad != "catalog")
+    assert ("生成・期限・鮮度は未確認" in text) == (bad == "catalog")
+    assert "失敗" in text

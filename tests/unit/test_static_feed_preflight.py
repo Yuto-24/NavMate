@@ -554,3 +554,23 @@ def test_summary_keeps_published_freshness_on_skip_and_failure(
     assert "スキップ" in text
     assert "生成 2026-10-13 05:56:00" in text and "期限 2026-10-13 11:56:00" in text
     assert "有効" in text
+
+
+@pytest.mark.parametrize("bad", ["missing", "invalid", "invalid_published"])
+def test_candidate_summary_retains_only_verified_published_catalog(
+        source, tmp_path, monkeypatch, bad):
+    summary = tmp_path / "summary"
+    candidate = tmp_path / "candidate.json"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "candidate")
+    from scripts.static_ops import msm_summary
+    if bad == "invalid":
+        candidate.write_text("{}")
+    elif bad == "invalid_published":
+        source["catalog"]["assets"] = []
+    with pytest.raises((ValueError, FileNotFoundError)), msm_summary.stage():
+        gate.require_newer_candidate("https://canonical.test", candidate, NOW)
+    text = summary.read_text()
+    assert ("生成 2026-10-13 05:56:00" in text) == (bad != "invalid_published")
+    assert ("生成・期限・鮮度は未確認" in text) == (bad == "invalid_published")
+    assert "失敗" in text
