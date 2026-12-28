@@ -36,6 +36,8 @@ export interface SeaInterval {
   regions?: LonLat[][];
   automatic_ft: number | null;
   peak?: SeaPeak | null;
+  kml_maximum_m?: number | null;
+  kml_maximum_coordinate?: LonLat | null;
   reference?: boolean;
   manual_ft: number | null;
   value_ft: number | null;
@@ -211,14 +213,17 @@ export async function acquireSea(
     for (const interval of plan.intervals) {
       if (!options.force && interval.terrain && !seaNeedsEvaluation(interval.terrain)) continue;
       const parts: SeaTerrain[] = [];
-      let best = interval.peak?.source === "KML" ? interval.peak : null;
-      if (best && !signal.aborted) options.onPeak?.(interval.key, best);
+      const kml = interval.kml_maximum_m;
+      const coordinate = interval.kml_maximum_coordinate;
+      let bestDem: number | null = null;
+      if (kml != null && coordinate && !signal.aborted) {
+        options.onPeak?.(interval.key, { elevation_m: kml, coordinate, source: "KML" });
+      }
       const observe = ({ maximum_m, maximum_coordinate }: SeaTerrain) => {
         if (!options.onPeak || signal.aborted || maximum_m === null || !maximum_coordinate) return;
-        if (best && (maximum_m < best.elevation_m ||
-            (maximum_m === best.elevation_m && best.source === "DEM10B"))) return;
-        best = { elevation_m: maximum_m, coordinate: maximum_coordinate, source: "DEM10B" };
-        options.onPeak(interval.key, best);
+        if ((kml != null && maximum_m < kml) || (bestDem != null && maximum_m <= bestDem)) return;
+        bestDem = maximum_m;
+        options.onPeak(interval.key, { elevation_m: maximum_m, coordinate: maximum_coordinate, source: "DEM10B" });
       };
       for (const region of interval.geometry_valid ? interval.regions ?? [] : []) {
         parts.push(await evaluate(region, observe));

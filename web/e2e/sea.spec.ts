@@ -386,6 +386,8 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
       record.manual_ft = 1;
       record.terrain.maximum_m = 3048;
     }
+    const points = Object.values(session.working.project.metadata.sea.coordinates) as { dem: number[] }[];
+    for (const point of points) point.dem = points[0]!.dem;
     session.working.outcome.rjfm_inbound_guidance = {
       status: "WARNING", message: "試験用の経路延長案内",
     };
@@ -416,6 +418,15 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
   const highSeaCells = page.locator(`.nav-log-sea-cell[data-display-text="${partial ? "11000*" : "11000"}"]`);
   const highSeaCount = await highSeaCells.count();
   expect(highSeaCount).toBeGreaterThan(1);
+  await expect(marker).toHaveCount(1);
+  for (const cell of [highSeaCells.first(), highSeaCells.nth(1)]) {
+    await cell.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await expect(marker).not.toBeInViewport();
+    await cell.getByRole("button").click();
+    await expect(cell.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+    await expect(marker).toBeInViewport();
+  }
+  await page.keyboard.press("Escape");
   await expect(rows).toHaveCount(highSeaCount);
   await expect(cautionPanel.locator(".sea-caution")).toHaveCount(highSeaCount);
   await expect(rows).toHaveText(Array.from({ length: highSeaCount }, () =>
@@ -509,6 +520,28 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
     await expect(popup).toHaveCount(0);
   } else {
     await expect(cautionPanel).toHaveCount(0);
+    // Reject the second save through the real geometry check after one interval committed.
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      let saves = 0;
+      Worker.prototype.postMessage = function(message, ...options: any[]) {
+        if (message.type === "APPLY" && message.argumentList?.[0]?.value === "updateSea" && ++saves === 2) {
+          message.argumentList[1].value.geometry_key = "stale";
+          Worker.prototype.postMessage = post;
+        }
+        return post.call(this, message, ...options);
+      };
+    });
+    await reacquire.click();
+    await expect(page.getByText(/地形データを反映できませんでした/)).toBeVisible();
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveAccessibleName(/確定、標高 30.48 m/);
+    await expect(page.locator(".nav-log-sea-cell button")).toHaveCount(1);
+    await peakButton.click();
+    await expect(popup).toContainText("SEA 1100 ft");
+    await reacquire.click();
+    await expect(reacquire).toBeEnabled({ timeout: 90_000 });
+    await expect(marker).toHaveCount(count);
   }
 });
 

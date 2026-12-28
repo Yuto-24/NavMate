@@ -36,7 +36,7 @@ class SeaTerrain(SeaModel):
     # Old incomplete records stopped early; only new full evaluations qualify.
     evaluated: bool = False
     maximum_m: float | None = Field(default=None, allow_inf_nan=False)
-    maximum_coordinate: _LonLat | None = None
+    maximum_coordinate: _LonLat | None = Field(default=None, exclude=True)
     required: int = Field(default=0, ge=0)
     valid: int = Field(default=0, ge=0)
     missing: int = Field(default=0, ge=0)
@@ -49,7 +49,7 @@ class SeaTerrain(SeaModel):
 class SeaRecord(SeaModel):
     terrain: SeaTerrain = Field(default_factory=SeaTerrain)
     kml_maximum_m: float | None = Field(default=None, allow_inf_nan=False)
-    kml_maximum_coordinate: _LonLat | None = None
+    kml_maximum_coordinate: _LonLat | None = Field(default=None, exclude=True)
     manual_ft: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
 
@@ -391,6 +391,27 @@ def automatic_sea(record: SeaRecord) -> int | None:
     return peak.sea_ft if peak else None
 
 
+class _PeakCoordinates(SeaModel):
+    dem: _LonLat | None = None
+    kml: _LonLat | None = None
+
+
+def _store_records(raw: dict[str, Any], records: dict[str, SeaRecord]) -> None:
+    # Older readers reject unknown fields even when null. Keep positions outside records.
+    raw["records"] = {key: value.model_dump(mode="json") for key, value in records.items()}
+    coordinates = {
+        key: _PeakCoordinates(
+            dem=value.terrain.maximum_coordinate, kml=value.kml_maximum_coordinate,
+        ).model_dump(mode="json", exclude_none=True)
+        for key, value in records.items()
+        if value.terrain.maximum_coordinate is not None or value.kml_maximum_coordinate is not None
+    }
+    if coordinates:
+        raw["coordinates"] = coordinates
+    else:
+        raw.pop("coordinates", None)
+
+
 def _records(project: Project) -> dict[str, SeaRecord]:
     raw = project.metadata.get("sea", {})
     if not isinstance(raw, dict) or raw.get("policy") not in (POLICY, LEGACY_POLICY):
@@ -400,6 +421,7 @@ def _records(project: Project) -> dict[str, SeaRecord]:
     if not isinstance(stored, dict):
         return {}
     legacy_keys = legacy_interval_keys(project) if raw.get("policy") == LEGACY_POLICY else None
+    coordinates = raw.get("coordinates")
     for key, value in stored.items():
         try:
             record = SeaRecord.model_validate(value)
@@ -409,6 +431,14 @@ def _records(project: Project) -> dict[str, SeaRecord]:
                 # Preserve old hand-written inputs, never adopt the old area evaluation.
                 key = legacy_keys[key]
                 record = SeaRecord(manual_ft=record.manual_ft)
+            elif isinstance(coordinates, dict) and key in coordinates:
+                try:
+                    points = _PeakCoordinates.model_validate(coordinates[key])
+                except ValidationError:
+                    pass  # A damaged position cannot invalidate an evaluation.
+                else:
+                    record.terrain.maximum_coordinate = points.dem
+                    record.kml_maximum_coordinate = points.kml
             records[key] = record
         except (ValidationError, TypeError):
             pass  # Damaged optional SEA data must not stop flight calculations.
@@ -454,6 +484,8 @@ def sea_plan(
         )
         if regions:
             item["regions"] = _item_regions(item)
+            item["kml_maximum_m"] = record.kml_maximum_m
+            item["kml_maximum_coordinate"] = record.kml_maximum_coordinate
     raw = project.metadata.get("sea")
     kml = raw.get("kml") if isinstance(raw, dict) else None
     provenance = kml.get("provenance") if isinstance(kml, dict) else None
@@ -572,11 +604,8 @@ def apply_sea(
         if reuse and (not match or match[0] != record.kml_maximum_m):
             continue
         record.kml_maximum_m, record.kml_maximum_coordinate = match or (None, None)
-    project.metadata["sea"] = {
-        "policy": POLICY,
-        "kml": kml,
-        "records": {key: value.model_dump(mode="json") for key, value in records.items()},
-    }
+    project.metadata["sea"] = {"policy": POLICY, "kml": kml}
+    _store_records(project.metadata["sea"], records)
     # Keep historical diagnostics intact across the one-way evaluation-policy migration.
     if isinstance(previous, dict):
         legacy = previous if previous.get("policy") == LEGACY_POLICY else previous.get("legacy")
@@ -594,8 +623,4 @@ def prune_sea(
     keys = {item["key"] for item in intervals}
     if cruise_results is not None:
         keys.update(item["key"] for item in _cruise_intervals(intervals, cruise_results))
-    raw["records"] = {
-        key: value.model_dump(mode="json")
-        for key, value in _records(project).items()
-        if key in keys
-    }
+    _store_records(raw, {key: rec for key, rec in _records(project).items() if key in keys})

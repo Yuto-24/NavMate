@@ -1,6 +1,6 @@
 import { divIcon, type Marker as LeafletMarker, type Popup as LeafletPopup } from "leaflet";
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { Marker, Popup, useMap } from "react-leaflet";
 import type { SeaInterval, SeaPeak } from "../sea";
 import { IconButton } from "./ui";
@@ -25,6 +25,18 @@ export function SeaPeaks({ intervals, pending, progress, detail, onDetail }: {
     points.push({ interval, peak, provisional });
     groups.set(key, points);
   }
+  const map = useMap();
+  const focusInterval = useEffectEvent((key: string) => {
+    const peak = intervals.find(interval => interval.key === key)?.peak;
+    if (!peak || pending.has(key)) return;
+    const [lon, lat] = peak.coordinate;
+    map.getContainer().closest(".route-workspace")?.scrollIntoView({ block: "start" });
+    map.setView([lat, lon], Math.max(12, map.getZoom()), { animate: false });
+  });
+  useLayoutEffect(() => {
+    if (detail?.focus) focusInterval(detail.key);
+  }, [detail]);
+
   useEffect(() => {
     if (!detail) return;
     const escape = (event: KeyboardEvent) => {
@@ -38,16 +50,14 @@ export function SeaPeaks({ intervals, pending, progress, detail, onDetail }: {
     const first = points[0]!;
     const selected = points.some(point => point.interval.key === detail?.key);
     return <PeakMarker key={first.interval.key} points={points} selected={selected}
-      focus={selected && !!detail?.focus}
       onClick={() => onDetail(selected ? null : { key: first.interval.key, focus: false })}
       onClose={() => onDetail(null)} />;
   })}</>;
 }
 
-function PeakMarker({ points, selected, focus, onClick, onClose }: {
+function PeakMarker({ points, selected, onClick, onClose }: {
   points: Point[];
   selected: boolean;
-  focus: boolean;
   onClick: () => void;
   onClose: () => void;
 }) {
@@ -93,11 +103,6 @@ function PeakMarker({ points, selected, focus, onClick, onClose }: {
       map.off("moveend resize", fit);
     };
   }, [map, selected, position]);
-  useLayoutEffect(() => {
-    if (!focus) return;
-    map.getContainer().closest(".route-workspace")?.scrollIntoView({ block: "start" });
-    map.setView(position, Math.max(12, map.getZoom()), { animate: false });
-  }, [map, focus, position]);
 
   return <>
     <Marker ref={marker} autoPanOnFocus={false} position={position} icon={icon} eventHandlers={{ click: onClick }} />

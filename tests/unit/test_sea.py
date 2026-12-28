@@ -164,8 +164,7 @@ def test_kml_maximum_selection_datum_filter_and_does_not_fill_dem_holes():
     expected = {"source": "KML", "elevation_m": 304.8, "coordinate": [0.5, 0]}
     assert sea_plan(project)["intervals"][0]["peak"] == expected
 
-    stored = project.metadata["sea"]["records"][key]
-    del stored["kml_maximum_coordinate"], stored["terrain"]["maximum_coordinate"]
+    del project.metadata["sea"]["coordinates"]
     project = Project.model_validate_json(project.model_dump_json())
     previous = sea_plan(project)["intervals"][0]
     assert previous["automatic_ft"] == 2000 and previous["peak"] is None
@@ -180,12 +179,48 @@ def test_kml_maximum_selection_datum_filter_and_does_not_fill_dem_holes():
     }
     apply_sea(project, patch(project, terrain={key: complete(609.6)}))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] == 3000
+    retained = sea_plan(project, regions=True)["intervals"][0]
+    assert retained["kml_maximum_m"] == 304.8
+    assert retained["kml_maximum_coordinate"] == (0.5, 0)
     apply_sea(project, patch(project, terrain={key: SeaTerrain(maximum_m=10000)}))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] is None
     assert sea_plan(project)["intervals"][0]["peak"] is None
     kml["provenance"]["verticalReference"] = "EGM96"
     apply_sea(project, patch(project, terrain={key: complete(30.48)}, kml=kml))
     assert sea_plan(project)["intervals"][0]["automatic_ft"] == 1100
+
+
+def test_saved_positions_are_optional_for_strict_v2_readers_and_resaves():
+    project = _project(_cp(latitude=0, longitude=0.4))
+    a, b = [item["key"] for item in sea_plan(project)["intervals"]]
+    terrain = SeaTerrain(
+        evaluated=True, maximum_m=100, required=10, valid=9, missing=1,
+        maximum_coordinate=(0.2, 0), provenance=[{"source": "fixture", "acquiredAt": "t"}],
+    )
+    apply_sea(project, patch(project, terrain={a: terrain}, manual={a: 4500, b: 5200}))
+    for _ in range(2):
+        project = Project.model_validate_json(project.model_dump_json())
+        raw = project.metadata["sea"]
+        for record in raw["records"].values():
+            assert set(record) == {"terrain", "kml_maximum_m", "manual_ft"}
+            assert set(record["terrain"]) == {
+                "complete", "evaluated", "maximum_m", "required", "valid", "missing",
+                "mlit_2021_sea_missing", "not_acquired", "invalid", "provenance",
+            }
+        assert sea_plan(project)["intervals"][0]["peak"]["coordinate"] == [0.2, 0]
+        prune_sea(project)
+    raw = project.metadata["sea"]
+    records = deepcopy(raw["records"])
+    raw["coordinates"][a]["dem"] = [180, 91]
+    assert sea_plan(project)["intervals"][0]["peak"] is None
+    prune_sea(project)
+    assert "coordinates" not in raw and raw["records"] == records
+    apply_sea(project, patch(project, terrain={b: complete(200)}))
+    first, second = sea_plan(Project.model_validate_json(project.model_dump_json()))["intervals"]
+    assert first["automatic_ft"] == 1400 and first["reference"]
+    assert first["terrain"] == records[a]["terrain"]
+    assert (first["manual_ft"], second["manual_ft"]) == (4500, 5200)
+    assert first["peak"] is None and second["automatic_ft"] == 1700
 
 
 def test_stale_results_and_bad_optional_saved_data_do_not_corrupt_project():

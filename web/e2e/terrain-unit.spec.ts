@@ -484,7 +484,15 @@ test("#748 new maxima follow tile order, including shared regions, without more 
   expect(peaks[2]![1]).toEqual(peaks[1]![1]);
 
   const kml = { source: "KML" as const, coordinate: coordinate(x, y), elevation_m: 60 };
-  plan.intervals[0]!.peak = kml;
+  const first = plan.intervals[0]!;
+  first.peak = { ...kml, source: "DEM10B", elevation_m: 1000 };
+  first.kml_maximum_m = 800;
+  first.kml_maximum_coordinate = kml.coordinate;
+  peaks.length = 0;
+  await acquireSea(plan, signal, source, { cache, onPeak: (key, peak) => peaks.push([key, peak]) });
+  expect(peaks.filter(([key]) => key === "a")).toEqual([["a", { ...kml, elevation_m: 800 }]]);
+
+  first.kml_maximum_m = kml.elevation_m;
   peaks.length = 0;
   await acquireSea(plan, signal, source, { cache, onPeak: (key, peak) => peaks.push([key, peak]) });
   expect(peaks.map(([key, p]) => [key, p.source])).toEqual([["a", "KML"], ["a", "DEM10B"], ["b", "DEM10B"]]);
