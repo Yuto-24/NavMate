@@ -219,6 +219,11 @@ def render(started, finished, fragments, checks, partial, audit):
                 "（未請求利用額・確定請求総額とは別）", value["amount"])
         if not history["currencies"]:
             row("Cloudflare 請求イベント", None, "当月 charge 記録なし（未請求利用額は未確認）")
+        for currency, value in sorted(history.get("invoices", {}).items()):
+            row(f"Cloudflare 請求書 ({currency}, {history['month']} UTC)", None,
+                f"{value['events']} 件 / 未払い残額 {value['amount_remaining']:f} "
+                "（API支払額・総請求額とは別。未請求利用額は未確認）",
+                value["amount_to_pay"])
         if history["other_events"]:
             row("Cloudflare その他請求イベント", None, "charge 以外は集計対象外",
                 history["other_events"])

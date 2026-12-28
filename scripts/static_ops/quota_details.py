@@ -140,7 +140,10 @@ def cloudflare_billing_history(client, account, now):
     path = f"/client/v4/accounts/{account}/billing/history"
     seen = set()
     total = None
+    pagination = None
     currencies = {}
+    invoices = {}
+    invoice_ids = set()
     other = 0
     for page in range(1, api.MAX_REQUESTS + 1):
         data = client.get("cloudflare_billing", path, {"page": page, "per_page": 50})
@@ -150,15 +153,30 @@ def cloudflare_billing_history(client, account, now):
         rows = data.get("result")
         if not isinstance(meta, dict) or not isinstance(rows, list):
             fail("incomplete_inventory")
-        count = native.integer(meta["total_count"])
-        if total is None:
-            total = count
-        if total != count or total < len(seen):
-            fail("inventory_changed_during_pagination")
         if (native.integer(meta["page"]) != page or native.integer(meta["per_page"]) != 50
-                or native.integer(meta["count"]) != len(rows)
-                or len(rows) != min(50, total - len(seen))):
+                or len(rows) > 50):
             fail("incomplete_inventory")
+        mode = "count" if "total_count" in meta else "next_page"
+        if pagination is None:
+            pagination = mode
+        if pagination != mode:
+            fail("inventory_changed_during_pagination")
+        if mode == "count":
+            count = native.integer(meta["total_count"])
+            if total is None:
+                total = count
+            if total != count or total < len(seen):
+                fail("inventory_changed_during_pagination")
+            if (native.integer(meta["count"]) != len(rows)
+                    or len(rows) != min(50, total - len(seen))):
+                fail("incomplete_inventory")
+            more = len(seen) + len(rows) < total
+            if "next_page" in meta and meta["next_page"] is not more:
+                fail("incomplete_inventory")
+        else:
+            more = meta.get("next_page")
+            if type(more) is not bool or (more and len(rows) != 50):
+                fail("incomplete_inventory")
         for row in rows:
             identity = row["id"]
             if not isinstance(identity, str) or not identity.strip() or identity in seen:
@@ -172,32 +190,45 @@ def cloudflare_billing_history(client, account, now):
             kind = row["type"]
             if not isinstance(kind, str) or not kind.strip():
                 fail("invalid_billing_event")
-            if kind != "charge":
+            if kind not in {"charge", "invoice"}:
                 other += 1
                 continue
             currency = row["currency"]
             status = row["status"]
             if (not isinstance(currency, str) or len(currency) != 3
-                    or not currency.isascii() or not currency.isupper() or not currency.isalpha()
+                    or not currency.isascii() or not currency.isalpha()
                     or not isinstance(status, str) or not status.strip()):
                 fail("invalid_billing_event")
+            currency = currency.upper()
+            if kind == "invoice":
+                invoice = row.get("invoice_id")
+                if not isinstance(invoice, str) or not invoice.strip() or invoice in invoice_ids:
+                    fail("invalid_billing_event")
+                invoice_ids.add(invoice)
             amounts = []
-            for key in ("amount", "amount_to_pay"):
-                value = row[key]
+            keys = ("amount", "amount_to_pay") if kind == "charge" else (
+                "amount_to_pay", "amount_remaining"
+            )
+            for key in keys:
+                value = row.get(key)
                 if type(value) not in (int, float):
                     fail("invalid_billing_event")
                 amount = Decimal(str(value))
                 if not amount.is_finite() or amount < 0:
                     fail("invalid_billing_event")
                 amounts.append(amount)
-            result = currencies.setdefault(currency, {"events": 0, "amount": Decimal(0),
-                                                      "amount_to_pay": Decimal(0)})
+            if kind == "charge":
+                result = currencies.setdefault(currency, {"events": 0, "amount": Decimal(0),
+                                                          "amount_to_pay": Decimal(0)})
+            else:
+                result = invoices.setdefault(currency, {"events": 0, "amount_to_pay": Decimal(0),
+                                                        "amount_remaining": Decimal(0)})
             result["events"] += 1
-            result["amount"] += amounts[0]
-            result["amount_to_pay"] += amounts[1]
-        if len(seen) == total:
+            for key, amount in zip(keys, amounts, strict=True):
+                result[key] += amount
+        if not more:
             return {"month": start.strftime("%Y-%m"), "currencies": currencies,
-                    "other_events": other, "history_count": total}
+                    "invoices": invoices, "other_events": other, "history_count": len(seen)}
     fail("request_budget_exhausted")
 
 

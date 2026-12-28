@@ -302,8 +302,11 @@ def check_billing_history(client, account):
             raise ProbeError("invalid_shape")
     except ValueError:
         raise ProbeError("invalid_shape") from None
-    for key in ("amount", "amount_to_pay"):
-        value = row[key]
+    keys = ("amount_to_pay", "amount_remaining") if row.get("type") == "invoice" else (
+        "amount", "amount_to_pay"
+    )
+    for key in keys:
+        value = row.get(key)
         if type(value) is not int and (type(value) is not float or not math.isfinite(value)):
             raise ProbeError("invalid_shape")
     return "reachable_not_evidence"

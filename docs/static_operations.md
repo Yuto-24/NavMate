@@ -1442,13 +1442,16 @@ following checks only for an approved target with existing least-privilege acces
   The billing client accepts only this account's history GET and never falls back to another token. This standalone command sends one
   [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
   `GET /accounts/{account_id}/billing/history?page=1&per_page=1` request and checks only the
-  single-item response shape (`invoice_id`, `amount`, `amount_to_pay`, `currency`, `status`,
+  single-item response shape (invoice_id, amount or amount_remaining, amount_to_pay, currency, status,
   `occurred_at`). A matching sample returns `reachable_not_evidence` with exit code 1. The
   default probe, Actions and the viewer never request this sample. The private viewer's
   `--details` mode instead fetches complete billing history with 50 records per page,
   verifies pagination and unique event identifiers, and sums current UTC calendar-month
-  charge amounts and remaining payable amounts separately per currency. Non-charge
-  events are counted, not netted against charges. No invoice identifiers, hosted invoice
+  charge amounts and remaining payable amounts separately per currency. The observed API also
+  returns next_page instead of a total count and invoice records with amount_to_pay and
+  amount_remaining but no gross amount. Invoice fields are aggregated separately; they
+  are not a gross charge total. Other events are counted, not netted against charges or
+  invoices. No invoice identifiers, hosted invoice
   URLs or raw responses are printed. Missing or changed pagination leaves the result unknown.
   An empty month does not prove zero current unbilled usage. Distinguish this current
   endpoint from deprecated `user/billing/history`

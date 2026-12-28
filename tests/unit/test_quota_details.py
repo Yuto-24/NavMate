@@ -406,3 +406,28 @@ def test_billing_history_empty_is_not_unbilled_zero():
     values = details.cloudflare_billing_history(client(billing_page([])), "a" * 32, NOW)
     out = view.render(NOW, NOW, {"cloudflare_billing_history": values}, [], {}, LIMITS)
     assert "当月 charge 記録なし" in out and "未請求利用額は未確認" in out
+
+def test_billing_history_observed_invoice_schema_and_next_page():
+    def invoice(i, occurred="2026-12-12T00:00:00Z"):
+        return {"id": f"private-{i}", "invoice_id": f"inv-{i}", "type": "invoice",
+                "occurred_at": occurred, "currency": "usd", "status": "paid",
+                "amount_to_pay": 0, "amount_remaining": 0}
+
+    def page(rows, index=1, more=False):
+        return {"success": True, "result": rows,
+                "result_info": {"page": index, "per_page": 50, "next_page": more}}
+
+    values = details.cloudflare_billing_history(
+        client(page([invoice(0), invoice(1, "2026-11-12T00:00:00Z")])), "a" * 32, NOW
+    )
+    assert values["history_count"] == 2 and not values["currencies"]
+    assert values["invoices"]["USD"] == {
+        "events": 1, "amount_to_pay": 0, "amount_remaining": 0
+    }
+    out = view.render(NOW, NOW, {"cloudflare_billing_history": values}, [], {}, LIMITS)
+    assert "Cloudflare 請求書 (USD" in out and "未払い残額 0" in out
+    assert "private-" not in out and "inv-" not in out
+    for bad in (page([invoice(0)], more=True), page([invoice(0)], more="false"),
+                page([invoice(0), invoice(0)])):
+        with pytest.raises(details.api.ProbeError):
+            details.cloudflare_billing_history(client(bad), "a" * 32, NOW)
