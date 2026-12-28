@@ -246,8 +246,6 @@ for (const width of [390, 1100, 1440]) {
     await expect(tca).toBeChecked();
     await expect(sectors).toHaveCount(81);
     await expect(page.locator(".tca-airspace.leaflet-interactive")).toHaveCount(0);
-    await expect(page.locator(".tca-study-lines,.tca-study-trace,.tca-study-key")).toHaveCount(0);
-    expect(requests.some(url => url.endsWith("/tca-study.json"))).toBe(false);
     await tca.uncheck();
     await expect(sectors).toHaveCount(0);
     await expect(civil).toHaveCount(132);

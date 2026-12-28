@@ -364,7 +364,7 @@ npm --prefix web run test:application -- --grep "#504"
 
 ## 7. 2026-12-24 版の航法施設基準による比較
 
-本節は通常ビルドに含めないローカル比較用の試算（`--mode tca-study`）を記録する。通常の収録データへの推定混入は行わず、既存の 13 区域 81 区画の座標・高度・時間は変更しない。試算結果は運航不可かつ公開不可とする。
+本節は 2026-12-24 版の図上確認・比較計測結果を記録する。VOR/DME 起点の計算候補や近似線は未確定の検証値であり、製品の収録データ（13 区域 81 区画）には採用していない。試算結果は運航不可かつ公開不可とする。
 
 2026-12-24 版 AIP Japan（SWIM 保存の `AD2_Combine.zip`、SHA-256 `cd78ee9b415c4334e9277c22ef1a19c682e0df06407b622b99108ea41dfcd844`）において、全国 14 区域の TCA 付図の発効日は §5 と同じであり、同版の KML および Shapefile（各 25 層）にも TCA 専用層はない。各区域の付図ページ・発効日・未収録理由は §5 を参照する。
 
@@ -403,17 +403,3 @@ npm --prefix web run test:application -- --grep "#504"
 | 築城 | TQT は TACAN であり、DGC 補助線を外周化しない。 |
 | 東京・千歳・百里 | ARP や点が明記されている。 |
 | 中部・那覇 | 既収録の公示局・点を維持する。 |
-
-### 7.3 再現手順
-
-専用環境として Python 3.11+ に `numpy 2.4.6`、`scipy 1.17.1`、`PyMuPDF 1.26.7`、`pyproj 3.7.2` を用意し、利用許諾のある手元の `AD2_Combine.zip` のみを使う。`web` の通常の Local ビルド準備を済ませたうえで、リポジトリ直下から次を実行する。
-
-```bash
-site=$(mktemp -d)
-(cd web && VITE_CALCULATION_MODE=local ./node_modules/.bin/vite build --mode tca-study --outDir "$site")
-python scripts/check_tca_study.py /path/to/AD2_Combine.zip
-python scripts/tca_study.py /path/to/AD2_Combine.zip > "$site/tca-study.json"
-python -m http.server 0 --bind 127.0.0.1 --directory "$site"
-```
-
-`127.0.0.1` の空きポートのみで配信し、`/`（真方位仮定）と `/?bearing=magnetic`（磁気方位仮定）を比較する。表示は既存の TCA スイッチに連動し、試算を橙、原図抜粋を紫点線で描画する。通常ビルドには含めず、運航および外部公開には使わない。
