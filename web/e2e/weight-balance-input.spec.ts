@@ -60,27 +60,52 @@ test("#381 test_bof_keeps_unrounded_internal_value_separate_from_navlog_display"
   expect(withTgl.lb).toBeCloseTo(108.6, 10);
 });
 
-test("#381 test_wb_result_uses_common_message_for_empty_stale_and_failed", () => {
+test("#381 reuses the last successful snapshot only for the matching project and airports", () => {
   const state = fixture();
-  expect(buildWbInput(state, false, 90, masters(), selected).input.flight).toBeNull();
+  const previous = buildWbInput(state, false, 90, masters(), selected).input.flight!;
+  expect(previous.previous).toBe(true);
+  expect(previous.bof).toEqual({ gal: 16, lb: 96 });
+  const mismatch = buildWbInput(state, false, 100, masters(), selected);
+  expect(mismatch.input.flight?.bof).toEqual(previous.bof);
+  expect(mismatch.confirmed).toBeNull();
+  expect(build(state, { ...selected, "departure.oatC": "12.6" }).input.departure.oatC)
+    .toEqual({ value: 13, source: "manual" });
+  state.project.planned_departure_time_jst = "2026-09-16T13:30:00+09:00";
   for (const change of [
     (s: typeof state) => { s.readiness.calculationIsCurrent = false; },
-    (s: typeof state) => { s.outcome = null; },
-    (s: typeof state) => { s.outcome!.status = "MANUAL_INPUT_REQUIRED"; },
     (s: typeof state) => { s.readiness.issues = [{ severity: "BLOCKER" } as never]; },
-    (s: typeof state) => { s.project.aircraft_profile_id = "OTHER"; },
-    (s: typeof state) => { s.project.id = "other"; },
-    (s: typeof state) => { s.project.selected_forecast_run_id = "other"; },
-    (s: typeof state) => { s.workingRecovery!.last_calculation = null; },
-    (s: typeof state) => { s.outcome!.sections[0]!.section_fuel_gal.automatic_value = null; },
-    (s: typeof state) => { s.outcome!.sections.at(-1)!.cumulative_ete_seconds.automatic_value = NaN; },
   ]) {
     const copy = structuredClone(state);
     change(copy);
     const result = build(copy);
+    expect(result.input.flight).toEqual(previous);
+    expect(Date.parse(result.input.etdJst)).toBe(Date.parse("2026-09-16T12:00:00+09:00"));
+  }
+  for (const change of [
+    (s: typeof state) => { s.project.aircraft_profile_id = "OTHER"; },
+    (s: typeof state) => { s.project.id = "other"; },
+    (s: typeof state) => { s.project.departure_airport_id = "RJFK"; },
+    (s: typeof state) => { s.project.weather_mode = "FTD"; },
+    (s: typeof state) => { s.workingRecovery!.last_calculation = null; },
+    (s: typeof state) => { (s.workingRecovery!.last_calculation as any).calculation_fingerprint = "other"; },
+  ]) {
+    const copy = structuredClone(state);
+    change(copy);
+    const result = buildWbInput(copy, false, 90, masters(), selected);
     expect(result.input.flight).toBeNull();
     expect(result.confirmed).toBeNull();
     expect(result.input.arrival.oatC.value).toBeNull();
+  }
+  for (const change of [
+    (s: typeof state) => { s.outcome = null; },
+    (s: typeof state) => { s.outcome!.status = "MANUAL_INPUT_REQUIRED"; },
+    (s: typeof state) => { s.project.selected_forecast_run_id = "other"; },
+    (s: typeof state) => { s.outcome!.sections[0]!.section_fuel_gal.automatic_value = null; },
+    (s: typeof state) => { s.outcome!.sections.at(-1)!.cumulative_ete_seconds.automatic_value = NaN; },
+  ]) {
+    const copy = fixture();
+    change(copy);
+    expect(build(copy).confirmed).toBeNull();
   }
 });
 
@@ -126,7 +151,8 @@ test("#381 test_prefills_etd_and_eta_wind_from_verified_kyushu_wx_forecast_row",
   expect(auto.arrival.windFromDeg).toEqual({ value: 110, source: "kyushu-wx" });
   expect(auto.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
   expect(auto.flight).toEqual(build(state).confirmed!.flight);
-  expect(resolve(selected, false).input.departure.windKt.source).toBe("missing");
+  expect(resolve(selected, false).input.departure.windKt).toEqual({ value: 8, source: "kyushu-wx" });
+  expect(resolve(selected, false).input.flight?.previous).toBe(true);
   ete.manual_override = 1801;
   expect(resolve().input.arrival.windFromDeg.source).toBe("missing");
   expect(resolve().input.arrival.windKt.source).toBe("missing");
@@ -158,6 +184,9 @@ test("#381 test_preserves_manual_ftd_and_valid_arrival_taf_priority_over_kyushu_
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
   state.project.weather_mode = "FTD";
   state.project.ftd_weather = { surface_wind: { direction_deg_from: 30, speed_kt: 5 } } as Project["ftd_weather"];
+  Object.assign((state.workingRecovery!.last_calculation as any), {
+    project: structuredClone(state.project), outcome: structuredClone(state.outcome),
+  });
   expect(resolve().confirmed!.departure.windFromDeg).toEqual({ value: 30, source: "ftd" });
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 5, source: "ftd" });
 });
@@ -179,6 +208,7 @@ test("#381 prioritizes manual RWY input and restores auto-filled value via reset
   const result = resolve(manual);
   expect(result.confirmed!.departure.runway).toEqual({ value: "09", source: "manual" });
   expect(result.confirmed!.departure.runwayForecast).toBeNull();
+  expect(result.confirmed!.departure.weatherForecast?.targetJst).toBe("2026-09-16T12:30:00.000+09:00");
   expect(result.restorable.has("departure.runway")).toBe(true);
   expect(resolve().input.departure.runway.value).toBe("27");
   row.wind_valid_to = "2026-09-16T03:30:00Z";
@@ -189,7 +219,8 @@ test("#381 prioritizes manual RWY input and restores auto-filled value via reset
 
 test("#381 returns missing (未取得) when calculation is invalid, MSM run mismatches, airport/date mismatches, data is missing, or mode is FTD", () => {
   const { state, resolve, snapshot, row } = runwayFixture();
-  expect(resolve(selected, false).input.departure.runway.value).toBeNull();
+  expect(resolve(selected, false).input.departure.runway.value).toBe("27");
+  expect(resolve(selected, false).input.flight?.previous).toBe(true);
   for (const patch of [
     { airport: "RJFS" }, { time: "1100" }, { model_run_utc: "2026-09-15T21:00:00Z" },
     { wind_source: "other" }, { wind_issue_time: "" }, { wind_valid_from: "2026-09-16T03:31:00Z" },
