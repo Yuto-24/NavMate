@@ -642,7 +642,7 @@ function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
 export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, wbAction,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, wbAction, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -669,6 +669,7 @@ export function NavLogTable({
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
   wbAction?: ReactNode;
+  wxResult?: (intervals: SeaPlan["intervals"]) => ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
   vorSelection: ReturnType<typeof navLogVorSelection>;
@@ -1081,6 +1082,7 @@ export function NavLogTable({
           </aside>
         )}
         <FuelPlanTable outcome={outcome} wbAction={wbAction} />
+        {wxResult?.(visibleSea?.intervals ?? [])}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}

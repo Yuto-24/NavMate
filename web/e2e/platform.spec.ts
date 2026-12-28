@@ -252,14 +252,15 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(regions[4].y).toBeGreaterThanOrEqual(regions[3].bottom);
     const content = page.locator(".nav-log-focus-target");
     // Read one layout snapshot so smooth scrolling cannot mix viewport coordinates.
-    const { boxes, footer, sea, buttons } = await content.evaluate(element => {
+    const { boxes, details, profile, sea, buttons } = await content.evaluate(element => {
       const rect = (selector: string) => {
         const box = element.querySelector(selector)!.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width, height: box.height };
       };
       return {
         boxes: [".nav-log-summary", ".nav-log-scroll", ".fuel-plan-section", ".navlog-export-actions"].map(rect),
-        footer: rect(".nav-log-footer"),
+        details: rect(".nav-log-footer-details"),
+        profile: rect(".fuel-plan-section + .wx-result"),
         sea: rect(".sea-panel"),
         buttons: [1, 2].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
       };
@@ -268,7 +269,8 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height);
     }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
-    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(footer.y + footer.height, 0);
+    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
+    expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
     const actions = content.locator(".navlog-export-actions");
     await expect(actions.locator("button")).toHaveCount(2);
     await expect(actions.locator("button").nth(0)).toHaveAccessibleName("PNG");
@@ -276,7 +278,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
-      expect(sea.y).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height + 16);
+      expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
       expect(sea.y).toBeCloseTo(boxes[2]!.y, 0);
@@ -617,7 +619,24 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   const stale = await download("stale.kml");
   expect(stale).toContain("再計算前の結果を出力します。");
   expect(await inspect(stale)).toEqual(before);
+  await expect.poll(async () => (await snapshot(page)).working.project.tgl_count).toBe(2);
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    (window as any).wxTiles = [];
+    window.fetch = (url, init) => {
+      if (String(url).includes("/xyz/dem_png/")) {
+        if (init?.priority === "low") (window as any).wxTiles.push(String(url));
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return fetch(url, init);
+    };
+  });
   await page.reload();
   await expect(page.getByRole("button", { name: "Google Earth", exact: true })).toBeEnabled();
   expect(await inspect(await download("reloaded.kml"))).toEqual(before);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(page.locator(".wx-profile .wx-profile-terrain-key")).toHaveCount(1);
+  const tiles = await page.evaluate(() => (window as any).wxTiles as string[]);
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.length).toBe(new Set(tiles).size);
 });

@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | NAV LOG 計算・表示規則 | [計算規則](calculation_rules.md) | 丸め、VAR/VOR、各 Flight Phase、燃料計画、RJFM 方針、30° CUT・表示規則 |
 | 四捨五入モード | [四捨五入モード](rounding_mode_helpers.md) | 計算・表示への丸め適用、UI 配置根拠、一時設定のライフサイクル・失敗時保持 |
-| 出発 VOR 基準 | [出発位置の VOR Tracking Mode](airport-vor-departure.md) | 出発位置 VOR 追跡モード、対応 14 局、第 1 Leg 磁気基準、保存互換性 |
+| 出発 VOR 基準 | [出発位置の VOR Tracking Mode](airport-vor-departure.md) | 出発位置 VOR 追跡モード、対応局と根拠、第 1 Leg 磁気基準、保存互換性 |
 | RJFM 到着高度 | [RJFM 到着時の特定 VREP 計画高度](rjfm_arrival_vrep_altitudes.md) | RJFM 向け ARITA / SHIRAHAMA の 1,500 ft 自動計画と手動入力優先規則 |
 | RJFM 帰路・延長案内 | [RJFM 帰路補完と西側延長参考案内](rjfm_inbound_guidance.md) | RJFM 帰路補完（UMK/ARITA）、KS4-3 回避境界・安全余裕、参考案内カードの扱い |
 | MAP 経路作成・KML/KMZ | [MAP での経路作成・再編集・KML/KMZ 取込](map_route_builder.md) | MAP 経路作成、確定済み経路の再編集、KML/KMZ 取込・連結規則 |
@@ -96,11 +96,13 @@
 | 実 MSM 受入検査 | [実 MSM 受入検査手順](real_msm_acceptance.md) | 実 MSM パッケージとライブ気象取得の受入検査手順 |
 | アプリ公開工程の監査 | [アプリ公開工程の監査](app_publication_audit.md) | 公開工程の重複・排他評価、Pages 履歴通信上限、工程計測境界 |
 | Web UI 実装トークン・参照 | [Web UI 実装トークン・保存キー・検証参照](web-design/tokens_and_implementation.md) | CSS トークン定義、お知らせ保存キー、WebKit/IME 実装注意、UI 検証入口 |
+| AIP 更新の調査（#322） | [空港台帳の照合と SWIM の提供条件](evidence/aip-update-322.md) | 座標差の照合・SWIM の仕様と提供条件・差分確認手順 |
 | WX 雲・湿度技術検証レポート | [WX 雲・湿度プロファイル技術検証（#374）](wx_profile_feasibility.md) | 雲・湿度プロファイルの技術検証結論、容量概算、上流 API 提案（未実装） |
 | 再利用可能な知見 | [再利用知見インデックス](knowledge/INDEX.md) | 知見索引（[運用ルール](knowledge/README.md) / [テンプレート](knowledge/TEMPLATE.md)） |
 
 ## 4. 過去の PoC・互換メモ・証跡・フィクスチャ記録（Agent 向け）
 
+- [W&B 専用の MSLP 由来推定 QNH 参考値（#380）](evidence/issue-380/msm-mslp.md) — 上流 API 検証、配信・原本照合、2026 年 16 空港 5,376 対の METAR QNH 拡大検証と再現手順
 - **文書全体統制の棚卸し（2026-11-18）**: [文書統制棚卸し記録](evidence/documentation-governance-20261118.md)
 - **旧設計メモ互換入口**: [旧設計メモ互換スタブ](../DESIGN.md)（廃止済み・現行仕様正本への誘導のみ）
 - **Pyodide 採用判断と初期基準**: [Pyodide PoC と採用決定](local_calculation_poc.md)、[Pyodide 計算コア固定回帰基準](local_calculation_core.md)
