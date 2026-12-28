@@ -151,7 +151,7 @@ def test_no_report_fallback_or_native_data_export(monkeypatch, publication):
 
     monkeypatch.setattr(
         gate.native, "collect_fragments",
-        lambda *args: (
+        lambda *args, **kwargs: (
             {"PRIVATE-owner-data": "SECRET"}, [{"check": "firebase", "status": "no_data"}],
         ),
     )
@@ -180,7 +180,7 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
         seen.append(args[-1])
         return original(**{**data, "now": args[-1]}, **kwargs)
 
-    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args: ({}, []))
+    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
     monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: data["limits"])
     monkeypatch.setattr(gate, "assemble", complete_collection)
     result = gate.evaluate({}, started, clock=lambda: finished, publication=publication)
@@ -192,7 +192,35 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
 
 
 def test_collection_blocks_backwards_evaluation_clock(monkeypatch):
-    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args: ({}, []))
+    monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
     monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
     monkeypatch.setattr(gate, "assemble", lambda *args, **kwargs: pytest.fail("clock invalid"))
     assert gate.evaluate({}, NOW, clock=lambda: NOW - timedelta(seconds=1))["status"] == "BLOCKED"
+
+
+@pytest.mark.parametrize("requests", [None, 0, 123456789.5])
+def test_workers_private_analytics_never_satisfy_account_quota(monkeypatch, requests):
+    env = {"CLOUDFLARE_ACCOUNT_ID": "a" * 32}
+
+    class Client:
+        def get(self, service, path, query=None, *, graphql=None):
+            if graphql is None:
+                raise gate.native.api.ProbeError("http_403")
+            assert graphql["variables"]["account"] == env["CLOUDFLARE_ACCOUNT_ID"]
+            rows = [] if requests is None else [{"sum": {"requests": requests}}]
+            return {"data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": rows}]}}}
+
+    fragments, checks = gate.native.collect_fragments(env, NOW, Client())
+    assert "workers_requests" not in fragments
+    name = "cloudflare_worker_invocations"
+    if requests is None:
+        assert name not in fragments
+        assert {"check": name, "status": "invocations_empty", "observation": "UNKNOWN"} in checks
+    else:
+        assert fragments[name]["requests"] == requests
+        assert fragments[name]["queried_at"] == NOW.isoformat()
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
+    result = gate.evaluate(env, NOW, client=Client(), clock=lambda: NOW)
+    assert result["status"] == "BLOCKED" and result["quota_status"] == "UNKNOWN"
+    assert "workers_quota_coverage" in result["unresolved_evidence"]
+    assert "123456789" not in json.dumps(result) and "a" * 32 not in json.dumps(result)

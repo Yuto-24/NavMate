@@ -29,14 +29,14 @@ def test_all_live_gates_collect_without_operator_report_or_reusable_output():
         assert "operations.py quota" not in workflow
         assert "continue-on-error" not in workflow
         assert "upload-artifact" not in workflow
-        assert "STATIC_GOOGLE_ACCESS_TOKEN" not in workflow
-        assert "id-token: write" not in workflow
         assert "STATIC_CLOUDFLARE_READ_TOKEN" not in workflow.split("    steps:")[0]
         assert "STATIC_GITHUB_READ_TOKEN" not in workflow.split("    steps:")[0]
         for step in steps(workflow):
             if step not in COLLECTION:
                 assert "STATIC_CLOUDFLARE_READ_TOKEN" not in step
                 assert "STATIC_GITHUB_READ_TOKEN" not in step
+                assert "STATIC_ACTIONS_READ_TOKEN" not in step
+                assert "STATIC_GOOGLE_ACCESS_TOKEN" not in step
     for step in COLLECTION:
         assert "shell: bash" in step and "set -euo pipefail" in step
         assert 'tee -a "$GITHUB_STEP_SUMMARY"' in step
@@ -83,6 +83,32 @@ def test_catalog_job_has_no_provider_credentials_or_collection():
     assert "operations.py monitor" not in jobs["quota-monitor"]
     assert "if: always()" not in COLLECTION[0]  # failed checkout must not run collection
     assert "--publication" not in COLLECTION[0]
+
+
+def test_only_quota_monitor_gets_short_lived_read_credentials():
+    job = monitor_jobs()["quota-monitor"]
+    for workflow in (PRODUCTION, MONITOR.split("  quota-monitor:")[0]):
+        assert "id-token:" not in workflow and "STATIC_QUOTA_GOOGLE" not in workflow
+    assert "cron: '53 * * * *'" in MONITOR
+    assert "contents: read\n      actions: read\n      id-token: write" in job
+    assert "STATIC_GOOGLE_SERVICE_ACCOUNT" not in job and "credentials_json" not in job
+    auth = next(step for step in steps(job) if "id: quota-google" in step)
+    assert "google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093" in auth
+    assert "workload_identity_provider: ${{ vars.STATIC_QUOTA_GOOGLE_PROVIDER }}" in auth
+    assert "service_account: ${{ vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT }}" in auth
+    assert "token_format: access_token" in auth and "access_token_lifetime: 600s" in auth
+    assert "create_credentials_file: false" in auth
+    assert "export_environment_variables: false" in auth
+    assert set(re.findall(r"https://www.googleapis.com/auth/(\S+)", auth)) == {
+        "cloud-billing.readonly", "monitoring.read", "datastore", "firebase.readonly",
+    }
+    collect, = COLLECTION
+    assert "STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}" in collect
+    assert "!cancelled() && steps.checkout.outcome == 'success'" in collect
+    assert (
+        "steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token"
+        in collect
+    )
 
 
 @pytest.mark.parametrize("exit_code", [0, 1])
