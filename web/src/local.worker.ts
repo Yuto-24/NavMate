@@ -143,14 +143,14 @@ async function acquireWeather(
 }
 
 let wxQueue = Promise.resolve();
-let wxActive: { id: number; controller: AbortController } | undefined;
+// Both views share the Pyodide queue, but each view's React effect cancels only its own WX request.
+const wxControllers = new Map<number, AbortController>();
 function cancelWxProfile(id: number) {
-  if (wxActive?.id === id) wxActive.controller.abort();
+  wxControllers.get(id)?.abort();
 }
 async function getWxProfile(body: import("./wxForecast").WxForecastInput | import("./wxForecast").WxMoistureInput, id: number): Promise<string> {
-  wxActive?.controller.abort();
   const controller = new AbortController();
-  wxActive = { id, controller };
+  wxControllers.set(id, controller);
   const current = () => !controller.signal.aborted;
   const unavailable = (code: string) => JSON.stringify({ error: { code } });
   const result = wxQueue.then(async () => {
@@ -218,7 +218,7 @@ async function getWxProfile(body: import("./wxForecast").WxForecastInput | impor
   });
   wxQueue = result.then(() => undefined, () => undefined);
   return result.finally(() => {
-    if (wxActive?.id === id) wxActive = undefined;
+    wxControllers.delete(id);
   });
 }
 
