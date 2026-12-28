@@ -2,6 +2,108 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.11.0
+
+### 利用者向け
+
+#### 改善
+- 場周高度が未登録の67空港でも、飛行場標高から場周高度を算出して NAV LOG を作成できるようになりました。
+- 新千歳・帯広など52空港で、出発空港を選ぶだけで VOR Tracking Mode を利用できるようになりました。
+- 磁気偏差を各区間の位置・高度・飛行日から自動計算するようにし、WMM2025 の期間外は適用日を表示するようにしました。
+- 燃料不足の状態でも保存・再計算できるようになり、不足量を燃料表の見出しで確認できるようになりました。
+- 巡航高度が自動 SEA を下回る区間と両方の高度をまとめて表示するようにしました。
+- VREP 高度の手動指定時に理由の入力を不要とし、CP 重複時は確定時に通知、巡航区間が確保できない場合は改善方法を案内するようにしました。
+- 降下開始高度と VREP 高度が同じで「EOC 1分前」が OFF、かつ降下の時間と距離ともゼロのときに限り、使用しない降下の風・気温が欠測していても計算が止まらないようにしました。
+- NAV LOG の Fuel Plan 直下に、最後の正常計算と一致する高度・気象・地形断面図を全幅表示し、不足する国土地理院 DEM10B タイルのみを補完した左右 3 NM 横断最高地形と現行 SEA 区間根拠の照合表示、および短い凡例・出典付きの単体 PNG 画像保存を追加しました。
+- 全国の気象（MSM）湿度データを WX 鉛直断面図で表示できるようになり、表示に必要な地域分だけ分けて読み込むことで、一部の取得に失敗しても風データや NAV LOG の作成に影響しないようにしました。
+- Planning の WX 断面で、SEA 評価の終了を待たずに取得済みの直下地形を順次表示するようにしました。
+- 検証済みの全国 WX 湿域データの再利用により配信準備時間を短縮し、整合しない地域を配信対象から除外するようにしました。
+- 経路作成・再編集の地図で、空港と対応する VREP を同じ色の縁で表示し、地点を選ぶ前から見分けやすくしました。空港台帳に対応先のない VREP は新規候補から外し、保存済みの経路や下書きの地点はそのまま残します。
+- 経路の作成・再編集で、行間の矢印から隣り合う中間地点の順番を入れ替えられるようになり、出発・到着空港を除く地点は名前の横の鉛筆アイコンから地点名を変更できるようになりました。
+- CP 追加中に、地図右上の閉じるボタン（×）から追加を取り消せるようになりました。
+- 経路作成・再編集の「経路をクリア」「経路を確定」ボタンを大きくし、文字を読みやすくしました。
+- 共通 UI 部品と寸法ルールを統一し、飛行計画・経路・NOTAM・WX 断面図のレイアウト調整および WX 風の整数表示に対応しました。
+- 計画欄の全高表示、スマホ下部バーの折りたたみ、計算不可からの修正導線、NOTAM 有効期間と取得範囲の区別、EOC 1分前の既定 ON 化、NAV LOG・PNG 出力・Google Earth 注意・地図出典の表示を整理しました。
+- 経路確定後のタイムライン表示を省スペース化し、左に高度（VREP から到着空港までは「進入↘」）、右に TC・MC・Dist を配置しました。
+- 巡航高度の選択肢を 13,500 ft 以下に整理し、任意値選択時の淡黄色ハイライトと各種高度数値のカンマ付き表示に対応しました。
+- 空港基準点からの距離ごとに高度制限が異なる場合でも、本文で指定された飛行予定区域の外周を NOTAM 地図に描画できるようになりました。あわせて空港別・経路沿い・広域等の図形表示を統一し、除外区域のくり抜き、WGS84 の優先表示、放球地点の併記にも対応しました。
+- 終点の E/W だけが欠けた単一の閉区域は、始点との一致などを確認できた場合に補完し、地図・経路判定・KML に反映するようにしました。
+- 右上の三点メニューから、保存済み Project の計画入力を 1 件または複数件まとめて JSON で書き出し・読み込みできるようになりました（NAV LOG の計算は不要です）。
+- Chrome がタブを破棄したあとも、同じタブに一時データが残っていれば経路確定前の地点・確定済みの入力値・直前の計算結果から作業を再開できるようになりました。
+- 複数タブで別々の経路を編集したとき、最後に編集を確定した経路が自動保存され、各タブから個別に保存できるようになりました。別タブに自動保存が移った後も元のタブで作業を続けられ、保存時に燃料の確定値や場周高度の再計算結果が引き継がれるとともに、「経路を編集」を 1 回押すだけで開けるようになりました。
+- 端末への保存完了後から画面反映前までに中断した場合でも、同じタブを再読み込みすると端末の保存状態をもとに確定値を復元できるようになりました。
+- 同期が途中で中断した場合でも、旧経路の削除と新しい経路の反映をまとめて再試行してデータの食い違いを防げるようになり、アプリ更新後に同一保存領域で旧版タブが残っていても意図しない上書きを防ぎます（旧版タブは再読み込み後に利用できます）。
+- アカウント同期の待機中に発生するローカル保存データの不要な全件読み直しを抑えました。
+
+#### 修正
+- iPad の Chrome で保存済み Project を選び、フォルダをタップしたときにメニューだけが閉じて読み込めないことがある不具合を修正しました。
+- 通常の WX 断面図（FORECAST）で、条件を満たす場合に気温＋5℃の線が赤い細実線で表示されない不具合を修正しました。
+- 出発時刻を変更して再計算せずにページを再読み込みしても、NAV LOG の WX 断面に前回計算時の風と湿域が残るように修正しました。
+- 経路作成 MAP で表示倍率を変えたとき、空港・VREP・地点数を示す円の中心がずれて見える問題を解消しました。
+- Local 版の MAP で拡大・縮小時の標準アニメーションを復元し、経路やマーカーが地図に追従するようにしました。ズーム中に「新規」やアカウント切替を行っても、次の地図を操作できます。
+- 別経路の同期競合で「両方残す」を選んだ際に、編集中の経路が切り替わらないように修正しました。
+- 保存中に TGL などを無効な値に入力し直したあと、直ちに再読み込みすると次の入力を保存できなくなる場合がある問題を軽減しました。
+- お知らせ内の地図出典と地図下端の出典リンクで、フォーカス輪郭が欠ける表示を修正しました。
+
+### 開発者向け
+
+- 空港NOTAM検索の照合処理を `s2019.normalize_airport` に集約 ([#688](https://github.com/Yuto-24/NavMate/pull/688))
+- アカウント同期の待機中に全Projectの読み直しを削減 ([#689](https://github.com/Yuto-24/NavMate/pull/689))
+- 保存済みProjectのJSON交換を三点メニューにまとめ、複数件の入出力に対応 ([#691](https://github.com/Yuto-24/NavMate/pull/691))
+- Planning の WX FORECAST 内部で WGS84 Inverse の重複計算を削減 ([#706](https://github.com/Yuto-24/NavMate/pull/706))
+- Chromeのタブ破棄後に経路を復元し、複数タブで別々の経路を保存できるようにする ([#718](https://github.com/Yuto-24/NavMate/pull/718))
+- 別タブに自動保存が移った後も元のタブで作業を続けられるようにする ([#724](https://github.com/Yuto-24/NavMate/pull/724))
+- NOTAM地図で飛行予定区域の外周描画を改善し、図形表示を統一 ([#726](https://github.com/Yuto-24/NavMate/pull/726))
+- 場周高度未登録の67空港での計算に対応し、磁気偏差の自動算出と燃料不足時の保存を可能にする ([#727](https://github.com/Yuto-24/NavMate/pull/727))
+- WX（MSM）湿度データの配信・表示を九州から全国へ拡大 ([#728](https://github.com/Yuto-24/NavMate/pull/728))
+- 地域別MSM風データに対応する湿度データを全国格子化し最新Run優先で配信 ([#729](https://github.com/Yuto-24/NavMate/pull/729))
+- 新千歳・帯広など52空港で VOR Tracking Mode を利用可能にする（#725） ([#731](https://github.com/Yuto-24/NavMate/pull/731))
+- NAV LOGのFuel Plan直下にWX断面表示とPNG単体保存を追加 ([#739](https://github.com/Yuto-24/NavMate/pull/739))
+- WX断面で再読込後のNAV LOGの風・湿域を維持し、Planningの直下地形を順次表示する ([#763](https://github.com/Yuto-24/NavMate/pull/763))
+
+- 経路確定後のタイムライン短縮と高度入力表示の整理 ([#696](https://github.com/Yuto-24/NavMate/pull/696))
+- 高度入力欄を数値型に固定し、フォーカス時の入力値連結を修正 ([#700](https://github.com/Yuto-24/NavMate/pull/700))
+- [2/2] 計画表示・NOTAM・EOC既定値・NAV LOG・出力まわりの改善 ([#701](https://github.com/Yuto-24/NavMate/pull/701))
+- [1/2] 共通UI基盤・ガイド整備と計画／経路／NOTAM／WX画面の再配置 ([#702](https://github.com/Yuto-24/NavMate/pull/702))
+- CP追加を地図上の閉じるボタン（×）で取り消せるようにする ([#709](https://github.com/Yuto-24/NavMate/pull/709))
+- iPadのChromeで保存済みProjectがフォルダの1タップで開けない問題を修正 ([#710](https://github.com/Yuto-24/NavMate/pull/710))
+- 経路作成MAPで空港と対応するVREPを同色の縁で示す ([#711](https://github.com/Yuto-24/NavMate/pull/711))
+- 通常のWX断面図で気温＋5℃線が表示されない不具合を修正 ([#712](https://github.com/Yuto-24/NavMate/pull/712))
+- 経路作成MAPでマーカーの円の中心を揃える ([#715](https://github.com/Yuto-24/NavMate/pull/715))
+- Local版MAPの拡大・縮小アニメーションを復元し、地図破棄時の例外を防止 ([#716](https://github.com/Yuto-24/NavMate/pull/716))
+- 経路作成・再編集の「経路をクリア」「経路を確定」を大きくし、取込欄の文字スタイルを共通化 ([#730](https://github.com/Yuto-24/NavMate/pull/730))
+- 経路の作成・再編集で中間地点を入れ替え、鉛筆から地点名を変更できるようにする ([#733](https://github.com/Yuto-24/NavMate/pull/733))
+
+- Pagesの配備一覧のタイムアウトだけを再試行 ([#695](https://github.com/Yuto-24/NavMate/pull/695))
+- CloudflareとGitHubの無料枠を最新の公式ページで照合できるようにする ([#707](https://github.com/Yuto-24/NavMate/pull/707))
+- アプリ配備時に新しい予報がなければ配信済みの MSM 予報を再利用する ([#717](https://github.com/Yuto-24/NavMate/pull/717))
+- MSMの一体配信を維持する判断と比較記録 ([#732](https://github.com/Yuto-24/NavMate/pull/732))
+- 公式AIP新旧版取得から参照台帳生成・検証と隔離差分PR作成までを自動化する開発者向け処理を追加 ([#744](https://github.com/Yuto-24/NavMate/pull/744))
+- 無料枠監視でキャッシュ使用量を保持し、Workers の日次推計と GitHub の月次集計を追加 ([#745](https://github.com/Yuto-24/NavMate/pull/745))
+- 定期MSM更新で検証済みの同一アプリのAIP検査結果を再利用する (#749) ([#752](https://github.com/Yuto-24/NavMate/pull/752))
+- Pyodide固定wheel取得のCDN失敗時に公式GitHub release archiveへフォールバック ([#770](https://github.com/Yuto-24/NavMate/pull/770))
+- 同一気象Runの検証済み全国湿域を再利用しカタログ生成を高速化 ([#772](https://github.com/Yuto-24/NavMate/pull/772))
+
+- Local E2E のテスト名を変えても CI の実行対象から外れないようにする ([#690](https://github.com/Yuto-24/NavMate/pull/690))
+- E2Eの検証範囲を整理し、保存・気象取得・SEA更新の待機を安定させる ([#692](https://github.com/Yuto-24/NavMate/pull/692))
+- Firebase Rulesの確認でGoogleユーザー認証の割り当てプロジェクトを指定できるようにする ([#693](https://github.com/Yuto-24/NavMate/pull/693))
+- MSM取得失敗時の公開前ブラウザ試験を安定化 ([#694](https://github.com/Yuto-24/NavMate/pull/694))
+- CIの安定化と並列化による高速化 ([#697](https://github.com/Yuto-24/NavMate/pull/697))
+- 旧予報のMSM Advisoryの文字色を表示欄ごとに検証する ([#704](https://github.com/Yuto-24/NavMate/pull/704))
+- NAV LOG 出力ボタンの右寄せをスマホ幅でも検証する ([#705](https://github.com/Yuto-24/NavMate/pull/705))
+- AIP空域表示設定のE2Eテストで経路確定完了を待つように修正 ([#714](https://github.com/Yuto-24/NavMate/pull/714))
+- 新千歳から女満別のWX断面回帰テストを追加 (#376) ([#734](https://github.com/Yuto-24/NavMate/pull/734))
+- W&B 専用 MSLP 推定 QNH の実データ拡大検証と再現証跡を追加 (#380) ([#738](https://github.com/Yuto-24/NavMate/pull/738))
+- SEAの回帰テスト追加と統合受入の記録 ([#747](https://github.com/Yuto-24/NavMate/pull/747))
+- アカウント削除と再登録のルールテスト修正とコメント訂正 ([#758](https://github.com/Yuto-24/NavMate/pull/758))
+- 新千歳発WX断面E2Eテストの計画高度ラベルをCHE出発に合わせる ([#760](https://github.com/Yuto-24/NavMate/pull/760))
+- WX回帰試験・試用確認の出発Leg計画高度ラベル判定をVOR Tracking Modeに対応 ([#761](https://github.com/Yuto-24/NavMate/pull/761))
+- KML復元テストで地形情報の反映による上書きを防止 ([#762](https://github.com/Yuto-24/NavMate/pull/762))
+
+- docs: Gemini agy への NavMate 未コミット差分共有範囲を AGENTS.md に追記 ([#713](https://github.com/Yuto-24/NavMate/pull/713))
+- docs: UI試用中のCI待機を不要にする ([#751](https://github.com/Yuto-24/NavMate/pull/751))
+- docs: PR前の試用環境を既存実アプリの通常操作で提示する規則を追記 ([#766](https://github.com/Yuto-24/NavMate/pull/766))
+
 ## 2.10.2
 
 ### 利用者向け
