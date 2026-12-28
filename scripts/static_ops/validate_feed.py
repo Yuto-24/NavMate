@@ -22,6 +22,7 @@ from autonavlog.weather.local_msm import RegionalAsset, WeatherCatalog  # noqa: 
 from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
 from autonavlog.weather.msm_regions import forecast_end  # noqa: E402
 from scripts.prepare_msm_feed import full_run_requirements  # noqa: E402
+from scripts.static_ops import msm_summary  # noqa: E402
 from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
 
 
@@ -124,7 +125,7 @@ def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: i
             "expires_at": catalog.expires_at.isoformat()}
 
 
-if __name__ == "__main__":
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("report", type=Path, nargs="?")
@@ -135,8 +136,13 @@ if __name__ == "__main__":
     if args.try_reuse_for:
         result = try_reuse(args.output, args.try_reuse_for, datetime.now(UTC))
     elif args.report:
-        result = validate_feed(args.output, json.loads(args.report.read_text()),
-                               datetime.now(UTC), reused=args.reused)
+        with msm_summary.stage():
+            result = validate_feed(args.output, json.loads(args.report.read_text()),
+                                   datetime.now(UTC), reused=args.reused)
     else:
         parser.error("report required")
     print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

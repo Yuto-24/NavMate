@@ -35,7 +35,7 @@ def mismatch(target: str, expected: dict, observed: dict) -> VerificationError:
 
     return VerificationError(json.dumps(
         {"target": target, "expected": safe(expected), "observed": safe(observed)}
-    ))
+    ), target=target)
 
 
 def identity(value: dict) -> dict:
@@ -96,7 +96,8 @@ def write(dist: Path) -> None:
     check(raw, catalog, release)
 
 
-def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = None) -> dict | None:
+def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = None,
+              on_catalog=None) -> dict | None:
     """Check canonical inventory and payloads, allowing a legacy deployment without a hint."""
     base = origin.rstrip("/")
     release = json.loads(fetcher(base + "/release.json", 8 * 1024**2))
@@ -125,6 +126,8 @@ def canonical(origin: str, commit: str, fetcher, *, candidate: dict | None = Non
     hint = document(catalog, commit)
     if NAME in release["files"]:
         check(fetcher(base + "/" + NAME, LIMIT), catalog, release)
+    if on_catalog is not None:
+        on_catalog(hint["generated_at"], hint["expires_at"], received)
 
     def verify_asset(asset: dict) -> None:
         if (not re.fullmatch(r"[a-f0-9]{64}", asset["sha256"])
@@ -158,10 +161,13 @@ def main() -> None:
         write(args.dist)
     elif args.origin and args.commit:
         try:
+            from . import msm_summary
             from .operations import fetch
         except ImportError:
+            import msm_summary
             from operations import fetch
-        canonical(args.origin, args.commit, fetch)
+        with msm_summary.stage():
+            canonical(args.origin, args.commit, fetch, on_catalog=msm_summary.published)
     else:
         parser.error("Use --dist or --origin with --commit")
 

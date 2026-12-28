@@ -27,6 +27,10 @@ class StaticRedirectError(ValueError):
 class VerificationError(ValueError):
     """Verification failure with bounded, non-secret diagnostic fields."""
 
+    def __init__(self, message: str, *, target: str | None = None):
+        super().__init__(message)
+        self.target = target
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -386,7 +390,8 @@ def restore_wx(
         list(executor.map(window, (item[2] for item in sorted(manifests, reverse=True))))
 
 
-def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = False) -> dict:
+def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = False,
+            on_catalog=None) -> dict:
     """Restore retained immutable assets from canonical production, not an evictable CI cache."""
     from autonavlog.weather.msm_regions import forecast_end
 
@@ -395,6 +400,8 @@ def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = Fals
     catalog = json.loads(raw)
     if catalog["schema_version"] != 1 or not catalog["assets"]:
         raise ValueError("Invalid production catalog")
+    if on_catalog is not None:
+        on_catalog(catalog.get("generated_at"), catalog.get("expires_at"), now)
     # Expired catalog may seed retention, but never passes publication or monitoring.
     target.mkdir(parents=True, exist_ok=True)
 
@@ -420,7 +427,8 @@ def restore(origin: str, target: Path, now: datetime, *, include_wx: bool = Fals
                 "observed": {"bytes": len(data), "sha256": observed_hash},
             }
             raise VerificationError(
-                f"Retained payload integrity failure: {json.dumps(evidence, sort_keys=True)}"
+                f"Retained payload integrity failure: {json.dumps(evidence, sort_keys=True)}",
+                target=evidence["target"],
             )
         (target / asset["file"]).write_bytes(data)
         return asset
@@ -542,7 +550,14 @@ def main() -> None:
             )
         return
     elif args.command == "restore":
-        result = restore(args.origin, args.output, now, include_wx=True)
+        if __package__:
+            from . import msm_summary
+        else:
+            import msm_summary
+
+        with msm_summary.stage():
+            result = restore(args.origin, args.output, now, include_wx=True,
+                             on_catalog=msm_summary.published)
     else:
         current = release(args.origin, args.sha)
         result = {"commit": current["commit"], "version": current["version"]}

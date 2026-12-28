@@ -23,6 +23,7 @@ from scripts.prepare_msm_feed import (  # noqa: E402
     forecast_requirements,
     log_run_discovery,
 )
+from scripts.static_ops import msm_summary  # noqa: E402
 from scripts.static_ops.operations import fetch  # noqa: E402
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
 
@@ -82,6 +83,7 @@ def preflight_catalog(raw: bytes, now: datetime | None = None) -> dict:
                     for file in parse_listing(listing, url)}
     if not set(runs) <= catalog_runs:
         raise ValueError("Production catalog lacks retained Run source listings")
+    msm_summary.published(catalog.generated_at, catalog.expires_at, started)
     client = MsmClient()
     requirements = forecast_requirements(
         started.replace(minute=0, second=0, microsecond=0), PUBLICATION_GENERATION_HOURS)
@@ -164,6 +166,7 @@ def require_newer_candidate(origin: str, candidate: Path, now: datetime | None =
             run = datetime.strptime(asset.run, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
             if run > catalog.generated_at or run.hour % 3 or run.minute or run.second:
                 raise ValueError("Invalid Run before publication")
+    msm_summary.published(published.generated_at, published.expires_at, checked)
     previous = max(asset.run for asset in published.assets)
     newest = max(asset.run for asset in proposed.assets)
     if expected_run and newest != expected_run:
@@ -175,6 +178,7 @@ def require_newer_candidate(origin: str, candidate: Path, now: datetime | None =
     return {"status": "NEWER_CANDIDATE", "published_run": previous, "candidate_run": newest}
 
 
+@msm_summary.stage()
 def main() -> None:
     """Emit discovery outputs or enforce the final newer-candidate check before upload."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -204,6 +208,10 @@ def main() -> None:
     with args.github_output.open("a") as output:
         output.write(f"upstream_run={report['upstream_run']}\n")
         output.write(f"proceed={str(report['proceed']).lower()}\n")
+    if report["proceed"]:
+        msm_summary.write(f"更新あり（Run {report['upstream_run']}）")
+    else:
+        msm_summary.write(f"更新なし（Run {report['published_run']}）。生成・検証はスキップ")
     print(json.dumps(report, indent=2))
 
 
