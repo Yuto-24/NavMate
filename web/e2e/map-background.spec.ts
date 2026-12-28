@@ -304,6 +304,13 @@ for (const width of [390, 1100, 1440]) {
       await expect(page.locator(".tca-sector")).toHaveAttribute("stroke-width", background === "imagery" ? "3.25" : "2.8");
       await expect(sectors.first()).not.toHaveAttribute("stroke-dasharray", "6 4");
       await expect(tca).toHaveCSS("border-top-color", await sectors.first().evaluate(el => getComputedStyle(el).stroke));
+      const tcaStroke = await sectors.first().evaluate(el => getComputedStyle(el).stroke);
+      const civilApproach = page.getByLabel("進入管制空域（民間）", { exact: true });
+      await civilApproach.check();
+      const civilStroke = await page.locator(".aip-Approach_control_area_CIVIL").first().evaluate(el => getComputedStyle(el).stroke);
+      expect(tcaStroke).not.toBe(civilStroke);
+      await expect(tca).not.toHaveCSS("border-top-color", civilStroke);
+      await civilApproach.uncheck();
       const boundary = page.locator(".rjfm-pca-boundary");
       await expect(boundary).toHaveAttribute("stroke-width", "1.5");
       await expect(boundary).toHaveCSS("filter", "none");
