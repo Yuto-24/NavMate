@@ -1,8 +1,8 @@
 import { Checkbox, Disclosure } from "./ui";
 import type { Feature } from "geojson";
 import type { Layer } from "leaflet";
-import { tcaColors, tcaSectors } from "../tca";
-import { GeoJSON, Pane, Polygon } from "react-leaflet";
+import { tcaColors, tcaOverview } from "../tca";
+import { GeoJSON, Pane, Polyline } from "react-leaflet";
 import { aipCategories, type AipLayers } from "../aipAirspace";
 
 function bindRestrictedTooltip(feature: Feature, layer: Layer) {
@@ -40,13 +40,10 @@ export function AipAirspaceLayers({ data, hidden, imagery, tcaVisible }: { tcaVi
         style={{ className: `aip-airspace aip-${id}`, color: imagery ? imageryColor : color, weight: imagery ? 2.5 : 1.5, opacity: 1, fillOpacity: 0.04 }}
       />;
     })}
-    {tcaVisible && tcaSectors.map(({ area, sector, positions }) => (
-      <Polygon key={area + sector} positions={positions} interactive={false} smoothFactor={0}
-        className="tca-airspace" pathOptions={{
-          color: imagery ? tcaColors.imagery : tcaColors.standard, dashArray: "6 4",
-          weight: imagery ? 2 : 1.75, fillOpacity: imagery ? 0.09 : 0.06,
-        }} />
-    ))}
+    {tcaVisible && <Polyline interactive={false} className="tca-airspace tca-edge" positions={tcaOverview.inner}
+      smoothFactor={0.55} pathOptions={{weight: imagery ? 1.5 : 1.15, color: imagery ? tcaColors.imagery : tcaColors.standard}} />}
+    {tcaVisible && <Polyline interactive={false} className="tca-airspace tca-sector" positions={tcaOverview.outer}
+      smoothFactor={0.55} pathOptions={{weight: imagery ? 3.25 : 2.8, color: imagery ? tcaColors.imagery : tcaColors.standard}} />}
   </Pane>;
 }
 
@@ -65,7 +62,7 @@ export function AipAirspaceControl({ data, hidden, onChange, pcaVisible, onPcaCh
       </label>
       <label>
         <Checkbox swatch={imagery ? tcaColors.imagery : tcaColors.standard} contrast={imagery}
-          checked={tcaVisible} onChange={event => onTcaChange(event.target.checked)} />TCA（一部収録）
+          checked={tcaVisible} onChange={event => onTcaChange(event.target.checked)} />TCA（一部収録・図上近似）
       </label>
       {aipCategories.map(([id, label, color, imageryColor]) => <label key={id}>
         <Checkbox swatch={imagery ? imageryColor : color} contrast={imagery} checked={!hidden.includes(id)} onChange={() => onChange(id)} />{label}

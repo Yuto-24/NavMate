@@ -1,5 +1,5 @@
 import geographiclib from "geographiclib-geodesic";
-import { tcaSectors } from "../src/tca";
+import { tcaSectors, tcaOverview } from "../src/tca";
 import { expect, test } from "@playwright/test";
 import pcaAreas from "../src/data/gsi-pca.json" with { type: "json" };
 import { parseGsiCivilTrainingAirspaceTile } from "../src/rjfmAirspace";
@@ -644,4 +644,17 @@ test("#504 RJFF AD2-22/24, RJOO AD2-19, RJGG AD2-28", () => {
   expect(polarFrom(cbe, nw[23]!).nm).toBeCloseTo(32.28397882, 7);
   expect(polarFrom(cbe, nw[23]!).bearing).toBeCloseTo(339, 7);
   expect(nw.some(p => Math.abs(polarFrom(cbe, p).nm - 32.6549055673) < 1e-8)).toBe(true);
+});
+
+
+test("TCA overview retains approved outer and inner reference geometry", () => {
+  expect(tcaOverview.outer).toHaveLength(54);
+  expect(tcaOverview.inner).toHaveLength(855);
+  for (const line of [...tcaOverview.outer, ...tcaOverview.inner]) {
+    expect(line.length).toBeGreaterThanOrEqual(2);
+    for (const [lat, lon] of line) {
+      expect(Number.isFinite(lat) && lat >= 20 && lat <= 46).toBe(true);
+      expect(Number.isFinite(lon) && lon >= 120 && lon <= 150).toBe(true);
+    }
+  }
 });

@@ -1,9 +1,11 @@
 import geographiclib from "geographiclib-geodesic";
+import overview from "./tcaOverview.json" with { type: "json" };
 
 export const tcaPreferenceKey = "autonavlog.tca-visible.v1";
 export const tcaColors = { standard: "#0F766E", imagery: "#22D3EE" };
 
 type Point = [number, number];
+export const tcaOverview = overview as { outer: Point[][]; inner: Point[][] };
 type Sector = {
   area: string; sector: string; hours: string; chart: string; effective: string;
   pca?: { chart: string; effective: string };

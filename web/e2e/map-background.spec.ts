@@ -217,7 +217,7 @@ for (const width of [390, 1100, 1440]) {
     await start(page);
     const civil = page.locator(".aip-Civil_training_and_testing_areas");
     const pca = page.getByLabel("特別管制区（PCA）", { exact: true });
-    const tca = page.getByLabel("TCA（一部収録）", { exact: true });
+    const tca = page.getByLabel("TCA（一部収録・図上近似）", { exact: true });
     const sectors = page.locator(".tca-airspace");
     const summary = page.getByText("空域表示", { exact: true });
     const control = page.locator(".aip-layer-control");
@@ -244,7 +244,7 @@ for (const width of [390, 1100, 1440]) {
       expect(style.checkbox).toBe(17);
     }
     await expect(tca).toBeChecked();
-    await expect(sectors).toHaveCount(81);
+    await expect(sectors).toHaveCount(2);
     await expect(page.locator(".tca-airspace.leaflet-interactive")).toHaveCount(0);
     await tca.uncheck();
     await expect(sectors).toHaveCount(0);
@@ -280,7 +280,7 @@ for (const width of [390, 1100, 1440]) {
     await expect(tca).not.toBeChecked();
     await tca.check();
     await pca.uncheck();
-    await expect(sectors).toHaveCount(81);
+    await expect(sectors).toHaveCount(2);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
@@ -300,7 +300,9 @@ for (const width of [390, 1100, 1440]) {
           await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
         });
       }
-      await expect(sectors.first()).toHaveAttribute("stroke-dasharray", "6 4");
+      await expect(page.locator(".tca-edge")).toHaveAttribute("stroke-width", background === "imagery" ? "1.5" : "1.15");
+      await expect(page.locator(".tca-sector")).toHaveAttribute("stroke-width", background === "imagery" ? "3.25" : "2.8");
+      await expect(sectors.first()).not.toHaveAttribute("stroke-dasharray", "6 4");
       await expect(tca).toHaveCSS("border-top-color", await sectors.first().evaluate(el => getComputedStyle(el).stroke));
       const boundary = page.locator(".rjfm-pca-boundary");
       await expect(boundary).toHaveAttribute("stroke-width", "1.5");
