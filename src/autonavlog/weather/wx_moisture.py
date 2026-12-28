@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from datetime import UTC
 from pathlib import Path
@@ -141,13 +142,16 @@ def prepare_window_json(
     return prepare_window(model, run, bytes(payload.to_py()), sha256, json.loads(stations), region)
 
 
-def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> None:
+def copy_windows(
+    feed: Path, destination: Path, model: str, runs: set[str],
+    *, msm_source_hashes: dict[str, dict[str, str]] | None = None,
+) -> None:
     """Stage only verified windows for retained wind Runs into the Static app."""
     import hashlib
     import logging
 
     for run in runs:
-        run_folder = feed / "wx" / run
+        run_folder = Path(os.path.abspath(feed / "wx" / run))
         manifests = list(run_folder.glob("*/catalog.json"))
         if model == "MSM":
             manifests.extend(run_folder.glob("*/*/catalog.json"))
@@ -180,6 +184,16 @@ def copy_windows(feed: Path, destination: Path, model: str, runs: set[str]) -> N
                 payload = source.read_bytes()
                 if hashlib.sha256(payload).hexdigest() != asset.sha256:
                     raise ValueError("WX digest mismatch")
+                if msm_source_hashes is not None and model == "MSM":
+                    # The optional generator can time out before replacing an old window.
+                    # Never publish stale source data beside the current regional wind Run.
+                    data = MsmPreparedData.from_bytes(payload, expected_sha256=asset.sha256)
+                    expected = msm_source_hashes.get(run)
+                    if (not expected or data.source_hashes != expected
+                            or str(RunId(data.selection.run_utc)) != run):
+                        raise ValueError("WX source differs from wind Run")
+                    from autonavlog.weather.msm_grid import validate_grid
+                    validate_grid(data, region)
                 folder = destination / "wx" / run / first
                 if region is not None:
                     folder /= str(region)
