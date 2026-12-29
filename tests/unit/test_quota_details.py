@@ -506,6 +506,7 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
                                       "932781", "923.76", "usd", account))
     assert capsys.readouterr() == ("", "")
     if case == "expired":
+        assert "STALE_OR_INVALID" in out
         assert all(x not in out for x in ("41,000", "536,870,912", "Spark", "記録確認", "OK"))
         return
     assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
@@ -519,9 +520,13 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
         return
     assert "2026-12-27 11:56:00" in out
     assert ("Spark" in out) == (case != "billing")
+    if case == "billing":
+        assert "Firebase 課金 UNKNOWN (HTTP_403)" in out
+        assert "DB確認" not in out
     assert "41,000 | 50,000 | " + ("UNKNOWN" if case == "billing" else "82.00%") in out
     assert ("| 0 | 20,000" in out) == (case != "write")
     if case == "write":
+        assert "INVALID_QUOTA_SERIES" in out
         assert "日次削除（PT・件） | 41,000 | 20,000 | 205.00%" in out
     else:
         assert "日次削除（PT・件） | UNKNOWN" in out
@@ -542,3 +547,95 @@ def test_public_invoice_status_requires_current_validated_record(case):
         row["amount_remaining"] = "SECRET"
     page = billing_page([] if case == "empty" else [row], total=2 if case == "incomplete" else None)
     assert not quota_summary.invoice_record(client(page), {"CLOUDFLARE_ACCOUNT_ID": "a" * 32}, NOW)
+
+
+@pytest.mark.parametrize("case", [
+    "firebase", "database", "both", "foreign", "wrong_limit", "reset", "monitoring",
+    "wrong_project", "extra_database", "billing_enabled", "private",
+])
+def test_summary_daily_project_evidence_never_enters_gate(monkeypatch, capsys, case):
+    from scripts.static_ops import collection_gate as gate
+
+    env = {"VITE_FIREBASE_PROJECT_ID": PROJECT, "CLOUDFLARE_ACCOUNT_ID": "a" * 32}
+    queries = []
+
+    def get(service, path, query=None, **kwargs):
+        if service == "firebase":
+            if case in {"firebase", "private"}:
+                raise details.api.ProbeError("http_403")
+            return {"name": f"projects/{PROJECT}", "projectNumber": "123", "state": "ACTIVE",
+                    "projectId": "foreign" if case == "wrong_project" else PROJECT}
+        if service == "billing":
+            if case == "both":
+                raise details.api.ProbeError("http_403")
+            return {"projectId": PROJECT, "billingEnabled": case == "billing_enabled"}
+        if service == "firestore":
+            if case == "extra_database":
+                return {"databases": [{}, {}]}
+            raise details.api.ProbeError("http_503")
+        if service == "monitoring":
+            assert path == f"/v3/projects/{PROJECT}/timeSeries"
+            assert "consumer_quota" in query["filter"]
+            queries.append(query)
+            if case == "monitoring":
+                raise details.api.ProbeError("http_429")
+            usage = "net_usage" in query["filter"]
+            row = quota("read", usage=usage)
+            if case == "foreign" and usage:
+                row["resource"]["labels"]["project_id"] = "foreign"
+            if case == "wrong_limit" and not usage:
+                row["points"][0]["value"]["int64Value"] = "49999"
+            return {"timeSeries": [row], "unit": "1"}
+        if path.endswith("/pages/projects"):
+            return {"success": True, "result": [{}], "result_info": {
+                "page": 1, "per_page": 10, "total_pages": 41, "count": 1, "total_count": 401,
+            }}
+        if path.endswith("/billing/history"):
+            if case == "firebase":
+                return billing_page([])
+            if case == "database":
+                raise details.api.ProbeError("http_403")
+        raise details.api.ProbeError("http_403\n::warning::SECRET")
+
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {
+        "checks": [{"source": "firestore", "status": "verified"}],
+    })
+    assemble = gate.assemble
+
+    def checked(plans, observations, metrics, *args, **kwargs):
+        assert not plans and not observations and not metrics
+        return assemble(plans, observations, metrics, *args, **kwargs)
+
+    monkeypatch.setattr(gate, "assemble", checked)
+    finish = NOW + timedelta(days=case == "reset")
+    result = gate.evaluate(env, NOW, client=SimpleNamespace(get=get), summary=case != "private",
+                           clock=lambda: finish)
+    assert capsys.readouterr() == ("", "")
+    if case == "private":
+        assert not queries and result["status"] == "BLOCKED"
+        return
+    status, out = result
+    assert status == "BLOCKED" and "BLOCKED" in out
+    assert all(s not in out for s in (PROJECT, "foreign", "SECRET", "::warning", "a" * 32, "82%"))
+    assert "Pages 取得状態 UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in out
+    assert "保存量（B） | UNKNOWN" in out
+    assert ("41,000" in out) == (case in {"firebase", "database", "both"})
+    if case in {"firebase", "database", "both"}:
+        assert len(queries) == 2
+        assert "41,000 | 50,000 | UNKNOWN | 2026-12-27 11:56:00 | OK (SUMMARY_ONLY)" in out
+    if case == "firebase":
+        assert "Firebase プロジェクト確認 UNKNOWN (HTTP_403)" in out
+        assert "Firebase 課金 UNKNOWN (NOT_COLLECTED)" in out
+        assert "paid） UNKNOWN (NO_PAID_INVOICE)" in out
+    elif case == "database":
+        assert "Firestore DB確認 UNKNOWN (HTTP_503)" in out
+        assert "Firebase 課金 無効（Spark未確認）" in out
+        assert "paid） UNKNOWN (HTTP_403)" in out
+    elif case == "both":
+        assert "Firestore DB確認 UNKNOWN (HTTP_503)" in out
+        assert "Firebase 課金 UNKNOWN (HTTP_403)" in out
+        assert "paid） UNKNOWN (INVALID_RESPONSE)" in out
+    elif case == "monitoring":
+        assert "HTTP_429" in out
+    elif case in {"wrong_project", "extra_database", "billing_enabled"}:
+        assert not queries
