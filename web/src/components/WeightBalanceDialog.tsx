@@ -132,9 +132,10 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
       const next = row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
       setRows(next);
       setShowDeleted(false);
+      const focusRow = adding || action === "restore";
       if (saved.withdrawn) setListFocus("add");
-      if (adding) setListFocus({ id: saved.id });
-      select(adding || saved.withdrawn ? undefined : saved);
+      else if (focusRow) setListFocus({ id: saved.id });
+      select(focusRow || saved.withdrawn ? undefined : saved);
       setStatus(action === "withdraw" ? "withdrawn" : action === "restore" ? "restored" : adding ? "added" : "saved");
     } catch {
       setStatus("unconfirmed");

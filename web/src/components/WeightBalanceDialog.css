@@ -29,6 +29,19 @@
   overflow-wrap: anywhere;
 }
 .wb-delete { margin-top: var(--section-gap); padding-top: var(--section-gap); border-top: 1px solid var(--line); }
+:is(.wb-records, .wb-empty) + .ui-disclosure {
+  margin-top: var(--section-gap);
+  border-top: 0;
+}
+:is(.wb-records, .wb-empty) + .ui-disclosure > summary {
+  margin-inline: calc(-1 * var(--inset));
+  padding-inline: var(--inset);
+  border-top: 1px solid var(--line);
+  box-shadow: inset 0 -1px var(--line);
+  background: var(--band);
+  outline-offset: -2px;
+}
+:is(.wb-records, .wb-empty) + .ui-disclosure > summary + .wb-history { border-top: 0; }
 .wb-history { overflow-wrap: anywhere; padding-block: var(--section-gap); border-top: 1px solid var(--line); }
 .wb-history-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--inset); }
 .wb-history-heading time { color: var(--muted); font-variant-numeric: tabular-nums; }

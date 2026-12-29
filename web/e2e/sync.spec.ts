@@ -493,6 +493,12 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await expect(remove).toBeVisible();
   }
   const deleted = (target: Page) => wb(target).getByRole("button", { name: /^削除済み（/ });
+  async function expectRestored(target: Page, row: Locator) {
+    await expect(wb(target).getByRole("status")).toContainText("復元しました");
+    await expectList(target);
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: 1 });
+  }
   async function expectTabWrap(first: Locator, last: Locator) {
     await last.press("Tab");
     await expect.soft(first).toBeFocused({ timeout: 1000 });
@@ -663,9 +669,13 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await expect(review(page, "復元の確認")).toContainText("2050 lb");
     await click(page, "キャンセル");
     await expect(wb(page).getByRole("button", { name: "復元", exact: true })).toBeFocused();
+    await deleted(second).click();
+    await record(second, registration).click();
+    await click(second, "復元");
     await click(page, "復元");
     await click(page, "復元する");
-    await expect(wb(page).getByRole("status")).toContainText("復元しました");
+    await expectRestored(page, record(page, registration));
+    await record(page, registration).click();
     await expect(wb(page).getByText("2050 lb", { exact: true })).toBeVisible();
     await wb(page).getByText("変更履歴（新しい順）", { exact: true }).click();
     const changes = wb(page).locator(".wb-history");
@@ -673,7 +683,11 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await expect(changes.locator(".wb-history-heading strong")).toHaveText(["復元", "削除", "更新", "追加"]);
     await expect(changes.nth(2)).toContainText("2000 lb → 2050 lb");
     await expect(changes.filter({ hasText: "Moment" })).toHaveCount(0);
-    await click(second, "W&B設定を再読込");
+    await click(second, "復元する");
+    await expect(wb(second).getByRole("alert")).toContainText("更新または削除されました");
+    await expect(wb(second).locator(".wb-detail")).toContainText(registration);
+    await click(second, "最新を再読込");
+    await click(second, "登録済みに戻る");
     await expect(record(second, registration)).toContainText("2050 lb");
     await tab(second, "教官");
     await expectList(second);
@@ -695,7 +709,8 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await teacher.click();
     await click(second, "復元");
     await click(second, "復元する");
-    await expect(wb(second).getByRole("status")).toContainText("復元しました");
+    await expectRestored(second, teacher);
+    await teacher.click();
     await wb(second).getByText("変更履歴（新しい順）", { exact: true }).click();
     await expect(wb(second).locator(".wb-history-heading strong")).toHaveText(["復元", "削除", "更新", "追加"]);
     await click(second, "一覧へ戻る");
@@ -766,8 +781,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await expect(wb(page).getByRole("button", { name: "復元", exact: true })).toBeFocused();
     await click(page, "復元");
     await click(page, "復元する");
-    await expect(wb(page).getByRole("status")).toContainText("復元しました");
-    await click(page, "一覧へ戻る");
+    await expectRestored(page, record(page, "TEST-PEER"));
     await click(page, "W&B設定を再読込");
     await expect(record(page, "TEST-PEER")).toContainText("146 lb");
     await expect(deleted(page)).toHaveText("削除済み（1）");
