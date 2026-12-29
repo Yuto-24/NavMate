@@ -49,6 +49,37 @@ def test_staging_skips_corrupt_optional_window_and_keeps_verified_neighbors(tmp_
     assert not (target / "wx" / RUN / "12").exists()
 
 
+def test_staging_keeps_legacy_partial_grid_with_matching_wind_source(tmp_path):
+    from jma_gpv_weather import MsmPreparedData
+
+    raw = (FIXTURES / "msm.npz").read_bytes()
+    data = MsmPreparedData.from_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    name = f"{digest}.npz"
+    feed = tmp_path / "feed"
+    # The legacy partial grid is valid, but cannot be labeled as Hokkaido region 39.
+    for region in (None, 39):
+        folder = feed / "wx" / RUN / "0"
+        if region is not None:
+            folder /= str(region)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(raw)
+        (folder / "catalog.json").write_text(json.dumps({
+            "schema_version": 1, "model": "MSM",
+            "start": "2026-09-12T00:00:00Z", "end": "2026-09-12T00:00:00Z",
+            "asset": {"run": RUN, "bytes": len(raw), "file": name, "sha256": digest},
+            **({"region": region} if region is not None else {}),
+        }))
+    target = tmp_path / "published"
+    copy_windows(feed, target, "MSM", {RUN}, msm_source_hashes={RUN: data.source_hashes})
+    assert (target / "wx" / RUN / "0" / name).read_bytes() == raw
+    assert not (target / "wx" / RUN / "0" / "39").exists()
+    incompatible = tmp_path / "incompatible"
+    copy_windows(feed, incompatible, "MSM", {RUN},
+                 msm_source_hashes={RUN: {"changed": "0" * 64}})
+    assert not list(incompatible.rglob("catalog.json"))
+
+
 def test_restore_only_retained_wind_runs_with_intact_window_inventory(tmp_path, monkeypatch):
     from scripts.static_ops import operations
 
@@ -149,9 +180,41 @@ def test_nationwide_windows_crop_shared_grid_and_query_hokkaido(tmp_path):
         with pytest.raises(ValueError, match="region"):
             prepare_window("MSM", RUN, payload, asset["sha256"], [STATION], region)
 
+    from jma_gpv_weather import MsmClient
+
+    from scripts.prepare_wx_feed import reusable_msm_window
+
+    class OfflineClient(MsmClient):
+        def prepare_run(self, *args, **kwargs):
+            assert kwargs.get("prepared_data") is not None
+            return super().prepare_run(*args, **kwargs)
+
+    client = OfflineClient(tmp_path, DOMAIN)
+    valid_args = (tmp_path, client, fixture.selection, [valid], 0)
+    assert reusable_msm_window(*valid_args, None, fixture.source_hashes) is not None
+    assert reusable_msm_window(*valid_args, 39, fixture.source_hashes) is not None
+    relative = Path(__import__("os").path.relpath(tmp_path))
+    assert reusable_msm_window(
+        relative, *valid_args[1:], 39, fixture.source_hashes
+    ) is not None
+    assert reusable_msm_window(*valid_args, 39, {}) is None
+    assert reusable_msm_window(*valid_args, 0, {}) is None
+    manifest = folder / "39" / "catalog.json"
+    raw_catalog = manifest.read_bytes()
+    altered = json.loads(raw_catalog)
+    altered["asset"]["bytes"] += 1
+    manifest.write_text(json.dumps(altered))
+    assert reusable_msm_window(*valid_args, 39, fixture.source_hashes) is None
+    manifest.write_bytes(raw_catalog)
+
     staged = tmp_path / "published"
-    copy_windows(tmp_path, staged, "MSM", {RUN})
+    copy_windows(tmp_path, staged, "MSM", {RUN}, msm_source_hashes={RUN: fixture.source_hashes})
     assert len(list((staged / "wx" / RUN / "0").glob("*/catalog.json"))) == 49
+    incompatible = tmp_path / "incompatible"
+    copy_windows(tmp_path, incompatible, "MSM", {RUN},
+                 msm_source_hashes={RUN: {"changed": "0" * 64}})
+    assert not list(incompatible.rglob("catalog.json"))
+    assert manifest.is_file()  # The previous data remains intact, but cannot be published.
 
 
 def test_regional_windows_reuse_run_and_select_only_requested_records(tmp_path, monkeypatch):
@@ -172,7 +235,7 @@ def test_regional_windows_reuse_run_and_select_only_requested_records(tmp_path, 
     monkeypatch.setattr(prepare_wx_feed, "crop_records", lambda records, _: records)
     writes = []
     monkeypatch.setattr(prepare_wx_feed, "write_payload",
-                        lambda _, model, run, times, first, data, region:
+                        lambda _, model, run, times, first, data, region, **kwargs:
                         writes.append((first, region, set(data.pressure), set(data.surface))))
     for first, time in [(0, early), (12, late)]:
         assert prepare_wx_feed.write_regional_window(
@@ -254,6 +317,44 @@ def test_moisture_bounds_follow_regional_msm_wind(tmp_path, monkeypatch,
 
 
 
+def test_generate_regional_msm_from_verified_retained_national(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from jma_gpv_weather import MsmPreparedData
+
+    from scripts import prepare_wx_feed as wx
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    raw = b"wind"
+    digest = hashlib.sha256(raw).hexdigest()
+    item = {"run": RUN, "file": f"{digest}.npz", "sha256": digest, "bytes": len(raw), "region": 39}
+    (tmp_path / item["file"]).write_bytes(raw)
+    (tmp_path / "catalog.json").write_text(json.dumps({
+        "schema_version": 1, "generated_at": "2026-09-12T00:00:00Z",
+        "expires_at": "2026-09-12T01:00:00Z", "listings": {}, "assets": [item],
+    }))
+    monkeypatch.setattr(wx, "MsmPreparedData", SimpleNamespace(from_bytes=lambda *a, **k: fixture))
+
+    def no_acquisition(*args, **kwargs):
+        pytest.fail("retained windows must not acquire or decode GRIB")
+
+    monkeypatch.setattr(wx, "MsmClient",
+                        lambda *a: SimpleNamespace(prepare_run=no_acquisition))
+    retained = object()
+    monkeypatch.setattr(wx, "reusable_msm_window",
+                        lambda root, client, selection, valid, first, region, hashes:
+                        None if region == 40 else retained)
+    writes = []
+    monkeypatch.setattr(wx, "write_regional_window", lambda *args, **kwargs:
+                        writes.append((args[-1], kwargs["regions"])) or 0)
+    assert wx.generate(tmp_path, tmp_path, "MSM", {RUN}) == 0
+    assert writes and all(value is retained and regions == [40] for value, regions in writes)
+    writes.clear()
+    monkeypatch.setattr(wx, "reusable_msm_window", lambda *args: retained)
+    assert wx.generate(tmp_path, tmp_path, "MSM", {RUN}) == 0
+    assert not writes
+
+
 def test_legacy_kyushu_window_preserves_covered_station_in_mixed_route():
     raw = (FIXTURES / "msm.npz").read_bytes()
     sample = prepare_window("MSM", RUN, raw, hashlib.sha256(raw).hexdigest(),
@@ -278,3 +379,19 @@ def test_legacy_window_checks_pressure_grid_boundary_not_only_surface():
     covered, outside = json.loads(sample(0, 2))
     assert any(level["rh"] is not None for level in covered["levels"])
     assert outside == {"levels": []}
+
+def test_default_national_payload_rejects_partial_grid(tmp_path):
+    from datetime import datetime
+
+    from jma_gpv_weather import MsmPreparedData
+
+    from scripts.prepare_wx_feed import write_payload
+
+    fixture = MsmPreparedData.from_bytes((FIXTURES / "msm.npz").read_bytes())
+    valid = datetime.fromisoformat(STATION["time"])
+    with pytest.raises(ValueError, match="MSM grid differs"):
+        write_payload(tmp_path, "MSM", RUN, [valid], 0, fixture, nationwide=True)
+    assert not list(tmp_path.rglob("catalog.json"))
+    # The existing explicitly bounded legacy flow is deliberately unchanged.
+    write_payload(tmp_path, "MSM", RUN, [valid], 0, fixture)
+    assert (tmp_path / "wx" / RUN / "0" / "catalog.json").is_file()

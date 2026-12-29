@@ -3,6 +3,12 @@
 Read [the workflow](README.md) before adding or applying lessons. For the full map of specifications, runbooks, and evidence, see [the documentation hub](../README.md). Search by the task, affected paths, tool, or error; inspect applicability before reuse.
 
 ## Existing canonical sources
+- [共有リンクの期限テスト](../testing.md#共有リンクの期限テスト) Firestore Emulator の project ID 分離と期限・削除猶予テストの注意点、[workerd 上の共有 API 結合テスト](../testing.md#workerd-上の共有-api-結合テスト320)の一覧ページ分割・削除・通信回数と CPU 計測の範囲（#320）
+- Cloudflare の無料枠監視では Pages の原則30日保持（直近100件と現行版を除く）による月初欠落の可能性と Workers Caching の cache hit 課金計上を考慮する（[無料枠の監視記録 #281](../static_operations.md#free-tier-monitoring-evidence-2026-12-27-jst-cb9bd037)）。
+- [公開用の無料枠監視サマリー](../static_operations.md#public-quota-summary-281)（#281）。Actions がステップの環境変数をログに出すため、Cloudflare の対象を 1 件に絞り、ID をマスクして設定値と照合する。Google の課金確認が失敗した場合の使用量は表示専用とする。手動実行での認証と各 API の取得結果の違い、`UNKNOWN` の理由コード、判定に使わない日次件数の表示条件を記載。
+- [無料枠監視の収集](../static_operations.md#native-collection-implemented-so-far)（#745）。参考情報を先に取得すると Cloudflare の診断に必要な通信回数や時間が不足する。Firestore の保存量は同一マイクロ秒内の時刻差も検出する。非公開端末での[利用量の確認手順](../static_operations.md#local-quota-inspection-281)に Monitoring の対象ラベルと単位省略時の照合方法を記載。[手動の追加集計](../static_operations.md#manual-quota-details)では、操作記録に欠測がある場合も Service Runtime の日次枠を独立に照合できる。
+- [GitHub 個人の月次利用量の照合](../static_operations.md#github-personal-billing-verification-281)（#281）。Plan 読み取り限定の fine-grained PAT で両 API に到達した。集計の単位は `gigabyte-hours`、明細では `GigabyteHours`。明細がない項目は `UNKNOWN` を維持する。
+- [読み取り専用の課金確認手順 (#281)](../static_operations.md#read-only-billing-checks-281) は、GitHub の Compute 残枠や割引源、Cloudflare の確定請求額、Firestore の月間転送量について、自動取得で断定できない範囲と手動確認の手順をまとめています。
 - [タブの復元](../application_contract.md#frontend-application-session--lifecycle-119)の判定根拠となる、Chrome のタブ破棄後再表示で `back_forward` かつ `document.wasDiscarded=true` を検出。経路確定前の5地点は修正前に0地点、修正後に5地点でした。
 - [自動保存中の入力と画面反映前の中断](../testing.md#計算に関係する既存ケースの担当表)（#719）。旧 ID の画面に新 ID の保存結果を渡すときは、入力欄の表示と保存した確定値を分けて検証する。Worker への要求を保留する手動検査で再現できる。
 - [Local MAPのズーム](../../web/src/components/MapViewport.tsx)アニメーションを有効に戻しただけでは、ズーム中にLeaflet 1.9.4の`remove()`を呼んでも250ms後のズーム完了処理が残り、`_leaflet_pos` の例外が発生した。Leaflet更新時は新規とアカウント切替での中断を[#328の回帰試験](../../web/e2e/auth.spec.ts)で再確認する。
@@ -13,6 +19,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [多数のassertionによるPlaywrightの記録負荷](../testing.md#多数のassertionによるplaywrightの記録負荷): PR #494。iPad WebKitの格子検証で約5万4千件のassertion記録が累積しtimeout。Playwright 1.62.1の親step検索を確認し、検証内容を保って反復単位の `test.step()` で区切る。
 - [スクロール中の位置測定と時計の停止](../testing.md#スクロール中の位置測定と時計の停止): PR #489・#517。位置の同時測定と固定時刻からの時計制御。停止先はテスト上限より先、処理中のWorker期限より手前に置く。
 - [同期済み Project の個別復旧](../account_sync.md#端末内の1件を再取得する)（#621）。架空データで同版スキップによる読込不能の継続を確認。復旧後の一覧更新を別件の送信完了まで待つと、送信失敗で警告が残る。実機で最初に端末レコードが読めなくなった原因は未特定。
+- [認証 E2E の起動待ちと入力競合](../testing.md#計算に関係する既存ケースの担当表)（#782）。一覧更新のための再読み込みで起動待ちが発生するため、準備には「新規」を使い、復元確認の再読み込みは残す。名前の入力中に競合ダイアログがフォーカスを奪う問題とは分けて調べる。
 - [同期テストのSEA保存待ち](../testing.md#browser-worker-count): PR #493・#517。地形の自動保存が別端末との意図しない競合を生む。外部地形をfixtureに固定し、SEA保存後に引き渡す。集約失敗や操作timeoutは個別jobのtraceと書込内容で切り分ける。
 - [DESCENT時間とGoogle Earth受入](../testing.md#descent時間とgoogle-earth受入issue-173): #173。時間不足だけでなく超過も検証し、RJFM帰路の保存運用時間と一般EOCのsnap例外を維持する。数値・KML構造検証とEarth実表示受入を分ける。
 - [EOC高度連続性とsnap時間差](../testing.md#eocの高度連続性とsnap時間差issue-470): #470。前段の実効CRUISE時間による高度到達と、snapによる描画時間差を分離。旧Goldenの高度不連続、保存済みsnap根拠の照合、30秒以内の描画補正の検証境界。
@@ -29,6 +36,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [Existing evidence](../evidence/)（[2026-11-18 MSM Worker復旧記録](../evidence/issue-123/msm-worker-recovery-2026-11-18.md)を含む）
 - [Static browser acceptance](../static_web_browser_acceptance.md#observation-startup-after-reload-2026-11-14): PR #438のiPhone WebKit traceで確認した、reload後のPyodide初期化と結果検証の待機上限の不一致。起動待ちと保存結果の完全一致検証を分ける。起動性能の改善は#422。
 - [起動性能と配布データの境界](../evidence/performance/startup-422-20261118.md): Issue #422。異なる時刻の単純比較を避け、前後を交互に測定。当時は未使用AIP原本の配布除外に合わせ、予備APIのデータ照合対象も揃えた。計算に必要な原本PDFは維持する。統合後はLast Calculationを持つProjectでも再測定。配布前のヘルパー読込は古いインストールと未生成のpackage metadataの両方に依存しないことを確認する。
+- [MSMの配信分離を見送る判断（2026-12-28）](../app_publication_audit.md#msmの配信分離を見送る判断2026-12-28)（現行の一体配信を維持する判断記録。過去の[MSM配信の隔離比較（2026-12-27）](../app_publication_audit.md#msm配信の隔離比較2026-12-27)も同文書に収録）
 - [App publication audit](../app_publication_audit.md): prepare/publish重複、排他、部分失敗、診断境界。#440で共通の期限表示・確認記録・工程計測を追加。2026-11-15の既存Runのstep計測ではArtifact uploadは2秒／4秒。build-onceは保留。
 - [E2E 成功後の成果物検査](../app_publication_audit.md#e2e-成功後の成果物検査v291): v2.9.1 の公開障害を調査し、湿域データ入りの合成成果物を鮮度情報の追記後に検査すると、台帳のキー順だけで失敗することを再現。
 - [承認済みアプリとAIP検査の配布形式不一致](../app_publication_audit.md#2026-11-22-承認済みアプリとaip検査の配布形式不一致): 2026-11-22観測。旧アプリ自身のテスト成功だけでは、新toolingとの互換性を保証しない。確認済み旧SHAに限定したMSM更新と、新コミットのAIP欠落拒否を検証する。
@@ -42,7 +50,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [AIP形式間照合と配布境界](../testing.md#aip地図参照データissue-311): Issue #311。KMLの5件差は高度帯・管制主体の統合表現。Hiroshima・Sapporoには水平形状差もあり、Shapefileを採用して差を保持する。地図用データは計算用ZIPとfingerprintの外に同梱する。
 - [出発 VOR の対応局と根拠](../airport-vor-departure.md#対応局と根拠)（#725）。新千歳の AD 2.19 には鵡川と千歳が併記されるため、ENR 4.1 と出発図を照合。NAV LOG の固定列を変えないため、出発 VOR としての利用可否を分けている。
 - [MAP background imagery](../map_background.md): Issue #243の配信元・出典、倍率と欠損時の表示、端末保存の境界。
-- [SEA計算と取得の切り分け](../sea.md): Issue #526の直角端面・共有扇形・巡航だけの表示と旧値の保持条件。[先行評価の保存待ち・端末キャッシュ・境界誤差](../testing.md#sea先行評価と差分再利用issue-526)、ネイティブfetchのreceiverとViteのmanifest更新後起動失敗は[検証記録](../testing.md#sea取得とlocal開発サーバーの切り分けissue-314)を参照。
+- [SEA計算と取得の切り分け](../sea.md): Issue #526の直角端面・共有扇形・巡航だけの表示と旧値の保持条件。[先行評価の保存待ち・保存失敗の模擬と通知確認・端末キャッシュ・境界誤差](../testing.md#sea先行評価と差分再利用issue-526)、ネイティブfetchのreceiverとViteのmanifest更新後起動失敗は[検証記録](../testing.md#sea取得とlocal開発サーバーの切り分けissue-314)を参照。
 - [Terrain inputs](../terrain_inputs.md): Issue #313のDEM10B PNG復号、画素被覆、欠損と標高基準（実タイル確認の限界と検証コマンドは [testing.md](../testing.md#地形入力gsi-dem10b--地形点-kmlの検証)）。
 
 - [W&B 専用の MSLP 由来推定 QNH 参考値（#380）](../evidence/issue-380/msm-mslp.md) — 上流 API 検証、配信・原本照合、2026 年 16 空港 5,376 対の実データ拡大検証と未承認提案

@@ -16,7 +16,8 @@ import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
 import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
-import { buildFuelPlanDisplay } from "../fuelPlanDisplay";
+import type { PublicShare } from "../projectShare";
+import { buildFuelPlanDisplay, snapshotFuelFields, type FuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
   NavLogEditDrafts,
   NavLogEditErrors,
@@ -28,7 +29,7 @@ import type {
   FlightPhase,
   NavLogDisplayCell, NavLogDisplayRow, SectionResult,
 } from "../types";
-import { SeaCell } from "./SeaCell";
+import { SeaCell, type SeaPeakSelection } from "./SeaCell";
 import { seaCruiseCautions, seaCruiseIntervals, seaIntervalsByRow, seaOnlyRowsByParent } from "../seaDisplay";
 import { SeaPanel } from "./SeaPanel";
 import type { SeaPlan } from "../sea";
@@ -78,10 +79,9 @@ const NAV_LOG_COLUMN_WIDTHS_PX = {
   fuel: 90,
   cut: 65,
 } as const;
-const BASE_NAV_LOG_WIDTH_PX = Object.values(NAV_LOG_COLUMN_WIDTHS_PX)
-  .filter((_, index) => index > 0)
-  .reduce((total, width) => total + width, 0);
-const VOR_COLUMN_WIDTH_PX = NAV_LOG_COLUMN_WIDTHS_PX.vor;
+const { vor: VOR_COLUMN_WIDTH_PX, ...baseColumns } = NAV_LOG_COLUMN_WIDTHS_PX;
+const BASE_NAV_LOG_WIDTH_PX = Object.values(baseColumns).reduce((total, width) => total + width, 0);
+const BASE_NAV_LOG_COLUMN_COUNT = Object.keys(baseColumns).length;
 
 function numberValue(
   value: AdoptedValue<number>,
@@ -268,8 +268,8 @@ function EditableWindCell({
   );
 }
 
-function FuelTime({ minutes }: { minutes: number | null }) {
-  if (minutes === null) return <div className="fuel-time" />;
+function FuelTime({ minutes }: { minutes?: number | null }) {
+  if (minutes == null) return <div className="fuel-time" />;
   const sign = minutes < 0 ? "-" : "";
   const absoluteMinutes = Math.abs(minutes);
   const hours = Math.floor(absoluteMinutes / 60);
@@ -283,7 +283,8 @@ function FuelTime({ minutes }: { minutes: number | null }) {
   );
 }
 
-function FuelAmount({ amount }: { amount: number | null }) {
+function FuelAmount({ amount }: { amount?: number | null }) {
+  if (amount === undefined) return null;
   return (
     <div className="fuel-amount">
       <span>{amount === null ? "" : amount.toFixed(1)}</span>
@@ -296,9 +297,7 @@ function noticeText(outcome: CalculationOutcome, code: string) {
   return outcome.issues.find(issue => issue.code === code)?.message.replace(/^Caution\s+/, "");
 }
 
-function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
-  const display = buildFuelPlanDisplay(outcome);
-  const shortage = noticeText(outcome, "INSUFFICIENT_FUEL");
+function FuelPlanTable({ display, shortage }: { display: Partial<FuelPlanDisplay>; shortage?: string }) {
   const bofRows = [
     ["CLIMB", display.climbMinutes, display.climbGal],
     ["CRUISE", display.cruiseMinutes, display.cruiseGal],
@@ -327,7 +326,7 @@ function FuelPlanTable({ outcome }: { outcome: CalculationOutcome }) {
               {index === 0 && <td rowSpan={6} className="fuel-gray" />}
               {index === 0 && (
                 <td rowSpan={5} className="fuel-bof">
-                  BOF<br /><small>{display.bofGal === null ? "" : `${display.bofGal.toFixed(1)} G`}</small>
+                  BOF<br /><small>{display.bofGal == null ? "" : `${display.bofGal.toFixed(1)} G`}</small>
                 </td>
               )}
               <td className="fuel-phase">{label}</td>
@@ -370,7 +369,7 @@ function displayCellClass(cell: NavLogDisplayCell): string {
   ].filter(Boolean).join(" ");
 }
 
-function DisplayCell({
+export function DisplayCell({
   cell,
   extraClass = "",
   paired = false,
@@ -467,10 +466,8 @@ function DisplayResultCells({
     }
   };
   return (
-    <>
-      {!altitudeEditable || source === undefined || draft === undefined ? (
-        <DisplayCell cell={row.pa} />
-      ) : (
+    <ResultCells row={row}
+      pa={!altitudeEditable || source === undefined || draft === undefined ? null : (
         <EditableNumberCell
           value={source.planned_altitude_ft_msl}
           draftValue={draft.plannedAltitude}
@@ -485,7 +482,7 @@ function DisplayResultCells({
           onChange={change}
         />
       )}
-      {editable && source !== undefined && draft !== undefined && isVisibleCell(row.toat) && !(
+      toat={editable && source !== undefined && draft !== undefined && isVisibleCell(row.toat) && !(
         row.row_type === "PHYSICAL_LEG_SUMMARY" && source.phase === "CLIMB"
       ) ? (
         <EditableNumberCell
@@ -502,13 +499,8 @@ function DisplayResultCells({
           pending={(draft.temperatureByPhase[row.phase!] ?? "") !== (applied?.temperatureByPhase[row.phase!] ?? "")}
           onChange={change}
         />
-      ) : (
-        <DisplayCell cell={row.toat} />
-      )}
-      <DisplayCell cell={row.cas} />
-      {isVisualArrival || !editable || source === undefined || draft === undefined || !isVisibleCell(row.tas) ? (
-        <DisplayCell cell={row.tas} />
-      ) : (
+      ) : null}
+      tas={isVisualArrival || !editable || source === undefined || draft === undefined || !isVisibleCell(row.tas) ? null : (
         <EditableNumberCell
           value={source.tas_kt}
           draftValue={draft.tasByPhase[row.phase ?? source.phase] ?? ""}
@@ -522,12 +514,7 @@ function DisplayResultCells({
           onChange={change}
         />
       )}
-      <DisplayCell cell={row.tc} />
-      <DisplayCell cell={row.variation} />
-      <DisplayCell cell={row.mc} />
-      {isVisualArrival || !windEditable || source === undefined || windDraft === undefined || !isVisibleCell(row.wind) ? (
-        <DisplayCell cell={row.wind} />
-      ) : (
+      wind={isVisualArrival || !windEditable || source === undefined || windDraft === undefined || !isVisibleCell(row.wind) ? null : (
         <EditableWindCell
           roundingMode={roundingMode}
           direction={source.wind_direction_deg_from}
@@ -542,6 +529,27 @@ function DisplayResultCells({
           onChange={changeWind}
         />
       )}
+    />
+  );
+}
+
+function ResultCells({ row, pa, toat, tas, wind }: {
+  row: NavLogDisplayRow;
+  pa?: ReactNode;
+  toat?: ReactNode;
+  tas?: ReactNode;
+  wind?: ReactNode;
+}) {
+  return (
+    <>
+      {pa ?? <DisplayCell cell={row.pa} />}
+      {toat ?? <DisplayCell cell={row.toat} />}
+      <DisplayCell cell={row.cas} />
+      {tas ?? <DisplayCell cell={row.tas} />}
+      <DisplayCell cell={row.tc} />
+      <DisplayCell cell={row.variation} />
+      <DisplayCell cell={row.mc} />
+      {wind ?? <DisplayCell cell={row.wind} />}
       <DisplayCell cell={row.wca} />
       <DisplayCell cell={row.mh} />
       <DisplayCell cell={row.distance} paired omitIntegralDecimal />
@@ -623,7 +631,7 @@ function DestinationWindSummary({
   );
 }
 
-function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
+export function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   return (
     <dl className="nav-log-summary-totals">
       <div>
@@ -638,10 +646,57 @@ function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   );
 }
 
+type LogSnapshot = PublicShare["calculation"];
+
+function NavLogSummary({ outcome, destinationWind }: {
+  outcome: LogSnapshot;
+  destinationWind?: DestinationWindForecast | null;
+}) {
+  return (
+    <div className="nav-log-summary">
+      <NavLogTotals summary={outcome.summary} />
+      {(destinationWind !== undefined || outcome.selected_forecast_run_id) && <div className="nav-log-weather">
+        <span aria-label="使用Forecast">
+          {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
+            <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
+          )}
+        </span>
+        {destinationWind !== undefined && <DestinationWindSummary forecast={destinationWind} />}
+      </div>}
+    </div>
+  );
+}
+
+function snapshotShortage(extra: number | null) {
+  if (extra == null || extra >= 0) return undefined;
+  const amount = extra > -0.05 ? "< 0.1" : roundHalfUp(-extra, 0.1).toFixed(1);
+  return `燃料不足 ${amount} gal`;
+}
+
+export function ReadOnlyNavLog({ outcome, endpointName }: {
+  outcome: LogSnapshot;
+  endpointName: (id: string | null, label: string) => string;
+}) {
+  return (
+    <section className="nav-log-section" aria-labelledby="nav-log-title">
+      <h2 id="nav-log-title" className="visually-hidden">NAV LOG</h2>
+      <header className="nav-log-heading">
+        <div className="nav-log-toolbar" />
+        <NavLogSummary outcome={outcome} />
+      </header>
+      <NavLogGrid displayRows={outcome.display_rows} endpointName={endpointName} />
+      <div className="nav-log-footer">
+        <FuelPlanTable display={snapshotFuelFields(outcome)}
+          shortage={snapshotShortage(outcome.fuel_plan.extra_gal)} />
+      </div>
+    </section>
+  );
+}
+
 export function NavLogTable({
-  sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire,
+  sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire, peakSelection,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -659,14 +714,17 @@ export function NavLogTable({
   seaDisabled?: boolean;
   seaPending?: ReadonlySet<string>;
   seaMessage?: string;
+  peakSelection?: SeaPeakSelection;
   onSeaAcquire?: () => Promise<void>;
   roundingMode?: boolean;
   radReciprocal?: boolean;
   onRadReciprocalChange?: (enabled: boolean) => void;
   exportDisabled?: boolean;
+  onReturn?: () => void;
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
+  wxResult?: (intervals: SeaPlan["intervals"]) => ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
   vorSelection: ReturnType<typeof navLogVorSelection>;
@@ -688,8 +746,6 @@ export function NavLogTable({
   ) => void;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const tableRef = useRef<HTMLTableElement>(null);
-  const [nameWidths, setNameWidths] = useState({ from: 110, to: 110 });
   const [exporting, setExporting] = useState(false);
   const exportPng = async () => {
     if (!sectionRef.current || !savePng || exporting || exportDisabled) return;
@@ -718,40 +774,8 @@ export function NavLogTable({
     project.sections, project.route_nodes, outcome.sections) : [];
   const seaByRow = seaIntervalsByRow(displayRows, visibleSea?.intervals ?? []);
   const seaOnlyByParent = seaOnlyRowsByParent(displayRows, visibleSea?.intervals ?? []);
-  useLayoutEffect(() => {
-    let cancelled = false;
-    const measure = () => {
-      if (cancelled || !tableRef.current) return;
-      const context = document.createElement("canvas").getContext("2d");
-      if (!context) return;
-      const widths = { from: 64, to: 64 };
-      for (const side of ["from", "to"] as const) {
-        for (const cell of tableRef.current.querySelectorAll(`.route-${side}-cell`)) {
-          const style = getComputedStyle(cell);
-          // Match CSS whitespace collapsing without discarding nonbreaking spaces.
-          const text = (cell.textContent ?? "").replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
-          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          const spacing = parseFloat(style.letterSpacing) || 0;
-          const width = context.measureText(text).width + text.length * spacing
-            + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
-            + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
-          widths[side] = Math.min(160, Math.max(widths[side], Math.ceil(width)));
-        }
-      }
-      setNameWidths(previous => previous.from === widths.from && previous.to === widths.to ? previous : widths);
-    };
-    measure();
-    // Re-measure after the bundled Japanese font replaces the initial fallback.
-    void document.fonts.ready.then(measure);
-    return () => { cancelled = true; };
-  }, [displayRows, endpointName, sea]);
   const { fixedStations, orderedVorStations, automaticCandidates, vorSelectionKey, selectedVorStations } = vorSelection;
   const vorColumns = [...optionalColumns, ...fixedStations.map(station => ({ id: station.identifier }))];
-  const navLogColumnCount = 21 + vorColumns.length;
-  const navLogWidth = BASE_NAV_LOG_WIDTH_PX
-    - NAV_LOG_COLUMN_WIDTHS_PX.from - NAV_LOG_COLUMN_WIDTHS_PX.to
-    + nameWidths.from + nameWidths.to
-    + vorColumns.length * VOR_COLUMN_WIDTH_PX;
   const addVorColumn = () => {
     setVorColumns((current) => [
       {
@@ -803,17 +827,7 @@ export function NavLogTable({
             options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]}
             value={roundingMode} disabled={roundingDisabled} onChange={enabled => onRoundingChange?.(enabled)} />
         </div>
-        <div className="nav-log-summary">
-          <NavLogTotals summary={outcome.summary} />
-          <div className="nav-log-weather">
-            <span aria-label="使用Forecast">
-              {outcome.selected_forecast_run_id === "ftd-fixed-v1" ? "FTD固定気象" : (
-                <>Forecast: {outcome.selected_forecast_model ?? "未選択"} / Run: {outcome.selected_forecast_run_id ?? "未選択"}</>
-              )}
-            </span>
-            <DestinationWindSummary forecast={destinationWind} />
-          </div>
-        </div>
+        <NavLogSummary outcome={outcome} destinationWind={destinationWind} />
       </header>
       {outcome.forecast_provenance?.fallback === true && (
         <p className="forecast-fallback" role="note" aria-label="Forecast切替理由">
@@ -837,21 +851,238 @@ export function NavLogTable({
           {editStatus.message}
         </span>
       </div>
-      <div className="table-scroll nav-log-scroll">
-        <div className="nav-log-tables">
-          <table
-            ref={tableRef}
-            className="nav-log-table official-nav-log-table"
-            style={{ width: navLogWidth, minWidth: navLogWidth,
-              "--nav-log-time-width": `${TIME_COLUMN_WIDTH}px`,
-              "--nav-log-from-width": `${nameWidths.from}px`,
-              "--nav-log-to-width": `${nameWidths.to}px`,
-            } as CSSProperties}
-          >
+      <NavLogGrid displayRows={displayRows} endpointName={endpointName} sea={sea}
+        vorColumns={vorColumns}
+        vorHeaders={<>
+          {optionalColumns.map((column, index, vorColumns) => (
+            <th className="vor-reference-header" key={column.id}
+              data-png-text={selectedVorStations[index] ? `VOR/DME ${selectedVorStations[index]!.identifier} ${selectedVorStations[index]!.name}` : ""}>
+              <div className="vor-reference-heading">
+                <label htmlFor={`nav-log-vor-station-${column.id}`}>
+                  {vorColumns.length === 1 ? "VOR/DME" : `VOR/DME ${index + 1}`}
+                </label>
+                <button
+                  className="vor-column-remove-button"
+                  type="button"
+                  aria-label={`VOR/DME ${index + 1}列目を削除`}
+                  title="このVOR/DME列を削除"
+                  onClick={() => removeVorColumn(column.id)}
+                >
+                  <Trash2 aria-hidden="true" size={12} />
+                </button>
+              </div>
+              <Select density="table"
+                id={`nav-log-vor-station-${column.id}`}
+                aria-label={index === 0 ? "VOR基準局" : `VOR基準局 ${index + 1}`}
+                title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"}・距離`}
+                value={column.stationIdentifier === null ? VOR_AUTO_SELECTION : selectedVorStations[index]?.identifier ?? ""}
+                onChange={(event) => selectVorStation(column.id, event.target.value)}
+              >
+                <option value="">局を選択</option>
+                <option value={VOR_AUTO_SELECTION}>
+                  {`自動 ${resolveVorStations(
+                    updateVorSelection(vorColumns, column.id, null, automaticCandidates, vorSelectionKey),
+                    automaticCandidates, vorSelectionKey,
+                  )[index]?.identifier ?? "未選択"}`}
+                </option>
+                {orderedVorStations.filter((station) => (
+                  selectedVorStations[index]?.identifier === station.identifier
+                  || !selectedVorStations.some((selected, selectedIndex) => (
+                    selectedIndex !== index && selected?.identifier === station.identifier
+                  ))
+                )).map((station) => (
+                  <option key={station.identifier} value={station.identifier}>
+                    {`${station.identifier} — ${station.name} (${station.type})`}
+                  </option>
+                ))}
+              </Select>
+            </th>
+          ))}
+          {fixedStations.map(station => (
+            <th key={station.identifier} className="vor-reference-header"
+              data-png-text={`VOR/DME ${station.identifier} ${station.name}`}>
+              VOR/DME<br />{station.identifier} {station.name}
+            </th>
+          ))}
+        </>}
+        renderRow={(row, fromName, toName) => {
+          const source = row.source_result_sequence === null
+            ? undefined
+            : sourceResults.get(row.source_result_sequence);
+          const inputSection = row.section_id === null
+            ? undefined
+            : inputSections.get(row.section_id);
+          const windInputSection = row.wind_source_section_id === null
+            ? inputSection
+            : inputSections.get(row.wind_source_section_id);
+          const seaInterval = seaOnlyByParent.has(row.sequence) ? undefined : seaByRow.get(row.sequence);
+          const hideVorReference = row.row_type === "CALCULATION_ZONE"
+            && row.to_node_id === null
+            && row.to_name.split(" / ").some(marker => marker === "RCA" || marker === "EOC");
+          return {
+            vor: selectedVorStations.map((station, index) => {
+              const vorReference = hideVorReference ? "" : station === null
+                ? "—"
+                : formatVorRadialDistance(
+                    station,
+                    row.to_latitude_deg,
+                    row.to_longitude_deg,
+                    roundingMode,
+                    radReciprocal,
+                  );
+              return (
+                <td
+                  className="vor-reference-cell derived-readonly-cell"
+                  key={vorColumns[index]!.id}
+                  title={station == null
+                    ? "VOR/DME基準局を選択してください。"
+                    : `${station.identifier} ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"} / 距離（表示専用セル）`}
+                  data-display-text={vorReference}
+                  data-vor-column={index + 1}
+                >
+                  {vorReference}
+                </td>
+              );
+            }),
+            cells: <>
+              <SeaCell selection={peakSelection} interval={seaInterval} loading={seaInterval && seaPending.has(seaInterval.key)} />
+              <DisplayResultCells
+                inputLabel={source
+                  ? `${endpointName(source.from_node_id, source.from_name)}→${endpointName(source.to_node_id, source.to_name)}`
+                  : `${fromName}→${toName}`}
+                roundingMode={roundingMode}
+                row={row}
+                source={source}
+                inputSection={inputSection}
+                windInputSection={windInputSection}
+                altitudeFixed={
+                  inputSection !== undefined
+                  && altitudeGuidanceBySection.get(inputSection.id)?.inputMode !== undefined
+                  && altitudeGuidanceBySection.get(inputSection.id)?.inputMode !== "EDITABLE"
+                }
+                drafts={drafts}
+                editErrors={editErrors}
+                onEdit={onEdit}
+              />
+            </>,
+            extra: seaOnlyByParent.get(row.sequence)?.map(interval => (
+              <tr className="nav-leg-detail-row" key={interval.key} data-sea-only="true">
+                {vorColumns.map(column => <td key={column.id} />)}
+                <td className="route-name-cell route-from-cell" />
+                <td className="route-name-cell route-to-cell" data-display-text={interval.to_name}>{interval.to_name}</td>
+                <SeaCell selection={peakSelection} interval={interval} loading={seaPending.has(interval.key)} />
+                {Array.from({ length: BASE_NAV_LOG_COLUMN_COUNT - 3 }, (_, index) => <td key={index} />)}
+              </tr>
+            )),
+          };
+        }}
+      />
+      {onSeaAcquire && visibleSea?.intervals.some(interval => interval.reference && interval.automatic_ft !== null) &&
+        <p className="sea-reference-note">* 地形データに一部欠損がある参考値です。実際のSEAは表示値より高い可能性があります。</p>}
+      {variationNotice && <p className="variation-notice" role="status">{variationNotice}</p>}
+      <div className="nav-log-footer">
+        {seaCautions.length > 0 && (
+          <aside className="sea-caution-panel" role="status" aria-labelledby="sea-caution-title">
+            <strong id="sea-caution-title">巡航高度が自動SEA未満</strong>
+            {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>
+              <span>{interval.from_name} → {interval.to_name}</span>{" "}
+              <span>巡航 {altitude} ft &lt; SEA {interval.automatic_ft} ft</span>
+            </p>)}
+          </aside>
+        )}
+        <FuelPlanTable display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
+        {wxResult?.(visibleSea?.intervals ?? [])}
+        <div className="nav-log-footer-details">
+          {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
+            disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}
+          {seaMessage && <p role="status">{seaMessage}</p>}
+          {outcome.issues.filter(issue => issue.code === "FORECAST_STALE_RUN"
+            || issue.code === "VISUAL_ARRIVAL_SURFACE_TEMPERATURE").map(issue => (
+            <aside className="forecast-advisory" key={issue.code} aria-label="Advisory">
+              <strong>Advisory</strong>
+              <p>{issue.message}</p>
+            </aside>
+          ))}
+          <div className="navlog-export-actions nav-log-download-actions">
+            <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
+            <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
+              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
+            {kmlExport}
+          </div>
+        </div>
+      </div>
+      {rjfmGuidance && <RjfmGuidancePanel guidance={rjfmGuidance} />}
+    </section>
+  );
+}
+
+function NavLogGrid({ displayRows, endpointName, sea, vorColumns = [], vorHeaders, renderRow }: {
+  displayRows: NavLogDisplayRow[];
+  endpointName: (id: string | null, label: string) => string;
+  sea?: SeaPlan | null;
+  vorColumns?: { id: string | number }[];
+  vorHeaders?: ReactNode;
+  renderRow?: (row: NavLogDisplayRow, fromName: string, toName: string) => {
+    vor: ReactNode; cells: ReactNode; extra: ReactNode;
+  };
+}) {
+  const readOnly = !renderRow;
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [nameWidths, setNameWidths] = useState({ from: 110, to: 110 });
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const measure = () => {
+      if (cancelled || !tableRef.current) return;
+      const context = document.createElement("canvas").getContext("2d");
+      if (!context) return;
+      const widths = { from: 64, to: 64 };
+      const limit = readOnly ? Math.min(160, document.documentElement.clientWidth / 4) : 160;
+      for (const side of ["from", "to"] as const) {
+        for (const cell of tableRef.current.querySelectorAll(`.route-${side}-cell`)) {
+          const style = getComputedStyle(cell);
+          // Match CSS whitespace collapsing without discarding nonbreaking spaces.
+          const text = (cell.textContent ?? "").replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const spacing = parseFloat(style.letterSpacing) || 0;
+          const width = context.measureText(text).width + text.length * spacing
+            + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+            + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+          widths[side] = Math.min(limit, Math.max(widths[side], Math.ceil(width)));
+        }
+      }
+      setNameWidths(previous => previous.from === widths.from && previous.to === widths.to ? previous : widths);
+    };
+    measure();
+    // Re-measure after the bundled Japanese font replaces the initial fallback.
+    void document.fonts.ready.then(measure);
+    if (readOnly) window.addEventListener("resize", measure);
+    return () => {
+      cancelled = true;
+      if (readOnly) window.removeEventListener("resize", measure);
+    };
+  }, [displayRows, endpointName, sea, readOnly]);
+  const navLogColumnCount = BASE_NAV_LOG_COLUMN_COUNT + vorColumns.length - (readOnly ? 1 : 0);
+  const navLogWidth = BASE_NAV_LOG_WIDTH_PX
+    - NAV_LOG_COLUMN_WIDTHS_PX.from - NAV_LOG_COLUMN_WIDTHS_PX.to
+    + nameWidths.from + nameWidths.to
+    - (readOnly ? NAV_LOG_COLUMN_WIDTHS_PX.sea : 0)
+    + vorColumns.length * VOR_COLUMN_WIDTH_PX;
+  return (
+    <div className="table-scroll nav-log-scroll">
+      <div className="nav-log-tables">
+        <table
+          ref={tableRef}
+          className="nav-log-table official-nav-log-table"
+          style={{ width: navLogWidth, minWidth: navLogWidth,
+            "--nav-log-time-width": `${TIME_COLUMN_WIDTH}px`,
+            "--nav-log-from-width": `${nameWidths.from}px`,
+            "--nav-log-to-width": `${nameWidths.to}px`,
+          } as CSSProperties}
+        >
           <colgroup>
             {vorColumns.map((column) => <col key={column.id} className="nav-log-vor-column" />)}
             <col className="nav-log-from-column" /><col className="nav-log-to-column" />
-            <col className="nav-log-sea-column" /><col className="nav-log-pa-column" /><col className="nav-log-toat-column" />
+            {!readOnly && <col className="nav-log-sea-column" />}<col className="nav-log-pa-column" /><col className="nav-log-toat-column" />
             <col className="nav-log-cas-column" /><col className="nav-log-tas-column" />
             <col className="nav-log-tc-column" /><col className="nav-log-variation-column" />
             <col className="nav-log-mc-column" /><col className="nav-log-wind-column" />
@@ -864,59 +1095,10 @@ export function NavLogTable({
           </colgroup>
           <thead>
             <tr>
-              {optionalColumns.map((column, index, vorColumns) => (
-                <th className="vor-reference-header" key={column.id}
-                  data-png-text={selectedVorStations[index] ? `VOR/DME ${selectedVorStations[index]!.identifier} ${selectedVorStations[index]!.name}` : ""}>
-                  <div className="vor-reference-heading">
-                    <label htmlFor={`nav-log-vor-station-${column.id}`}>
-                      {vorColumns.length === 1 ? "VOR/DME" : `VOR/DME ${index + 1}`}
-                    </label>
-                    <button
-                      className="vor-column-remove-button"
-                      type="button"
-                      aria-label={`VOR/DME ${index + 1}列目を削除`}
-                      title="このVOR/DME列を削除"
-                      onClick={() => removeVorColumn(column.id)}
-                    >
-                      <Trash2 aria-hidden="true" size={12} />
-                    </button>
-                  </div>
-                  <Select density="table"
-                    id={`nav-log-vor-station-${column.id}`}
-                    aria-label={index === 0 ? "VOR基準局" : `VOR基準局 ${index + 1}`}
-                    title={`AIP ${selectedVorStations[index]?.effective_cycle ?? VOR_DATASET_EFFECTIVE_CYCLE} / ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"}・距離`}
-                    value={column.stationIdentifier === null ? VOR_AUTO_SELECTION : selectedVorStations[index]?.identifier ?? ""}
-                    onChange={(event) => selectVorStation(column.id, event.target.value)}
-                  >
-                    <option value="">局を選択</option>
-                    <option value={VOR_AUTO_SELECTION}>
-                      {`自動 ${resolveVorStations(
-                        updateVorSelection(vorColumns, column.id, null, automaticCandidates, vorSelectionKey),
-                        automaticCandidates, vorSelectionKey,
-                      )[index]?.identifier ?? "未選択"}`}
-                    </option>
-                    {orderedVorStations.filter((station) => (
-                      selectedVorStations[index]?.identifier === station.identifier
-                      || !selectedVorStations.some((selected, selectedIndex) => (
-                        selectedIndex !== index && selected?.identifier === station.identifier
-                      ))
-                    )).map((station) => (
-                      <option key={station.identifier} value={station.identifier}>
-                        {`${station.identifier} — ${station.name} (${station.type})`}
-                      </option>
-                    ))}
-                  </Select>
-                </th>
-              ))}
-              {fixedStations.map(station => (
-                <th key={station.identifier} className="vor-reference-header"
-                  data-png-text={`VOR/DME ${station.identifier} ${station.name}`}>
-                  VOR/DME<br />{station.identifier} {station.name}
-                </th>
-              ))}
+              {vorHeaders}
               <th className="route-name-header route-from-cell">FROM</th>
               <th className="route-name-header route-to-cell">TO</th>
-              <th>SEA<br /><small>ft MSL</small></th>
+              {!readOnly && <th>SEA<br /><small>ft MSL</small></th>}
               <th>PA<br /><small>ft</small></th>
               <th>TOAT<br /><small>°C</small></th>
               <th>CAS<br /><small>kt</small></th>
@@ -938,7 +1120,7 @@ export function NavLogTable({
             </tr>
           </thead>
           <tbody>
-            {displayRows.length === 0 && (
+            {!readOnly && displayRows.length === 0 && (
               <tr><td colSpan={navLogColumnCount} className="unavailable-value">表示行を再計算してください</td></tr>
             )}
             {displayRows.map((row, index) => {
@@ -965,21 +1147,9 @@ export function NavLogTable({
                   </tr>
                 );
               }
-              const source = row.source_result_sequence === null
-                ? undefined
-                : sourceResults.get(row.source_result_sequence);
-              const inputSection = row.section_id === null
-                ? undefined
-                : inputSections.get(row.section_id);
-              const windInputSection = row.wind_source_section_id === null
-                ? inputSection
-                : inputSections.get(row.wind_source_section_id);
-              const seaInterval = seaOnlyByParent.has(row.sequence) ? undefined : seaByRow.get(row.sequence);
-              const hideVorReference = row.row_type === "CALCULATION_ZONE"
-                && row.to_node_id === null
-                && row.to_name.split(" / ").some(marker => marker === "RCA" || marker === "EOC");
               const fromName = endpointName(row.from_node_id, row.from_name);
               const toName = endpointName(row.to_node_id, row.to_name);
+              const parts = renderRow?.(row, fromName, toName);
               const rowClass = row.row_type === "PHYSICAL_LEG_SUMMARY"
                 ? "nav-leg-heading-row"
                 : row.row_type === "DESTINATION_INFO"
@@ -987,117 +1157,33 @@ export function NavLogTable({
                   : "nav-leg-detail-row";
               return (
                 <Fragment key={row.sequence}>
-                <tr
-                  className={rowClass}
-                  key={row.sequence}
-                  data-row-type={row.row_type}
-                  data-row-sequence={row.sequence}
-                >
-                  {selectedVorStations.map((station, index) => {
-                    const vorReference = hideVorReference ? "" : station === null
-                      ? "—"
-                      : formatVorRadialDistance(
-                          station,
-                          row.to_latitude_deg,
-                          row.to_longitude_deg,
-                          roundingMode,
-                          radReciprocal,
-                        );
-                    return (
-                      <td
-                        className="vor-reference-cell derived-readonly-cell"
-                        key={vorColumns[index]!.id}
-                        title={station == null
-                          ? "VOR/DME基準局を選択してください。"
-                          : `${station.identifier} ${radReciprocal ? "RAD反方位" : "局からTOへのRAD"} / 距離（表示専用セル）`}
-                        data-display-text={vorReference}
-                        data-vor-column={index + 1}
-                      >
-                        {vorReference}
-                      </td>
-                    );
-                  })}
-                  <td
-                    className="route-name-cell route-from-cell"
-                    data-display-text={fromName}
+                  <tr
+                    className={rowClass}
+                    data-row-type={row.row_type}
+                    data-row-sequence={row.sequence}
                   >
-                    {fromName}
-                  </td>
-                  <td
-                    className="route-name-cell route-to-cell"
-                    data-display-text={toName}
-                  >
-                    {toName}
-                  </td>
-                  <SeaCell interval={seaInterval} loading={seaInterval && seaPending.has(seaInterval.key)} />
-                  <DisplayResultCells
-                    inputLabel={source
-                      ? `${endpointName(source.from_node_id, source.from_name)}→${endpointName(source.to_node_id, source.to_name)}`
-                      : `${fromName}→${toName}`}
-                    roundingMode={roundingMode}
-                    row={row}
-                    source={source}
-                    inputSection={inputSection}
-                    windInputSection={windInputSection}
-                    altitudeFixed={
-                      inputSection !== undefined
-                      && altitudeGuidanceBySection.get(inputSection.id)?.inputMode !== undefined
-                      && altitudeGuidanceBySection.get(inputSection.id)?.inputMode !== "EDITABLE"
-                    }
-                    drafts={drafts}
-                    editErrors={editErrors}
-                    onEdit={onEdit}
-                  />
-                </tr>
-                {seaOnlyByParent.get(row.sequence)?.map(interval => (
-                  <tr className="nav-leg-detail-row" key={interval.key} data-sea-only="true">
-                    {vorColumns.map(column => <td key={column.id} />)}
-                    <td className="route-name-cell route-from-cell" />
-                    <td className="route-name-cell route-to-cell" data-display-text={interval.to_name}>{interval.to_name}</td>
-                    <SeaCell interval={interval} loading={seaPending.has(interval.key)} />
-                    {Array.from({ length: navLogColumnCount - vorColumns.length - 3 }, (_, index) => <td key={index} />)}
+                    {parts?.vor}
+                    <td
+                      className="route-name-cell route-from-cell"
+                      data-display-text={fromName}
+                    >
+                      {fromName}
+                    </td>
+                    <td
+                      className="route-name-cell route-to-cell"
+                      data-display-text={toName}
+                    >
+                      {toName}
+                    </td>
+                    {parts?.cells ?? <ResultCells row={row} />}
                   </tr>
-                ))}
+                  {parts?.extra}
                 </Fragment>
               );
             })}
           </tbody>
-          </table>
-        </div>
+        </table>
       </div>
-      {onSeaAcquire && visibleSea?.intervals.some(interval => interval.reference && interval.automatic_ft !== null) &&
-        <p className="sea-reference-note">* 地形データに一部欠損がある参考値です。実際のSEAは表示値より高い可能性があります。</p>}
-      {variationNotice && <p className="variation-notice" role="status">{variationNotice}</p>}
-      <div className="nav-log-footer">
-        {seaCautions.length > 0 && (
-          <aside className="sea-caution-panel" role="status" aria-labelledby="sea-caution-title">
-            <strong id="sea-caution-title">巡航高度が自動SEA未満</strong>
-            {seaCautions.map(({ interval, altitude }) => <p className="sea-caution" key={interval.key}>
-              <span>{interval.from_name} → {interval.to_name}</span>{" "}
-              <span>巡航 {altitude} ft &lt; SEA {interval.automatic_ft} ft</span>
-            </p>)}
-          </aside>
-        )}
-        <FuelPlanTable outcome={outcome} />
-        <div className="nav-log-footer-details">
-          {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
-            disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}
-          {seaMessage && <p role="status">{seaMessage}</p>}
-          {outcome.issues.filter(issue => issue.code === "FORECAST_STALE_RUN"
-            || issue.code === "VISUAL_ARRIVAL_SURFACE_TEMPERATURE").map(issue => (
-            <aside className="forecast-advisory" key={issue.code} aria-label="Advisory">
-              <strong>Advisory</strong>
-              <p>{issue.message}</p>
-            </aside>
-          ))}
-          <div className="navlog-export-actions nav-log-download-actions">
-            <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
-              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
-            {kmlExport}
-          </div>
-        </div>
-      </div>
-      {rjfmGuidance && <RjfmGuidancePanel guidance={rjfmGuidance} />}
-    </section>
+    </div>
   );
 }

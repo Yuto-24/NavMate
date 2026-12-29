@@ -1,0 +1,185 @@
+{
+  "date_utc": "2026-12-27",
+  "app": "f969adaf8c325379e156136cfab62cc18863fde4",
+  "tooling": "68770e69c162d92ab5f730ef06fc39f6ef67e8df",
+  "node": "24.24.0",
+  "python": "3.12.16",
+  "image_id": "sha256:3f9b48e80423b0ec3f8d89e8f8e34fd2ff999694d7cebfe4669cbe24fbad358f",
+  "seed_release_sha256": "765a4c26e28ec8b6c7664fc10a0e06737ba6da33a5db1adb931a6646e6804f79",
+  "inputs": {
+    "old": {
+      "actions_run": 52074907902,
+      "original_catalog_sha256": "11328fc40cff36e0ed943156ea63ff9b38cc3c12631e99f9a5abf07b41af001b",
+      "subset_catalog_sha256": "6241318a36071b31e89a05fbf310be96f73618e86c508eb3780fc63f985c6369",
+      "runs": [
+        "20261227030000"
+      ]
+    },
+    "new": {
+      "actions_run": 52107041504,
+      "original_catalog_sha256": "afea4e1b6e6fc88c7c54b11675c58f9426d91ae8d87ac4eab8caa47f4141b3dd",
+      "subset_catalog_sha256": "1e2da1a2d5bf49e58b2263e6acfc0a958154db6489b7afaf996a181cceff8297",
+      "runs": [
+        "20261227030000",
+        "20261227060000"
+      ]
+    }
+  },
+  "validation": {
+    "now_utc": "2026-12-27T12:20:00Z",
+    "full_run": true,
+    "valid_start": "2026-12-27T12:00:00Z",
+    "new_run": "20261227060000"
+  },
+  "weather_msm": {
+    "files": 116,
+    "bytes": 400145648,
+    "inventory_sha256_sorted_python_json": "ca284eff5dc25c607f4763ebe0f648b032919e566d7aa713bde5d48f9bd31e4b"
+  },
+  "trials": {
+    "A1": {
+      "seconds": {
+        "restore": 0.41793,
+        "feed": 13.68948,
+        "pack": 7.19434,
+        "browser": 15.21608,
+        "inspect": 15.44665,
+        "stage": 15.57994,
+        "prepublish": 1.24254,
+        "send": 0.5636,
+        "flip": 0.00019,
+        "readback": 0.64479,
+        "time": 69.996
+      },
+      "upload_http_put": {
+        "body_bytes": 356512746,
+        "files": 118,
+        "weather_msm_bytes": 354979086,
+        "release_json_bytes": 54587,
+        "other_bytes": 1479073,
+        "other_files": 7
+      },
+      "files_including_release": 291,
+      "bytes_including_release": 431581973,
+      "removed_paths": 54,
+      "release_sha256": "58d46a409ebccb77790270891e36f79b8679cf02ae6afe506a7e55b03add4984"
+    },
+    "B1": {
+      "seconds": {
+        "restore": 0.45572,
+        "feed": 13.01636,
+        "pack": 1.09799,
+        "browser": 12.75777,
+        "inspect": 14.23674,
+        "stage": 14.81444,
+        "prepublish": 1.16743,
+        "send": 0.43217,
+        "flip": 0.00014,
+        "readback": 0.35964,
+        "time": 58.338
+      },
+      "upload_http_put": {
+        "body_bytes": 355033673,
+        "files": 111,
+        "weather_msm_bytes": 354979086,
+        "release_json_bytes": 54587,
+        "other_bytes": 0,
+        "other_files": 0
+      },
+      "files_including_release": 291,
+      "bytes_including_release": 431581973,
+      "removed_paths": 50,
+      "release_sha256": "b2b9f8386f6bf15db419048ac25ef5ce86216e556f9e10592f88b3275996792d"
+    },
+    "B2": {
+      "seconds": {
+        "restore": 0.31037,
+        "feed": 13.17459,
+        "pack": 0.9563,
+        "browser": 12.65405,
+        "inspect": 13.46122,
+        "stage": 15.35359,
+        "prepublish": 1.16511,
+        "send": 0.40888,
+        "flip": 0.00011,
+        "readback": 0.32308,
+        "time": 57.807
+      },
+      "upload_http_put": {
+        "body_bytes": 355033673,
+        "files": 111,
+        "weather_msm_bytes": 354979086,
+        "release_json_bytes": 54587,
+        "other_bytes": 0,
+        "other_files": 0
+      },
+      "files_including_release": 291,
+      "bytes_including_release": 431581973,
+      "removed_paths": 50,
+      "release_sha256": "b2b9f8386f6bf15db419048ac25ef5ce86216e556f9e10592f88b3275996792d"
+    },
+    "A2": {
+      "seconds": {
+        "restore": 0.28877,
+        "feed": 13.11143,
+        "pack": 6.83096,
+        "browser": 12.78978,
+        "inspect": 14.0484,
+        "stage": 15.53945,
+        "prepublish": 1.19278,
+        "send": 0.45311,
+        "flip": 0.00012,
+        "readback": 0.34571,
+        "time": 64.601
+      },
+      "upload_http_put": {
+        "body_bytes": 356512746,
+        "files": 118,
+        "weather_msm_bytes": 354979086,
+        "release_json_bytes": 54587,
+        "other_bytes": 1479073,
+        "other_files": 7
+      },
+      "files_including_release": 291,
+      "bytes_including_release": 431581973,
+      "removed_paths": 54,
+      "release_sha256": "0ab0d8d310eff114cd0aa3d2afa1064b0d32e98c557a0db63af1ec256b264cf0"
+    }
+  },
+  "concurrent_pointer_test": {
+    "switches_per_arm": 100,
+    "get_per_file_per_arm": 80,
+    "order": [
+      "old",
+      "new"
+    ],
+    "A": {
+      "release.json": [
+        39,
+        41
+      ],
+      "catalog.json": [
+        42,
+        38
+      ],
+      "freshness.json": [
+        39,
+        41
+      ]
+    },
+    "B": {
+      "release.json": [
+        39,
+        41
+      ],
+      "catalog.json": [
+        45,
+        35
+      ],
+      "freshness.json": [
+        38,
+        42
+      ]
+    }
+  }
+}

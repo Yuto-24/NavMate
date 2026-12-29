@@ -127,7 +127,7 @@ test("#526 intermediate evaluation survives a real reload outside Project storag
     const cache = new SeaEvaluationCache(true);
     await cache.ready();
     cache.set("fixture-region", { summary: { complete: false, evaluated: true,
-      maximum_m: 100, required: 2, valid: 1, missing: 1, not_acquired: 0, invalid: 0, provenance: [] } });
+      maximum_m: 100, maximum_coordinate: [131, 32], required: 2, valid: 1, missing: 1, not_acquired: 0, invalid: 0, provenance: [] } });
     await cache.flush();
     localStorage.setItem("terrain-test-existing-project", "keep");
   });
@@ -142,7 +142,7 @@ test("#526 intermediate evaluation survives a real reload outside Project storag
       bounded: bytes <= SEA_CACHE_BYTES, existing: localStorage.getItem("terrain-test-existing-project"),
       databases: (await indexedDB.databases()).map(item => item.name) };
   });
-  expect(result.value?.summary).toMatchObject({ complete: false, evaluated: true, maximum_m: 100, missing: 1 });
+  expect(result.value?.summary).toMatchObject({ complete: false, evaluated: true, maximum_m: 100, maximum_coordinate: [131, 32], missing: 1 });
   expect(result.bounded).toBe(true);
   expect(result.existing).toBe("keep");
   expect(result.databases.some(name => name?.startsWith("autonavlog.projects"))).toBe(false);

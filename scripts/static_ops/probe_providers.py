@@ -25,6 +25,7 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS = 40
 HOSTS = {
     "cloudflare": "api.cloudflare.com",
+    "cloudflare_billing": "api.cloudflare.com",
     "github": "api.github.com",
     "billing": "cloudbilling.googleapis.com",
     "firestore": "firestore.googleapis.com",
@@ -33,6 +34,7 @@ HOSTS = {
 }
 TOKEN_ENV = {
     "cloudflare": "STATIC_CLOUDFLARE_READ_TOKEN",
+    "cloudflare_billing": "STATIC_CLOUDFLARE_BILLING_READ_TOKEN",
     "github": "STATIC_GITHUB_READ_TOKEN",
     "billing": "STATIC_GOOGLE_ACCESS_TOKEN",
     "firestore": "STATIC_GOOGLE_ACCESS_TOKEN",
@@ -51,6 +53,8 @@ BLOCKERS = [
 ]
 CHECKS = (
     "cloudflare_subscriptions",
+    "cloudflare_billable_usage",
+    "cloudflare_billing_history",
     "cloudflare_pages_projects",
     "cloudflare_worker_invocations",
     "cloudflare_worker_settings",
@@ -111,7 +115,10 @@ def strict_json(raw: bytes) -> dict:
 
 
 class Client:
-    def __init__(self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep):
+    def __init__(
+        self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep, public_cache=False,
+    ):
+        self.public_cache = public_cache
         self.env = env
         self.opener = opener or build_opener(NoRedirect)
         self.clock = clock
@@ -136,8 +143,21 @@ class Client:
         self.next_request_at = self.clock() + 0.5
 
     def get(self, service, path, query=None, *, graphql=None):
+        if service == "cloudflare_billing":
+            account = identifier(self.env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
+            if path != f"/client/v4/accounts/{account}/billing/history" or graphql is not None:
+                raise ProbeError("invalid_scope")
         token = self.env.get(TOKEN_ENV[service], "")
-        if not token:
+        if service == "github" and not query and self.env.get("STATIC_ACTIONS_READ_TOKEN"):
+            repo = self.env.get("GITHUB_REPOSITORY", "")
+            if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) and path in (
+                f"/repos/{repo}/actions/cache/usage", f"/repos/{repo}/actions/cache/storage-limit",
+            ):
+                token = self.env["STATIC_ACTIONS_READ_TOKEN"]
+        if not token and not (
+            self.public_cache and service == "github" and not query
+            and re.fullmatch(r"/repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/actions/cache/usage", path)
+        ):
             raise ProbeError("missing_credential")
         if (
             not path.startswith("/")
@@ -163,11 +183,19 @@ class Client:
         if query:
             url += "?" + urlencode(query)
         headers = {
-            "Authorization": f"Bearer {token}",
             "Accept": "application/json",
             "Cache-Control": "no-cache",
             "User-Agent": "AutoNavLog-ProviderProbe/1.0",
         }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if service == "firebase":
+            project = identifier(
+                self.env, "VITE_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+            )
+            if path != f"/v1beta1/projects/{project}":
+                raise ProbeError("invalid_scope")
+            headers["X-Goog-User-Project"] = project
         if service == "github":
             headers.update(Accept="application/vnd.github+json")
             headers["X-GitHub-Api-Version"] = "2026-03-10"
@@ -236,6 +264,54 @@ def check_cf_list(client, account, suffix):
     return "reachable_not_evidence"
 
 
+def check_billable_usage(client, account):
+    response = client.get("cloudflare", f"/client/v4/accounts/{account}/billable/usage")
+    if response.get("success") is not True:
+        raise ProbeError("invalid_shape")
+    for row in require_list(response.get("result")):
+        if row["BillingAccountId"] != account:
+            raise ProbeError("invalid_scope")
+        quantity = row["ConsumedQuantity"]
+        if (
+            type(quantity) not in (int, float) or quantity < 0
+            or (isinstance(quantity, float) and not math.isfinite(quantity))
+            or any(not isinstance(row[key], str) or not row[key].strip()
+                   for key in ("ConsumedUnit", "x_BillableMetricId", "ChargePeriodStart",
+                               "ChargePeriodEnd"))
+        ):
+            raise ProbeError("invalid_shape")
+    return "reachable_not_evidence"
+
+
+def check_billing_history(client, account):
+    response = client.get(
+        "cloudflare_billing", f"/client/v4/accounts/{account}/billing/history",
+        {"page": 1, "per_page": 1},
+    )
+    if response.get("success") is not True:
+        raise ProbeError("invalid_shape")
+    rows = require_list(response.get("result"))
+    if len(rows) != 1:
+        raise ProbeError("invalid_shape")
+    row = rows[0]
+    if any(not isinstance(row[key], str) or not row[key].strip()
+           for key in ("invoice_id", "status", "currency", "occurred_at")):
+        raise ProbeError("invalid_shape")
+    try:
+        if datetime.fromisoformat(row["occurred_at"]).tzinfo is None:
+            raise ProbeError("invalid_shape")
+    except ValueError:
+        raise ProbeError("invalid_shape") from None
+    keys = ("amount_to_pay", "amount_remaining") if row.get("type") == "invoice" else (
+        "amount", "amount_to_pay"
+    )
+    for key in keys:
+        value = row.get(key)
+        if type(value) is not int and (type(value) is not float or not math.isfinite(value)):
+            raise ProbeError("invalid_shape")
+    return "reachable_not_evidence"
+
+
 def utc_observation_time(now):
     """Use the same UTC observation window for analytics and capability checks."""
     if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
@@ -246,8 +322,9 @@ def utc_observation_time(now):
         raise ProbeError("invalid_observation_time") from None
 
 
-def check_workers(client, account, now):
+def worker_invocations(client, account, now):
     now = utc_observation_time(now)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     query = """query ProbeWorkers($account: string, $start: string, $end: string) {
       viewer { accounts(filter: {accountTag: $account}) {
         workersInvocationsAdaptive(limit: 1,
@@ -261,7 +338,7 @@ def check_workers(client, account, now):
             "query": query,
             "variables": {
                 "account": account,
-                "start": now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
+                "start": start,
                 "end": now.isoformat(),
             },
         },
@@ -289,6 +366,16 @@ def check_workers(client, account, now):
         or (type(requests) is float and not math.isfinite(requests))
     ):
         raise ProbeError("invalid_shape")
+    return {
+        "scope": account,
+        "start": start,
+        "queried_at": now.isoformat(),
+        "requests": requests,
+    }
+
+
+def check_workers(client, account, now):
+    worker_invocations(client, account, now)
     # Invocation analytics does not by itself establish cached/rejected coverage.
     return "reachable_not_evidence"
 
@@ -353,6 +440,17 @@ def check_billing(client, project):
     return "billing_disabled_not_plan_evidence"
 
 
+def firestore_descriptors(client, project):
+    response = client.get(
+        "monitoring",
+        f"/v3/projects/{project}/metricDescriptors",
+        {"filter": 'metric.type = starts_with("firestore.googleapis.com/")', "pageSize": 100},
+    )
+    if response.get("nextPageToken") or response.get("executionErrors"):
+        raise ProbeError("incomplete_page")
+    return require_list(response.get("metricDescriptors", []))
+
+
 def check_series(client, project, metric, now):
     start = now.astimezone(ZoneInfo("America/Los_Angeles")).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -363,7 +461,7 @@ def check_series(client, project, metric, now):
         {
             "filter": f'metric.type = "firestore.googleapis.com/{metric}" '
             'AND resource.type = "firestore.googleapis.com/Database" '
-            f'AND resource.labels.resource_container = "{project}"',
+            f'AND project = "{project}"',
             "interval.startTime": start.isoformat(),
             "interval.endTime": now.isoformat(),
             "view": "FULL",
@@ -454,6 +552,10 @@ def probe(env, now, client=None, *, only=None):
         return repo
 
     run("cloudflare_subscriptions", lambda: check_cf_list(client, cf(), "subscriptions"))
+    if only == "cloudflare_billable_usage":
+        run(only, lambda: check_billable_usage(client, cf()))
+    if only == "cloudflare_billing_history":
+        run(only, lambda: check_billing_history(client, cf()))
     run("cloudflare_pages_projects", lambda: check_cf_list(client, cf(), "pages/projects"))
     run("cloudflare_worker_invocations", lambda: check_workers(client, cf(), now))
     run("cloudflare_worker_settings", lambda: check_worker_settings(client, cf(), now))
@@ -471,17 +573,7 @@ def probe(env, now, client=None, *, only=None):
 
     # Descriptor discovery does not prove outbound counter availability or absence.
     def descriptors():
-        response = client.get(
-            "monitoring",
-            f"/v3/projects/{project()}/metricDescriptors",
-            {
-                "filter": 'metric.type = starts_with("firestore.googleapis.com/")',
-                "pageSize": 100,
-            },
-        )
-        require_list(response.get("metricDescriptors", []))
-        if response.get("nextPageToken"):
-            raise ProbeError("incomplete_page")
+        firestore_descriptors(client, project())
         return "reachable_not_evidence"
 
     run("firestore_metric_descriptors", descriptors)

@@ -26,6 +26,8 @@ import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from ".
 import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
 import type { FileInputProps } from "./BrowserFileInput";
+import { ShareDialog } from "./components/ProjectShare";
+import { shareEnabled, type WorkspaceStart } from "./projectShare";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
@@ -58,13 +60,17 @@ import { Header, StartupLayout } from "./components/Header";
 import { InformationDialog } from "./components/InformationDialog";
 import { ImportCandidateDialog } from "./components/ImportCandidateDialog";
 import { ImportPlanPanel } from "./components/ImportPlanPanel";
-import { acquireSea, seaNeedsEvaluation } from "./sea";
+import { demSource } from "./terrainTransport";
+import { SeaPeaks } from "./components/SeaPeak";
+import { acquireSea, seaNeedsEvaluation, type SeaPeak } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
-import { WxRouteProfile } from "./components/WxRouteProfile";
+import { routeGeometry, WxTerrainEnvelope } from "./wxTerrainEnvelope";
+import { WxRouteProfile, WxProfiles } from "./components/WxRouteProfile";
+import { returnFlightInputs } from "./returnFlight";
 import { calculationChanges } from "./calculationChanges";
 import { correctionFields, readinessDisplay } from "./readinessDisplay";
 import { showFirstCorrection } from "./components/CalculationCorrection";
@@ -115,12 +121,27 @@ function patternRequestBasis(next: WebState, projectId = next.project?.id): stri
   ].join("|");
 }
 
-type AppProps = { application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
+type AppProps = { start?: WorkspaceStart; application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
 
-function App({ application, platform, FileInput, onNewWork }: AppProps & { onNewWork?: () => void }) {
+type ReturnDraft = { point: MapRoutePoint; form: PlanningForm };
+
+function airportPoint(airport: MapAirport): MapRoutePoint {
+  return { id: crypto.randomUUID(), name: airport.icao, airport_id: airport.id,
+    latitude_deg: airport.latitudeDeg, longitude_deg: airport.longitudeDeg };
+}
+
+function App({ start: entry, application, platform, FileInput, initialReturn, onNewWork }: AppProps & {
+  initialReturn?: ReturnDraft;
+  onNewWork: (draft?: ReturnDraft) => void;
+}) {
   const [informationState] = useState(() => createInformationState(platform.persistence.values));
   const { hasUnreadInformation, hasUnreadKnownIssues, markInformationSeen } = informationState;
-  const [recovery] = useState(() => readSession(platform.session));
+  const [{ start, recovery }] = useState(() => ({
+    start: entry === "resume" ? undefined : entry,
+    recovery: readSession(entry === undefined ? platform.session : {
+      ...platform.session, isReload: () => entry === "resume",
+    }),
+  }));
   const previous = recovery.session;
   const restoringRoute = Boolean(previous && (
     previous.working.project !== null || previous.working.import_result !== null ||
@@ -145,6 +166,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const restoredCandidate = useRef<string | null>(null);
   const [kmzOpen, setKmzOpen] = useState(false);
   const [state, setState] = useState<WebState | null>(null);
+  const geometry = routeGeometry(state?.project);
+  const terrainEnvelope = useMemo(() => new WxTerrainEnvelope(geometry), [geometry, state?.project?.id]);
   const vorSelection = useMemo(() => state?.project && state.outcome
     ? navLogVorSelection(state.project, state.airports, state.outcome.display_rows, vorColumns) : null,
   [state?.project, state?.airports, state?.outcome?.display_rows, vorColumns]);
@@ -161,7 +184,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     ].filter((id): id is string => !!id);
   }, [state?.project, state?.airports, vorColumns, vorSelection]);
 
-  const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>([]);
+  const [mapRouteDraft, setMapRouteDraft] = useState<MapRoutePoint[]>(initialReturn ? [initialReturn.point] : []);
+  const returnDepartureId = initialReturn?.point.id ?? previous?.returnDepartureId;
   const [draftRename, setDraftRename] = useState<{ id: string; initial: string; value: string } | null>(null);
   const renameTrigger = useRef<HTMLButtonElement>(null);
   const pendingStartupRoute = useRef<MapRoutePoint[] | null>(null);
@@ -176,13 +200,15 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const [importFitCoordinates, setImportFitCoordinates] = useState<[number, number][] | null>(null);
   const [selectedImportCandidate, setSelectedImportCandidate] = useState("");
   const confirmDiscardMapDraft = () => (mapRouteDraft.length === 0 && !pendingImportDraft) || window.confirm("作成中の変更を破棄しますか？");
-  const [form, setForm] = useState<PlanningForm>(() => initialPlanningForm());
+  const [form, setForm] = useState<PlanningForm>(() => initialReturn?.form ?? initialPlanningForm());
   const [altitudeInputs, setAltitudeInputs] = useState<Record<string, string>>({});
   const altitudeInputsRef = useRef(altitudeInputs);
   altitudeInputsRef.current = altitudeInputs;
+  const [seaDetail, setSeaDetail] = useState<{ key: string; focus: boolean } | null>(null);
+  const [seaProgress, setSeaProgress] = useState<{ key: string; peak: SeaPeak } | null>(null);
   const [seaBusy, setSeaBusy] = useState(false);
   const [seaPending, setSeaPending] = useState<ReadonlySet<string>>(new Set());
-  const [seaMessage, setSeaMessage] = useState("");
+  const [failedSeaIntervals, setFailedSeaIntervals] = useState<ReadonlySet<string> | null>(null);
   const seaControllerRef = useRef<AbortController | null>(null);
   const seaCacheRef = useRef(new SeaEvaluationCache(true));
   const seaAttemptedRef = useRef("");
@@ -190,12 +216,13 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const cancelSeaAcquisition = () => {
     seaControllerRef.current?.abort();
     seaControllerRef.current = null;
-    setSeaMessage("");
+    setFailedSeaIntervals(null);
     setSeaBusy(false);
     setSeaPending(new Set());
+    setSeaProgress(null);
     seaAttemptedRef.current = "";
   };
-  useEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
+  useLayoutEffect(() => () => cancelSeaAcquisition(), [state?.project?.id, state?.sea?.geometry_key]);
   const [navLogDrafts, setNavLogDrafts] = useState<NavLogEditDrafts>({});
   const [notamData, setNotamData] = useState<{ scope: string; items: readonly NotamExportEntry[] } | null>(null);
   const reportNotams = useCallback((scope: string, items: readonly NotamExportEntry[]) => {
@@ -208,10 +235,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const loadingProjectRef = useRef(false);
   const [calculationInputsAreLocallyCurrent, setCalculationInputsAreLocallyCurrent] =
     useState(true);
+  useEffect(() => {
+    setSeaDetail(null);
+  }, [state?.project?.id, state?.sea?.geometry_key, state?.outcome, calculationInputsAreLocallyCurrent, editingRouteProjectId]);
   const [navLogEditStatus, setNavLogEditStatus] = useState<{
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [shareOpen, setShareOpen] = useState<"issue" | "list">();
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -318,10 +349,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     ...state.sea,
     intervals: state.sea.intervals.map(interval => ({
       ...interval,
+      peak: failedSeaIntervals?.has(interval.key) ? null : interval.peak,
       from_name: endpointName(interval.from_id, interval.from_name),
       to_name: endpointName(interval.to_id, interval.to_name),
     })),
-  }), [state?.sea, endpointName]);
+  }), [state?.sea, endpointName, failedSeaIntervals]);
 
   const altitudeGuidanceBySection = useMemo(
     () => new Map(
@@ -562,7 +594,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       let failed = recovery.failed;
       let next: WebState;
       try {
-        next = await application.bootstrap(restored?.working, restored?.continuation, restored?.recoveryKey);
+        next = await application.bootstrap(start ?? restored?.working, restored?.continuation, restored?.recoveryKey);
       } catch (reason) {
         if (!restored || !(reason instanceof ApplicationError) ||
             !["VALIDATION_FAILED", "SESSION_RECOVERY_INVALID", "PROJECT_NOT_FOUND"].includes(reason.code)) throw reason;
@@ -679,11 +711,13 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       departureOrigin: form.departureOrigin, departureOriginExplicit: form.departureOriginExplicit,
       destinationPatternAltitudeFtMsl: String(airports.find(airport => airport.id === form.destinationAirportId)?.patternAltitudeFtMsl ?? ""),
       routeUseConfirmed: form.routeUseConfirmed, polygonRouteConfirmed: form.polygonRouteConfirmed };
+    const returning = !project && returnDepartureId && mapRouteDraft[0]?.id === returnDepartureId;
     const snapshot: ApplicationSession = earlyDraft && previous ? { ...previous, mapRouteDraft } : {
       mapRouteDraft, editingRouteProjectId, legacyRouteInput, pendingImportDraft, selectedImportCandidate, vorColumns,
       checkPointDraft: { ...checkPointDraft, name: project?.visual_references.find(item => item.id === checkPointDraft.id)?.name ?? "" },
       nodeNameDraft: { id: null, name: "" },
-      version: 1, working, form: project ? formFromProject(project, seed, airports) : seed,
+      version: 1, working, form: project ? formFromProject(project, seed, airports) : returning ? form : seed,
+      returnDepartureId: returning ? returnDepartureId : undefined,
       altitudeInputs: Object.fromEntries(project?.sections.map(section => [section.id, String(section.planned_altitude_ft_msl)]) ?? []),
       navLogDrafts: Object.fromEntries(working.outcome && project ? project.sections.map(section => [section.id, draftFromSection(section)]) : []),
       projectDraft: projectDraft(project), calculationInputsAreLocallyCurrent: true, pastedKml: importedPaste,
@@ -808,14 +842,19 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     const geometryKey = state.sea?.geometry_key;
     const controller = new AbortController();
     seaControllerRef.current = controller;
+    if (force) setSeaDetail(null);
     setSeaBusy(true);
-    setSeaPending(new Set(state.sea?.intervals.filter(item => item.geometry_valid
-      && (force || seaNeedsEvaluation(item.terrain))).map(item => item.key)));
-    setSeaMessage("");
+    let pending = new Set(state.sea?.intervals.filter(item => item.geometry_valid
+      && (force || seaNeedsEvaluation(item.terrain))).map(item => item.key));
+    setSeaPending(pending);
+    setFailedSeaIntervals(null);
     const current = () => !controller.signal.aborted && epoch === lifecycle.current
       && projectIdRef.current === projectId && seaGeometryRef.current === geometryKey;
-    const adopt = (next: WebState) => {
+    const adopt = (next: WebState, key: string) => {
       if (!current()) return;
+      pending = new Set([...pending].filter(value => value !== key));
+      setSeaPending(pending);
+      setSeaProgress(null);
       // Only terrain belongs to this background result. Preserve simultaneous inputs,
       // route edits, calculation outcomes and their UI state.
       if (canonicalProjectRef.current && next.project) canonicalProjectRef.current = {
@@ -839,37 +878,44 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     try {
       const plan = await application.seaPlan();
       if (!current() || plan.geometry_key !== geometryKey) return;
-      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), undefined, {
-        cache: seaCacheRef.current, force,
+      if (force) demSource.clear();
+      await acquireSea(plan, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), demSource, {
+        cache: seaCacheRef.current, force, onTile: terrainEnvelope.observe,
+        onPeak: (key, peak) => {
+          if (current()) setSeaProgress({ key, peak });
+        },
         onInterval: async (key, terrain) => {
           if (!current()) return;
-          const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
-            terrain: { [key]: terrain } });
-          if (!current()) return;
-          adopt(next);
-          setSeaPending(previous => new Set([...previous].filter(value => value !== key)));
+          try {
+            const next = await application.updateSea!({ project_id: projectId, geometry_key: plan.geometry_key,
+              terrain: { [key]: terrain } });
+            adopt(next, key);
+          } catch (reason) {
+            if (reason instanceof ApplicationError && reason.code === "LOCAL_STORAGE_FAILED" && reason.committedState) {
+              adopt(reason.committedState, key);
+            }
+            throw reason;
+          }
         },
       });
       if (current()) {
-        setSeaMessage("");
         clearSeaSaveError();
       }
     } catch (reason) {
-      if (seaControllerRef.current === controller && !controller.signal.aborted
-        && epoch === lifecycle.current && projectIdRef.current === projectId) {
+      if (seaControllerRef.current === controller && current()) {
         if (reason instanceof ApplicationError && reason.code === "LOCAL_STORAGE_FAILED") {
-          if (reason.committedState) adopt(reason.committedState);
           recordOperationError("sea-save", reason.message);
           setError(reason.message);
         }
-        setSeaMessage("地形データを反映できませんでした。現在の経路を確認し、「地形を再取得」を押してください。");
+        setFailedSeaIntervals(pending);
       }
     } finally {
       if (seaControllerRef.current === controller) {
         seaControllerRef.current = null;
         setSeaBusy(false);
+        setSeaProgress(null);
         setSeaPending(new Set());
-        if (controller.signal.aborted) setSeaMessage("");
+        if (controller.signal.aborted) setFailedSeaIntervals(null);
       }
     }
   };
@@ -880,14 +926,16 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     setError(current => current === resolvedError ? null : current);
   };
 
+  const seaAwaitingStart = Boolean(state?.project && state.sea && application.seaPlan && application.updateSea &&
+    seaAttemptedRef.current !== `${state.project.id}/${state.sea.geometry_key}` &&
+    state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain)));
+
   // A confirmed/restored Project can evaluate terrain before the first NAV LOG.
   // Busy prevents starting during a foreground transition; it never cancels an
   // already running evaluation or disables planning/calculation.
   useEffect(() => {
-    if (busy || !state?.project || !state.sea || !application.seaPlan || !application.updateSea) return;
+    if (busy || !state?.project || !state.sea || !seaAwaitingStart) return;
     const key = `${state.project.id}/${state.sea.geometry_key}`;
-    if (seaAttemptedRef.current === key) return;
-    if (!state.sea.intervals.some(item => item.geometry_valid && seaNeedsEvaluation(item.terrain))) return;
     // Give the restored map and planning controls a paint before requesting the terrain plan.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -896,7 +944,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [application, busy, state?.project?.id, state?.sea?.geometry_key]);
+  }, [application, busy, seaAwaitingStart, state?.project?.id, state?.sea?.geometry_key]);
 
   const run = (
     action: () => Promise<WebState>,
@@ -1082,7 +1130,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   };
 
   const confirmMapPoints = async (airports: WebState["airports"], points: MapRoutePoint[]) => {
-    const defaults = initialPlanningForm(airports);
+    const defaults = returnDepartureId && points[0]?.id === returnDepartureId ? form : initialPlanningForm(airports);
     const from = airports.find(airport => airport.id === points[0]?.airport_id);
     const confirmed = await run(() => application.confirmRoute({
       departure_origin: departureOriginForAirport(form, from),
@@ -1092,7 +1140,11 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       route_use_confirmed: true, use_penultimate_as_vrep: true,
       flight_date: defaults.flightDate, departure_time_jst: defaults.departureTimeJst,
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
-      total_usable_fuel_gal: 90, default_variation_deg_east: 0,
+      total_usable_fuel_gal: Number(defaults.totalUsableFuelGal), run_up_included: defaults.runUpIncluded,
+      air_conditioning_enabled: defaults.airConditioningEnabled,
+      nose_fairing_enabled: defaults.noseFairingEnabled,
+      eoc_one_minute: defaults.eocOneMinute,
+      default_variation_deg_east: 0,
     }), "経路を確定しました。飛行計画を入力してください。", { syncCalculationInputs: true, preserveRouteViewport: true });
     if (confirmed?.project) { setMapRouteDraft([]); setEditingRouteProjectId(null); focusPlanning(); }
   };
@@ -2103,7 +2155,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
     }
   };
 
-  const handleNew = async () => {
+  const handleNew = async (draft?: ReturnDraft) => {
     const reference = application.checkpointLoads ? application.workingCheckpoint : legacyCheckpoint.current;
     if (hasOpenChanges(reference ?? null)) {
       const accepted = state?.project ? window.confirm("現在の未保存入力を閉じて新規作業を始めますか？")
@@ -2133,10 +2185,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
       }),
       { errorKey: "new", fallbackError: "新規作業を開始できませんでした。" },
     );
-    if (reset) {
-      if (onNewWork) onNewWork();
-      else window.location.reload();
-    }
+    if (reset) onNewWork(draft);
   };
 
   const handleAcknowledge = async (ackKey: string, checked: boolean) => {
@@ -2156,10 +2205,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   const mapBuilder = buildingRoute ? {
     points: importPreview ?? mapRouteDraft, airports: state?.airports ?? __MAP_AIRPORTS__, busy: busy || pendingImportDraft,
     importFitCoordinates: editingRouteProjectId ? null : importFitCoordinates,
-    onAirport: (airport: MapAirport) => setMapRouteDraft(current => [...current, {
-      id: crypto.randomUUID(), name: airport.icao, airport_id: airport.id,
-      latitude_deg: airport.latitudeDeg, longitude_deg: airport.longitudeDeg,
-    }]),
+    onAirport: (airport: MapAirport) => setMapRouteDraft(current => [...current, airportPoint(airport)]),
     onReference: (reference: ReferencePointSnapshot) => setMapRouteDraft(current => current.length === 0 || current.length >= 500 ? current : [...current, {
       id: crypto.randomUUID(), name: reference.name, airport_id: null,
       latitude_deg: reference.latitude_deg, longitude_deg: reference.longitude_deg,
@@ -2288,9 +2334,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
   );
   const calculationIsCurrent =
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
+  const navLogDisabled = busy || !calculationIsCurrent || hasNavLogEditErrors(navLogEditErrors)
+    || ["pending", "saving", "error"].includes(navLogEditStatus.kind);
+  const returnInputs = !navLogDisabled && !buildingRoute && canCalculate && !loadingProject &&
+    state.savedProjects.some(item => item.id === state.project?.id && item.kind === "SAVED")
+    ? returnFlightInputs(state) : null;
   const resetsWind = calculationIsCurrent && Boolean(state.project?.sections.some(hasManualWind));
-  const kmlStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
-  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : kmlStale ? kmlCopy.staleNotice : null;
+  const profileStale = Boolean(state.verticalProfileStale) || !calculationInputsAreLocallyCurrent;
+  const kmlNotice = !state.verticalProfile ? kmlCopy.unavailable : profileStale ? kmlCopy.staleNotice : null;
   const notamReport = calculationIsCurrent && !buildingRoute && notamData?.scope === notamProjectScope(state.project)
     ? notamData?.items ?? [] : [];
   // A blocked attempt can still present the last successful NAV LOG.
@@ -2350,12 +2401,19 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           }
         });
       }} />
+      {shareEnabled && shareOpen && <ShareDialog mode={shareOpen} clipboard={platform.clipboard}
+        key={JSON.stringify([shareOpen, state.project?.id, application.auth?.getState().account?.account_id])}
+        account={application.auth?.getState().account?.account_id} project={state.project?.id}
+        token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
+          && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
+        onClose={() => setShareOpen(undefined)} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
         onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
         canCalculate={canCalculate}
         resetsWind={resetsWind}
+        onProjectShare={shareEnabled ? setShareOpen : undefined}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
@@ -2408,6 +2466,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 
       </div>
 
+      <WxProfiles envelope={terrainEnvelope} seaBusy={seaBusy || seaAwaitingStart} planning={!buildingRoute} state={state} form={form} altitudeInputs={altitudeInputs}
+        calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application}>
       <main className={`app-workspace${buildingRoute ? " is-route-building" : ""}`}>
         <div className="workspace-storage-notices">
           {state.storageWarning && <div className="message-bar message-error" role="alert">{state.storageWarning}</div>}
@@ -2452,9 +2512,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           fileInput={<FileInput busy={busy} onFile={handleFile} inputRef={routeFileInput} />}
           onPaste={() => void handlePasteImport("clipboard")}
         />}
-          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id}
-            state={state} form={form} altitudeInputs={altitudeInputs}
-            calculationIsCurrent={calculationIsCurrent && !hasCalculationBlocker} application={application} />}
+          weatherProfile={!buildingRoute && state.project && <WxRouteProfile key={state.project.id} />}
           readinessPanel={buildingRoute ? undefined : createStatusPanel({
             issues: corrections.remaining,
             blockerCount: display.issues.filter(i => i.severity === "BLOCKER").length,
@@ -2515,6 +2573,8 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           outcome={state.outcome}
           calculationIsCurrent={calculationIsCurrent}
           showCalculatedRoutePoints={showCalculatedRoutePoints}
+          seaPeaks={showCalculatedRoutePoints && displaySea && <SeaPeaks intervals={displaySea.intervals}
+            pending={seaPending} progress={seaProgress} detail={seaDetail} onDetail={setSeaDetail} />}
           altitudeInputs={altitudeInputs}
           corrections={corrections.fields}
           invalidAltitudes={display.invalidAltitudes}
@@ -2564,11 +2624,21 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
             sea={calculationIsCurrent ? displaySea : null}
             seaDisabled={busy || seaBusy}
             seaPending={seaPending}
-            seaMessage={seaMessage}
+            peakSelection={showCalculatedRoutePoints ? { key: seaDetail?.key,
+              select: key => setSeaDetail(key ? { key, focus: true } : null) } : undefined}
+            seaMessage={failedSeaIntervals ? "地形データを反映できませんでした。現在の経路を確認し、「地形を再取得」を押してください。" : ""}
             onSeaAcquire={application.seaPlan && application.updateSea ? () => acquireSeaForProject(true) : undefined}
             radReciprocal={radReciprocal}
             onRadReciprocalChange={setRadReciprocal}
-            exportDisabled={busy || !calculationInputsAreLocallyCurrent || !state.readiness.calculationIsCurrent || hasNavLogEditErrors(navLogEditErrors) || ["pending", "saving", "error"].includes(navLogEditStatus.kind)}
+            exportDisabled={navLogDisabled}
+            onReturn={returnInputs ? () => {
+              const { airport, ...inputs } = returnInputs;
+              const defaults = initialPlanningForm(state.airports);
+              void handleNew({ point: airportPoint(airport), form: {
+                ...defaults, ...inputs, departureAirportId: airport.id,
+                departureOrigin: departureOriginForAirport(defaults, airport),
+              } });
+            } : undefined}
             savePng={file => platform.files.save({ ...file, name: projectExportFilename(state.project!.name, "png") })}
             onExportMessage={(message, kind) => {
               if (kind === "error") {
@@ -2581,11 +2651,14 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
                 setNotice(message);
               }
             }}
+            wxResult={intervals => <WxRouteProfile output={{ stale: profileStale, disabled: busy, intervals, seaPending,
+              save: create => void runTask(async () => platform.files.save(await create()),
+                { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
             kmlExport={<>
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
-                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, kmlStale,
+                  () => platform.files.save(exportVerticalProfileKml(state.verticalProfile!, profileStale,
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
@@ -2615,6 +2688,7 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
           />
         </div>
       )}
+      </WxProfiles>
       {currentRjfmInboundGuidance && (
         <aside className="rjfm-inbound-guidance" aria-label="RJFM帰路の経路延長案内">
           <div className="rjfm-guidance-heading">
@@ -2747,12 +2821,12 @@ function App({ application, platform, FileInput, onNewWork }: AppProps & { onNew
 }
 
 export default function ApplicationWorkspace(props: AppProps) {
-  const [generation, setGeneration] = useState(0);
-  // Remount every UI draft/ref and invalidate pending component callbacks, without
-  // replacing the same-account Application. Legacy retains its page-reload boundary.
-  return <App key={generation} {...props}
-    onNewWork={localMode ? () => {
+  const [workspace, setWorkspace] = useState<{ generation: number; initialReturn?: ReturnDraft }>({ generation: 0 });
+  return <App key={workspace.generation} {...props} initialReturn={workspace.initialReturn}
+    start={workspace.generation === 0 ? props.start : undefined}
+    onNewWork={initialReturn => {
+      if (!localMode && !initialReturn) return window.location.reload();
       props.application.startup?.restart();
-      setGeneration(value => value + 1);
-    } : undefined} />;
+      setWorkspace(current => ({ generation: current.generation + 1, initialReturn }));
+    }} />;
 }

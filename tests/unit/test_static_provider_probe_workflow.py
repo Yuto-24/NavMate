@@ -18,6 +18,7 @@ SHA = "a" * 40
     [
         (SHA, SHA, "cloudflare_pages_projects", True),
         (SHA, SHA, "cloudflare_subscriptions", True),
+        (SHA, SHA, "cloudflare_billable_usage", True),
         (SHA, SHA, "cloudflare_worker_invocations", True),
         (SHA, SHA, "cloudflare_worker_settings", True),
         (SHA, SHA, "cloudflare_pages_target", True),

@@ -212,6 +212,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeFocused();
+  const content = page.locator(".nav-log-focus-target");
+  const actions = content.locator(".navlog-export-actions");
+  const actionButtons = actions.locator("button");
+  const createReturn = actions.getByRole("button", { name: "復路を作成", exact: true });
   for (const width of [390, 1100, 1440, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     const regions = await page.evaluate(() => [".input-rail", ".route-workspace", ".status-rail", ".nav-log-scroll", ".fuel-plan-section"].map(selector => {
@@ -221,43 +225,50 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     await expectPlanningLayout(page, width);
     expect(regions[3].y).toBeGreaterThanOrEqual(Math.max(...regions.slice(0, 3).map(region => region.bottom)));
     expect(regions[4].y).toBeGreaterThanOrEqual(regions[3].bottom);
-    const content = page.locator(".nav-log-focus-target");
     // Read one layout snapshot so smooth scrolling cannot mix viewport coordinates.
-    const { boxes, footer, sea, buttons } = await content.evaluate(element => {
+    const { boxes, details, profile, sea, buttons } = await content.evaluate(element => {
       const rect = (selector: string) => {
         const box = element.querySelector(selector)!.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width, height: box.height };
       };
       return {
         boxes: [".nav-log-summary", ".nav-log-scroll", ".fuel-plan-section", ".navlog-export-actions"].map(rect),
-        footer: rect(".nav-log-footer"),
+        details: rect(".nav-log-footer-details"),
+        profile: rect(".fuel-plan-section + .wx-result"),
         sea: rect(".sea-panel"),
-        buttons: [1, 2].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
+        buttons: Array.from(element.querySelectorAll(".navlog-export-actions button"), button => {
+          const { x, y, right } = button.getBoundingClientRect();
+          return { x, y, right };
+        }),
       };
     });
     for (let i = 1; i < 3; i++) {
       expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height);
     }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
-    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(footer.y + footer.height, 0);
-    const actions = content.locator(".navlog-export-actions");
-    await expect(actions.locator("button")).toHaveCount(2);
-    await expect(actions.locator("button").nth(0)).toHaveAccessibleName("PNG");
-    await expect(actions.locator("button").nth(1)).toHaveAccessibleName("Google Earth");
+    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
+    expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
+    await expect(actionButtons).toHaveCount(3);
+    await expect(actionButtons.nth(0)).toHaveAccessibleName("復路を作成");
+    await expect(actionButtons.nth(1)).toHaveAccessibleName("PNG");
+    await expect(actionButtons.nth(2)).toHaveAccessibleName("Google Earth");
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
-      expect(sea.y).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height + 16);
+      expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
       expect(sea.y).toBeCloseTo(boxes[2]!.y, 0);
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
     }
-    expect(buttons[1]!.x).toBeGreaterThan(buttons[0]!.x + buttons[0]!.width);
-    expect(buttons[1]!.y).toBe(buttons[0]!.y);
-    expect(buttons[1]!.x + buttons[1]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
-    expect(buttons[1]!.x + buttons[1]!.width).toBeLessThanOrEqual(width);
+    for (let i = 1; i < buttons.length; i++) {
+      expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
+      expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
+    }
+    const googleEarth = buttons[2]!;
+    expect(googleEarth.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    expect(googleEarth.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
       const maxScroll = element.scrollWidth - element.clientWidth;
@@ -283,8 +294,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const seaCells = page.locator('.nav-log-table .nav-log-sea-cell[data-display-text]:not([data-display-text=""])');
   await expect(seaCells.first()).toBeVisible();
   await expect(seaCells.locator("input")).toHaveCount(0);
+  await expect(createReturn).toBeDisabled();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  await expect(createReturn).toBeEnabled();
   const original = (await snapshot(page)).working;
   const downloadKml = async () => {
     const pending = page.waitForEvent("download");
@@ -336,6 +349,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await expect(page.getByRole("button", { name: "プロジェクトJSONをコピー" })).toHaveCount(0);
   // Export saved Project inputs while preserving the displayed calculation.
   await page.getByLabel("TGL", { exact: true }).fill("2");
+  await expect(createReturn).toBeDisabled();
   await expect(page.locator(".kml-export-notice")).toHaveText("再計算前のため、変更内容とNOTAMは含まれません。");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("position", "static");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("background-color", "rgb(254, 242, 214)");
@@ -420,6 +434,30 @@ test("source links open without an opener and cannot unlock a pending save", { t
     await page.getByRole("button", { name: /^その他/ }).click();
     await page.getByRole("button", { name: /^お知らせ/ }).click();
     await page.getByText("地図の出典", { exact: true }).click();
+    await page.getByText("TCA（一部収録・図上近似）の収録範囲", { exact: true }).click();
+    const sources = page.locator(".map-source-details");
+    await expect(sources).toContainText("NOTAM・実際の運用状況は未反映");
+    await expect(sources).toContainText("鹿児島 RJFM CTR上空　3,001–10,000 ft");
+    await expect(sources).toContainText("公示値そのものではありません");
+    await expect(sources).toContainText("鹿児島 宮崎PCA直上　2,701–10,000 ft");
+    await expect(sources).toContainText("中部 PCA南P3上下　1,500–1,799 ft・7,001–10,000 ft");
+    await expect(sources).toContainText("中部 PCA最北東P8上下　2,500–2,999 ft・7,001–10,000 ft");
+    await expect(sources).toContainText("千歳 PCA南端直上　8,001–20,000 ft");
+    await expect(sources).toContainText("13区域81区画");
+    await expect(sources).toContainText("仙台は図上近似のみで収録しています");
+    await expect(sources).toContainText("東京 羽田CTR・第一PCA中央　4,001–10,000 ft");
+    await expect(sources).toContainText("東京 成田PCA南・外側　6,001–10,000 ft");
+    await expect(sources.locator("p").filter({ hasText: "東京 羽田CTR" })).toContainText("RJTT AD2-26｜発効 2026-04-16");
+    const naritaOuter = sources.locator("p").filter({ hasText: "東京 成田PCA南・外側" });
+    await expect(naritaOuter).toContainText("RJTT AD2-28｜発効 2025-10-02");
+    await expect(naritaOuter).toContainText("RJAA AD2-31｜発効 2026-11-26");
+    await expect(sources).toContainText("那覇 嘉手納内側　2,000–3,999 ft");
+    await expect(sources).toContainText("ROAH AD2-24｜発効 2026-02-19");
+    await expect(sources).toContainText("関西 PCA7・8直上　7,001–10,000 ft");
+    await expect(sources).toContainText("中部 PCA北P7上下　1,800–2,499 ft・7,001–10,000 ft");
+    await expect(sources).toContainText("千歳 PCA北西①上下　2,001–2,999 ft・6,001–20,000 ft");
+    await expect(sources).toContainText("百里 17　1,300–7,000 ft");
+    await expect(sources).toContainText("RJFK AD2-11｜発効 2021-09-09");
     const popup = page.waitForEvent("popup");
     await link.click();
     const reference = await popup;
@@ -526,6 +564,8 @@ test("#312 #502 layer preferences preserve Project and Last Calculation", { tag:
   await expect(page.locator(".aip-Civil_training_and_testing_areas")).toHaveCount(0);
   await page.getByLabel("特別管制区（PCA）", { exact: true }).uncheck();
   await expect(page.locator(".rjfm-pca-boundary, .rjfm-pca-exclusion")).toHaveCount(0);
+  await page.getByLabel("TCA（一部収録・図上近似）", { exact: true }).uncheck();
+  await expect(page.locator(".tca-airspace")).toHaveCount(0);
   expect((await snapshot(page)).working).toEqual(before);
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.pca-visible.v1"))).toBe("false");
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.aip-layers.v1")))
@@ -572,7 +612,24 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   const stale = await download("stale.kml");
   expect(stale).toContain("再計算前の結果を出力します。");
   expect(await inspect(stale)).toEqual(before);
+  await expect.poll(async () => (await snapshot(page)).working.project.tgl_count).toBe(2);
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    (window as any).wxTiles = [];
+    window.fetch = (url, init) => {
+      if (String(url).includes("/xyz/dem_png/")) {
+        if (init?.priority === "low") (window as any).wxTiles.push(String(url));
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      return fetch(url, init);
+    };
+  });
   await page.reload();
   await expect(page.getByRole("button", { name: "Google Earth", exact: true })).toBeEnabled();
   expect(await inspect(await download("reloaded.kml"))).toEqual(before);
+  await expect(page.locator(".wx-result .wx-stale")).toBeVisible();
+  await expect(page.locator(".wx-profile .wx-profile-terrain-key")).toHaveCount(1);
+  const tiles = await page.evaluate(() => (window as any).wxTiles as string[]);
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.length).toBe(new Set(tiles).size);
 });

@@ -34,23 +34,51 @@ jobs:
   quota-monitor:
     # Follow-up #281: enabling catalog monitoring does not opt into quota collection.
     if: vars.STATIC_QUOTA_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        id: checkout
         with:
           persist-credentials: false
-      - name: Collect and validate current provider evidence
+      - name: Authenticate Google quota monitor
+        id: quota-google
+        if: vars.STATIC_QUOTA_GOOGLE_PROVIDER != '' && vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.STATIC_QUOTA_GOOGLE_PROVIDER }}
+          service_account: ${{ vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: |
+            https://www.googleapis.com/auth/firebase.readonly
+            https://www.googleapis.com/auth/cloud-billing.readonly
+            https://www.googleapis.com/auth/datastore
+            https://www.googleapis.com/auth/monitoring.read
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Mask Cloudflare account before collection
+        id: quota-cloudflare
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
+        run: python3 scripts/static_ops/quota_summary.py
+      - name: Collect and validate current provider evidence
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID && steps.quota-cloudflare.outputs.account || '' }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
-          STATIC_GITHUB_READ_TOKEN: ${{ secrets.STATIC_GITHUB_READ_TOKEN }}
-          # Google unattended authentication is not configured yet. A missing
-          # short-lived token keeps collection BLOCKED; no static-token fallback.
+          STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}
+          STATIC_GOOGLE_ACCESS_TOKEN: ${{ steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token || '' }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/static_ops/collection_gate.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/static_ops/collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"

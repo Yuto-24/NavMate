@@ -1,3 +1,5 @@
+import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
+import { artifactSessionKey } from "./helpers/localArtifact";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { openInformation } from "./helpers/header";
@@ -331,3 +333,126 @@ test("#412 rows align, names size independently, and sticky columns follow edits
   await expectNavLogPaperGrid(page);
   await table.screenshot({ path: info.outputPath("short-names.png") });
 });
+
+if (process.env.VITE_PROJECT_SHARE_EMULATOR === "1") {
+  for (const sample of ["visual-cp", "inbound"] as const) {
+    test(`#320 read_only_snapshot_route_and_nav_log (${sample})`, async ({ page, baseURL }) => {
+      const snapshot = calculatedRecord(sample, "share");
+      const draft = snapshot.project.inputs;
+      const { name, flight_date, planned_departure_time_jst, route_nodes, visual_references, weather_mode } = draft;
+      const { display_rows, summary } = snapshot.calculation;
+      const unexpected: string[] = [];
+      await page.route("**/*", route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === new URL(baseURL!).origin) {
+          if (url.pathname === "/project-share" && request.postDataJSON().action === "read") {
+            return route.fulfill({ json: snapshot });
+          }
+          if (request.method() === "GET" && !["xhr", "fetch"].includes(request.resourceType())) return route.continue();
+        }
+        unexpected.push(url.pathname);
+        return route.abort();
+      });
+      await page.goto("/#share=" + "x".repeat(43));
+      await expect(page.locator(".app-header .header-revision")).toHaveText("閲覧専用");
+      await expect(page.locator(".app-header .project-menu-button")).toHaveText(name);
+      const panel = page.locator(".app-workspace > .route-workspace > .planning-pane > .planning-pane-scroll");
+      await expect(panel.locator(".input-rail .flight-plan-section")).toBeVisible();
+      await expect(panel.getByLabel("DATE", { exact: true })).toHaveValue(flight_date);
+      await expect(panel.getByLabel("ETD JST", { exact: true })).toHaveValue(planned_departure_time_jst.slice(11, 16));
+      await expect(panel.getByLabel("気象モード")).toHaveValue(weather_mode);
+      await expect(panel.getByLabel("FUEL gal")).toHaveValue(String(draft.total_usable_fuel_gal));
+      await expect(panel.locator(".timeline-leg")).toHaveCount(draft.sections.length);
+      await expect(panel.locator(".timeline-leg-metrics").first()).toContainText("TC " + display_rows[0].tc.text);
+      await expect(panel.locator(".timeline-altitude input").first()).toHaveValue(String(draft.sections[0].planned_altitude_ft_msl));
+      const normal = buildFuelPlanDisplay(calculatedRecord(sample).lastCalculation.outcome);
+      const fuelTable = page.locator(".nav-log-focus-target .fuel-plan-table");
+      await expect(fuelTable.locator(".fuel-amount")).toHaveText([
+        normal.taxiRunupGal, normal.climbGal, normal.cruiseGal, normal.descentGal, normal.tglGal,
+        normal.additionalGal, normal.reserveGal, normal.minRequiredGal, normal.extraGal, normal.totalGal,
+      ].map(value => value!.toFixed(1) + "G"));
+      await expect(fuelTable.locator(".fuel-bof small")).toHaveText(normal.bofGal!.toFixed(1) + " G");
+      const times = fuelTable.locator(".fuel-time");
+      const expectedTimes = [
+        normal.taxiRunupMinutes, normal.climbMinutes, normal.cruiseMinutes, normal.descentMinutes, normal.tglMinutes,
+        normal.additionalMinutes, normal.reserveMinutes, normal.minRequiredMinutes, normal.extraMinutes, normal.totalMinutes,
+      ].map(value => value === null ? "" : Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0"));
+      await expect(times).toHaveText(expectedTimes);
+      await expect(page.locator(".fuel-shortage")).toHaveCount(0);
+      await expect(page.locator(".planning-route-line")).toBeAttached();
+      await expect(page.locator(".timeline-stop")).toHaveCount(route_nodes.length);
+      await expect(page.locator(".checkpoint-confirmed-marker")).toHaveCount(
+        visual_references.filter((point: { role: string }) => point.role === "CHECK_POINT").length,
+      );
+      await expect(page.locator(".nav-log-summary dd")).toHaveText([summary.distance.text + " NM", summary.time.text]);
+      const table = page.locator(".official-nav-log-table");
+      await expect(table.locator(".nav-leg-heading-row").first()).toBeVisible();
+      await expect(table.locator(".nav-leg-spacer-row").first()).toBeAttached();
+      if (sample === "visual-cp") {
+        await expect(table.locator(".nav-log-pair").first()).toHaveText("5 / 5");
+      } else {
+        const omaru = panel.locator(".timeline-stop").filter({ hasText: "OMARU" });
+        await expect(omaru).toHaveCount(1);
+        await expect(omaru.locator(".timeline-leg-metrics")).toHaveCount(0);
+        const leg = table.locator(".nav-leg-heading-row").filter({ has: page.locator(".route-from-cell", { hasText: "OMARU" }) });
+        await expect(leg.locator(".route-to-cell")).toHaveText("SHIRAHAMA");
+      }
+      await expect(page.locator("input:enabled, textarea, select:enabled, .nav-log-sea-column, .nav-log-vor-column, .notam-panel, .leaflet-tile")).toHaveCount(0);
+      await expect(page.locator("button")).toHaveText(["コピーして編集"]);
+      if (sample === "visual-cp") {
+        delete snapshot.calculation.descent_minutes;
+        await page.goto("/#share=" + "z".repeat(43));
+        await expect(times).toHaveText(expectedTimes.map((text, i) => [3, 7, 9].includes(i) ? "" : text));
+        await expect(page.locator("button")).toHaveText(["コピーして編集"]);
+      }
+      expect(unexpected).toEqual([]);
+    });
+  }
+
+  test("#320 displays fuel shortage status for negative EXTRA in shared read-only fuel plan", async ({ page }) => {
+    const snapshot = calculatedRecord("visual-cp", "share");
+    await page.route("**/project-share", route => route.fulfill({ json: snapshot }));
+    const cases = [[-1.25, "燃料不足 1.3 gal"], [-0.05, "燃料不足 0.1 gal"],
+      [-0.01, "燃料不足 < 0.1 gal"], [0, null], [null, null]] as const;
+    for (const [index, [extra, expected]] of cases.entries()) {
+      await page.goto("about:blank");
+      snapshot.calculation.fuel_plan.extra_gal = extra;
+      await page.goto("/#share=" + String(index).repeat(43));
+      await expect(page.locator(".fuel-plan-heading")).toBeVisible();
+      await expect(page.locator(".fuel-shortage")).toHaveText(
+        expected ? [expected] : [],
+        { timeout: 3000 },
+      );
+    }
+  });
+
+  test("#320 preserves post-copy edits when returning from another shared project in the same tab", async ({ page }) => {
+    const snapshot = calculatedRecord("visual-cp", "share");
+    let checks = 0;
+    await page.route("**/project-share", route => {
+      if (route.request().postDataJSON().action === "read") return route.fulfill({ json: snapshot });
+      checks++;
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404 }));
+    const copy = page.getByRole("button", { name: "コピーして編集" });
+    await page.goto("/#share=" + "x".repeat(43));
+    await copy.click();
+    const fuel = page.getByLabel("FUEL gal", { exact: true });
+    await expect(fuel).toBeEnabled();
+    await fuel.fill("83");
+    await fuel.blur();
+    const working = () => page.evaluate(key =>
+      JSON.parse(sessionStorage.getItem(key) ?? "null")?.working?.project, artifactSessionKey);
+    await expect.poll(async () => (await working())?.total_usable_fuel_gal).toBe(83);
+    const { id } = await working();
+    await page.goto("/#share=" + "y".repeat(43));
+    await expect(copy).toBeVisible();
+    await page.goBack();
+    await expect(fuel).toBeEnabled();
+    await expect(fuel).toHaveValue("83", { timeout: 5000 });
+    expect((await working()).id).toBe(id);
+    expect(checks).toBe(1);
+  });
+}

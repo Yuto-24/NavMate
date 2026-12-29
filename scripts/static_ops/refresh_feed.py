@@ -43,10 +43,17 @@ def refresh(producer: Path, output: Path, cache: Path, expected_run: str | None 
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .msm_summary import stage
+    else:
+        from msm_summary import stage
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--producer", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--expected-run")
     args = parser.parse_args()
-    print(json.dumps(refresh(args.producer, args.output, args.cache, args.expected_run), indent=2))
+    with stage():
+        report = refresh(args.producer, args.output, args.cache, args.expected_run)
+        print(json.dumps(report, indent=2))

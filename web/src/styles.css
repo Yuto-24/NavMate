@@ -1672,6 +1672,40 @@ tbody tr:last-child td { border-bottom: 0; }
 .sea-panel { margin: 0; }
 .sea-panel > a { margin-left: 12px; font-size: 12px; }
 .sea-warning { color: var(--amber-700); font-size: 12px; margin-block: 6px; }
+.sea-peak-marker::before,
+.sea-peak-marker::after {
+  content: "";
+  position: absolute;
+  inset: 7px 6px;
+  background: white;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.sea-peak-marker::after {
+  inset: 10px 9px 9px;
+  background: var(--brand-900);
+}
+.sea-peak-marker.is-provisional::after {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%, 50% 0, 50% 32%, 22% 84%, 78% 84%, 50% 32%);
+}
+.sea-peak-marker span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--brand-900);
+  font-size: 12px;
+  font-weight: bold;
+  text-shadow: 0 0 2px white, 0 0 3px white;
+}
+.sea-peak-popup .leaflet-popup-content-wrapper { translate: var(--peak-shift, 0) 0; }
+.sea-peak-popup.below .leaflet-popup-content-wrapper { translate: var(--peak-shift, 0) calc(100% + 42px); }
+.sea-peak-popup.below .leaflet-popup-tip-container { translate: 0 22px; rotate: 180deg; }
+.sea-peak-popup .leaflet-popup-content > div + div { margin-top: 6px; }
+.sea-peak-popup .leaflet-popup-content {
+  max-height: min(180px, var(--peak-height, 180px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.sea-peak-popup .icon-button { float: right; }
 .sea-loading { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sea-loading-icon { flex: none; animation: sea-loading-spin 1s linear infinite; }
 @keyframes sea-loading-spin { to { transform: rotate(360deg); } }
@@ -1701,3 +1735,32 @@ tbody tr:last-child td { border-bottom: 0; }
 .project-export-dialog input { grid-row: span 2; }
 .project-export-dialog time { font-size: 12px; }
 .project-export-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+
+/* Share creation uses a compact single-field dialog, not the wider management panel. */
+.modal-panel.share-create-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px 24px;
+}
+.share-create-dialog .share-expiry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.share-create-dialog .share-expiry-field select,
+.share-create-dialog .share-expiry-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.share-create-dialog .share-expiry-datetime { margin-top: 8px; }
+.share-create-dialog .share-expiry-note { margin: 12px 0 0; }
+.share-create-dialog .modal-actions { margin-top: 16px; }
+@media (max-width: 480px) {
+  .modal-panel.share-create-dialog {
+    width: calc(100vw - 24px);
+    padding: 16px;
+  }
+}

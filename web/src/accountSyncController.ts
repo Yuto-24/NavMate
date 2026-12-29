@@ -1,3 +1,4 @@
+import { manageShare, shareEnabled } from "./projectShare";
 import { atProjectStage } from "./projectStorageDiagnostics";
 import type { AccountProjectRepository } from "./accountProjectRepository";
 import type { LocalAccountContext, LocalProjectRecord } from "./localProjectRepository";
@@ -11,6 +12,12 @@ export class AccountSyncController implements AccountSyncControl {
   private running = false;
   private active = true;
   private initialized = false;
+  private shareCleanupPending = new Set<string>();
+  private shareCleanupRunning = false;
+  private deletedVersions = new Map<string, string>();
+
+  private shareFailures = 0;
+  private shareRetryAt = 0;
   private remoteInitialized = false;
   private remoteChanged = true;
   private remoteGeneration = 0;
@@ -47,6 +54,23 @@ export class AccountSyncController implements AccountSyncControl {
     globalThis.addEventListener?.("focus", this.wake);
     this.wake();
   }
+  // Retry deletion notifications independently of the ordinary save and sync path.
+  private reconcileShares() {
+    const account = this.context.account_id;
+    if (!account || !this.active || !this.shareCleanupPending.size ||
+      this.shareCleanupRunning || Date.now() < this.shareRetryAt) return;
+    const projects = [...this.shareCleanupPending].slice(0, 30);
+    for (const id of projects) this.shareCleanupPending.delete(id);
+    this.shareCleanupRunning = true;
+    void manageShare(account, { action: "reconcile", projects })
+      .then(() => { this.shareFailures = 0; })
+      .catch(() => {
+        for (const id of projects) this.shareCleanupPending.add(id);
+        this.shareRetryAt = Date.now() + Math.min(3_600_000, 30_000 * 2 ** this.shareFailures++);
+      })
+      .finally(() => { this.shareCleanupRunning = false; });
+  }
+
   getState = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private setInitialProjectList(phase: NonNullable<SyncStatus["initialProjectList"]>) {
@@ -128,6 +152,14 @@ export class AccountSyncController implements AccountSyncControl {
           const received = await atProjectStage("cloud-fetch", () => this.remote!.list(unreadableBodies));
           const { unreadable, repaired } = await this.local.receive(received, { allowInvalidActive: true,
             stillCurrent: () => this.active && generation === this.remoteGeneration });
+          if (shareEnabled && this.active && generation === this.remoteGeneration) {
+            const versions = new Map<string, string>();
+            for (const { id, deletion, version } of received) if (deletion !== "ACTIVE") {
+              if (this.deletedVersions.get(id) !== version) this.shareCleanupPending.add(id);
+              versions.set(id, version);
+            }
+            this.deletedVersions = versions;
+          }
           this.unreadable = new Set([...unreadableBodies, ...unreadable]);
           this.setInitialProjectList("received");
           if (repaired.length) await this.publish(undefined, true);
@@ -139,8 +171,15 @@ export class AccountSyncController implements AccountSyncControl {
         const generation = this.remoteGeneration;
         const result = await this.remote.commit(mutations);
         this.context.assertActive();
-        if (result.committed) await this.local.acknowledge(mutations);
-        else {
+        if (result.committed) {
+          if (shareEnabled) {
+            for (const { value } of mutations) if (value.deletion !== "ACTIVE") {
+              this.deletedVersions.set(value.id, value.version);
+              this.shareCleanupPending.add(value.id);
+            }
+          }
+          await this.local.acknowledge(mutations);
+        } else {
           this.remoteChanged = true;
           const { unreadable, repaired } = await this.local.receive(result.conflicts, { allowInvalidActive: true,
             stillCurrent: () => this.active && generation === this.remoteGeneration });
@@ -162,6 +201,7 @@ export class AccountSyncController implements AccountSyncControl {
     } catch (error) { this.failed(error); }
     finally {
       this.running = false;
+      if (shareEnabled) this.reconcileShares();
       if (!this.active) this.remote?.dispose();
       if (this.active) this.timer = setTimeout(() => { void this.run(); }, this.again ? 250 : Math.min(60_000, 15_000 * Math.max(1, this.failures)));
     }

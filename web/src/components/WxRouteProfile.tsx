@@ -1,16 +1,21 @@
+import type { SeaInterval } from "../sea";
+import { seaValueText } from "./SeaCell";
 import { Button } from "./ui";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useSyncExternalStore, createContext, useContext, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AutoNavLogApplication } from "../application";
 import { wxForecastInput, type WxForecastInput, type WxForecastResult } from "../wxForecast";
 import { fetchWxDewPointPreview, moistureField, wxDewPointBoundary, wxDewPointPreviewEnabled, wxPreviewCeiling, wxTemperatureBoundary } from "../wxDewPointPreview";
 import type { PlanningForm } from "../forms";
 import { ftdWeatherSettings } from "../forms";
-import type { WebState } from "../types";
+import type { CalculationOutcome, Project, VerticalProfile, WebState } from "../types";
 import {
   calculatedWxRouteProfile, previewWxRouteProfile, wxElapsedSecondsAtDistance, wxFtdWindAtAltitude,
   wxPlanningCheckPoints, wxWindMidpoints,
 } from "../wxRouteProfile";
-import { wxTerrainProfile, wxTerrainSamples } from "../wxTerrainProfile";
+import { readWxTiles, wxTerrainSamples, type WxGround } from "../wxTerrainProfile";
+import { routeGeometry, WxTerrainEnvelope } from "../wxTerrainEnvelope";
+import { wxProfilePng } from "../wxProfilePng";
+import type { PlatformFile } from "../platform";
 import "./WxRouteProfile.css";
 
 // UI copy is provisional pending the repository's Gemini wording review.
@@ -49,6 +54,8 @@ const jstTime = new Intl.DateTimeFormat("ja-JP", {
 });
 
 interface Props {
+  envelope: WxTerrainEnvelope;
+  seaBusy: boolean;
   state: WebState;
   form: PlanningForm;
   altitudeInputs: Readonly<Record<string, string>>;
@@ -56,75 +63,56 @@ interface Props {
   application: Pick<AutoNavLogApplication, "getWxProfile" | "getWxMoisture">;
 }
 
-export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurrent, application }: Props) {
-  const plotRef = useRef<HTMLDivElement>(null);
-  const [{ width, height }, setPlotSize] = useState({ width: 540, height: 224 });
-  useEffect(() => {
-    const plotArea = plotRef.current;
-    if (!plotArea) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setPlotSize({
-        width: Math.max(410, Math.floor(entry.contentRect.width)),
-        height: Math.max(160, Math.floor(entry.contentRect.height)),
-      });
-    });
-    observer.observe(plotArea);
-    return () => observer.disconnect();
-  }, [Boolean(state.project)]);
-  const titleId = useId();
-  const captionId = useId();
-  const plotClipId = useId();
-  const contourId = useId();
-  const dewMissingId = useId();
-  const dewHatchId = useId();
-  const project = state.project;
-  const visual = state.verticalProfile;
-  const outcome = state.outcome;
-  const profile = useMemo(() => {
-    if (!project) return null;
-    const calculated = calculationIsCurrent && !state.verticalProfileStale && visual && outcome &&
-      form.weatherMode === project.weather_mode
-      ? calculatedWxRouteProfile(visual, outcome, project.weather_mode, project.route_nodes) : null;
-    return calculated ?? previewWxRouteProfile({
-      project, guidance: state.altitudeGuidance.sections, altitudeInputs,
-      checkPoints: wxPlanningCheckPoints(project, state.checkPointPlanning.projections),
-      flightDate: form.flightDate, departureTimeJst: form.departureTimeJst,
-    });
-  }, [project, calculationIsCurrent, state.verticalProfileStale, visual, outcome,
-    form.weatherMode, state.altitudeGuidance.sections, state.checkPointPlanning.projections, altitudeInputs, form.flightDate, form.departureTimeJst]);
-
+function useWxData(envelope: WxTerrainEnvelope, seaBusy: boolean, application: Props["application"], project: Project | null,
+  profile: ReturnType<typeof calculatedWxRouteProfile>, { weatherMode, flightDate, departureTimeJst }:
+    Pick<PlanningForm, "weatherMode" | "flightDate" | "departureTimeJst">, visual?: VerticalProfile, acquireGround = true) {
+  const pin = profile?.kind === "calculated" ? profile.forecast : null;
   const windDistances = useMemo(() => profile ? wxWindMidpoints(profile) : [], [profile]);
 
   // Terrain is a read-only ground reference, independent of the forecast and SEA.
   const terrainKey = useMemo(() => project && profile?.kind ? JSON.stringify(
     wxTerrainSamples(project.route_nodes, profile?.kind === "calculated" ? visual ?? undefined : undefined),
   ) : null, [project?.route_nodes, profile?.kind, visual]);
-  const [terrain, setTerrain] = useState<{ key: string; result: Awaited<ReturnType<typeof wxTerrainProfile>> } | null>(null);
+  const [terrain, setTerrain] = useState<{ key: string; complete: boolean; result: ReturnType<WxGround["profile"]> } | null>(null);
   useEffect(() => {
-    if (!terrainKey) return;
+    if (!terrainKey || !acquireGround) return;
+    envelope.ground.setSamples(JSON.parse(terrainKey));
+    let complete = false;
+    const update = () => {
+      const result = envelope.ground.profile();
+      if (complete || result.some(Boolean)) setTerrain({ key: terrainKey, complete, result });
+    };
+    envelope.ground.onChange = update;
+    update();
     const controller = new AbortController();
-    void wxTerrainProfile(JSON.parse(terrainKey), controller.signal).then(result => {
-      if (!controller.signal.aborted) setTerrain({ key: terrainKey, result });
-    }).catch(() => {
-      if (!controller.signal.aborted) setTerrain({ key: terrainKey, result: [] });
-    });
-    return () => controller.abort();
-  }, [terrainKey]);
-  const ground = terrain?.key === terrainKey ? terrain?.result : undefined;
+    const finish = () => {
+      if (controller.signal.aborted) return;
+      complete = true;
+      update();
+    };
+    if (!seaBusy) void readWxTiles(envelope.ground.missingTiles(), controller.signal,
+      (tile, dem) => envelope.observe(tile.x, tile.y, dem)).then(finish, finish);
+    return () => {
+      controller.abort();
+      envelope.ground.onChange = undefined;
+    };
+  }, [terrainKey, envelope, acquireGround, seaBusy]);
+  const planningGround = terrain?.key === terrainKey ? terrain?.result : undefined;
+  const ground = terrain?.complete ? planningGround : undefined;
 
 
   // The atmospheric request never depends on entered altitude. Preview
   // uses the working route and GS 150 kt; only a current completed calculation
   // supplies canonical locations/ETOs and a fixed model/Run.
   const input = useMemo(() => {
-    if (!project || form.weatherMode !== "FORECAST" || !application.getWxProfile) return null;
-    const model = outcome?.selected_forecast_model, run = outcome?.selected_forecast_run_id;
+    if (!project || weatherMode !== "FORECAST" || !application.getWxProfile) return null;
+    const model = pin?.model, run = pin?.runId;
     const canonical = profile?.kind === "calculated" && visual && model && run &&
       project.weather_mode === "FORECAST" ? { profile: visual, model, run } : undefined;
-    const query = wxForecastInput(project, form.flightDate, form.departureTimeJst, canonical, windDistances);
+    const query = wxForecastInput(project, flightDate, departureTimeJst, canonical, windDistances);
     return query ? JSON.stringify(query) : null;
-  }, [project, form.weatherMode, form.flightDate, form.departureTimeJst, profile?.kind,
-    visual, outcome, application, windDistances]);
+  }, [project, weatherMode, flightDate, departureTimeJst, profile?.kind,
+    visual, pin, application, windDistances]);
   type ProfileResponse = Exclude<WxForecastResult, { prefetched: true }>;
   const [response, setResponse] = useState<{ key: string; result: ProfileResponse } | null>(null);
   const [retry, setRetry] = useState(0);
@@ -149,13 +137,13 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const result = key && response?.key === key ? response.result : null;
   const forecast = result && !("error" in result) ? result : null;
   const moistureStationsKey = useMemo(() => {
-    if (!project || form.weatherMode !== "FORECAST") return null;
-    const model = outcome?.selected_forecast_model, run = outcome?.selected_forecast_run_id;
+    if (!project || weatherMode !== "FORECAST") return null;
+    const model = pin?.model, run = pin?.runId;
     const canonical = profile?.kind === "calculated" && visual && model && run &&
       project.weather_mode === "FORECAST" ? { profile: visual, model, run } : undefined;
-    const samples = wxForecastInput(project, form.flightDate, form.departureTimeJst, canonical, undefined, 5)?.stations;
+    const samples = wxForecastInput(project, flightDate, departureTimeJst, canonical, undefined, 5)?.stations;
     return samples ? JSON.stringify(samples) : null;
-  }, [project, form.weatherMode, form.flightDate, form.departureTimeJst, profile?.kind, visual, outcome]);
+  }, [project, weatherMode, flightDate, departureTimeJst, profile?.kind, visual, pin]);
   const [moistureRetry, setMoistureRetry] = useState(0);
   const [dewPoint, setDewPoint] = useState<{
     forecast: typeof forecast; stations: string; retry: number;
@@ -192,15 +180,144 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   const forecastPending = Boolean(key && !result);
   const moisturePending = Boolean(forecast && moistureStationsKey && !moisture);
   const showDewCoverage = Boolean(moisture);
-  const windSamples = forecast?.wind.filter(cell => !wxDewPointPreviewEnabled || cell.altitude_ft_msl <= wxPreviewCeiling) ?? [];
+  return { profile, weatherMode, ground, planningGround, windDistances, forecast, forecastPending, result, windStations,
+    moisture, moisturePending, showDewCoverage, field, setMoistureRetry, setRetry };
+}
+
+type ChartData = ReturnType<typeof useWxData> & { settings: Project["ftd_weather"] };
+const WxContext = createContext<{ planning: ChartData; calculated: ChartData; ceiling: number;
+  projectName: string; envelope: WxTerrainEnvelope; visual?: VerticalProfile } | null>(null);
+
+export function WxProfiles({ envelope, seaBusy, state, form, altitudeInputs, calculationIsCurrent, application, planning, children }:
+  Props & { planning: boolean; children: ReactNode }) {
+  const last = state.workingRecovery?.last_calculation as { project?: Project; outcome?: CalculationOutcome } | null;
+  const visual = state.verticalProfile ?? undefined;
+  const saved = state.outcome && visual && last?.project && last.project.id === state.project?.id &&
+    Array.isArray(last.project.route_nodes) && Array.isArray(last.outcome?.sections) ? last.project : null;
+  const outcome = last?.outcome;
+  const calculated = useMemo(() => saved && outcome && visual
+    ? calculatedWxRouteProfile(visual, outcome, saved.weather_mode, saved.route_nodes) : null,
+  [saved, outcome, visual]);
+  const savedGeometry = routeGeometry(saved);
+  const sameRoute = savedGeometry === envelope.geometry;
+  const shared = Boolean(sameRoute && calculationIsCurrent && !state.verticalProfileStale && calculated && form.weatherMode === saved?.weather_mode);
+  const [previous, setPrevious] = useState(envelope);
+  const savedEnvelope = sameRoute ? envelope : previous.geometry === savedGeometry
+    ? previous : new WxTerrainEnvelope(savedGeometry);
+  if (previous !== savedEnvelope) setPrevious(savedEnvelope);
+  const data = useWxData(savedEnvelope, seaBusy, application, calculated ? saved : null, calculated, saved ? {
+    weatherMode: saved.weather_mode, flightDate: saved.flight_date,
+    departureTimeJst: saved.planned_departure_time_jst.slice(11, 16),
+  } : form, visual, planning && shared);
+  const project = planning && !shared ? state.project : null;
+  const preview = useMemo(() => project && previewWxRouteProfile({
+    project, guidance: state.altitudeGuidance.sections, altitudeInputs,
+    checkPoints: wxPlanningCheckPoints(project, state.checkPointPlanning.projections),
+    flightDate: form.flightDate, departureTimeJst: form.departureTimeJst,
+  }), [project, state.altitudeGuidance.sections, state.checkPointPlanning.projections, altitudeInputs,
+    form.flightDate, form.departureTimeJst]);
+  const draft = useWxData(envelope, seaBusy, application, project, preview, form);
+  const fillTerrain = planning && shared && !seaBusy && data.ground !== undefined;
+  useEffect(() => {
+    if (!fillTerrain) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+    void savedEnvelope.fillMissing(signal);
+    return () => controller.abort();
+  }, [savedEnvelope, fillTerrain]);
+  const altitudes = saved ? outcome!.sections.map(({ planned_altitude_ft_msl: value }) =>
+    value.adopted_source === "MANUAL" ? value.manual_override : value.automatic_value) : [];
+  const ceiling = Math.max(...altitudes.filter((h): h is number => h !== null && Number.isFinite(h))) + 2000;
+  const current = shared ? data : draft;
+  return <WxContext.Provider value={{
+    planning: { ...current, ground: current.planningGround, settings: form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null },
+    calculated: { ...data, settings: saved?.weather_mode === "FTD" ? saved.ftd_weather : null },
+    projectName: visual?.project_name ?? "", ceiling, visual, envelope: savedEnvelope,
+  }}>{children}</WxContext.Provider>;
+}
+
+interface ExportProps {
+  intervals: SeaInterval[];
+  seaPending: ReadonlySet<string>;
+  stale: boolean;
+  disabled: boolean;
+  save: (create: () => Promise<PlatformFile>) => void;
+}
+
+function TerrainLegend({ stale, intervals, seaPending }: ExportProps) {
+  return <div className="wx-terrain-legend">
+    <span>茶破線は全経路で左右3 NMを約1 NMごとに横断した最高地形（長距離では間隔が広がる）</span>
+    <span>SEAは巡航のみ区間全体の地形を基準とするため、茶破線と値が異なることがある</span>
+    {!stale && intervals.length > 0 && <>
+      <table>
+        <caption>巡航区間のSEA根拠</caption>
+        <thead><tr><th scope="col">区間</th><th scope="col">DEM最高 ft</th><th scope="col">SEA ft</th></tr></thead>
+        <tbody>{intervals.map(interval => {
+          const pending = seaPending.has(interval.key);
+          const t = interval.terrain;
+          const dem = interval.automatic_ft === null || t.maximum_m === null
+            ? pending ? "取得中" : t.evaluated && t.missing === t.required && t.required > 0 ? "DEM欠測" : "未確定"
+            : (t.maximum_m / 0.3048).toLocaleString("ja-JP") + (t.missing ? " 部分欠測" : "");
+          return <tr key={interval.key}>
+            <th scope="row">{interval.from_name} → {interval.to_name}</th>
+            <td>{dem}</td>
+            <td>{pending && interval.automatic_ft === null ? "取得中" : seaValueText(interval)}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+      <span>* は欠損を含む参考値。海域例外があり、旧地形点KMLが高ければSEAに採用</span>
+      <span>地形データの取得時期で差が出ることがある</span>
+    </>}
+  </div>;
+}
+
+export function WxRouteProfile({ output }: { output?: ExportProps }) {
+  const { planning, calculated, ceiling, projectName, visual, envelope } = useContext(WxContext)!;
+  if (output && (!calculated.profile || !Number.isFinite(ceiling))) return null;
+  return <WxChart data={output ? calculated : planning} output={output}
+    limit={output ? ceiling : undefined} projectName={projectName} envelope={envelope} visual={output ? visual : undefined} />;
+}
+
+const ignoreTerrain = () => () => {};
+
+function WxChart({ data, output, limit, projectName, visual, envelope }: {
+  data: ChartData; output?: ExportProps; limit?: number; projectName: string; envelope: WxTerrainEnvelope; visual?: VerticalProfile;
+}) {
+  const { profile, weatherMode, ground: directGround, windDistances, forecast, forecastPending, result, windStations,
+    moisture, moisturePending, showDewCoverage, field, setMoistureRetry, setRetry, settings } = data;
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [{ width, height }, setPlotSize] = useState({ width: 540, height: 224 });
+  useEffect(() => {
+    const plotArea = plotRef.current;
+    if (!plotArea) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setPlotSize({
+        width: Math.max(410, Math.floor(entry.contentRect.width)),
+        height: Math.max(160, Math.floor(entry.contentRect.height)),
+      });
+    });
+    observer.observe(plotArea);
+    return () => observer.disconnect();
+  }, [Boolean(profile)]);
+  const titleId = useId();
+  const captionId = useId();
+  const plotClipId = useId();
+  const contourId = useId();
+  const dewMissingId = useId();
+  const dewHatchId = useId();
+  const revision = useSyncExternalStore(output ? envelope.subscribe : ignoreTerrain, envelope.version);
+  const ridge = useMemo(() => visual ? envelope.profile(visual) : [], [visual, envelope, revision]);
+  const ground = useMemo(() => directGround ?? (visual ? envelope.profile(visual, true) : undefined),
+    [directGround, visual, envelope, revision]);
+  const windSamples = forecast?.wind.filter(cell => cell.altitude_ft_msl <= (limit ?? (wxDewPointPreviewEnabled ? wxPreviewCeiling : Infinity))) ?? [];
   const heights = forecast ? [...new Set(windSamples.map(wind => wind.altitude_ft_msl))].sort((a, b) => a - b) : [];
-  const settings = form.weatherMode === "FTD" ? ftdWeatherSettings(form) : null;
   const sectionAltitudes = [
     ...(profile?.lines.flat().map(point => point.altitudeFtMsl) ?? []),
+    ...ridge.flatMap(point => point ? [point.feet] : []),
     ...(ground?.flatMap(point => point ? [point.feet] : []) ?? []),
   ];
   const maxAltitude = Math.max(11000, ...heights, ...sectionAltitudes);
-  const ceiling = wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / 1000) * 1000;
+  const ceiling = limit ?? (wxDewPointPreviewEnabled ? wxPreviewCeiling : Math.ceil(maxAltitude / 1000) * 1000);
   const floor = Math.floor(Math.min(0, ...sectionAltitudes) / 1000) * 1000;
   const plot = { left: 62, right: width - (settings ? 98 : 33), top: 31, bottom: height - 31 };
   const y = (altitude: number) => plot.bottom - (altitude - floor) * (plot.bottom - plot.top) / (ceiling - floor);
@@ -232,15 +349,28 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
   }
   const visibleWindIds = new Set(visibleWindStations.map(col => col.station));
   const displayedWind = windSamples.filter(cell => visibleWindIds.has(cell.station));
-  const groundPieces: { x: number; y: number }[][] = [];
-  let previousGround = false;
-  for (const point of ground ?? []) {
-    if (point && profile) {
-      if (!previousGround) groundPieces.push([]);
-      groundPieces.at(-1)!.push({ x: x(point.fraction * profile.distanceNm), y: y(point.feet) });
+  const overflow = new Set<number>();
+  const terrainPieces = (points: typeof ground) => {
+    const pieces: { x: number; y: number }[][] = [];
+    let connected = false;
+    for (const point of points ?? []) {
+      if (point && profile) {
+        const cx = x(point.fraction * profile.distanceNm);
+        if (point.feet > ceiling && output) {
+          overflow.add(cx);
+          connected = false;
+          continue;
+        }
+        if (!connected) pieces.push([]);
+        pieces.at(-1)!.push({ x: cx, y: y(point.feet) });
+      }
+      connected = point !== null;
     }
-    previousGround = point !== null;
-  }
+    return pieces;
+  };
+  const groundPieces = terrainPieces(ground);
+  const ridgePieces = terrainPieces(ridge);
+  const gaps = !ground?.length || ground.includes(null) || !ridge.length || ridge.includes(null);
   const departure = profile?.departureMs ?? null;
   const windRows = settings ? altitudes.map(altitude => {
     const wind = wxFtdWindAtAltitude(settings, altitude);
@@ -296,21 +426,31 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
       x(last.distanceNm) - x(point.distanceNm) >= 45;
   });
 
-  const xTicks = profile && form.weatherMode === "FORECAST"
+  const xTicks = profile && weatherMode === "FORECAST"
     ? [...new Set([0, ...waypointLabels.map(point => point.distanceNm / profile.distanceNm), 1])]
     : [0, 0.25, 0.5, 0.75, 1];
 
-  return <section className={wxDewPointPreviewEnabled ? "wx-profile wx-profile--compact" : "wx-profile"} aria-label={copy.heading}>
-    {profile && <figure aria-label={copy.chart} className="wx-profile-chart" data-profile-kind={profile.kind}
-      data-moisture={form.weatherMode === "FORECAST" ? "true" : undefined} data-dew-stations={field?.stationCount} data-dew-point-preview={wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" ? "true" : undefined}>
+  const heading = output ? "高度・気象・地形断面図" : copy.heading;
+  const chartName = output ? (output.stale ? "再計算前の断面図" : "NAV LOG 高度・気象・地形断面図") : copy.chart;
+  return <section className={output ? "wx-result" : wxDewPointPreviewEnabled ? "wx-profile wx-profile--compact" : "wx-profile"} aria-label={heading}>
+    {profile && <figure aria-label={chartName} className="wx-profile-chart" data-profile-kind={profile.kind}
+      data-moisture={weatherMode === "FORECAST" ? "true" : undefined} data-dew-stations={field?.stationCount} data-dew-point-preview={wxDewPointPreviewEnabled && weatherMode === "FORECAST" ? "true" : undefined}>
       <figcaption id={captionId}>
-        <strong className="wx-profile-heading">{copy.heading}</strong>
-        {wxDewPointPreviewEnabled && form.weatherMode === "FORECAST" && <span className="wx-profile-archive"
+        <strong className="wx-profile-heading">{heading}</strong>
+        {output && <>
+          {output.stale && <strong role="status" className="wx-stale">再計算前の結果を表示中</strong>}
+          <span className="wx-profile-altitude-key" title={copy.calculatedAltitude}><i />計算高度</span>
+          <span className="wx-profile-terrain-key">直下地形</span>
+          <span className="wx-ridge-key" title="角の両横断と外側扇形を含み、横断に欠測がある位置は表示しません">左右各3 NM最高地形</span>
+          {overflow.size > 0 && <span>▲ 上限超過</span>}
+          {gaps && <span>欠測（線の途切れ）</span>}
+        </>}
+        {wxDewPointPreviewEnabled && weatherMode === "FORECAST" && <span className="wx-profile-archive"
           title="過去の予報を再生する試作です。運航判断には使えません。">過去データ</span>}
-        {form.weatherMode === "FORECAST" && !forecast && <span aria-live="polite">
+        {weatherMode === "FORECAST" && !forecast && <span aria-live="polite">
           {forecastPending ? copy.forecastLoading : result ? copy.forecastUnavailable : copy.timingUnavailable}
         </span>}
-        {form.weatherMode === "FTD" && !settings && <span>{copy.ftdUnavailable}</span>}
+        {weatherMode === "FTD" && !settings && <span>{copy.ftdUnavailable}</span>}
         <div className="wx-profile-actions">
           <details className="wx-profile-legend">
             <summary>凡例</summary>
@@ -318,12 +458,12 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
               <span className="wx-profile-altitude-key" title={profile.kind === "preview" ? copy.plannedAltitude : copy.calculatedAltitude}>
                 <i aria-hidden="true" />{modeLabel}
               </span>
-              {form.weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
+              {weatherMode === "FORECAST" && <span className="wx-profile-wind-key"
                 title={forecast ? `${forecast.model} · ${forecast.run} UTC。 ${copy.forecastMissing}` : undefined}>
                 {forecastPending ? copy.forecastLoading : forecast ? copy.forecastWind : result ? copy.forecastUnavailable : copy.timingUnavailable}
               </span>}
 
-              {form.weatherMode === "FORECAST" && moisture && (
+              {weatherMode === "FORECAST" && moisture && (
                 field?.shading.length ? <span className="wx-profile-dew-legend" title="濃いほど露点差が小さく、斜線は露点差を描けない範囲です。3℃線は雲の境界ではありません。">湿域（T−Td） <i aria-hidden="true" /><b aria-hidden="true" />{wxDewPointBoundary}℃</span>
                   : <span className="wx-profile-missing">湿域データなし</span>
               )}
@@ -333,9 +473,20 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
               {ground !== undefined && <span className="wx-profile-terrain-key"
                 title="出典：国土地理院 標高タイル（DEM10B）。経路直下を約1 NM間隔で抜き出した参考断面です。取得できない範囲は線をつなぎません。">
                 {groundPieces.length ? "地形（地理院）" : "地形データなし"}</span>}
+              {output && <TerrainLegend {...output} />}
               {Boolean(field?.temperatureContour.length) && <span className="wx-profile-isotherm-key">気温 +{wxTemperatureBoundary}℃</span>}
             </div>
           </details>
+          {output && <Button aria-label="断面図をPNGで保存" disabled={output.disabled}
+            onClick={() => output.save(() => wxProfilePng(plotRef.current!.querySelector("svg")!, projectName, [
+              [output.stale ? "※再計算前の結果" : "", "NAV LOG 断面図", jst.format(departure!) + " JST", projectName].filter(Boolean).join("  "),
+              "紫実線 計算高度 ／ 薄茶面 直下地形 ／ 茶破線 左右各3 NM最高地形",
+              "茶破線は全経路の約1 NMごとの横断、SEAは巡航区間全体が基準",
+              "▲ 上限超過 ／ 線の途切れ・空欄 欠測 ／ 地形出典 国土地理院 DEM10B",
+              weatherMode === "FTD" ? copy.ftd : forecast
+                ? [forecast.model, forecast.run, "UTC", copy.forecastWind, field?.shading.length ? "湿域（T−Td）" : "湿域データなし"].join("  ")
+                : copy.forecastUnavailable,
+            ]))}>PNG保存</Button>}
           {moisture?.failed && <Button variant="plain" className="wx-profile-retry" onClick={() => setMoistureRetry(value => value + 1)}>湿域を再取得</Button>}
           {moisturePending && <span aria-live="polite">湿域を取得しています</span>}
           {result && "error" in result && <Button variant="plain" className="wx-profile-retry" onClick={() => setRetry(value => value + 1)}>
@@ -345,7 +496,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
       </figcaption>
       <div className="wx-profile-plot-area" ref={plotRef}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={titleId} aria-describedby={captionId}>
-        <title id={titleId}>{copy.chart}</title>
+        <title id={titleId}>{chartName}</title>
         <text className="wx-profile-unit" x="8" y="12">{copy.altitudeUnit}</text>
         {settings && <text className="wx-profile-unit" x={plot.right + 9} y="12">{copy.ftdWindAxis}</text>}
         <rect className="wx-profile-plot" x={plot.left} y={plot.top}
@@ -390,6 +541,10 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
               points={[`${points[0]!.x},${plot.bottom}`, ...points.map(p => `${p.x},${p.y}`),
                 `${points.at(-1)!.x},${plot.bottom}`].join(" ")} />)}
         </g>}
+        {ridgePieces.map((points, index) => points.length === 1
+          ? <circle className="wx-ridge-point" key={index} cx={points[0]!.x} cy={points[0]!.y} r="1.6" />
+          : <polyline className="wx-ridge" key={index} points={points.map(p => `${p.x},${p.y}`).join(" ")} />)}
+        {[...overflow].map(cx => <path key={cx} fill="#91440d" d={`M${cx} ${plot.top}l4 8h-8Z`} />)}
         {waypoints.map((point, index) => <line key={index} className="wx-profile-waypoint"
           x1={x(point.distanceNm)} x2={x(point.distanceNm)} y1={plot.top} y2={plot.bottom} />)}
         {waypointLabels.map((point, index) => {
@@ -424,7 +579,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
           const horizontal = x(distance);
           const seconds = wxElapsedSecondsAtDistance(profile, distance);
           return <g key={fraction}>
-            {form.weatherMode !== "FORECAST" && <line className="wx-profile-grid" x1={horizontal} x2={horizontal} y1={plot.top} y2={plot.bottom} />}
+            {weatherMode !== "FORECAST" && <line className="wx-profile-grid" x1={horizontal} x2={horizontal} y1={plot.top} y2={plot.bottom} />}
             <text x={horizontal} y={plot.bottom + 14} textAnchor={fraction === 1 ? "end" : "middle"}>{Number(distance.toFixed(1))}</text>
             {departure !== null && seconds !== null && <text x={horizontal} y={plot.bottom + 27} textAnchor="middle">
               {jstTime.format(departure + seconds * 1000)}
@@ -447,7 +602,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
             <text x={horizontal + (isLast ? -8 : 8)} y={vertical + 3} textAnchor={isLast ? "end" : "start"}>{label}</text>
           </g>;
         })}
-        <g clipPath={wxDewPointPreviewEnabled ? `url(#${plotClipId})` : undefined}>
+        <g clipPath={output || wxDewPointPreviewEnabled ? `url(#${plotClipId})` : undefined}>
         {profile.lines.map((line, index) => {
           const first = line[0];
           if (!first) return null;
@@ -462,7 +617,7 @@ export function WxRouteProfile({ state, form, altitudeInputs, calculationIsCurre
         </g>
         {profile.kind === "calculated" && profile.markers.map(({ kind, point }, index) => {
           const cx = x(point.distanceNm), cy = y(point.altitudeFtMsl);
-          if (wxDewPointPreviewEnabled && (cy < plot.top || cy > plot.bottom)) return null;
+          if ((output || wxDewPointPreviewEnabled) && (cy < plot.top || cy > plot.bottom)) return null;
           const label = markerLabel(cx, cy);
           return <g key={`${kind}:${index}`}>
             <circle className="wx-profile-input-point" cx={cx} cy={cy} r="3" />

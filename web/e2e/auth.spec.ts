@@ -122,14 +122,19 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
       let rejectNew!: () => void;
       const newGate = new Promise<void>(resolve => { rejectNew = resolve; });
       let resolving = false;
+      let status: any = { conflicts: [], imports: [], undo: [], generation: 0 };
       const race = (window as any).syncNewRace = {
         held: false, newCalls: 0, loadCalls: 0, failNew: resetFails,
         read: refresh,
+        publishConflict: () => {
+          const conflict = phase === "unrelated" ? { id: resolvedId, name: "Resolved" } : { id: originalId, name: "Original" };
+          status = { ...status, conflicts: [conflict], generation: 1 };
+          for (const listener of listeners) listener();
+        },
         release: () => release(),
         rejectNew: () => rejectNew(),
       };
       const hold = async () => { race.held = true; await gate; };
-      let status: any = { conflicts: [phase === "unrelated" ? { id: resolvedId, name: "Resolved" } : { id: originalId, name: "Original" }], imports: [], undo: [], generation: 1 };
       app.sync = {
         getState: () => status,
         subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -161,9 +166,11 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
         await reset();
       };
     }, { phase, originalId, resolvedId, resetFails });
-    // A real UI edit renders the newly attached test synchronization control.
     await openProjectMenu(page);
-    await page.getByLabel("プロジェクト", { exact: true }).fill("Original draft");
+    const projectName = page.getByLabel("プロジェクト", { exact: true });
+    await projectName.fill("Original draft");
+    await expect(projectName).toHaveValue("Original draft");
+    await page.evaluate(() => (window as any).syncNewRace.publishConflict());
     await page.getByRole("button", { name: "両方残す", exact: true }).click();
     if (phase === "unrelated") {
       await expect(page.getByRole("dialog")).not.toBeVisible();

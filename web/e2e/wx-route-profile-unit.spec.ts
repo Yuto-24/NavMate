@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { WxTerrainEnvelope } from "../src/wxTerrainEnvelope";
+import { projectTerrainCoordinate, type TileInput } from "../src/terrain";
 import type { AltitudeGuidance, NavSection, ProfilePoint, RouteNode, VerticalProfile } from "../src/types";
 import { moistureField, wxDewPointField } from "../src/wxDewPointPreview";
 import {
@@ -151,4 +153,106 @@ test("FTD wind interpolates vectors instead of bearings, clamps, and preserves c
   expect(wxFtdWindAtAltitude(settings, 9000).directionFrom).toBeCloseTo(270, 8);
   expect(wxFtdWindAtAltitude({ ...settings, wind_at_5000_ft: { direction_deg_from: 180, speed_kt: 20 } }, 2500))
     .toMatchObject({ directionFrom: null, speedKt: expect.closeTo(0, 9) });
+});
+
+test("#55 plots_3nm_dem_corridor_sector_gaps_and_overflow", () => {
+  const nodes = [[129.9, 32], [130, 32], [130, 31.9]];
+  const points = nodes.map(([longitude_deg, latitude_deg], i) => ({
+    longitude_deg, latitude_deg, distance_nm: [0, 4, 12][i],
+  }));
+  const profile = { segments: [{ points: points.slice(0, 2) }, { points: points.slice(1) }] } as VerticalProfile;
+  const ridge = new WxTerrainEnvelope(JSON.stringify(nodes));
+  expect(ridge.profile(profile).every(p => p === null)).toBeTruthy();
+  const pixel = (lon: number, lat: number) => {
+    const [x, y] = projectTerrainCoordinate([lon, lat]).map(Math.floor) as [number, number];
+    return { x: x >> 8, y: y >> 8, index: (y % 256) * 256 + x % 256 };
+  };
+  const corner = pixel(130.03, 32.024);
+  const left = pixel(129.9, 32.045);
+  const outside = pixel(129.9, 32.054);
+  const tile = (elevations: (number | null)[]) => ({ status: "available", elevations }) as TileInput;
+  const base = new Array(65536).fill(-2);
+  for (let x = corner.x - 13; x <= corner.x + 9; x++) {
+    for (let y = corner.y - 8; y <= corner.y + 10; y++) {
+      const values = [...base];
+      for (const [point, height] of [[corner, 3200], [left, 0], [outside, 9900]] as const) {
+        if (x === point.x && y === point.y) values[point.index] = height;
+      }
+      ridge.observe(x, y, tile(values));
+    }
+  }
+  const samples = ridge.profile(profile);
+  expect(samples[0]?.feet).toBe(0);
+  expect(samples.at(-1)?.feet).toBeCloseTo(-2 / 0.3048);
+  const turn = samples.findIndex(p => p?.fraction === 1 / 3);
+  expect(samples[turn]?.feet).toBeCloseTo(3200 / 0.3048);
+  ridge.observe(corner.x, corner.y, { status: "not-acquired", reason: "transport-failed" });
+  expect(ridge.profile(profile)[turn]?.feet).toBeCloseTo(3200 / 0.3048);
+  const invalid = [...base];
+  invalid[corner.index] = null;
+  ridge.observe(corner.x, corner.y, tile(invalid));
+  expect(ridge.profile(profile)[turn]).toBeNull();
+  ridge.observe(left.x, left.y, { status: "missing", reason: "http-404" });
+  expect(ridge.profile(profile)[0]).toBeNull();
+});
+
+test("#55 fetches only missing DEM10B tiles for 3NM corridor using existing cache", async () => {
+  const geometry = JSON.stringify([[130, 32], [130.05, 32]]);
+  const [x, y] = projectTerrainCoordinate([130, 32]).map(value => Math.floor(value / 256)) as [number, number];
+  const tile = { status: "available", elevations: Array(65536).fill(30.48) } as TileInput;
+  const calls: string[] = [];
+  const source = { tile: async (x: number, y: number) => { calls.push(`${x}/${y}`); return tile; } };
+  const signal = new AbortController().signal;
+  const envelope = new WxTerrainEnvelope(geometry);
+  envelope.observe(x, y, tile);
+  envelope.observe(x, y + 1, { status: "missing", reason: "http-404" });
+  await envelope.fillMissing(signal, source);
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls).not.toContain(`${x}/${y}`);
+  expect(calls).not.toContain(`${x}/${y + 1}`);
+  const fetched = [...calls];
+  await envelope.fillMissing(signal, source);
+  expect(calls).toEqual(fetched);
+  expect(new Set(calls).size).toBe(calls.length);
+
+  const cold = new WxTerrainEnvelope(geometry);
+  calls.length = 0;
+  await cold.fillMissing(signal, source);
+  expect(new Set(calls)).toEqual(new Set([...fetched, `${x}/${y}`, `${x}/${y + 1}`]));
+  const profile = { segments: [{ points: [
+    { longitude_deg: 130, latitude_deg: 32, distance_nm: 0 },
+    { longitude_deg: 130.05, latitude_deg: 32, distance_nm: 3 },
+  ] }] } as VerticalProfile;
+  expect(envelope.profile(profile)[0]).toBeNull();
+  expect(envelope.profile(profile, true)[0]?.feet).toBeCloseTo(100);
+  expect(cold.profile(profile).every(point => point?.feet === 100)).toBeTruthy();
+});
+
+test("#55 reevaluates corridor DEM on reload or route change without polling timers", async () => {
+  const previous = new WxTerrainEnvelope("[[130,32],[130.05,32]]");
+  const current = new WxTerrainEnvelope("[[131,32],[131.05,32]]");
+  const old = new AbortController();
+  const coordinates = new Set<string>();
+  const pending = previous.fillMissing(old.signal, { tile: async (x, y) => {
+    coordinates.add(`${x}/${y}`);
+    return { status: "available", elevations: Array(65536).fill(900) } as TileInput;
+  } });
+  old.abort();
+  await pending;
+  expect(previous.version()).toBe(0);
+  const signal = new AbortController().signal;
+  let attempts = 0;
+  const transient = { tile: async (x: number, y: number): Promise<TileInput> => {
+    expect(coordinates.has(`${x}/${y}`)).toBe(false);
+    return ++attempts === 1 ? { status: "not-acquired", reason: "offline" }
+      : { status: "available", elevations: Array(65536).fill(5) } as TileInput;
+  } };
+  await current.fillMissing(signal, transient);
+  const first = attempts;
+  await current.fillMissing(signal, transient);
+  expect(attempts).toBe(first + 1);
+  attempts = 0;
+  await new WxTerrainEnvelope("[[179,35],[-179,35]]").fillMissing(signal, transient);
+  await new WxTerrainEnvelope("[[132,75],[132,76]]").fillMissing(signal, transient);
+  expect(attempts).toBe(0);
 });

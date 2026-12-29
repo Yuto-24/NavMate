@@ -1,17 +1,19 @@
+import { CheckPointMarker, RouteLine, RouteMarkers, AltitudeInput, RouteTimelineStop, RouteWorkspaceLayout, RouteTimeline } from "./RoutePresentation";
 import { CorrectionMessage, correctionProps } from "./CalculationCorrection";
-import { Button, IconButton, Input, Section, Select } from "./ui";
+import { Button, IconButton, Input, Select } from "./ui";
 import { routeNodeName } from "../routePointDisplay";
 import { MapResizeHandle } from "./MapResizeHandle";
+import { tcaPreferenceKey } from "../tca";
 import { AipAirspaceControl, AipAirspaceLayers } from "./AipAirspace";
 import { aipCategories, aipPreferenceKey, defaultHiddenAipCategories, pcaPreferenceKey, pcaColors, loadAipLayer, loadNotamAipReference, type AipLayers, type AipAirspace } from "../aipAirspace";
-import { ArrowDownRight, Maximize, Minimize, Pencil, Scan } from "lucide-react";
+import { Maximize, Minimize, Pencil, Scan } from "lucide-react";
 import { MapDraftLayers, RouteDraftHeading, RouteStrip, type MapRouteBuilderProps } from "./MapRouteBuilder";
 import { formatOperationalMagneticCourse } from "../displayRounding";
 import { MapViewport, routeFitPadding } from "./MapViewport";
 import { RouteLabelLayout } from "./RouteLabelLayout";
 import { MapBackground } from "./MapBackground";
 import type { KeyValueStorage } from "../platform";
-import type { ComponentPropsWithoutRef, Dispatch, SetStateAction, ReactNode } from "react";
+import type { Dispatch, SetStateAction, ReactNode } from "react";
 import type { CheckPointDraft, NodeNameDraft } from "../applicationSession";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -131,6 +133,7 @@ interface RouteWorkspaceProps {
   outcome: CalculationOutcome | null;
   calculationIsCurrent: boolean;
   showCalculatedRoutePoints: boolean;
+  seaPeaks?: ReactNode;
   altitudeGuidance: AltitudeGuidance;
   rjfmMapReference: RjfmMapReference | null;
   corrections: ReadonlyMap<string, string>;
@@ -150,28 +153,6 @@ interface RouteWorkspaceProps {
   onPolygonRouteConfirmedChange: (checked: boolean) => void;
   onConfirmRoute: () => void;
   onReplaceCheckPoints: (checkPoints: CheckPointInput[]) => Promise<boolean>;
-}
-
-function AltitudeInput({ value, ...props }: ComponentPropsWithoutRef<"input"> & { value: string }) {
-  const formatted = /^\d{1,5}$/.test(value);
-  return (
-    <span className="altitude-unit-input">
-      <Input
-        {...props}
-        type="number"
-        inputMode="numeric"
-        min="100"
-        max="25000"
-        step="100"
-        value={value}
-        aria-description="単位 ft"
-      />
-      <span aria-hidden="true">ft</span>
-      {formatted && (
-        <span aria-hidden="true" className="altitude-readout">{Number(value).toLocaleString("ja-JP")} ft</span>
-      )}
-    </span>
-  );
 }
 
 const maxSelectableCruiseAltitudeFtMsl = 13_500;
@@ -284,7 +265,7 @@ export function RouteWorkspace({
   project,
   outcome,
   calculationIsCurrent,
-  showCalculatedRoutePoints,
+  showCalculatedRoutePoints, seaPeaks,
   altitudeGuidance,
   rjfmMapReference,
   corrections,
@@ -328,6 +309,14 @@ export function RouteWorkspace({
   const togglePca = (visible: boolean) => {
     setPcaVisible(visible);
     try { viewportStorage.setItem(pcaPreferenceKey, String(visible)); } catch { /* Device storage may be blocked. */ }
+  };
+  const [tcaVisible, setTcaVisible] = useState(() => {
+    try { return viewportStorage.getItem(tcaPreferenceKey) !== "false"; }
+    catch { return true; }
+  });
+  const toggleTca = (visible: boolean) => {
+    setTcaVisible(visible);
+    try { viewportStorage.setItem(tcaPreferenceKey, String(visible)); } catch {}
   };
   useEffect(() => {
     if (!localMode) return;
@@ -734,36 +723,8 @@ export function RouteWorkspace({
   const clearPickedCoordinate = useCallback(() => {
     setPickedCoordinate(null);
   }, []);
-  useEffect(() => {
-    const workspace = document.querySelector<HTMLElement>(".app-workspace");
-    if (!workspace) return;
-    const update = () => workspace.style.setProperty("--workspace-top", `${workspace.getBoundingClientRect().top + window.scrollY}px`);
-    const observer = new ResizeObserver(update);
-    const observeSiblings = () => {
-      observer.disconnect();
-      for (let sibling = workspace.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
-        observer.observe(sibling);
-      }
-      update();
-    };
-    const mutation = new MutationObserver(observeSiblings);
-    mutation.observe(workspace.parentElement!, { childList: true });
-    observeSiblings();
-    window.addEventListener("resize", update);
-    return () => { observer.disconnect(); mutation.disconnect(); window.removeEventListener("resize", update); };
-  }, []);
-
-  return (
-    <section className={`route-workspace${mapBuilder ? " is-route-building" : weatherProfile ? " has-wx-profile" : ""}`} aria-label="経路地図とLeg設定"
-      onClickCapture={(event) => {
-        const link = event.target instanceof Element
-          ? event.target.closest<HTMLAnchorElement>("a[data-airspace-source]")
-          : null;
-        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        onOpenExternalUrl(link.href);
-      }}
-    >
+  const mapContent = (
+    <>
       {mapBuilder && <RouteDraftHeading />}
       <div
         ref={mapFrameRef}
@@ -823,7 +784,7 @@ export function RouteWorkspace({
               {selectedNotam && <NotamMapOverlay key={selectedNotam.detailId} item={selectedNotam} imagery={imageryAirspace} highlighted onInspect={inspectNotam} />}
             </Pane>
           </>}
-          {localMode && <AipAirspaceLayers data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
+          {localMode && <AipAirspaceLayers tcaVisible={tcaVisible} data={aip} hidden={hiddenAip} imagery={imageryAirspace} />}
           {(!localMode || pcaVisible) && <PcaAirspace color={pcaColor} reference={rjfmMapReference} />}
           {trainingAirspace.polygons.map((airspace) => (
             <Polygon
@@ -854,12 +815,7 @@ export function RouteWorkspace({
             />
           ))}
           {!mapBuilder && coordinates.length >= 2 && (
-            <Polyline
-              className="planning-route-line"
-              positions={showPlanningRoute ? planningPaths : coordinates}
-              smoothFactor={0.5}
-              pathOptions={{ color: "#173b5e", weight: 4 }}
-            />
+            <RouteLine positions={showPlanningRoute ? planningPaths : coordinates} />
           )}
           {rjfmGuidance && rjfmGuidance.center_route.length >= 2 && (
             <Polyline
@@ -912,27 +868,7 @@ export function RouteWorkspace({
               </Tooltip>
             </CircleMarker>
           ))}
-          {!mapBuilder && nodes.map((node, index) => {
-            const isVrep = node.role === "VISUAL_REPORTING_POINT" || node.reference_snapshot?.kind === "VISUAL_REPORTING_POINT";
-            const isAirport = node.role === "AIRPORT" || node.role === "DESTINATION";
-            return (
-              <CircleMarker
-                key={node.id}
-                center={[node.latitude_deg, node.longitude_deg]}
-                radius={isAirport ? 9 : isVrep ? 8 : 6}
-                pathOptions={{
-                  color: isVrep ? "#0c7c78" : "#0b1f33",
-                  fillColor: isVrep ? "#0c7c78" : isAirport ? "#0b1f33" : "#ffffff",
-                  fillOpacity: 1,
-                  weight: 3,
-                }}
-              >
-                <Tooltip className="route-map-label" permanent direction="top" offset={[0, -7]}>
-                  {isVrep ? node.name + " (VREP)" : node.name}
-                </Tooltip>
-              </CircleMarker>
-            );
-          })}
+          {!mapBuilder && <RouteMarkers nodes={nodes} />}
           {showCalculatedRoutePoints && outcome?.derived_points.map((point) => (
             <CircleMarker
               key={`${point.type}-${point.along_route_distance_nm}`}
@@ -973,21 +909,7 @@ export function RouteWorkspace({
                     pathOptions={{ color: "#9b5b13", weight: 2, dashArray: "5 5" }}
                   />
                 )}
-                <CircleMarker
-                  className="checkpoint-confirmed-marker"
-                  center={[checkPoint.latitude_deg, checkPoint.longitude_deg]}
-                  radius={7}
-                  pathOptions={{
-                    color: "#9b5b13",
-                    fillColor: "#fff7e8",
-                    fillOpacity: 1,
-                    weight: 3,
-                  }}
-                >
-                  <Tooltip className="route-map-label" permanent direction="right" offset={[8, 0]}>
-                    CP {checkPoint.name}
-                  </Tooltip>
-                </CircleMarker>
+                <CheckPointMarker checkPoint={checkPoint} />
                 {projection && (
                   <CircleMarker
                     center={[projection.abeam_latitude_deg, projection.abeam_longitude_deg]}
@@ -1005,6 +927,7 @@ export function RouteWorkspace({
               </Fragment>
             );
           })}
+          <Pane name="sea-peaks" style={{ zIndex: 660 }}>{seaPeaks}</Pane>
           {pickedCoordinate && (
             <CircleMarker
               className="checkpoint-draft-marker"
@@ -1091,15 +1014,26 @@ export function RouteWorkspace({
         onPolygonRouteConfirmedChange={onPolygonRouteConfirmedChange}
         onConfirm={onConfirmRoute}
       />
+    </>
+  );
 
-      <div className="planning-pane"><div className="planning-pane-scroll">
-
+  return (
+    <RouteWorkspaceLayout building={!!mapBuilder} hasProject={!!project} map={mapContent}
+      footer={readinessPanel?.bar ?? null} weatherProfile={weatherProfile}
+      onClickCapture={(event) => {
+        const link = event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>("a[data-airspace-source]")
+          : null;
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpenExternalUrl(link.href);
+      }}
+    >
       {!mapBuilder && planningPanel}
       {mapBuilder && <RouteStrip {...mapBuilder} originalNodes={nodeById}>{planningPanel}</RouteStrip>}
-      {!mapBuilder && <Section title="経路" actions={project && (
+      {!mapBuilder && <RouteTimeline actions={project && (
         <div className="route-timeline-actions"><span ref={setCheckpointAddSlot} /></div>
-      )}>
-      {project && (
+      )} editor={project && (
         <CheckPointEditor
           slots={checkpointSlots}
           firstSlots={firstCheckpointSlots}
@@ -1118,8 +1052,7 @@ export function RouteWorkspace({
           onPickedCoordinateClear={clearPickedCoordinate}
           onReplace={onReplaceCheckPoints}
         />
-      )}
-      <ol className="route-timeline">
+      )}>
             {!mapBuilder && nodes.map((node, index) => {
               const displayName = routeNodeName(node);
               const section = sectionByFromNode.get(node.id);
@@ -1345,49 +1278,23 @@ export function RouteWorkspace({
                 </div>
               ) : null;
               return (
-                <li key={node.id} className="timeline-stop" data-node-id={node.id} data-node-role={node.role}>
-                  <div className={`timeline-node${isVrepAltitude || node.role === "DESTINATION" ? " has-node-altitude" : ""}`}>{pointContent}{(isVrepAltitude || node.role === "DESTINATION") && <div className="timeline-node-altitude">{altitudeControl}</div>}<small className="timeline-node-kind">{index === 0 ? "FROM" : node.role === "DESTINATION" ? "TO" : node.role === "VISUAL_REPORTING_POINT" ? "VREP" : "WP"}</small></div>
-                  <section className={section ? `timeline-leg${isVrepAltitude ? " is-visual-arrival" : ""}${hasSectionCheckPoints ? " has-checkpoints" : ""}` : "timeline-arrival"} aria-label={section ? `${displayName}から次の地点までの区間` : "到着空港の高度"} data-section-id={section?.id} data-from-node-id={section?.from_node_id} data-to-node-id={section?.to_node_id}>
-                    {section && !isVrepAltitude && hasSectionCheckPoints && legMetrics}
-                    {section && (
-                      <div className="timeline-leg-row">
-                        {isVrepAltitude ? (
-                          <strong className="timeline-approach">
-                            進入 <ArrowDownRight aria-hidden="true" size={14} />
-                          </strong>
-                        ) : (
-                          <>
-                            {hasSectionCheckPoints && (
-                              <CheckpointSlot
-                                className="timeline-cps timeline-cps-lead"
-                                sectionId={section.id}
-                                register={registerFirstCheckpointSlot}
-                              />
-                            )}
-                            <div className="timeline-leg-controls">
-                              {altitudeControl}
-                              {fixedLabels && (
-                                <div className="timeline-phase">
-                                  <span className="fixed-phase" aria-label={`${displayName}出発Legの固定Phase`}>
-                                    {fixedLabels.phase}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </>
-                        )}
-                        {(isVrepAltitude || !hasSectionCheckPoints) && legMetrics}
-                      </div>
-                    )}
-                    {section && descriptionKey === section.id && <CorrectionMessage field={section.id} message={correction} />}
-                    {section && <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />}
-                  </section>
-                </li>
+                <RouteTimelineStop key={node.id} node={node} index={index} section={section}
+                  displayName={displayName} altitude={altitudeControl} phase={fixedLabels?.phase}
+                  metrics={legMetrics}
+                  leadCheckPoint={section && hasSectionCheckPoints && (
+                    <CheckpointSlot className="timeline-cps timeline-cps-lead" sectionId={section.id}
+                      register={registerFirstCheckpointSlot} />
+                  )}
+                  details={section && <>
+                    {descriptionKey === section.id && <CorrectionMessage field={section.id} message={correction} />}
+                    <CheckpointSlot sectionId={section.id} register={registerCheckpointSlot} />
+                  </>}>
+                  {pointContent}
+                </RouteTimelineStop>
               );
             })}
-      </ol>
-      </Section>}
-      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} pcaColor={pcaColor} imagery={imageryAirspace} />}
+      </RouteTimeline>}
+      {localMode && <AipAirspaceControl key={mapBuilder ? "draft" : "planning"} data={aip} hidden={hiddenAip} onChange={toggleAip} pcaVisible={pcaVisible} onPcaChange={togglePca} tcaVisible={tcaVisible} onTcaChange={toggleTca} pcaColor={pcaColor} imagery={imageryAirspace} />}
       {routeNotamSource && showPlanningRoute && project && notamKey && <NotamPanel
         key={notamKey}
         route={coordinates}
@@ -1413,9 +1320,7 @@ export function RouteWorkspace({
         onReport={routeNotamSource === "live" || routeNotamSource === "preview" ? reportNotams : undefined}
       />}
       {readinessPanel?.details}
-      </div><div className="planning-pane-footer">{readinessPanel?.bar}</div></div>
-      {weatherProfile}
-    </section>
+    </RouteWorkspaceLayout>
   );
 }
 
