@@ -1,7 +1,7 @@
 import { calculatedRecord } from "./helpers/calculatedProject";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openAccountCalculation } from "./helpers/accountCalculation";
 import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 async function start(page: Page, subject: string) {
@@ -480,6 +480,12 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     ? wb(target).getByRole("combobox", { name, exact: true }) : wb(target).getByLabel(name, { exact: true });
   const click = (target: Page, name: string) => wb(target).getByRole("button", { name, exact: true }).click();
   const review = (target: Page) => wb(target).getByRole("group", { name: "変更内容の確認" });
+  async function expectTabWrap(first: Locator, last: Locator) {
+    await last.press("Tab");
+    await expect.soft(first).toBeFocused({ timeout: 1000 });
+    await first.press("Shift+Tab");
+    await expect.soft(last).toBeFocused({ timeout: 1000 });
+  }
   async function submit(target: Page, name = "保存") {
     await click(target, name + "内容を確認");
     await expect(review(target)).toBeVisible();
@@ -497,8 +503,22 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await signInSyncAccount(page, subject);
     await waitForSyncAccount(page, subject);
     await expect(page.getByRole("button", { name: /^アカウント（.*でログイン中/ })).toBeVisible();
-    await openSettings(page);
-    await expect(wb(page).getByRole("button", { name: "W&B設定を再読込" })).toBeEnabled();
+    const listen = "**/google.firestore.v1.Firestore/Listen/**";
+    let resume!: () => void;
+    const loading = new Promise<void>(resolve => { resume = resolve; });
+    await page.route(listen, async route => { await loading; await route.continue(); });
+    const reload = wb(page).getByRole("button", { name: "W&B設定を再読込" });
+    const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
+    try {
+      await openSettings(page);
+      await expect(reload).toBeDisabled();
+      await expect(aircraftTab).toBeChecked();
+      await expectTabWrap(wb(page).getByRole("button", { name: "W&B設定を閉じる" }), aircraftTab);
+    } finally {
+      resume();
+    }
+    await expect(reload).toBeEnabled();
+    await page.unroute(listen);
     if (await field(page, "登録済み機体").count()) await wb(page).getByText("新規追加").click();
     await field(page, "機体登録記号").fill(registration);
     await field(page, "Basic Empty Weight (lb)").fill("2000");
@@ -509,7 +529,6 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     expect(applicability).toMatch(/^TEST- ?A$/);
     page.once("dialog", dialog => dialog.dismiss());
     await wb(page).getByRole("radio", { name: "教官" }).click();
-    const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
     await expect(aircraftTab).toBeChecked();
     await expect(aircraftTab).toBeFocused();
     await expect(field(page, "資料の適用情報")).toHaveValue(applicability);
@@ -567,6 +586,8 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(review(page)).toContainText("TEST-C");
     await click(page, "この内容で保存");
     await expect(wb(page).getByRole("alert")).toContainText("更新されました");
+    await expect(field(page, "資料の適用情報")).toBeDisabled();
+    await expectTabWrap(reload, wb(page).getByRole("button", { name: "最新を再読込" }));
     await expect(field(page, "資料の適用情報")).toHaveValue("TEST-C");
     page.once("dialog", dialog => dialog.accept());
     await wb(page).getByText("最新を再読込").click();

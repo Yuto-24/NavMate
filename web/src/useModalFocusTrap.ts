@@ -3,19 +3,26 @@ import { useEffect, useRef, type RefObject } from "react";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "summary",
-  "button:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
+  "button",
+  "input",
+  "select",
+  "textarea",
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
 function focusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => element.tabIndex >= 0 && element.getAttribute("aria-hidden") !== "true"
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => element.tabIndex >= 0 && !element.matches(":disabled") && element.getAttribute("aria-hidden") !== "true"
       && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible"
       && !element.matches("details:not([open]) > :not(summary), details:not([open]) > :not(summary) *"),
   );
+  return candidates.filter(element => {
+    if (!(element instanceof HTMLInputElement) || element.type !== "radio" || !element.name || element.checked) return true;
+    const group = candidates.filter((other): other is HTMLInputElement =>
+      other instanceof HTMLInputElement && other.type === "radio"
+      && other.name === element.name && other.form === element.form);
+    return element === (group.find(radio => radio.checked) ?? group[0]);
+  });
 }
 
 export function useModalFocusTrap<ElementType extends HTMLElement>(
