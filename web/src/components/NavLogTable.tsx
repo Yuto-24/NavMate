@@ -806,6 +806,19 @@ export function NavLogTable({
   const sourceResults = new Map(
     outcome.sections.map((section) => [section.sequence, section]),
   );
+  const profile = wxResult?.(visibleSea?.intervals ?? []);
+  const actions = (
+    <div className="navlog-export-actions nav-log-download-actions">
+      {wbAction}
+      <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
+      <div className="nav-log-file-actions">
+        <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
+          onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
+        {kmlExport}
+      </div>
+      {kmlNotice}
+    </div>
+  );
   return (
     <section ref={sectionRef} className="nav-log-section" aria-labelledby="nav-log-title">
       <h2 id="nav-log-title" className="visually-hidden">NAV LOG</h2>
@@ -993,7 +1006,7 @@ export function NavLogTable({
           </aside>
         )}
         <FuelPlanTable display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
-        {wxResult?.(visibleSea?.intervals ?? [])}
+        {!wbAction && profile}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}
@@ -1005,18 +1018,11 @@ export function NavLogTable({
               <p>{issue.message}</p>
             </aside>
           ))}
-          <div className="navlog-export-actions nav-log-download-actions" data-wb={wbAction ? "" : undefined}>
-            {wbAction}
-            <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
-            <div className="nav-log-file-actions">
-              <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
-                onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
-              {kmlExport}
-            </div>
-            {kmlNotice}
-          </div>
+          {!wbAction && actions}
         </div>
+        {wbAction && profile}
       </div>
+      {wbAction && actions}
       {rjfmGuidance && <RjfmGuidancePanel guidance={rjfmGuidance} />}
     </section>
   );

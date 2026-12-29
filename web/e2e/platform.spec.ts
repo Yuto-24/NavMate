@@ -235,7 +235,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       return {
         boxes: [".nav-log-summary", ".nav-log-scroll", ".fuel-plan-section", ".navlog-export-actions"].map(rect),
         details: rect(".nav-log-footer-details"),
-        profile: rect(".fuel-plan-section + .wx-result"),
+        profile: rect(".nav-log-footer > .wx-result"),
         sea: rect(".sea-panel"),
         buttons: Array.from(element.querySelectorAll(".navlog-export-actions button"), button => {
           const { x, y, right } = button.getBoundingClientRect();
@@ -247,19 +247,24 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height);
     }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
-    expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
-    expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
+    const fuelBottom = boxes[2]!.y + boxes[2]!.height;
+    if (withWb) {
+      expect(profile.y).toBeCloseTo(Math.max(fuelBottom, details.y + details.height) + 16, 0);
+      expect(boxes[3]!.y).toBeCloseTo(profile.y + profile.height + 16, 0);
+    } else {
+      expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
+      expect(profile.y).toBeCloseTo(fuelBottom + 16, 0);
+    }
     const labels = withWb ? ["W&B出力", "復路を作成", "PNG", "Google Earth"] : ["復路を作成", "PNG", "Google Earth"];
     await expect(actionButtons).toHaveCount(labels.length);
     for (const [index, label] of labels.entries()) await expect(actionButtons.nth(index)).toHaveAccessibleName(label);
     if (withWb) {
       await expect(actionButtons.first()).toHaveClass((await actionButtons.nth(2).getAttribute("class"))!);
-      expect(buttons[0]!.x).toBeCloseTo(boxes[3]!.x, 0);
     }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width <= 820) {
-      expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
+      expect(sea.y).toBeGreaterThanOrEqual((withWb ? fuelBottom : profile.y + profile.height) + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
       expect(sea.y).toBeCloseTo(boxes[2]!.y, 0);
@@ -269,14 +274,14 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     for (let i = 1; i < buttons.length; i++) {
       if (withWb && width === 390 && i === 2) {
         expect(buttons[i]!.y).toBeGreaterThan(buttons[i - 1]!.y);
-        expect(buttons[i]!.x).toBeCloseTo(buttons[0]!.x, 0);
+        expect(buttons[i - 1]!.right).toBeCloseTo(profile.x + profile.width, 0);
         continue;
       }
       expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
       expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
     }
     const last = buttons.at(-1)!;
-    if (!withWb) expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     for (const button of buttons) expect(button.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
