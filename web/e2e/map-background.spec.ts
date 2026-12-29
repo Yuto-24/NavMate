@@ -373,8 +373,7 @@ for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await assertSavedPreference();
     await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption({ label: "Airspace preference" });
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await page.locator(".saved-project-name").and(page.getByText("Airspace preference", { exact: true })).click();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
     await assertSavedPreference();
     await start(page);

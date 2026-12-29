@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -33,6 +33,9 @@ class ProjectSummary(BaseModel):
     updated_at: datetime
     status: ProjectStatus
     revision: int
+    flight_date: date | None = Field(default=None, exclude=True)
+    departure_airport_id: str | None = Field(default=None, exclude=True)
+    destination_airport_id: str | None = Field(default=None, exclude=True)
     web_owner_id: str | None = None
     kind: Literal["LATEST", "SAVED"] = "SAVED"
 

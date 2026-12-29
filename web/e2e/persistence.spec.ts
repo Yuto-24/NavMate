@@ -77,8 +77,7 @@ async function save(page: Page, name: string) {
 }
 async function load(page: Page, id: string) {
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${id}"]`).click();
   await expect.poll(async () => (await working(page)).project?.id).toBe(id);
 }
 function blockApi(context: BrowserContext) {
@@ -258,7 +257,7 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
     await page.addInitScript(trackCalculationRequests);
     await start(page);
     expect((await working(page)).project).toBeNull();
-    await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+    await expect(page.locator(".saved-project-name")).toHaveCount(1);
     page.once("dialog", dialog => dialog.accept());
     await load(page, saved.id);
     await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -300,7 +299,7 @@ test("Latest replacement, promotion, opening another Project and explicit delete
   await expect(page.getByLabel("気象モード")).toHaveValue("FTD");
   expect((await records(page)).map(row => row.id)).toEqual([first.id]);
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await page.locator("li:has([data-project-open][aria-current]) > [data-project-delete]").click();
   await expect.poll(async () => (await records(page)).length).toBe(0);
   await expect.poll(async () => (await working(page)).project).toBeNull();
 });
@@ -514,6 +513,148 @@ test("quota evicts only Weather cache, preserves last good records, and notifies
   expect((await records(page))[0].lastCalculation).toEqual(before.lastCalculation);
 });
 
+test("#774 sorts saved projects across all six sort orders locally", { tag: "@local-main" }, async ({ page }) => {
+  await start(page);
+  const sample = calculatedRecord("ftd-with-terrain");
+  const inbound = calculatedRecord("inbound");
+  const rows = [
+    ["Bravo 1224", "06-20", "2026-12-04T00:00:00.000002Z"],
+    ["Alpha 0915", "06-20", "2026-12-04T00:00:00.000001Z"],
+    ["Charlie 0707", "04-10", "2026-12-02T00:00:00Z"],
+    ["Delta 0301", "11-05", "2026-12-01T00:00:00Z"],
+  ].map(([name, date, updatedAt], index) => {
+    const id = crypto.randomUUID();
+    const project = { ...(index === 1 ? inbound : sample).draft, id, name, updated_at: updatedAt,
+      flight_date: `2026-${date}`, planned_departure_time_jst: `2026-${date}T09:00:00+09:00` };
+    return { ...sample, id, token: crypto.randomUUID(), updatedAt, draft: { ...project }, checkpoint: project, lastCalculation: null };
+  });
+  rows[0].draft.flight_date = "2026-01-01";
+  rows[0].draft.planned_departure_time_jst = "2026-01-01T09:00:00+09:00";
+  rows[2].schemaVersion = 1;
+  delete rows[2].updatedAt;
+  const loop = calculatedRecord("visual-cp");
+  loop.draft.name = loop.checkpoint.name = rows[0].checkpoint.name;
+  loop.updatedAt = loop.draft.updated_at = loop.checkpoint.updated_at = "2026-12-03T00:00:00Z";
+  loop.lastCalculation = null;
+  await put(page, [...rows, loop]);
+  await page.reload();
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  await page.setViewportSize({ width: 320, height: 440 });
+  const headings = page.locator(".saved-project-pair");
+  const names = page.locator(".saved-project-name");
+  const loopRow = page.locator(`[data-project-open="${loop.id}"]`);
+  const example = page.locator(`[data-project-open="${rows[0].id}"]`);
+  const updatedDate = /^更新 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/;
+  await expect(example.locator("span")).toHaveText(["Bravo 1224", "計画日 2026-06-20"]);
+  const before = await records(page);
+  const ids = [...rows, loop].map(row => row.id);
+  const expectOrder = async (indices: number[]) => {
+    const actual = await page.locator("[data-project-open]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-project-open")));
+    expect(actual).toEqual(indices.map(i => ids[i]));
+  };
+  await expectOrder([4, 3, 2, 0, 1]);
+  const direction = page.getByRole("button", { name: /^並び順/ });
+  const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
+  const tabs = page.getByRole("radiogroup", { name: "並び替え項目" }).locator("label > span");
+  await expect(tabs).toHaveText(["名称", "計画日", "更新日時"]);
+  const byName = page.getByRole("radio", { name: "名称" });
+  await expect(byName).toBeChecked();
+  await expect(direction).toHaveText("降順");
+  const boxes = await tabs.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  for (const box of boxes) {
+    expect(Math.abs(box.width - boxes[0].width)).toBeLessThan(1);
+    expect(box.height).toBe(boxes[0].height);
+    expect(box.top).toBe(boxes[0].top);
+  }
+  await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+  const loopToggle = list.getByRole("button", { name: "RJFM ↔ RJFM 1件" });
+  const pairToggle = list.getByRole("button", { name: "RJFM ↔ RJFS 4件" });
+  await expect(loopToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pairToggle).toHaveAttribute("aria-expanded", "true");
+  const headingHeight = await loopToggle.evaluate(button => button.offsetHeight);
+  expect(headingHeight).toBeGreaterThanOrEqual(28);
+  expect(headingHeight).toBeLessThanOrEqual(32);
+  expect(await example.evaluate(button => button.offsetHeight)).toBeLessThanOrEqual(56);
+  const deleteSize = await list.locator("[data-project-delete]").first().evaluate(button => Math.min(button.offsetWidth, button.offsetHeight));
+  expect(deleteSize).toBeGreaterThanOrEqual(44);
+  await loopToggle.press("Enter");
+  await expect(loopToggle).toBeFocused();
+  await expect(loopRow).toBeHidden();
+  await page.keyboard.press("Tab");
+  await expect(pairToggle).toBeFocused();
+  const controls = await direction.boundingBox();
+  await list.evaluate(element => { element.scrollTop = 50; });
+  await expect(list).toHaveJSProperty("scrollTop", 50);
+  for (const [axis, ascending, indices] of [
+    ["更新日時", true, [3, 2, 4, 1, 0]], ["計画日", true, [2, 0, 1, 3, 4]],
+    ["計画日", false, [4, 3, 0, 1, 2]], ["名称", false, [4, 3, 2, 0, 1]],
+    ["名称", true, [4, 1, 0, 2, 3]], ["更新日時", false, [0, 1, 4, 2, 3]],
+  ] as const) {
+    await page.getByRole("radio", { name: axis }).check();
+    const label = ascending ? "昇順" : "降順";
+    if (await direction.textContent() !== label) await direction.press("Space");
+    await expect(direction).toHaveText(label);
+    await expectOrder(indices);
+    await expect(example.locator("span")).toHaveText(["Bravo 1224", axis === "更新日時" ? updatedDate : "計画日 2026-06-20"]);
+    if (axis === "名称") {
+      await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+      await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(loopRow).toBeHidden();
+    } else {
+      await expect(headings).toHaveCount(0);
+      await expect(list.locator("[data-project-open]:visible")).toHaveCount(5);
+    }
+    await expect(list).toHaveJSProperty("scrollTop", 50);
+    expect(await direction.boundingBox()).toEqual(controls);
+  }
+  expect(await records(page)).toEqual(before);
+  const target = page.locator(`[data-project-open="${rows[2].id}"]`);
+  await target.press("Enter");
+  await expect(page.getByLabel("DATE", { exact: true })).toHaveValue("2026-04-10");
+  await expect(page.getByRole("button", { name: "プロジェクトメニュー" })).toBeFocused();
+  await openProjectMenu(page);
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("radio", { name: "更新日時", exact: true })).toBeChecked();
+  await expect(loopRow).toBeVisible();
+  const remove = page.locator(`[data-project-delete="${rows[0].id}"]`);
+  page.once("dialog", dialog => dialog.dismiss());
+  await remove.press("Enter");
+  await expect(remove).toBeFocused();
+  await expect(names).toHaveCount(5);
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(names).toHaveCount(4);
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(`[data-project-open="${rows[1].id}"]`)).toBeFocused();
+  await expect(loopRow).toHaveCount(1);
+  await expect(remove).toHaveCount(0);
+  await byName.check();
+  await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
+  await loopToggle.press("Space");
+  await expect(loopToggle).toBeFocused();
+  await expect(loopRow).toBeVisible();
+  const remaining = list.getByRole("button", { name: "RJFM ↔ RJFS 3件" });
+  await remaining.click();
+  await expect(target).toBeHidden();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator(`[data-project-delete="${loop.id}"]`).press("Enter");
+  await expect(loopToggle).toHaveCount(0);
+  await expect(remaining).toBeFocused();
+  await expect(remaining).toBeInViewport();
+  await expect(remaining).toHaveAttribute("aria-expanded", "false");
+  await remaining.press("Space");
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await remaining.press("Enter");
+  await expect(target).toBeHidden();
+  await page.reload();
+  await openProjectMenu(page);
+  await expect(byName).toBeChecked();
+  await expect(direction).toHaveText("降順");
+  await expect(remaining).toHaveAttribute("aria-expanded", "true");
+  await expect(target).toBeVisible();
+});
+
 test("migration and corruption are isolated per Project, originals survive failed migration writes", { tag: "@local-manual" }, async ({ page }) => {
   await start(page); await confirm(page); await save(page, "Good");
   const good = (await records(page))[0];
@@ -535,8 +676,7 @@ test("migration and corruption are isolated per Project, originals survive faile
     IDBObjectStore.prototype.put = function () { throw new DOMException("quota", "QuotaExceededError"); };
   });
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(old.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${old.id}"]`).click();
   await expect(page.getByRole("alert").filter({ hasText: "端末への保存に失敗" })).toBeVisible();
   expect((await records(page)).find(row => row.id === old.id)).toEqual(old);
   expect((await working(page)).project).toBeNull();
@@ -564,7 +704,7 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   await put(page, [record]);
   await page.goto("/");
   await enterImportWorkflow(page);
-  await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(page.locator(".saved-project-name")).toHaveCount(1);
   expect(await page.evaluate(() => caches.keys())).toEqual([]);
   await load(page, record.id);
   await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -583,13 +723,12 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   const other = await context.newPage();
   await start(other);
   expect((await working(other)).project).toBeNull();
-  await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(other.locator(".saved-project-name")).toHaveCount(1);
   await page.getByLabel("FUEL gal", { exact: true }).fill("74");
   await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
   other.on("dialog", dialog => dialog.accept());
   await openProjectMenu(other);
-  await other.getByLabel("保存済み", { exact: true }).selectOption(saved.id);
-  await other.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await other.locator(`[data-project-delete="${saved.id}"]`).click();
   await expect(other.getByRole("alert")).toContainText("別のタブでプロジェクトが更新または削除されています。編集内容を確認してから開き直してください。");
   const edited = (await records(page))[0];
   expect(edited.draft.total_usable_fuel_gal).toBe(74);
@@ -597,10 +736,9 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   expect(edited.lastCalculation).toEqual(saved.lastCalculation);
   await page.close();
   await other.reload();
-  await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(other.locator(".saved-project-name")).toHaveCount(1);
   await openProjectMenu(other);
-  await other.getByLabel("保存済み", { exact: true }).selectOption(saved.id);
-  await other.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await other.locator(`[data-project-delete="${saved.id}"]`).click();
   await expect.poll(async () => (await records(other)).length).toBe(0);
 });
 
@@ -693,7 +831,7 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
 
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  const open = page.locator("[data-project-open][aria-current]");
   await openProjectMenu(page);
   await open.click();
   await expect(open).toBeEnabled();
@@ -719,7 +857,6 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
   expect(dialogs).toHaveLength(1);
   expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(Number(original));
   await page.evaluate(() => (window as any).projectEdits.restore());
-  await page.getByRole("button", { name: "プロジェクトメニュー", exact: true }).click();
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "新規", exact: true }).click();
@@ -740,25 +877,22 @@ touchTest("#529 switching saved projects prompts only for the edits that the swi
   let accept = false;
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
-  const saved = page.getByLabel("保存済み", { exact: true });
+  const open = page.locator(`[data-project-open="${first.id}"]`);
+  const saved = page.getByRole("radio", { name: "更新日時" });
   await openProjectMenu(page);
-  await saved.selectOption(second.id);
   expect((await working(page)).project.id).toBe(first.id);
 
-  // #699: simulate the select losing focus between touch release and click.
   await saved.focus();
   await expect(saved).toBeFocused();
   await saved.evaluate(select => {
     document.addEventListener("pointerup", () => select.blur(), { once: true });
   });
-  await open.tap();
+  await page.locator(`[data-project-open="${second.id}"]`).tap();
   await expect.poll(async () => (await working(page)).project.id).toBe(second.id);
   expect(dialogs).toHaveLength(0);
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("");
   await openProjectMenu(page);
-  await saved.selectOption(first.id);
   await open.click();
   await expect(open).toBeEnabled();
   await expect(fuel).toHaveValue("");
@@ -766,6 +900,7 @@ touchTest("#529 switching saved projects prompts only for the edits that the swi
   expect((await working(page)).project.id).toBe(second.id);
   await fuel.fill("74");
   await expect.poll(async () => (await records(page)).find(row => row.id === second.id)?.draft.total_usable_fuel_gal).toBe(74);
+  await openProjectMenu(page);
   await open.click();
   await expect(open).toBeEnabled();
   expect(dialogs).toHaveLength(2);
@@ -781,7 +916,7 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
   await save(page, "Checkpoint route");
   const saved = (await records(page))[0];
   const fuel = page.getByLabel("FUEL gal", { exact: true });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  const open = page.locator("[data-project-open][aria-current]");
   let accept = false;
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
@@ -863,7 +998,7 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
     if (operation === "updateAndRecalculate") await field.press("Enter");
     await expect.poll(() => page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     page.once("dialog", dialog => dialog.accept());
-    const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+    const open = page.locator("[data-project-open][aria-current]");
     await openProjectMenu(page);
     await open.click();
     await expect(open).toBeDisabled();
@@ -907,7 +1042,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
   }, { old, key: sessionKey });
   await page.reload();
   await expect(field).toHaveValue(automaticName);
-  await expect(page.getByLabel("保存済み", { exact: true }).locator(`option[value="${old.id}"]`)).toHaveText(automaticName);
+  await expect(page.locator(`[data-project-open="${old.id}"] .saved-project-name`)).toHaveText(automaticName);
   expect(await records(page)).toEqual([old]); // lazy read does not rewrite durable data
   await load(page, old.id);
   await expect(field).toHaveValue(automaticName);
@@ -950,7 +1085,7 @@ test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without rec
   expect(values.some((value: string) => /^\d+$/.test(value))).toBe(true);
   await page.reload();
   await openProjectMenu(page);
-  await expect(page.getByLabel("保存済み", { exact: true })).toBeVisible();
+  await expect(page.locator(".saved-project-control")).toBeVisible();
   await page.workers()[0]!.evaluate(() => {
     self.addEventListener("message", event => {
       if (event.data?.argumentList?.[0]?.value === "calculate") throw Error("Unexpected calculation on load");

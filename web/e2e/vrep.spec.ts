@@ -171,10 +171,9 @@ for (const width of [1100, 1440]) {
       });
     }, { savedId, legacy: legacyHitotsuba });
     await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
     // A background SEA update can make the current Draft require explicit discard.
     page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await page.locator(`[data-project-open="${savedId}"]`).click();
     await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
     await expect(page.locator(".candidate-cluster, .vrep-draft-marker")).toHaveCount(0);
     expect((await snapshot(page)).working.project.route_nodes).toEqual(project.route_nodes);

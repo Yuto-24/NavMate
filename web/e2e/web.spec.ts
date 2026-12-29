@@ -663,6 +663,52 @@ test.beforeEach(async ({ page, request }) => {
   await installGsiAirspaceRoute(page);
 });
 
+test("#774 legacy list keeps missing values last and preserves ties across dates and within name groups", async ({ page }) => {
+  const ids = Array.from({ length: 6 }, () => crypto.randomUUID());
+  await page.route("**/api/application-session", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    const common = { kind: "SAVED", status: "DRAFT", revision: 1 };
+    const updatedAt = "2026-12-01T00:00:00Z";
+    payload.state.savedProjects = [
+      { ...common, id: ids[5], name: "Loop", updatedAt, departureAirportId: "RJFS", destinationAirportId: "RJFS" },
+      { ...common, id: ids[0], name: "A", updatedAt },
+      { ...common, id: ids[1], name: "B", flightDate: "2026-06-20", updatedAt: "2026-11-01T00:00:00Z", departureAirportId: "RJFM" },
+      { ...common, id: ids[2], name: "A", flightDate: "2026-02-30", updatedAt, destinationAirportId: "RJFS" },
+      { ...common, id: ids[3], name: "C", flightDate: "2026-04-10" },
+      { ...common, id: ids[4], name: "", flightDate: "2026-06-20", updatedAt: "invalid" },
+    ];
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/");
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  const direction = page.getByRole("button", { name: /^並び順/ });
+  const expectOrder = async (indices: number[]) => {
+    const rows = await page.locator("[data-project-open]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-project-open")));
+    expect(rows).toEqual(indices.map(i => ids[i]));
+  };
+  const dates = page.locator(".saved-project-date");
+  await expect(page.getByRole("radio", { name: "名称" })).toBeChecked();
+  await expect(page.locator(".saved-project-pair")).toHaveText(["RJFS ↔ RJFS", "空港未設定"]);
+  await expectOrder([5, 3, 1, 0, 2, 4]);
+  await expect(dates).toHaveText(["計画日 —", "計画日 2026-04-10", "計画日 2026-06-20", "計画日 —", "計画日 —", "計画日 2026-06-20"]);
+  await direction.click();
+  await expectOrder([5, 0, 2, 1, 3, 4]);
+  await page.getByRole("radio", { name: "計画日" }).check();
+  await expectOrder([3, 1, 4, 5, 0, 2]);
+  await expect(dates.filter({ hasText: /^更新/ })).toHaveCount(0);
+  await expect(page.getByText("計画日 —", { exact: true })).toHaveCount(3);
+  await direction.click();
+  await expectOrder([1, 4, 3, 5, 0, 2]);
+  await page.getByRole("radio", { name: "更新日時" }).check();
+  await expectOrder([5, 0, 2, 1, 3, 4]);
+  await expect(dates.filter({ hasText: /^計画日/ })).toHaveCount(0);
+  await expect(page.getByText("更新 —", { exact: true })).toHaveCount(2);
+  await direction.click();
+  await expectOrder([1, 5, 0, 2, 3, 4]);
+});
+
 test("#529 Legacy reload preserves the explicit save as the New comparison baseline", async ({ page }) => {
   await page.goto("/");
   await enterImportWorkflow(page);
@@ -706,25 +752,7 @@ test("desktop workflow renders without the removed A4 output", async ({ page }, 
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
   await expect(page.locator("body")).not.toBeEmpty();
-  const savedProjectButton = page.getByRole("button", { name: "保存済みプロジェクトを開く" });
   await openProjectMenu(page);
-  const savedProjectButtonLayout = await savedProjectButton.evaluate((button) => {
-    const icon = button.querySelector("svg");
-    const buttonRect = button.getBoundingClientRect();
-    const iconRect = icon?.getBoundingClientRect();
-    return {
-      buttonWidth: buttonRect.width,
-      iconWidth: iconRect?.width ?? 0,
-      paddingLeft: getComputedStyle(button).paddingLeft,
-      paddingRight: getComputedStyle(button).paddingRight,
-    };
-  });
-  expect(savedProjectButtonLayout).toEqual({
-    buttonWidth: 40,
-    iconWidth: 18,
-    paddingLeft: "0px",
-    paddingRight: "0px",
-  });
   await expect(page.getByLabel("TO", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("RUN UP あり")).toHaveCount(0);
   await expect(page.getByLabel("QNH値")).toHaveCount(0);
@@ -841,11 +869,11 @@ test("tab last-good calculation survives reload and cookie loss until explicit d
     response.url().endsWith("/api/projects/save") && response.ok());
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await saved;
-  await expect(page.getByLabel("保存済み", { exact: true })).toHaveValue(projectId);
+  await expect(page.locator("[data-project-open][aria-current]")).toHaveAttribute("data-project-open", projectId);
 
   await page.reload();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeVisible();
-  await expect(page.getByLabel("保存済み", { exact: true })).toHaveValue(projectId);
+  await expect(page.locator("[data-project-open][aria-current]")).toHaveAttribute("data-project-open", projectId);
 
   await context.clearCookies();
   await page.reload();
@@ -883,14 +911,30 @@ test("tab last-good calculation survives reload and cookie loss until explicit d
 
   page.once("dialog", (dialog) => dialog.accept());
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除" }).click();
+  const deleteButton = page.locator(`[data-project-delete="${projectId}"]`);
+  const deleteButtonLayout = await deleteButton.evaluate((button) => {
+    const icon = button.querySelector("svg");
+    const buttonRect = button.getBoundingClientRect();
+    const iconRect = icon?.getBoundingClientRect();
+    return {
+      buttonWidth: buttonRect.width,
+      iconWidth: iconRect?.width ?? 0,
+      paddingLeft: getComputedStyle(button).paddingLeft,
+      paddingRight: getComputedStyle(button).paddingRight,
+    };
+  });
+  expect(deleteButtonLayout).toEqual({
+    buttonWidth: 44,
+    iconWidth: 18,
+    paddingLeft: "0px",
+    paddingRight: "0px",
+  });
+  await deleteButton.click();
   await expect(page.getByText("保存済みプロジェクトを削除しました。", { exact: true })).toBeVisible();
   await context.clearCookies();
   await page.reload();
   await expect(page.getByLabel("計算済みNAV LOG")).toHaveCount(0);
-  await expect(page.getByLabel("保存済み", { exact: true }).locator(
-    `option[value="${projectId}"]`,
-  )).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${projectId}"]`)).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
 
@@ -1149,25 +1193,22 @@ test("tab-only drafts become shared projects only after explicit save", async ({
   if (!latest) throw new Error("tab Project is missing");
   expect(latest.revision).toBe(0);
   expect(latestState.savedProjects.filter((project) => project.kind === "LATEST")).toHaveLength(0);
-  await expect(page.getByRole("option", { name: "自動保存", exact: true, includeHidden: true })).toHaveCount(0);
+  const autoSaved = page.locator(".saved-project-name").and(page.getByText("自動保存", { exact: true }));
+  await expect(autoSaved).toHaveCount(0);
   expect(latestState.savedProjects.some(project => project.id === latest.id)).toBe(false);
 
   const routeAltitudes = page.locator(
     ".timeline-stop:not([data-node-role=VISUAL_REPORTING_POINT]) .table-number-input",
   );
   await expect(routeAltitudes).toHaveCount(3);
+  const editableSections = latest.sections.filter(section => section.phase !== "VISUAL_ARRIVAL");
   const altitudeSaved = page.waitForResponse((response) => {
     if (!response.url().endsWith("/api/project") || !response.ok()) return false;
     const body = response.request().postDataJSON() as {
-      sections?: Array<{ phase: string; planned_altitude_ft_msl: number }>;
+      sections: Array<{ section_id: string; planned_altitude_ft_msl: number }>;
     };
-    const editableSections = body.sections?.filter(
-      (section) => section.phase !== "VISUAL_ARRIVAL",
-    );
-    return Boolean(
-      editableSections?.length
-      && editableSections.every((section) => section.planned_altitude_ft_msl === 4500),
-    );
+    return editableSections.length > 0 && editableSections.every(section =>
+      body.sections.some(input => input.section_id === section.id && input.planned_altitude_ft_msl === 4500));
   });
   for (let index = 0; index < await routeAltitudes.count(); index += 1) {
     await routeAltitudes.nth(index).fill("4500");
@@ -1192,8 +1233,9 @@ test("tab-only drafts become shared projects only after explicit save", async ({
   )).toBe(true);
   expect(savedState.savedProjects.find((project) => project.id === latest.id)?.revision).toBe(1);
   expect(savedState.savedProjects.some((project) => project.kind === "LATEST")).toBe(false);
-  await expect(page.getByRole("option", { name: projectName, exact: true, includeHidden: true })).toHaveCount(1);
-  await expect(page.getByRole("option", { name: "自動保存", exact: true, includeHidden: true })).toHaveCount(0);
+  const savedName = page.locator(`[data-project-open="${latest.id}"] .saved-project-name`);
+  await expect(savedName).toHaveText(projectName);
+  await expect(autoSaved).toHaveCount(0);
 
   const postSaveAutosave = page.waitForResponse((response) => {
     if (!response.url().endsWith("/api/project") || !response.ok()) return false;
@@ -1221,17 +1263,15 @@ test("tab-only drafts become shared projects only after explicit save", async ({
     (project) => project.id === latest.id && project.kind === "SAVED" && project.name === projectName,
   )).toBe(true);
   expect(afterNew.savedProjects.filter((project) => project.kind === "LATEST")).toHaveLength(0);
-  await expect(page.getByRole("option", { name: "自動保存", exact: true, includeHidden: true })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: projectName, exact: true, includeHidden: true })).toHaveCount(1);
+  await expect(autoSaved).toHaveCount(0);
+  await expect(savedName).toHaveText(projectName);
 
   // Keep the persistent Compose volume clean while exercising explicit deletion.
-  await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(latest.id);
   page.once("dialog", (dialog) => dialog.accept());
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除" }).click();
+  await page.locator(`[data-project-delete="${latest.id}"]`).click();
   await expect(page.getByText("保存済みプロジェクトを削除しました。", { exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: projectName, exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(savedName).toHaveCount(0);
 });
 
 test("new work replaces only the tab draft and does not create shared Latest", async ({ page }) => {
@@ -1652,8 +1692,7 @@ test("stale destination pattern response cannot overwrite a loaded project or du
     });
   }, { times: 1 });
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(replacementProjectId);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await page.locator(`[data-project-open="${replacementProjectId}"]`).click();
   // Loading drains the in-flight recalculation before requesting the saved project.
   await expect(patternAltitude).toHaveValue("1400");
   releaseFirstResponse();
@@ -3161,7 +3200,7 @@ test("NAV LOG safe inputs validate and recalculate automatically", async ({ page
   const savedResponse = await saveResponse;
   expect((await savedResponse.request().postDataJSON()).name).toBe("訓練航法 8月");
   await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("訓練航法 8月");
-  await expect(page.locator("#saved-project")).toContainText("訓練航法 8月");
+  await expect(page.locator(".saved-project-control")).toContainText("訓練航法 8月");
   await expect(windDirection).toHaveValue("270");
   await expect(windDirection).toHaveAttribute("aria-invalid", "true");
 

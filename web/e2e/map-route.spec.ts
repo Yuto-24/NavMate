@@ -236,11 +236,10 @@ for (const width of [1100, 1440]) {
     await expect(page.getByText("NavMateを起動しています", { exact: true })).toHaveCount(0, { timeout: 120_000 });
     await expect(page.locator(".nav-log-table")).toBeVisible();
     await expect(page.locator(".route-workspace.is-route-building")).toHaveCount(0);
-    const projectId = await page.getByLabel("保存済み", { exact: true }).inputValue();
+    const projectId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
     const savedView = await page.evaluate(id => localStorage.getItem(`autonavlog.map-viewport.v1.anonymous.project.${id}`), projectId);
     const newWork = page.getByRole("button", { name: "新規", exact: true });
-    const savedProjects = page.getByLabel("保存済み", { exact: true });
-    const load = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+    const load = page.locator(`[data-project-open="${projectId}"]`);
     const discard = "作成中の変更を破棄しますか？";
     await expectConfirmation(page, null, async () => {
       await newWork.click();
@@ -249,8 +248,6 @@ for (const width of [1100, 1440]) {
     expect(await page.evaluate(() => localStorage.getItem("autonavlog.map-viewport.v1.anonymous.last"))).toBe(savedView);
     await selectAirport(page, "RJFM");
     await zoomMapTo(page, (await mapZoom(page)) + 1);
-    await openProjectMenu(page);
-    await savedProjects.selectOption(projectId);
     await openProjectMenu(page);
     await expectConfirmation(page, discard, async () => {
       await load.click();
@@ -288,7 +285,6 @@ for (const width of [1100, 1440]) {
     await page.reload();
     await expectReadyDraft(page);
     await openProjectMenu(page);
-    await savedProjects.selectOption(projectId);
     await expectConfirmation(page, null, async () => {
       await load.click();
       await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -598,13 +594,12 @@ for (const manualVor of [false, true]) {
     }
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
-    const projectId = await page.getByLabel("保存済み", { exact: true }).inputValue();
+    const projectId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await expectReadyDraft(page);
     await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption(projectId);
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await page.locator(`[data-project-open="${projectId}"]`).click();
     await expect(vor).toBeChecked({ checked: manualVor });
     await expect(routeEndpoint(page, "FROM")).toHaveAttribute("title", /^RJFK/);
   });
@@ -689,13 +684,12 @@ for (const width of [390, 1100, 1440]) {
     await expect(routeEndpoint(page, "TO")).toHaveText(/^RJFS/);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
-    const projectId = await page.getByLabel("保存済み", { exact: true }).inputValue();
+    const projectId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await expectReadyDraft(page);
     await openProjectMenu(page);
-    await page.getByLabel("保存済み", { exact: true }).selectOption(projectId);
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await page.locator(`[data-project-open="${projectId}"]`).click();
     await expect(vor).toBeChecked();
     await expect(page.locator(".nav-log-table")).toContainText("MZE");
     await page.reload();

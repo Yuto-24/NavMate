@@ -134,7 +134,13 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   font-size: 13px;
 }
 .header-panel[hidden] { display: none; }
-.project-panel { left: clamp(8px, 2.2vw, 34px); }
+.project-panel {
+  left: clamp(8px, 2.2vw, 34px);
+  width: min(400px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+}
+.project-panel > :not(.saved-project-control) { flex: none; }
 .more-panel {
   right: clamp(8px, 2.2vw, 34px); width: min(288px, calc(100vw - 24px)); padding: 6px 6px 0;
   border-color: var(--slate-200); border-radius: 12px; box-shadow: 0 6px 22px #0b1f331a;
@@ -165,9 +171,51 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
 .header-project-name { width: 100%; }
 .header-project-name[aria-invalid="true"] { border-color: var(--red-700); }
 .header-revision { display: block; margin-top: 4px; color: var(--slate-500); font-size: 12px; }
-.saved-project-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-.saved-project-control label, .saved-projects-status { flex-basis: 100%; }
-.saved-project-control select { flex: 1; min-width: 0; width: 0; }
+.saved-project-control {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 16px; min-height: 0;
+}
+.saved-project-heading { flex: none; display: flex; align-items: center; gap: 8px; }
+.saved-project-heading .ui-segments { flex: 1; }
+.saved-project-heading .ui-segments label > span { padding: 0 5px; min-height: 40px; }
+.saved-project-heading .project-direction {
+  display: flex; align-items: center; gap: 3px; padding: 0 8px; min-height: 40px; font-size: 12px;
+}
+.saved-project-list {
+  list-style: none; margin: 0; padding: 0; min-height: 64px; max-height: 390px;
+  overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain;
+}
+.saved-project-group > ul { list-style: none; margin: 0; padding: 0; }
+.saved-project-list li:not(.saved-project-group) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+}
+.saved-project-list li + li:not(.saved-project-group) { border-top: 1px solid var(--slate-200); }
+.saved-project-group h3 { margin: 0; }
+.saved-project-toggle {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-height: 32px; padding: 2px 6px;
+  background: var(--slate-200); color: var(--navy-800); font-size: 13px; font-weight: 600;
+}
+.saved-project-toggle:hover { background: var(--slate-300); }
+.saved-project-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.saved-project-pair { overflow-wrap: anywhere; }
+.saved-project-count { margin-left: auto; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.saved-project-list [data-project-open] {
+  min-width: 0; min-height: 49px; text-align: left; padding: 5px 6px; color: var(--brand-950);
+  background: white; border-radius: 0;
+}
+.saved-project-list [aria-current] { box-shadow: inset 3px 0 var(--brand-900); background: var(--teal-50); }
+.saved-project-list [data-project-open]:hover { background: var(--teal-50); }
+.saved-project-list [data-project-delete] { width: 44px; height: 44px; border: none; color: var(--slate-500); }
+.saved-project-list [data-project-delete]:hover { color: var(--red-700); }
+.saved-project-list button:focus-visible { outline: 2px solid var(--brand-900); outline-offset: -2px; }
+.saved-project-name { display: block; font-size: 13px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; }
+.saved-project-date {
+  display: block; margin-top: 2px;
+  color: #526475; font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 400px) {
+  .project-panel { padding: 12px; }
+  .saved-project-list { margin-inline: -8px; }
+}
 .app-header .information-warning, .more-item.information-warning svg { color: #82500a; }
 .information-icon-wrap { position: relative; display: inline-flex; }
 .information-unread-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; background: var(--brand-accent); border: 1px solid #ffffff; border-radius: 50%; }

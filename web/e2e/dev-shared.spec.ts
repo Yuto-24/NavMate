@@ -31,10 +31,9 @@ async function create(page: Page, name: string, calculate = false) {
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
 }
 async function load(page: Page, id: string) {
-  await expect(page.locator(`#saved-project option[value="${id}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-project-open="${id}"] .saved-project-name`)).toHaveCount(1);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${id}"]`).click();
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
 }
 const localDatabase = "autonavlog.projects.dev_shared_navmate-6b281";
@@ -89,7 +88,7 @@ test("independent desktop and mobile anonymous visitors share Project and NAV LO
     await second.getByRole("button", { name: "保存", exact: true }).click();
     await expect.poll(async () => JSON.parse((await remoteRows(second)).find((value: any) => value.id === row.id)?.payload ?? "null")?.checkpoint?.name)
       .toBe("shared-from-mobile");
-    await expect(page.locator(`#saved-project option[value="${row.id}"]`)).toHaveText("shared-from-mobile");
+    await expect(page.locator(`[data-project-open="${row.id}"] .saved-project-name`)).toHaveText("shared-from-mobile");
     await load(page, row.id);
     await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("shared-from-mobile");
   } finally { await mobile.close(); }
@@ -124,12 +123,12 @@ test("anonymous originals are retained and claimed only into the development nam
   expect(retained).toEqual(original);
   await load(page, original.id);
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
-  await expect(page.locator(`#saved-project option[value="${original.id}"]`)).toHaveCount(0);
+  await page.locator(`[data-project-delete="${original.id}"]`).click();
+  await expect(page.locator(`[data-project-open="${original.id}"] .saved-project-name`)).toHaveCount(0);
   await expect.poll(async () => (await remoteRows(page)).find((value: any) => value.id === original.id)?.deletion).toBe("PENDING_DELETE");
   await page.reload();
   await enterImportWorkflow(page);
-  await expect(page.locator(`#saved-project option[value="${original.id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${original.id}"] .saved-project-name`)).toHaveCount(0);
   expect((await localRows(page, "autonavlog.projects")).find(row => row.id === original.id)?.token).toBe(original.token);
 });
 
@@ -153,7 +152,7 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
   const shared = (await localRows(page)).find(row => row.checkpoint);
   await expect.poll(async () => (await remoteRows(page)).some((row: any) => row.id === shared.id)).toBe(true);
   await googleLogin(page, "dev-google-one");
-  await expect(page.locator(`#saved-project option[value="${shared.id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${shared.id}"] .saved-project-name`)).toHaveCount(0);
   await create(page, "personal-one", true);
   const personalDatabase = await page.evaluate(async () => (await indexedDB.databases())
     .find(db => db.name?.startsWith("autonavlog.projects.dev_navmate-6b281.account_"))!.name!);
@@ -185,14 +184,14 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
   try {
     await start(second);
     await googleLogin(second, "dev-google-two");
-    await expect(second.locator(`#saved-project option[value="${personal.id}"]`)).toHaveCount(0);
+    await expect(second.locator(`[data-project-open="${personal.id}"] .saved-project-name`)).toHaveCount(0);
     await logout(second);
     await googleLogin(second, "dev-google-one");
     await load(second, personal.id);
     await expect.poll(() => readNavLogWithoutSea(second)).toEqual(navlog);
     await logout(second);
     await load(second, shared.id);
-    await expect(second.locator(`#saved-project option[value="${personal.id}"]`)).toHaveCount(0);
+    await expect(second.locator(`[data-project-open="${personal.id}"] .saved-project-name`)).toHaveCount(0);
   } finally { await mobile.close(); }
   await logout(page);
   await load(page, shared.id);
@@ -209,8 +208,8 @@ test("Google accounts switch away from shared Projects, sync privately, and dele
   expect(await page.evaluate(() => localStorage.getItem("autonavlog.account.current.dev-google-one"))).toBe(accountId);
   expect(await page.evaluate(id => localStorage.getItem(`autonavlog.map-viewport.v1.${id}.last`), accountId)).toBe("production-marker");
   await googleLogin(page, "dev-google-one");
-  await expect(page.locator(`#saved-project option[value="${personal.id}"]`)).toHaveCount(0);
-  await expect(page.locator(`#saved-project option[value="${shared.id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${personal.id}"] .saved-project-name`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${shared.id}"] .saved-project-name`)).toHaveCount(0);
   await create(page, "personal-new-generation");
   const nextDatabase = await page.evaluate(async () => (await indexedDB.databases())
     .find(db => db.name?.startsWith("autonavlog.projects.dev_navmate-6b281.account_v2_"))!.name!);
@@ -235,7 +234,7 @@ test("a personal account ID matching the shared namespace cannot open or purge s
     await setDoc(doc(db, "googleAccounts", "dev-google-alias"), { schema: 1, state: "ACTIVE", accountId: alias });
   } finally { await terminate(db); await deleteApp(app); }
   await googleLogin(page, "dev-google-alias");
-  await expect(page.locator(`#saved-project option[value="${shared.id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${shared.id}"] .saved-project-name`)).toHaveCount(0);
   const personalDatabase = `autonavlog.projects.dev_navmate-6b281.${alias}`;
   await expect.poll(() => page.evaluate(async name => (await indexedDB.databases()).some(db => db.name === name), personalDatabase)).toBe(true);
   expect((await localRows(page, personalDatabase)).some(row => row.id === shared.id)).toBe(false);

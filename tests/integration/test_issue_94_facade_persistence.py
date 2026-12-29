@@ -291,13 +291,21 @@ def test_owner_list_keeps_only_latest_draft_and_named_checkpoints(tmp_path: Path
     storage_root = tmp_path / "storage"
     application = _application(storage_root)
     first_session, first_state = _new_project(application)
-    first_id = first_state["project"]["id"]
+    first = first_state["project"]
+    first_id = first["id"]
     first_summaries = application.present(first_session)["savedProjects"]
+    assert first_summaries[0]["flightDate"] == first["flight_date"]
+    assert first_summaries[0]["departureAirportId"] == first["departure_airport_id"]
+    assert first_summaries[0]["destinationAirportId"] == first["destination_airport_id"]
     assert [(item["id"], item["kind"]) for item in first_summaries] == [
         (first_id, "LATEST")
     ]
 
     named = application.save(first_session, SaveProjectRequest(name="checkpoint"))
+    assert named["savedProjects"][0]["flightDate"] == named["project"]["flight_date"]
+    index = (storage_root / "projects/index.json").read_text()
+    for field in ("flight_date", "departure_airport_id", "destination_airport_id"):
+        assert field not in index
     assert [
         (item["name"], item["kind"], item["revision"])
         for item in named["savedProjects"]
@@ -786,6 +794,9 @@ def test_explicit_save_survives_post_checkpoint_draft_refresh_failure(
             "status": saved["project"]["status"],
             "revision": 1,
             "updatedAt": saved["savedProjects"][0]["updatedAt"],
+            "flightDate": saved["project"]["flight_date"],
+            "departureAirportId": saved["project"]["departure_airport_id"],
+            "destinationAirportId": saved["project"]["destination_airport_id"],
             "kind": "SAVED",
         }
     ]

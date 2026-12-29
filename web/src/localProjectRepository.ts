@@ -209,7 +209,10 @@ export class IndexedDbProjectRepository implements LocalProjectRepository {
   protected forgetSummary(id: string) { this.summaries.delete(id); }
 
   protected rememberRecord(record: LocalProjectRecord) {
+    const source = record.checkpoint ?? record.draft;
     const project: SavedProject = { id: record.id, kind: record.checkpoint ? "SAVED" : "LATEST",
+      flightDate: source.flight_date,
+      departureAirportId: source.departure_airport_id, destinationAirportId: source.destination_airport_id,
       name: record.checkpoint?.name ?? "Latest", status: record.draft.status,
       revision: record.draft.revision, updatedAt: record.updatedAt };
     const summary = { token: record.token, project };
