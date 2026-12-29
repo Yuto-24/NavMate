@@ -6,6 +6,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 WORKDIR /work
 CMD ["python", "scripts/validate_release.py"]
 
+FROM python:3.12-slim-bookworm AS test-wheels
+
+COPY ci/python-constraints.txt /pins.txt
+RUN python -m pip download --disable-pip-version-check --no-cache-dir --no-deps \
+    --only-binary=:all: --dest /wheels -r /pins.txt
+
 FROM node:22-bookworm-slim AS frontend
 
 WORKDIR /build
@@ -63,8 +69,9 @@ COPY ci ./ci
 # python -m build installs its isolated requirements via a separate pip install.
 ENV PIP_BUILD_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt \
     PIP_CONSTRAINT=/opt/autonavlog/ci/python-constraints.txt
-RUN chmod 755 scripts/run_ci_checks.sh \
-    && sh ci/install-python.sh test \
+RUN --mount=type=bind,from=test-wheels,source=/wheels,target=/wheels \
+    chmod 755 scripts/run_ci_checks.sh \
+    && PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels sh ci/install-python.sh test \
     && rm -rf build dist src/autonavlog.egg-info
 
 CMD ["/opt/autonavlog/scripts/run_ci_checks.sh"]

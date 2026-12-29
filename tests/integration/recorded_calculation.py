@@ -61,4 +61,8 @@ def main(mode, shared=False):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:] == ["--share"])
+    if sys.argv[1] == "--batch":
+        for mode in sys.argv[2:]:
+            main(mode)
+    else:
+        main(sys.argv[1], sys.argv[2:] == ["--share"])

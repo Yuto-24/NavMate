@@ -180,6 +180,7 @@ jobs:
         run: >-
           docker run --rm
           --env CI_PYTEST_SHARD=${{ matrix.shard }}/4
+          --env COVERAGE_CORE=sysmon
           --env COVERAGE_FILE=/ci-results/.coverage
           --env CI_PYTEST_MANIFEST=/ci-results/collection.json
           --mount type=bind,source=${{ runner.temp }},target=/ci-results
@@ -425,7 +426,7 @@ jobs:
           fi
           # The expanded Local suite still runs on main and manual runs.
           if [ "${{ matrix.suite }}" = local ]; then
-            npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --shard=${{ matrix.shard }}/5
+            PWTEST_SHARD_WEIGHTS=26:20:14:18:26 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/5
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'
             fi
@@ -520,9 +521,19 @@ jobs:
           tar -xzf jre.tar.gz --strip-components=1
           ln -s "$jre/bin/java" /usr/local/bin/java
           java -version
-      - run: sh ci/install-python.sh sync
+      - run: |
+          sh ci/install-python.sh sync &
+          python_pid=$!
+          npm --prefix web ci &
+          web_pid=$!
+          npx --yes --package=firebase-tools@15.10.1 -c 'command -v firebase' &
+          firebase_pid=$!
+          status=0
+          for pid in "$python_pid" "$web_pid" "$firebase_pid"; do
+            wait "$pid" || status=$?
+          done
+          exit "$status"
       - run: python -m pip list --format=freeze
-      - run: npm --prefix web ci
       - uses: actions/cache@v4
         with:
           path: web/node_modules/.cache/test-pyodide
@@ -534,7 +545,8 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || matrix.suite == 'contracts' && 'storage' || '' }}
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.
           if [[ "$SUITE" == migration-* ]]; then

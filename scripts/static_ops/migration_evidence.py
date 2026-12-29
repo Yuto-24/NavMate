@@ -61,7 +61,7 @@ def browser_ci(operator, sha, receipt):
     else:
         raise app.Blocked("CI job inventory limit exceeded")
     job_ids = {}
-    for suite in ("contracts", "migration-chromium", "migration-ipad-webkit"):
+    for suite in ("contracts", "migration-chromium", "migration-ipad-webkit", "webkit"):
         name = f"account-sync-tests ({suite}, 1)"
         matches = [job for job in jobs if job.get("name") == name]
         app.require(
@@ -85,7 +85,9 @@ def browser_ci(operator, sha, receipt):
     return {
         **receipt,
         "job_id": job_ids["contracts"],
-        "migration_job_ids": [job_ids["migration-chromium"], job_ids["migration-ipad-webkit"]],
+        "migration_job_ids": [
+            job_ids["migration-chromium"], job_ids["migration-ipad-webkit"], job_ids["webkit"],
+        ],
     }
 
 
