@@ -41,3 +41,22 @@
 @media (min-width: 540px) {
   .wb-change > div { grid-template-columns: 8rem minmax(0, 1fr); }
 }
+
+.wb-people { margin: 0; padding: 0; list-style: none; }
+.wb-people li + li { border-top: 1px solid var(--line); }
+.wb-people .wb-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--inset);
+  align-items: center;
+  width: 100%;
+  padding-block: var(--control-gap);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wb-person:hover { background: var(--slate-100); }
+.wb-person span { font-variant-numeric: tabular-nums; font-weight: 400; }
+.wb-person svg, .wb-empty { color: var(--muted); }
+.wb-person-detail { display: grid; gap: var(--section-gap); overflow-wrap: anywhere; }
+.wb-person-detail .wb-actions { justify-content: space-between; }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw, X } from "lucide-react";
+import { ChevronRight, RefreshCw, X } from "lucide-react";
 import { Button, Dialog, Disclosure, IconButton, Input, Section, SegmentedControl, Select } from "./ui";
 import { validWbValue, type WbAction, type WbKind, type WbRepository, type WbRow } from "../weightBalance";
 import { changedFields, wbTarget, WeightBalanceChange, WeightBalanceHistory } from "./WeightBalanceChanges";
@@ -38,6 +38,8 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   const [kind, setKind] = useState<WbKind>("student");
   const [rows, setRows] = useState<WbRow[]>([]);
   const [selected, setSelected] = useState<WbRow>();
+  const [listFocus, setListFocus] = useState<"add" | { id: string }>();
+  const [editingPerson, setEditingPerson] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const [archivedId, setArchivedId] = useState("");
   const reviewTrigger = useRef<HTMLElement | null>(null);
@@ -45,6 +47,8 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   const [draft, setDraft] = useState<Draft>({});
   const [status, setStatus] = useState<keyof typeof messages>("loading");
   const [reload, setReload] = useState(0);
+  const people = kind === "student" || kind === "instructor";
+  const personList = people && !editingPerson && !selected;
   const multiple = kind !== "baggage";
   const active = rows.filter(row => !row.withdrawn);
   const archived = rows.filter(row => row.withdrawn);
@@ -64,6 +68,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   };
 
   function select(row?: WbRow) {
+    setEditingPerson(false);
     setSelected(row);
     setDraft(inputs(row));
     setStatus("loaded");
@@ -80,6 +85,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
       setRows([]);
       select();
     }
+    setListFocus(undefined);
     setStatus("loading");
     setReload(value => value + 1);
   }
@@ -90,9 +96,9 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         const result = await repository().list(kind, true);
         if (cancelled) return;
         setRows(result);
-        setShowDeleted(false);
-        const available = result.filter(item => !item.withdrawn);
-        select(available.find(item => item.id === selected?.id) ?? available[0]);
+        if (!people) setShowDeleted(false);
+        const available = result.filter(item => !!item.withdrawn === (people && showDeleted));
+        select(available.find(item => item.id === selected?.id) ?? (people ? undefined : available[0]));
       } catch {
         if (!cancelled) setStatus("loadError");
       }
@@ -132,8 +138,9 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         : row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
       setRows(next);
       setShowDeleted(false);
-      if (saved.withdrawn && kind !== "student") setArchivedId(saved.id);
-      select(saved.withdrawn ? next.find(item => !item.withdrawn) : saved);
+      if (saved.withdrawn && people) setListFocus("add");
+      if (saved.withdrawn && kind === "aircraft") setArchivedId(saved.id);
+      select(saved.withdrawn ? (people ? undefined : next.find(item => !item.withdrawn)) : saved);
       setStatus(action === "withdraw" ? "withdrawn" : action === "restore" ? "restored" : adding ? "added" : "saved");
     } catch {
       setStatus("unconfirmed");
@@ -147,7 +154,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   }
   function field(key: string, label: string, number = false) {
     return <label>{label}
-      <Input name={key} value={draft[key] ?? ""} required type={number ? "number" : "text"}
+      <Input autoFocus={people && key === "name"} name={key} value={draft[key] ?? ""} required type={number ? "number" : "text"}
         inputMode={number ? "decimal" : undefined} min={number ? 0 : undefined} step={number ? "any" : undefined}
         pattern={key === "registration" ? "[A-Z0-9]+(-[A-Z0-9]+)*" : undefined}
         onChange={event => { setDraft({ ...draft, [key]: event.target.value }); setStatus("loaded"); }} />
@@ -168,13 +175,24 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         disabled={status === "saving" || !!pending} onChange={refresh} />
     </div>
     <Section title={titles[kind] + (kind === "student" ? "（本人のみ）" : "（全員共通）")}
-      actions={multiple && !pending && !busy && !retry && <div className="wb-actions">
-        {kind !== "student" && <Button onClick={() => {
-          if (!discard()) return;
-          select(selected ?? active[0]);
-          setShowDeleted(!showDeleted);
-        }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>}
-        {!showDeleted && selected && <Button onClick={() => { if (discard()) select(); }}>追加</Button>}
+      actions={multiple && !pending && !busy && !retry && !editingPerson && <div className="wb-actions">
+        {people && selected ? <Button autoFocus onClick={() => {
+          setListFocus({ id: selected.id });
+          select();
+        }}>一覧へ戻る</Button> : <>
+          {kind !== "student" && <Button onClick={() => {
+            if (!discard()) return;
+            setListFocus(undefined);
+            select(people ? undefined : selected ?? active[0]);
+            setShowDeleted(!showDeleted);
+          }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>}
+          {!showDeleted && (personList || selected) && <Button autoFocus={personList && listFocus === "add"} onClick={() => {
+            if (!discard()) return;
+            if (people) setListFocus("add");
+            select();
+            setEditingPerson(people);
+          }}>追加</Button>}
+        </>}
       </div>}>
       {!pending && messages[status] && <div className="wb-message"
         role={retry || status === "archived" || status === "duplicate" || status === "invalid" ? "alert" : "status"}>
@@ -203,9 +221,22 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         </div>
       </div>}
       <div hidden={!!pending}>
-        {showDeleted ? <div className="wb-deleted">
+        {personList ? !busy && !retry && <PersonList rows={showDeleted ? archived : active} onSelect={select} returnId={listFocus === "add" ? undefined : listFocus?.id}
+          empty={showDeleted ? "削除済みの教官はありません。" : `${titles[kind]}はまだ登録されていません。`} />
+        : people && selected && !editingPerson ? <div className="wb-person-detail">
+          <WeightBalanceChange before={null} after={selected} />
+          {!busy && !retry && <>
+            <div className="wb-actions">
+              {selected.withdrawn ? <Button onClick={() => confirmChange("restore", selected)}>復元</Button> : <>
+                <Button variant="primary" onClick={() => setEditingPerson(true)}>変更</Button>
+                <Button variant="danger" onClick={() => confirmChange("withdraw", selected)}>この{titles[kind]}を削除</Button>
+              </>}
+            </div>
+            {history(selected)}
+          </>}
+        </div> : showDeleted ? <div className="wb-deleted">
           {retired ? <>
-            <label>{kind === "aircraft" ? "削除済みの機体" : "削除済みの教官"}
+            <label>削除済みの機体
               <Select value={retired.id} disabled={busy || retry} onChange={event => setArchivedId(event.target.value)}>
                 {archived.map(row => <option key={row.id} value={row.id}>{wbTarget(row)}</option>)}
               </Select>
@@ -220,11 +251,11 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
           {(!(status === "loading" || status === "loadError") || selected || dirty) &&
             <form autoComplete="off" onSubmit={event => { event.preventDefault(); review(); }}>
               <fieldset disabled={busy || retry}>
-                {multiple && selected && <label>登録済み{titles[kind]}
+                {kind === "aircraft" && selected && <label>登録済み機体
                   <Select value={selected.id} onChange={event => {
                     if (discard()) select(active.find(item => item.id === event.target.value));
                   }}>
-                    {active.map(({ id, value }) => <option key={id} value={id}>{"name" in value ? value.name : id}</option>)}
+                    {active.map(({ id }) => <option key={id} value={id}>{id}</option>)}
                   </Select>
                 </label>}
                 {kind === "aircraft" ? <>
@@ -242,12 +273,13 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
                 </div>}
               </fieldset>
               <div className="wb-actions">
-                {adding && active.length > 0 && <Button disabled={busy} onClick={() => { if (discard()) select(active[0]); }}>キャンセル</Button>}
+                {(people || (adding && active.length > 0)) && <Button disabled={busy || (people && retry)}
+                  onClick={() => { if (discard()) select(people ? selected : active[0]); }}>キャンセル</Button>}
                 <Button type="submit" variant="primary" disabled={busy || retry || !dirty}>
                   {adding ? "追加内容を確認" : "保存内容を確認"}
                 </Button>
               </div>
-              {multiple && selected && !busy && !retry && <Disclosure key={selected.id} title="詳細">
+              {kind === "aircraft" && selected && !busy && !retry && <Disclosure key={selected.id} title="詳細">
                 <div className="wb-actions">
                   <Button variant="danger" disabled={dirty} onClick={() => confirmChange("withdraw", selected)}>
                     この{titles[kind]}を削除
@@ -255,9 +287,24 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
                 </div>
               </Disclosure>}
             </form>}
-          {selected && !busy && !retry && history(selected)}
+          {!people && selected && !busy && !retry && history(selected)}
         </>}
       </div>
     </Section>
   </Dialog>;
+}
+
+function PersonList({ rows, empty, onSelect, returnId }: {
+  rows: WbRow[]; empty: string; onSelect: (row: WbRow) => void; returnId?: string;
+}) {
+  if (!rows.length) return <p className="wb-empty">{empty}</p>;
+  return <ul className="wb-people">
+    {rows.map(row => <li key={row.id}>
+      <Button variant="plain" size="large" className="wb-person" autoFocus={row.id === returnId} onClick={() => onSelect(row)}>
+        <strong>{wbTarget(row)}</strong>
+        <span>{"weightLb" in row.value && row.value.weightLb} lb</span>
+        <ChevronRight size={17} aria-hidden="true" />
+      </Button>
+    </li>)}
+  </ul>;
 }
