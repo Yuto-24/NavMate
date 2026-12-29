@@ -12,6 +12,8 @@ except ImportError:
 
 UNKNOWN = "UNKNOWN"
 GOOGLE_DENIAL_LABELS = {
+    "google_denied": "アクセス拒否",
+    "google_consumer": "利用側プロジェクト関連",
     "google_service": "サービス無効",
     "google_permission": "権限不足",
     "google_billing": "課金関連",
