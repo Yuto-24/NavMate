@@ -2511,7 +2511,6 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
           <Button size="import" variant="secondary" aria-label="Google Earth からペースト" disabled={busy} onClick={() => void handlePasteImport("clipboard")}><span>Google Earth</span><span>からペースト</span></Button></div>
           </>}
         </aside> : <ImportPlanPanel
-          wbAction={wbAction}
           corrections={corrections.fields}
           panelRef={planningPanelRef}
           importState={state.import}

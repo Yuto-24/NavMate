@@ -634,7 +634,7 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   expect(tiles.length).toBe(new Set(tiles).size);
 });
 
-test("#381 opens the same shared W&B output modal from both Flight Plan and NAV LOG FUEL PLAN",
+test("#381 opens W&B output only from NAV LOG FUEL PLAN without duplicate flight plan entry",
   { tag: "@local-main" }, async ({ page }) => {
     test.skip(!isLocal() || process.env.VITE_DEV_SHARED_PROJECTS === "1");
     await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
@@ -642,7 +642,8 @@ test("#381 opens the same shared W&B output modal from both Flight Plan and NAV 
     const action = { name: "W&B出力", exact: true };
     const dialog = page.getByRole("dialog", action);
     const close = dialog.getByRole("button", { name: "W&B出力を閉じる" });
-    const fromPlan = page.locator(".flight-plan-section").getByRole("button", action);
+    await expect(page.locator(".flight-plan-section")).toBeVisible();
+    await expect(page.locator(".flight-plan-section").getByRole("button", action)).toHaveCount(0);
     const fromFuel = page.locator(".fuel-plan-section").getByRole("button", action);
     const qnh = dialog.getByLabel("出発 QNH (inHg)", { exact: true });
     const runway = dialog.getByLabel("出発 RWY", { exact: true });
@@ -661,7 +662,7 @@ test("#381 opens the same shared W&B output modal from both Flight Plan and NAV 
     await dialog.getByLabel("前左席 搭乗者区分").selectOption("manual");
     await dialog.getByLabel("前左席 体重 (lb)", { exact: true }).fill("130");
     await close.click();
-    await fromPlan.click();
+    await fromFuel.click();
     await expect(qnh).toHaveValue("");
     await expect(runway).toHaveValue("");
     await expect(dialog.getByLabel("前左席 搭乗者区分")).toHaveValue("");
@@ -671,11 +672,11 @@ test("#381 opens the same shared W&B output modal from both Flight Plan and NAV 
     expect(after.working.last_calculation).toEqual(before.working.last_calculation);
     expect(after.working.project.revision).toEqual(before.working.project.revision);
     await page.getByLabel("ETD JST", { exact: true }).fill("11:30");
-    await fromPlan.click();
+    await fromFuel.click();
     await expect(dialog).toContainText("再計算");
     await close.click();
     await page.getByLabel("FUEL gal", { exact: true }).fill("84");
-    await fromPlan.click();
+    await fromFuel.click();
     await expect(dialog).toContainText("前回計算値");
     await expect(dialog.locator(".wb-summary span").filter({ hasText: "現在FOB" })).toContainText("84 gal");
   });

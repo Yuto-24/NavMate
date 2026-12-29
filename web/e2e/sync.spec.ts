@@ -828,6 +828,6 @@ test("#381 reloads occupant master data on demand without overwriting existing m
   await seat.selectOption("");
   await expect(weight).toBeHidden();
   await dialog.getByRole("button", { name: "W&B出力を閉じる" }).click();
-  await page.locator(".flight-plan-section").getByRole("button", { name: "W&B出力" }).click();
+  await page.locator(".fuel-plan-section").getByRole("button", { name: "W&B出力" }).click();
   await expect(seat).toHaveValue("");
 });

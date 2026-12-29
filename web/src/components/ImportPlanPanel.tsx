@@ -8,7 +8,6 @@ import type { AirportOption, ImportState } from "../types";
 
 interface ImportPlanPanelProps {
   corrections: ReadonlyMap<string, string>;
-  wbAction?: ReactNode;
   panelRef?: Ref<HTMLElement>;
   importState: ImportState;
   airports: AirportOption[];
@@ -47,7 +46,6 @@ function routeCandidateLabel(
 
 export function ImportPlanPanel({
   corrections,
-  wbAction,
   panelRef,
   importState,
   airports,
@@ -169,7 +167,7 @@ export function ImportPlanPanel({
         ))}
       </section>
 
-      <FlightPlanSection wbAction={wbAction} form={form} update={update} corrections={corrections} busy={busy}
+      <FlightPlanSection form={form} update={update} corrections={corrections} busy={busy}
         departure={selectedDeparture} destination={selectedDestination} />
     </aside>
   );
@@ -177,9 +175,8 @@ export function ImportPlanPanel({
 
 type PlanFields = ReturnType<typeof flightPlanFields> & Partial<Pick<PlanningForm, "departureOrigin" | "candidateKey">>;
 
-export function FlightPlanSection({ wbAction, form, update, corrections = new Map(), busy,
+export function FlightPlanSection({ form, update, corrections = new Map(), busy,
   departure: selectedDeparture, destination: selectedDestination }: {
-  wbAction?: ReactNode;
   form: PlanFields;
   update?: <K extends keyof PlanFields>(key: K, value: PlanningForm[K]) => void;
   corrections?: ReadonlyMap<string, string>;
@@ -189,7 +186,7 @@ export function FlightPlanSection({ wbAction, form, update, corrections = new Ma
 }) {
   const readOnly = !update;
   return (
-      <Section className="flight-plan-section" title="飛行計画" actions={wbAction}>
+      <Section className="flight-plan-section" title="飛行計画">
         <div
           className={`form-grid${
             form.weatherMode === "FTD" ? " is-ftd-weather" : " is-forecast-weather"
