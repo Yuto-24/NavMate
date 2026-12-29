@@ -4,7 +4,7 @@ import "./Time24Picker.css";
 
 interface Time24PickerProps {
   value: string;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
   disabled?: boolean;
 }
 const two = (n: number) => String(n).padStart(2, "0");
@@ -12,6 +12,7 @@ const validTime = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 /** Selecting a minute or typing a complete time commits the planning value. */
 export function Time24Picker({ value, onChange, disabled = false }: Time24PickerProps) {
+  disabled ||= !onChange;
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLInputElement>(null);
@@ -33,7 +34,7 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
     restoringFocus.current = false;
   };
   const commit = (h: number, m: number) => {
-    onChange(`${two(h)}:${two(m)}`);
+    onChange?.(`${two(h)}:${two(m)}`);
     close();
   };
   const open = () => {
@@ -94,7 +95,7 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
         onChange={event => {
           const raw = event.target.value;
           const next = /^\d{3,4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}` : raw;
-          onChange(next);
+          onChange?.(next);
           if (validTime(next)) {
             const [h, m] = next.split(":").map(Number);
             setHour(h!); setMinute(m!);
@@ -102,7 +103,7 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
           }
         }} />
     </div>
-    <div ref={dialog} id={`${id}-clock`} popover="auto" role="dialog" className="time24-dialog" aria-labelledby={`${id}-title`}
+    {onChange && <div ref={dialog} id={`${id}-clock`} popover="auto" role="dialog" className="time24-dialog" aria-labelledby={`${id}-title`}
       onToggle={event => { if (event.newState === "closed") setDragging(false); }}>
       <h2 id={`${id}-title`}>ETD JST の時刻選択</h2>
       <div className="time24-values">
@@ -154,6 +155,6 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
         <Button variant="secondary" onClick={close}>キャンセル</Button>
         <Button variant="primary" disabled={disabled} onClick={() => commit(hour, minute)}>確定</Button>
       </div>
-    </div>
+    </div>}
   </div>;
 }

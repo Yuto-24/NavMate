@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
+import { buildFuelPlanDisplay, snapshotFuelFields } from "../src/fuelPlanDisplay";
 
 import type {
   AdoptedValue,
@@ -106,4 +107,43 @@ test("Fuel Plan display arithmetic uses already-rounded visible operands", () =>
     display.minRequiredMinutes! + display.extraMinutes!,
   );
   expect(outcome).toEqual(exactBefore);
+});
+
+function recordedFuelPlan(sample: string): CalculationOutcome {
+  const path = new URL(`fixtures/calculated-${sample}.json`, import.meta.url);
+  return JSON.parse(readFileSync(path, "utf8")).outcome;
+}
+
+test("matches synthetic share published Fuel Plan display values with normal Fuel Plan", () => {
+  for (const sample of ["visual-cp", "inbound", "ftd", "msm", "msm-latest"]) {
+    const outcome = recordedFuelPlan(sample);
+    const { fuel_plan, display_rows } = outcome;
+    const normal = buildFuelPlanDisplay(outcome);
+    const legacy = { fuel_plan, display_rows };
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: normal.descentMinutes }), sample).toEqual(normal);
+    expect(snapshotFuelFields(legacy), sample).toEqual({
+      ...normal,
+      descentMinutes: null,
+      minRequiredMinutes: null,
+      totalMinutes: null,
+    });
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: null })).toEqual(snapshotFuelFields(legacy));
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: 0 })).toMatchObject({
+      descentMinutes: 0,
+      minRequiredMinutes: normal.minRequiredMinutes! - normal.descentMinutes!,
+      totalMinutes: normal.totalMinutes! - normal.descentMinutes!,
+    });
+  }
+});
+
+test("withholds missing Fuel Plan display values when published fields are absent", () => {
+  const { fuel_plan, display_rows } = recordedFuelPlan("visual-cp");
+  const leg = display_rows.find(row => row.row_type === "PHYSICAL_LEG_SUMMARY")!;
+  leg.fuel.text = null;
+  expect(snapshotFuelFields({ fuel_plan, display_rows })).toMatchObject({
+    cruiseGal: 0.3, descentGal: null, bofGal: null, extraGal: null, extraMinutes: null,
+  });
+  const cruise = display_rows.find(row => row.row_type === "CALCULATION_ZONE" && row.phase === "CRUISE")!;
+  expect(snapshotFuelFields({ fuel_plan, display_rows: display_rows.filter(row => row !== cruise) }))
+    .toMatchObject({ cruiseGal: null, cruiseMinutes: null });
 });

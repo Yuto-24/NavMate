@@ -8,11 +8,11 @@ import { enterImportWorkflow } from "./importWorkflow";
 
 type Sample = "ftd-with-terrain" | "ftd" | "msm" | "msm-latest" | "visual-cp" | "inbound";
 
-export function calculatedRecord(mode: Sample = "ftd") {
+export function calculatedRecord(mode: Sample = "ftd", format: "record" | "share" = "record") {
   const script = fileURLToPath(new URL("../../../tests/integration/recorded_calculation.py", import.meta.url));
   const venv = fileURLToPath(new URL("../../../.venv/bin/python", import.meta.url));
   const python = process.env.AUTONAVLOG_REFERENCE_PYTHON ?? (existsSync(venv) ? venv : "python3");
-  return JSON.parse(execFileSync(python, [script, mode], { encoding: "utf8" }));
+  return JSON.parse(execFileSync(python, [script, mode, ...(format === "share" ? ["--share"] : [])], { encoding: "utf8" }));
 }
 
 export async function openCalculatedProject(page: Page, record = calculatedRecord(), path = "/", database = artifactDatabase) {

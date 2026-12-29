@@ -875,3 +875,69 @@ test("#621 a remaining unreadable item has its own warning after retrieval", asy
   expect(refreshed.unavailableProjects).toEqual([{ id: "protected", name: "試用B", canRetrieve: false }]);
   expect(refreshed.storageWarning).toBeUndefined();
 });
+
+for (const signedIn of [false, true]) test(`#320 import_shared_plan_saves_inputs_only_without_forecast_fetch (${signedIn})`, async () => {
+  const { readShare, importShare } = await import("../src/projectShare");
+  const factory = new IDBFactory();
+  const key = "x".repeat(43);
+  const original = { format: "navmate.project", version: 1,
+    inputs: { name: "synthetic", route_nodes: [], visual_references: [] } };
+  const snapshot = { format: "navmate.share", version: 1, project: original,
+    calculation: { display_rows: [{}], selected_forecast_run_id: "synthetic" } };
+  let available = true;
+  globalThis.fetch = async (url, init) => {
+    expect(url).toBe("/project-share");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.credentials).toBe("omit");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({ action: expect.stringMatching(/^(read|check)$/), key });
+    return available ? Response.json(body.action === "read" ? snapshot : {}) : new Response(null, { status: 404 });
+  };
+  let repo!: IndexedDbProjectRepository | AccountProjectRepository;
+  let revokeDuringValidation = true;
+  const app = new LocalApplication(validate => {
+    repo = signedIn ? new AccountProjectRepository(validate,
+      { account_id: "receiver", assertActive() {}, onClose: () => () => {} }, "receiving-device",
+      async record => record, () => factory)
+      : new IndexedDbProjectRepository(validate, async () => {}, () => factory);
+    return repo;
+  }, () => ({
+    async request<T>(operation: string, input?: any) {
+      if (operation === "prepareProjectImport") {
+        expect(JSON.parse(input.text)).toEqual(original);
+        if (revokeDuringValidation) available = false;
+        return { projects: [{ ...original.inputs, metadata: {}, revision: 0, id: crypto.randomUUID(),
+          updated_at: new Date().toISOString() }], invalid: 0 } as T;
+      }
+      if (operation === "validateRecord") return input as T;
+      if (operation === "projectInputFingerprint") return "input" as T;
+      expect(operation).toBe("state");
+      return { ...state } as T;
+    }, dispose() {},
+  }));
+  try {
+    const view = await readShare(key);
+    expect(view.calculation.selected_forecast_run_id).toBe("synthetic");
+    await expect(importShare(key, app, view)).rejects.toThrow();
+    expect((await repo.list()).projects).toHaveLength(0);
+    available = true;
+    revokeDuringValidation = false;
+    const result = await importShare(key, app, view);
+    expect(result.added).toBe(1);
+    expect(result.start?.project?.id).toBe(result.savedProjects[0]!.id);
+    const second = await importShare(key, app, view);
+    expect(second.start?.project?.id).not.toBe(result.start?.project?.id);
+    expect(second.savedProjects).toHaveLength(2);
+    expect((await app.importProject(JSON.stringify(original))).duplicate).toBe(1);
+    available = false;
+    await expect(importShare(key, app, view)).rejects.toThrow();
+    const stored = await repo.read(result.savedProjects[0]!.id);
+    expect(stored.lastCalculation).toBeNull();
+    expect(stored.draft.revision).toBe(0);
+    if (repo instanceof AccountProjectRepository) {
+      const pending = (await repo.pending()).flat();
+      expect(pending).toHaveLength(2);
+      expect(pending[0].expectedVersion).toBeNull();
+    }
+  } finally { app.dispose(); }
+});

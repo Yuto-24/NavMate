@@ -26,6 +26,8 @@ import type { ApplicationSession, PendingKmz, NodeNameDraft, VorColumn } from ".
 import { routeImportInput } from "./fileInput";
 import { PlatformError, type PlatformCapabilities, type FileContentSource } from "./platform";
 import type { FileInputProps } from "./BrowserFileInput";
+import { ShareDialog } from "./components/ProjectShare";
+import { shareEnabled, type WorkspaceStart } from "./projectShare";
 import { ProjectExportDialog } from "./components/ProjectExportDialog";
 import { projectExportFilename } from "./projectExportFilename";
 import { exportVerticalProfileKml, kmlCopy } from "./verticalProfileKml";
@@ -119,7 +121,7 @@ function patternRequestBasis(next: WebState, projectId = next.project?.id): stri
   ].join("|");
 }
 
-type AppProps = { application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
+type AppProps = { start?: WorkspaceStart; application: AutoNavLogApplication; platform: PlatformCapabilities; FileInput: ComponentType<FileInputProps> };
 
 type ReturnDraft = { point: MapRoutePoint; form: PlanningForm };
 
@@ -128,13 +130,18 @@ function airportPoint(airport: MapAirport): MapRoutePoint {
     latitude_deg: airport.latitudeDeg, longitude_deg: airport.longitudeDeg };
 }
 
-function App({ application, platform, FileInput, initialReturn, onNewWork }: AppProps & {
+function App({ start: entry, application, platform, FileInput, initialReturn, onNewWork }: AppProps & {
   initialReturn?: ReturnDraft;
   onNewWork: (draft?: ReturnDraft) => void;
 }) {
   const [informationState] = useState(() => createInformationState(platform.persistence.values));
   const { hasUnreadInformation, hasUnreadKnownIssues, markInformationSeen } = informationState;
-  const [recovery] = useState(() => readSession(platform.session));
+  const [{ start, recovery }] = useState(() => ({
+    start: entry === "resume" ? undefined : entry,
+    recovery: readSession(entry === undefined ? platform.session : {
+      ...platform.session, isReload: () => entry === "resume",
+    }),
+  }));
   const previous = recovery.session;
   const restoringRoute = Boolean(previous && (
     previous.working.project !== null || previous.working.import_result !== null ||
@@ -235,6 +242,7 @@ function App({ application, platform, FileInput, initialReturn, onNewWork }: App
     kind: "idle" | "pending" | "saving" | "saved" | "error";
     message: string;
   }>({ kind: "idle", message: "" });
+  const [shareOpen, setShareOpen] = useState<"issue" | "list">();
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -586,7 +594,7 @@ function App({ application, platform, FileInput, initialReturn, onNewWork }: App
       let failed = recovery.failed;
       let next: WebState;
       try {
-        next = await application.bootstrap(restored?.working, restored?.continuation, restored?.recoveryKey);
+        next = await application.bootstrap(start ?? restored?.working, restored?.continuation, restored?.recoveryKey);
       } catch (reason) {
         if (!restored || !(reason instanceof ApplicationError) ||
             !["VALIDATION_FAILED", "SESSION_RECOVERY_INVALID", "PROJECT_NOT_FOUND"].includes(reason.code)) throw reason;
@@ -2393,12 +2401,19 @@ function App({ application, platform, FileInput, initialReturn, onNewWork }: App
           }
         });
       }} />
+      {shareEnabled && shareOpen && <ShareDialog mode={shareOpen} clipboard={platform.clipboard}
+        key={JSON.stringify([shareOpen, state.project?.id, application.auth?.getState().account?.account_id])}
+        account={application.auth?.getState().account?.account_id} project={state.project?.id}
+        token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
+          && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
+        onClose={() => setShareOpen(undefined)} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
         onRecalculate={!buildingRoute && state.outcome ? () => void handleCalculate() : undefined}
         canCalculate={canCalculate}
         resetsWind={resetsWind}
+        onProjectShare={shareEnabled ? setShareOpen : undefined}
         onProjectExport={application.exportProject && (() => setExportOpen(true))}
         onProjectImport={application.importProject && handleProjectImport}
         operationMessages={[...new Set([...Object.values(operationErrors), error].filter((message): message is string => Boolean(message)))]}
@@ -2807,6 +2822,7 @@ function App({ application, platform, FileInput, initialReturn, onNewWork }: App
 export default function ApplicationWorkspace(props: AppProps) {
   const [workspace, setWorkspace] = useState<{ generation: number; initialReturn?: ReturnDraft }>({ generation: 0 });
   return <App key={workspace.generation} {...props} initialReturn={workspace.initialReturn}
+    start={workspace.generation === 0 ? props.start : undefined}
     onNewWork={initialReturn => {
       if (!localMode && !initialReturn) return window.location.reload();
       props.application.startup?.restart();
