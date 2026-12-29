@@ -80,6 +80,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
              summary=False):
     """Attempt independent sources and expose fixed statuses only, even on failure."""
     partial = {} if summary else None
+    diagnostics = {} if summary else None
     if summary and client is None:
         env = {key: env.get(key, "") for key in (
             "CLOUDFLARE_ACCOUNT_ID", "VITE_FIREBASE_PROJECT_ID",
@@ -94,11 +95,11 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         return quota_details.firestore_quota(client, project, now, partial=partial)
 
     fragments, checks = native.collect_fragments(
-        env, now, client, partial=partial,
+        env, now, client, partial=partial, diagnostics=diagnostics,
         daily_quota=None if publication else daily,
     )
     if summary:
-        invoice = quota_summary.invoice_record(client, env, now)
+        invoice = quota_summary.invoice_record(client, env, now, diagnostics)
     limits = verify_limits.audit(now, limits_client)
     plans = {}
     plan_observations = {}
@@ -143,6 +144,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
     if summary:
         return status, quota_summary.render(
             status, now, evaluated_at, scopes, fragments, partial, checks, limits, invoice,
+            diagnostics,
         )
     return {
         "status": status,
