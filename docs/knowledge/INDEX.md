@@ -5,7 +5,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 ## Existing canonical sources
 - [共有リンクの期限テスト](../testing.md#共有リンクの期限テスト) Firestore Emulator の project ID 分離と期限・削除猶予テストの注意点、[workerd 上の共有 API 結合テスト](../testing.md#workerd-上の共有-api-結合テスト320)の一覧ページ分割・削除・通信回数と CPU 計測の範囲（#320）
 - Cloudflare の無料枠監視では Pages の原則30日保持（直近100件と現行版を除く）による月初欠落の可能性と Workers Caching の cache hit 課金計上を考慮する（[無料枠の監視記録 #281](../static_operations.md#free-tier-monitoring-evidence-2026-12-27-jst-cb9bd037)）。
-- [公開用の無料枠監視サマリー](../static_operations.md#public-quota-summary-281)（#281）。Actions がステップの環境変数をログに出すため、Cloudflare の対象を 1 件に絞り、ID をマスクして設定値と照合する。Google の課金確認が失敗した場合の使用量は表示専用とする。手動実行での認証と各 API の取得結果の違い、`UNKNOWN` の理由コード、判定に使わない日次件数の表示条件を記載。
+- [公開用の無料枠監視サマリー](../static_operations.md#public-quota-summary-281)（#281）。Actions がステップの環境変数をログに出すため、Cloudflare の対象を 1 件に絞り、ID をマスクして設定値と照合する。Google の課金確認が失敗した場合の使用量は表示専用とする。手動実行での認証と各 API の取得結果の違い、Google の 403 を固定分類で示す条件、`UNKNOWN` の理由コード、判定に使わない日次件数の表示条件を記載。
 - [無料枠監視の収集](../static_operations.md#native-collection-implemented-so-far)（#745）。参考情報を先に取得すると Cloudflare の診断に必要な通信回数や時間が不足する。Firestore の保存量は同一マイクロ秒内の時刻差も検出する。非公開端末での[利用量の確認手順](../static_operations.md#local-quota-inspection-281)に Monitoring の対象ラベルと単位省略時の照合方法を記載。[手動の追加集計](../static_operations.md#manual-quota-details)では、操作記録に欠測がある場合も Service Runtime の日次枠を独立に照合できる。
 - [GitHub 個人の月次利用量の照合](../static_operations.md#github-personal-billing-verification-281)（#281）。Plan 読み取り限定の fine-grained PAT で両 API に到達した。集計の単位は `gigabyte-hours`、明細では `GigabyteHours`。明細がない項目は `UNKNOWN` を維持する。
 - [読み取り専用の課金確認手順 (#281)](../static_operations.md#read-only-billing-checks-281) は、GitHub の Compute 残枠や割引源、Cloudflare の確定請求額、Firestore の月間転送量について、自動取得で断定できない範囲と手動確認の手順をまとめています。
