@@ -1,10 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
-import { calculatedRecord } from "./helpers/calculatedProject";
+import { storageFtdRecord } from "./helpers/calculatedProject";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 function fixture() {
-  const record = calculatedRecord();
+  const record = storageFtdRecord();
   const snapshot = JSON.parse(readFileSync(new URL("../../tests/fixtures/vrep_legacy_hitotsuba.json", import.meta.url), "utf8"));
   for (const project of [record.draft, record.checkpoint]) {
     Object.assign(project.route_nodes[1], { reference_snapshot: snapshot, latitude_deg: snapshot.latitude_deg,
