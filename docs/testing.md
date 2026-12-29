@@ -921,12 +921,13 @@ main 系の新アプリ公開では同一 SHA の `test.yml` の main push と�
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
 
 Chromium 同期を `--fully-parallel --workers=1 --shard=N/3`、WebKit 同期を `@webkit-sync` の 1 ランナーで実行する。
-契約確認と移行証跡を 3 ジョブに分けて実行する。
-`contracts` は同じ Firestore エミュレータ上で Firestore Rules 試験、Project 共有の `pytest`、`storage-upgrade` を順次実行する。その後、別の Firestore エミュレータで Firestore 移行証跡の試験を実行する。
-`contracts` の `storage-upgrade` では、`chromium` が `schema4-transition.spec.ts` を含む全件を、`webkit` が同ファイル以外を実行する。
-`migration-chromium` は Chromium の `migration` 全件のみを実行する。
-`migration-ipad-webkit` は iPad WebKit の `migration` 全件の完了後に同じエミュレータ上で `storage-upgrade`（`webkit`）の `schema4-transition.spec.ts` を実行する。
-HTTP ハーネスは migration ジョブのみで使用し、公開証跡の成立には同一 attempt における 3 ジョブと対応ステップの成功が必要となる。
+CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`migration-ipad-webkit`、`webkit` の 4 ジョブへ分配して実行する。
+`contracts` では同一の Firestore エミュレータ上で Firestore Rules、Project 共有の `pytest`、`storage-upgrade`（Chromium 全件および `schema4-transition.spec.ts` を除く WebKit）を実行し、後続の別エミュレータで Firestore 移行証跡の試験を行う。
+`migration-chromium` は Chromium の migration 全件、`migration-ipad-webkit` は `@migration-errors` を除く iPad WebKit の migration を担当する。
+テスト用の Legacy HTTP ハーネスを起動するのは `migration-chromium` と `migration-ipad-webkit` の 2 ジョブに限る。
+`webkit` では同一の Firestore エミュレータ上で、Playwright の Desktop Safari 設定による同期検証に続けて、iPad WebKit migration の `@migration-errors` 2 件と `storage-upgrade` の WebKit 側 `schema4-transition.spec.ts` 7 件を順次実行する。
+ここで実行する `@migration-errors` 2 件は初回状態取得と有効化のエラーを対象とし、各試験が API 応答を制御する。
+公開証跡としては、これら 4 ジョブとそれぞれの実行ステップが同一 attempt 内で漏れなく成功していることを必須とする。
 移行テストで Pyodide を事前最適化するときは、Local と Legacy の Vite キャッシュを分ける。
 [PR #731 の移行テスト](https://github.com/Yuto-24/NavMate/actions/runs/51907658152)では、後から起動した Legacy が Local のキャッシュを置き換え、`pyodide.js` が `504 Outdated Optimize Dep` となり、メニューの表示待ちがタイムアウトした。
 ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。

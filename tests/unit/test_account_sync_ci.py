@@ -71,8 +71,13 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
         (["migration-chromium", "ci"], ["migration -- --project=chromium"]),
         (
             ["migration-ipad-webkit", "ci"],
+            ["migration -- --project=ipad-webkit --grep-invert @migration-errors"],
+        ),
+        (
+            ["webkit", "ci"],
             [
-                "migration -- --project=ipad-webkit",
+                "sync -- --project=webkit --workers=2",
+                "migration -- --project=ipad-webkit --grep @migration-errors",
                 "storage-upgrade -- --project=webkit --grep schema4-transition[.]spec[.]ts",
             ],
         ),
@@ -80,9 +85,10 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
         (["migration-ipad-webkit"], ["migration -- --project=ipad-webkit"]),
     ],
 )
-def test_contract_runners_are_disjoint_and_propagate_failure(command_runner, suite, expected):
-    result, calls = command_runner(suite, f"--prefix web run test:{expected[-1]}")
-    assert result.returncode != 0
+@pytest.mark.parametrize("fail", [False, True])
+def test_contract_runners_are_disjoint_and_propagate_failure(command_runner, suite, expected, fail):
+    result, calls = command_runner(suite, f"--prefix web run test:{expected[-1]}" if fail else "")
+    assert (result.returncode != 0) is fail
     assert calls == [f"--prefix web run test:{name}" for name in expected]
 
 
@@ -99,11 +105,15 @@ def test_failed_rules_stop_remaining_contract_tests(command_runner):
     assert calls == ["--prefix web run test:firestore"]
 
 
-def test_failed_migration_stops_before_schema4(command_runner):
-    migration = "--prefix web run test:migration -- --project=ipad-webkit"
-    result, calls = command_runner(["migration-ipad-webkit", "ci"], migration)
+@pytest.mark.parametrize("failed_index", [0, 1])
+def test_webkit_failure_stops_before_schema4(command_runner, failed_index):
+    stages = [
+        "--prefix web run test:sync -- --project=webkit --workers=2",
+        "--prefix web run test:migration -- --project=ipad-webkit --grep @migration-errors",
+    ]
+    result, calls = command_runner(["webkit", "ci"], stages[failed_index])
     assert result.returncode != 0
-    assert calls == [migration]
+    assert calls == stages[:failed_index + 1]
 
 
 def test_workflow_requires_every_isolated_runner_and_complete_selection():
@@ -120,8 +130,10 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     assert "node web/scripts/check-account-sync-partition.mjs" in web
     assert "shard: [1, 2, 3]" in block
     assert "matrix.suite == 'chromium' && format('{0}/3', matrix.shard)" in block
-    assert "(matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-'))" in block
-    assert "&& 'ci' || ''" in block
+    assert (
+        "(matrix.suite == 'webkit' || matrix.suite == 'contracts' || "
+        "startsWith(matrix.suite, 'migration-')) && 'ci' || ''" in block
+    )
     assert "PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}" in block
     assert "- {suite: webkit, shard: 1}" in block
     for suite in ["contracts", "migration-chromium", "migration-ipad-webkit"]:

@@ -545,7 +545,7 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || (matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
           PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.

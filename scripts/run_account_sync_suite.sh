@@ -4,7 +4,11 @@ set -eu
 
 case "${1:-}" in
   chromium|webkit)
-    if [ "$#" = 1 ]; then
+    if [ "$1" = webkit ] && [ "$#" = 2 ] && [ "$2" = ci ]; then
+      npm --prefix web run test:sync -- --project=webkit --workers=2
+      npm --prefix web run test:migration -- --project=ipad-webkit --grep @migration-errors
+      npm --prefix web run test:storage-upgrade -- --project=webkit --grep 'schema4-transition[.]spec[.]ts'
+    elif [ "$#" = 1 ]; then
       npm --prefix web run test:sync -- --project="$1" --workers=2
     else
       case "$2" in 1/2|2/2|1/3|2/3|3/3) ;; *) echo "Invalid sync shard: $2" >&2; exit 2 ;; esac
@@ -29,9 +33,10 @@ case "${1:-}" in
     ;;
   migration-chromium|migration-ipad-webkit)
     case "$#:${2:-}" in 1:|2:ci) ;; *) exit 2 ;; esac
-    npm --prefix web run test:migration -- --project="${1#migration-}"
     if [ "$1" = migration-ipad-webkit ] && [ "${2:-}" = ci ]; then
-      npm --prefix web run test:storage-upgrade -- --project=webkit --grep 'schema4-transition[.]spec[.]ts'
+      npm --prefix web run test:migration -- --project=ipad-webkit --grep-invert @migration-errors
+    else
+      npm --prefix web run test:migration -- --project="${1#migration-}"
     fi
     ;;
   *)

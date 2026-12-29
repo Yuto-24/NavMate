@@ -142,7 +142,7 @@ test("Legacy offline on first login allows account work and recovery preserves s
   expect(operations).toContain("step");
 });
 
-test("initial status distinguishes identity errors from timeout and offline transport", async ({ page, context }) => {
+test("initial status distinguishes identity errors from timeout and offline transport", { tag: "@migration-errors" }, async ({ page, context }) => {
   await backend(context);
   const subject = `migration-${crypto.randomUUID()}`;
   let mode: "identity" | "timeout" | "offline" = "identity";
@@ -172,7 +172,7 @@ test("initial status distinguishes identity errors from timeout and offline tran
     .filter(key => key.startsWith("autonavlog.migration.")))).toEqual([]);
 });
 
-test("activation failure never creates account Application; retry progresses automatically", async ({ page, context }) => {
+test("activation failure never creates account Application; retry progresses automatically", { tag: "@migration-errors" }, async ({ page, context }) => {
   await backend(context);
   let fail = true, steps = 0;
   await context.route("**/api/navmate-migration/**", async route => {

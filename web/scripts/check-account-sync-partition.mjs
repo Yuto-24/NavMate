@@ -147,7 +147,12 @@ export function check() {
   assert.ok(regression.includes("npm --prefix web run test:local:full -- --grep '@map-detail' --workers=2"));
   verify(identities(listLocal('test:local')), [localFull, seaDetail, mapDetail]);
   const migration = collect('migration');
-  verify(migration, ['chromium', 'ipad-webkit'].map(project => collect('migration', '--project', project)));
+  const migrationShards = [
+    collect('migration', '--project', 'chromium'),
+    collect('migration', '--project', 'ipad-webkit', '--grep-invert', '@migration-errors'),
+    collect('migration', '--project', 'ipad-webkit', '--grep', '@migration-errors'),
+  ];
+  verify(migration, migrationShards);
   const storage = collect('storage-upgrade');
   const schema4 = 'schema4-transition[.]spec[.]ts';
   const storageShards = [
@@ -158,7 +163,8 @@ export function check() {
   const contracts = { firestore: collect('firestore').length,
     'storage-upgrade': storage.length, migration: migration.length };
   console.log(JSON.stringify({ localShards: localShards.map(s => s.length),
-    chromiumShards: chromium.map(s => s.length), storageShards: storageShards.map(s => s.length) }));
+    chromiumShards: chromium.map(s => s.length), migrationShards: migrationShards.map(s => s.length),
+    storageShards: storageShards.map(s => s.length) }));
   console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, contracts }));
 }
 

@@ -250,7 +250,7 @@ def test_source_receipt_requires_exact_completed_workflow_and_job(fault):
         assert verify() == run
 
 
-BROWSER_SUITES = ("contracts", "migration-chromium", "migration-ipad-webkit")
+BROWSER_SUITES = ("contracts", "migration-chromium", "migration-ipad-webkit", "webkit")
 
 
 @pytest.mark.parametrize("suite", BROWSER_SUITES)
@@ -284,7 +284,7 @@ def test_browser_evidence_requires_all_contract_steps(monkeypatch, suite, fault)
     elif fault == "failed":
         job["conclusion"] = "failure"
     elif fault == "duplicate":
-        jobs.append({**job, "id": 4})
+        jobs.append({**job, "id": len(jobs) + 1})
     monkeypatch.setattr(
         evidence_tools.source_ci,
         "require_success",
@@ -300,7 +300,7 @@ def test_browser_evidence_requires_all_contract_steps(monkeypatch, suite, fault)
             evidence_tools.browser_ci(operator, SHA, receipt)
     else:
         assert evidence_tools.browser_ci(operator, SHA, receipt) == {
-            **receipt, "job_id": 1, "migration_job_ids": [2, 3],
+            **receipt, "job_id": 1, "migration_job_ids": [2, 3, 4],
         }
 
 
