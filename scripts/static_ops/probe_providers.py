@@ -129,7 +129,7 @@ GOOGLE_DENIALS = {
 MAX_DENIAL_BYTES = 16 * 1024
 
 
-def google_denial(response, clock, deadline):
+def google_denial(response, clock, deadline, *, monitoring):
     unknown = "http_403"
     try:
         with response:
@@ -142,13 +142,18 @@ def google_denial(response, clock, deadline):
             if clock() >= deadline or len(raw) > MAX_DENIAL_BYTES:
                 return unknown
         error = strict_json(raw)["error"]
-        details = error["details"]
+        details = error.get("details", [])
         if (type(error["code"]) is not int or error["code"] != 403
                 or error.get("status", "PERMISSION_DENIED") != "PERMISSION_DENIED"
                 or not isinstance(details, list)):
             return unknown
+        if monitoring and not details and error.get("status") == "PERMISSION_DENIED":
+            return "google_denied"
         info, = (item for item in details
                  if item["@type"] == "type.googleapis.com/google.rpc.ErrorInfo")
+        if (monitoring and info["domain"] == "googleapis.com"
+                and info["reason"] in ("CONSUMER_INVALID", "CONSUMER_SUSPENDED")):
+            return "google_consumer"
         return GOOGLE_DENIALS.get((info["domain"], info["reason"]), unknown)
     except (ProbeError, HTTPException, OSError, ValueError, TypeError, KeyError, AttributeError):
         return unknown
@@ -276,7 +281,9 @@ class Client:
             # Never print the URL, reason, body or headers; these can contain secrets.
             if (self.google_diagnostics and error.code == 403
                     and service in {"firebase", "billing", "firestore", "monitoring"}):
-                category = google_denial(error, self.clock, deadline)
+                category = google_denial(
+                    error, self.clock, deadline, monitoring=service == "monitoring",
+                )
                 raise ProbeError("http_403", summary_code=category) from None
             raise ProbeError(f"http_{error.code}") from None
         except (HTTPException, URLError, OSError, ValueError):

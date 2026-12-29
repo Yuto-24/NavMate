@@ -1069,7 +1069,11 @@ for testing.
 
 On 2026-12-28 JST the owner's CLI confirmed billing was disabled. The same lookup
 with the monitored project as the [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project)
-returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API. The API remains disabled.
+returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API.
+On 2026-12-29 JST, the owner approved enabling the Cloud Billing API with billing
+kept disabled, and the [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52543700289)
+confirmed the Spark plan. Firestore Monitoring requests continued returning
+HTTP 403, and the root cause remains unconfirmed.
 On a billing HTTP error the monitor can still check usage for a verified single
 free-tier database. It excludes those observations from verified evidence.
 The plan, remaining quota and overall status cannot pass on this basis.
@@ -1301,6 +1305,12 @@ Firestore measurements being `UNKNOWN`.
   domain and reason to a fixed category (service disabled, insufficient permissions,
   billing or insufficient scope). The JSON error code must be the integer 403.
   The optional `status` field must be `PERMISSION_DENIED` when present.
+  Two additional categories apply only to existing Cloud Monitoring responses
+  for Firestore daily and storage metrics. Explicit `PERMISSION_DENIED` with
+  an omitted or empty `details` array maps to `アクセス拒否` without implying
+  missing IAM permissions. A single `google.rpc.ErrorInfo` with domain
+  `googleapis.com` and reason `CONSUMER_INVALID` or `CONSUMER_SUSPENDED`
+  maps to `利用側プロジェクト関連`.
   Ambiguous, malformed, oversized (over 16 KiB)
   or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
   identifiers and credentials stay hidden.

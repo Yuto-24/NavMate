@@ -99,18 +99,47 @@ def denial_body(reason, domain="googleapis.com"):
     ("USER_PROJECT_DENIED", " / 権限不足"),
     ("BILLING_DISABLED", " / 課金関連"),
     ("ACCESS_TOKEN_SCOPE_INSUFFICIENT", " / スコープ不足"),
-    ("CONSUMER_INVALID", ""),
+    ("CONSUMER_INVALID", " / 利用側プロジェクト関連"),
     ("SECURITY_POLICY_VIOLATED", ""),
-    ("CONSUMER_SUSPENDED", ""),
+    ("CONSUMER_SUSPENDED", " / 利用側プロジェクト関連"),
     ("RATE_LIMIT_EXCEEDED", ""),
     ("ACCESS_TOKEN_EXPIRED", ""),
     ("SERVICE_DISABLED\n::warning::SECRET|<script>", ""),
 ], ids=[f"case-{i}" for i in range(11)])
 def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, label):
+    domain = "iam.googleapis.com" if reason == "IAM_PERMISSION_DENIED" else "googleapis.com"
+    out, rows = denied_summary(monkeypatch, capsys, [denial_body(reason, domain)] * 3)
+    assert all(row.endswith(f"| UNKNOWN (HTTP_403{label}) |") for row in rows[:4])
+    assert "Firebase 課金 UNKNOWN (HTTP_403 / サービス無効)" in out
+    assert out.count("HTTP_403 /") == (5 if label else 1)
+    assert reason not in out
+
+
+@pytest.mark.parametrize("extra", [{}, {"details": []}], ids=["absent", "empty"])
+def test_summary_monitoring_denials_with_verified_spark(monkeypatch, capsys, extra):
+    error = {"code": 403, "status": "PERMISSION_DENIED", **extra,
+             "message": "SECRET principal PRIVATE SERVICE_DISABLED\n::warning::"}
+    out, rows = denied_summary(monkeypatch, capsys, [
+        json.dumps({"error": error}).encode(),
+        denial_body("CONSUMER_INVALID"),
+        denial_body("SERVICE_DISABLED"),
+    ], spark=True)
+    assert "Firebase 課金 無効（Spark）" in out
+    assert "CONSUMER_INVALID" not in out
+    limits = ("50,000", "20,000", "20,000", "1,073,741,824")
+    labels = ("アクセス拒否", "アクセス拒否", "利用側プロジェクト関連", "サービス無効")
+    for row, limit, label in zip(rows[:4], limits, labels, strict=True):
+        assert row.endswith(
+            f"| UNKNOWN | {limit} | UNKNOWN | UNKNOWN | UNKNOWN (HTTP_403 / {label}) |"
+        )
+
+
+def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
     from scripts.static_ops import collection_gate as gate
 
     project = ENV["VITE_FIREBASE_PROJECT_ID"]
     calls = []
+    monitoring = iter(bodies)
 
     def open_request(request, **kwargs):
         url = urlsplit(request.full_url)
@@ -118,6 +147,8 @@ def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, l
         if url.hostname == "firebase.googleapis.com":
             data = {"projectId": project, "projectNumber": "987654321",
                     "state": "ACTIVE", "name": f"projects/{project}"}
+        elif spark and url.hostname == "cloudbilling.googleapis.com":
+            data = {"projectId": project, "billingEnabled": False}
         elif url.path.endswith("/databases"):
             data = {"databases": [{"name": f"projects/{project}/databases/(default)",
                                    "locationId": "nam5", "freeTier": True,
@@ -125,10 +156,10 @@ def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, l
         elif url.path.endswith("/cache/usage"):
             data = {"full_name": "owner/repo", "active_caches_size_in_bytes": 1024**3}
         else:
-            code = reason if url.path.endswith("/timeSeries") else "SERVICE_DISABLED"
-            domain = "iam.googleapis.com" if code == "IAM_PERMISSION_DENIED" else "googleapis.com"
-            body = io.BytesIO(denial_body(code, domain))
-            raise HTTPError(request.full_url, 403, "SECRET", {}, body)
+            body = next(monitoring) if url.path.endswith("/timeSeries") else denial_body(
+                "SERVICE_DISABLED"
+            )
+            raise HTTPError(request.full_url, 403, "SECRET", {}, io.BytesIO(body))
         response = io.BytesIO(json.dumps(data).encode())
         response.status = 200
         return response
@@ -138,7 +169,7 @@ def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, l
     env = {**ENV, "STATIC_ACTIONS_READ_TOKEN": "SECRET"}
     monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {
-        "checks": [{"source": "github", "status": "verified"}],
+        "checks": [{"source": source, "status": "verified"} for source in ("github", "firestore")],
     })
     monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
     with pytest.raises(SystemExit) as stopped:
@@ -150,21 +181,35 @@ def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, l
                      "api.github.com", "api.github.com", *(["api.cloudflare.com"] * 4)]
     rows = [line for line in out.splitlines() if line.startswith("| Firestore ")]
     assert len(rows) == 5
-    assert all(row.endswith(f"| UNKNOWN (HTTP_403{label}) |") for row in rows[:4])
     assert "NOT_COLLECTED" in rows[4]
-    assert "Firebase 課金 UNKNOWN (HTTP_403 / サービス無効)" in out
     assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
     assert "Pages 取得状態 UNKNOWN (HTTP_403)" in out
-    assert out.count("HTTP_403 /") == (5 if label else 1)
     assert not any(value in out for value in (
-        reason, "SERVICE_DISABLED", "SECRET", "PRIVATE", "googleapis.com", project,
+        "SERVICE_DISABLED", "SECRET", "PRIVATE", "googleapis.com", project,
         "987654321", "owner/repo", "a" * 32, "::warning::", "<script>", "ErrorInfo",
+        "PERMISSION_DENIED", "metadata", "principal",
     ))
+    return out, rows
+
+
+@pytest.mark.parametrize("body", [
+    b'{"error":{"code":403,"status":"PERMISSION_DENIED"}}',
+    denial_body("CONSUMER_INVALID"),
+], ids=["status", "consumer"])
+def test_monitoring_labels_do_not_apply_to_billing(body):
+    def fail(*args, **kwargs):
+        raise HTTPError("https://secret.test", 403, "SECRET", {}, io.BytesIO(body))
+
+    c = p.Client(ENV, opener=SimpleNamespace(open=fail), google_diagnostics=True)
+    with pytest.raises(p.ProbeError) as caught:
+        c.get("billing", "/fixture")
+    assert str(caught.value) == caught.value.summary_code == "http_403"
 
 
 @pytest.mark.parametrize("case", [
     "invalid", "foreign", "wrong_type", "wrong_status", "duplicate", "conflicting",
     "missing", "object", "oversized", "timeout", "expired", "deep",
+    "no_status", "no_code", "bad_status", "null_details", "foreign_consumer", "long_reason",
 ])
 def test_untrusted_google_denial_stays_unknown(case, capsys):
     from scripts.static_ops import quota_summary
@@ -184,6 +229,19 @@ def test_untrusted_google_denial_stays_unknown(case, capsys):
         del info["reason"]
     if case == "object":
         info["reason"] = {"SECRET": "SERVICE_DISABLED"}
+    if case == "no_status":
+        del error["status"], error["details"]
+    if case == "no_code":
+        del error["code"], error["details"]
+    if case == "bad_status":
+        del error["details"]
+        error["status"] += "\n::warning::SECRET"
+    if case == "null_details":
+        error["details"] = None
+    if case == "foreign_consumer":
+        info.update(domain="iam.googleapis.com", reason="CONSUMER_INVALID")
+    if case == "long_reason":
+        info["reason"] = "CONSUMER_INVALID" + "SECRET" * 2000
     raw = json.dumps(payload).encode()
     if case == "invalid":
         raw = b"SECRET\xff"
