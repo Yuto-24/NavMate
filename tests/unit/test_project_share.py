@@ -483,21 +483,44 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     db.commit([db.put(owner, {"accountId": account, "state": "ACTIVE", "schema": 1},
                       create=False)])
     save(other)
-    orphan = issue(other, expiry=None)
+    orphans = [issue(other, expiry=None) for _ in range(5)]
+    pending = used()
     db.commit([db.put(owner, {"accountId": account, "state": "DELETING", "schema": 1},
                       create=False)])
+    if generation == "v2":
+        shares.reserve = lambda reads, writes, deletes, size, headroom, maintenance: not maintenance
+        assert call("purge").status_code == 429
+        shares.reserve = reserve
+    assert all(read(key).status_code == call("check", None, key=key).status_code == 404
+               for key in orphans)
     db.commit([{"delete": f"{db.root}/{prefix}/projects/{other.id}"}])
-    for state, generation_id in (("DELETED", account), ("ACTIVE", f"account_v2_{uuid4()}")):
+    successor = f"account_v2_{uuid4()}"
+    for state, generation_id in (("DELETED", account), ("ACTIVE", successor)):
         db.commit([db.put(owner, {"accountId": generation_id, "state": state, "schema": 1},
                           create=False)])
-        assert read(orphan).status_code == call("check", None, key=orphan).status_code == 404
+        assert all(read(key).status_code == call("check", None, key=key).status_code == 404
+                   for key in orphans)
         assert call("purge").status_code == 404
-    shares.sweep()
-    assert used() > 0
-    now += IDLE_MS
-    shares.sweep()
-    assert db.get(f"projectShares/{orphan}") is None
-    assert db.get(f"projectSharePayloads/{orphan}") is None
+    assert not shares.sweep(batch_size=4)
+    assert used() == pending > 0
+    account = successor
+    prefix = f"{owner}/generations/{account}"
+    now += IDLE_MS - 1
+    save(other)
+    fresh = issue(other, expiry=None)
+    fresh_size = db.get(f"projectShares/{fresh}")["reservedBytes"]
+    assert used() == pending + fresh_size
+    now += 1
+    assert shares.sweep(batch_size=4)
+    remaining = [key for key in orphans if db.get(f"projectShares/{key}") is not None]
+    assert len(remaining) == 1
+    assert used() == fresh_size + db.get(f"projectShares/{remaining[0]}")["reservedBytes"]
+    assert not shares.sweep(batch_size=4)
+    assert all(db.get(f"projectShares/{key}") is None and
+               db.get(f"projectSharePayloads/{key}") is None for key in orphans)
+    assert used() == fresh_size
+    assert read(fresh).status_code == 200
+    assert call("revoke", key=fresh).status_code == 200
     assert used() == 0
 
 
