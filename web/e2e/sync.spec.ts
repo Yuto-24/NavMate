@@ -63,12 +63,15 @@ async function blockLocalDeletion(page: Page, accountId: string) {
 test("real SDK: fresh device Last Calculation, offline edit, blocking conflict both, delete Undo and account separation", { tag: "@webkit-sync" }, async ({ browser, page, context }) => {
   await backend(context);
   const subject = `sync-${crypto.randomUUID()}`;
-  await start(page, subject); await create(page, "Sync route");
-  const cutValues = await page.locator(".nav-leg-heading-row .nav-log-cut-cell").allTextContents();
-  expect(cutValues.some(value => /^\d+$/.test(value))).toBe(true);
-  const other = await browser.newContext({ viewport: page.viewportSize()! }); await backend(other); const ipad = await other.newPage();
+  const other = await browser.newContext({ viewport: page.viewportSize()! });
   try {
-    await start(ipad, subject); await open(ipad, "Sync route");
+    await backend(other);
+    const ipad = await other.newPage();
+    await Promise.all([start(page, subject), openSyncPage(ipad)]);
+    await create(page, "Sync route");
+    const cutValues = await page.locator(".nav-leg-heading-row .nav-log-cut-cell").allTextContents();
+    expect(cutValues.some(value => /^\d+$/.test(value))).toBe(true);
+    await signIn(ipad, subject); await open(ipad, "Sync route");
     // #465: another device restores straight-hold seconds through the real SDK.
     await expect(ipad.locator(".nav-leg-heading-row .nav-log-cut-cell")).toHaveText(cutValues);
     await expect(ipad.getByLabel("FUEL gal", { exact: true })).toHaveValue("90");
@@ -150,20 +153,24 @@ test("account deletion drains Remote and Local, closes an offline device, and re
   test.setTimeout(240_000);
   await backend(context);
   const subject = `delete-${crypto.randomUUID()}`;
-  await start(page, subject); await create(page, "Old route");
-  const oldId = await page.evaluate(() => (window as any).authTest.state().account.account_id);
-  await expect.poll(async () => page.evaluate(async () => {
-    const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
-    return rows.some((row: any) => row.draft.name === "Old route" && !row.sync.dirty);
-  })).toBe(true);
-  const staleContext = await browser.newContext(); await backend(staleContext);
-  const stalePage = await staleContext.newPage();
-  const otherContext = await browser.newContext(); await backend(otherContext);
-  const otherPage = await otherContext.newPage();
+  const staleContext = await browser.newContext();
+  const otherContext = await browser.newContext();
   try {
-    await start(stalePage, subject); await open(stalePage, "Old route");
+    await backend(staleContext);
+    const stalePage = await staleContext.newPage();
+    await Promise.all([start(page, subject), openSyncPage(stalePage)]);
+    await create(page, "Old route");
+    const oldId = await page.evaluate(() => (window as any).authTest.state().account.account_id);
+    await expect.poll(async () => page.evaluate(async () => {
+      const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+      return rows.some((row: any) => row.draft.name === "Old route" && !row.sync.dirty);
+    })).toBe(true);
+    await backend(otherContext);
+    const otherPage = await otherContext.newPage();
+    await Promise.all([signIn(stalePage, subject), openSyncPage(otherPage)]);
+    await open(stalePage, "Old route");
     await staleContext.setOffline(true);
-    await start(otherPage, `other-${subject}`);
+    await signIn(otherPage, `other-${subject}`);
     const otherRecord = calculatedRecord("ftd-with-terrain");
     otherRecord.draft.name = otherRecord.checkpoint.name = "Other route";
     await otherPage.evaluate(record => (window as any).authTest.contexts.at(-1).repository.write(record, null, false), otherRecord);
