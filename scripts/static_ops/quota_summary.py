@@ -11,6 +11,12 @@ except ImportError:
     import verify_limits
 
 UNKNOWN = "UNKNOWN"
+GOOGLE_DENIAL_LABELS = {
+    "google_service": "サービス無効",
+    "google_permission": "権限不足",
+    "google_billing": "課金関連",
+    "google_scope": "スコープ不足",
+}
 INVALID = (native.api.ProbeError, KeyError, ValueError, TypeError, AttributeError,
            OverflowError, IndexError)
 REASONS = frozenset({
@@ -30,6 +36,8 @@ REASONS = frozenset({
 
 
 def reason(code):
+    if code in GOOGLE_DENIAL_LABELS:
+        return f"HTTP_403 / {GOOGLE_DENIAL_LABELS[code]}"
     return code.upper() if code in REASONS else "INVALID_RESPONSE"
 
 

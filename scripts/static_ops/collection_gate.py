@@ -88,7 +88,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
             "STATIC_ACTIONS_READ_TOKEN", "STATIC_CLOUDFLARE_READ_TOKEN",
             "STATIC_GOOGLE_ACCESS_TOKEN",
         )}
-        client = native.api.Client(env)
+        client = native.api.Client(env, google_diagnostics=True)
         client.request_limit -= 1
 
     def daily(client, project, now):
