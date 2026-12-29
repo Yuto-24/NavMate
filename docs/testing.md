@@ -764,6 +764,10 @@ Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定�
 `Ruff`、`mypy`、`release`、`data`、`schema`、配布物ビルドの共通検査は `shard 1` のみが担当し、引数なしのローカル実行では全件を検証する。
 Docker内はNode 22だが、`release-sources` と `release-build` ではPR契約とNode 24環境での配布物を別途検証する。
 
+GitHub Actions の Python 3.12 Docker による pytest 4分割ジョブのみ `COVERAGE_CORE=sysmon` を指定し、`coverage.py`（[公式設定](https://coverage.readthedocs.io/en/latest/config.html#run-core)）の行計測を軽量化している。
+Python 3.12 の `sysmon` は分岐計測に非対応である。
+計測方式を変更する際は、同一ケースで `coverage json` の `executed_lines`・`missing_lines`・`excluded_lines` をファイル単位で比較して一致を確認する。
+
 分割時は実測秒の長いものから割当合計秒が最小のランナーへ順に割り当て、通常はファイル単位で実行順を維持する。
 `tests/unit/test_rjfm_inbound_guidance.py` だけは独立ケースを `pytest` のnode IDごとに配分し、未計測の新規ファイルも中央値を用いて全件を対象に含める。
 重み付けデータは非分割Docker全件実行のJUnit XMLから `python scripts/pytest_timing_weights.py report.xml > scripts/pytest_file_durations.json` で更新する。
