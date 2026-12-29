@@ -33,17 +33,19 @@ def test_all_live_gates_collect_without_operator_report_or_reusable_output():
         assert "STATIC_GITHUB_READ_TOKEN" not in workflow.split("    steps:")[0]
         for step in steps(workflow):
             if step not in COLLECTION:
-                assert "STATIC_CLOUDFLARE_READ_TOKEN" not in step
+                if "id: quota-cloudflare" not in step:
+                    assert "STATIC_CLOUDFLARE_READ_TOKEN" not in step
                 assert "STATIC_GITHUB_READ_TOKEN" not in step
                 assert "STATIC_ACTIONS_READ_TOKEN" not in step
                 assert "STATIC_GOOGLE_ACCESS_TOKEN" not in step
     for step in COLLECTION:
         assert "shell: bash" in step and "set -euo pipefail" in step
-        assert 'tee -a "$GITHUB_STEP_SUMMARY"' in step
+        assert 'collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"' in step
         assert "GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}" in step
         assert "GITHUB_REPOSITORY: ${{ github.repository }}" in step
         assert "${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}" in step
-        assert "${{ secrets.STATIC_GITHUB_READ_TOKEN }}" in step
+        assert "STATIC_GITHUB_READ_TOKEN" not in step
+        assert "STATIC_CLOUDFLARE_BILLING_READ_TOKEN" not in step
 
 
 def monitor_jobs():
@@ -102,7 +104,13 @@ def test_only_quota_monitor_gets_short_lived_read_credentials():
     assert set(re.findall(r"https://www.googleapis.com/auth/(\S+)", auth)) == {
         "cloud-billing.readonly", "monitoring.read", "datastore", "firebase.readonly",
     }
+    mask = next(step for step in steps(job) if "id: quota-cloudflare" in step)
+    assert "quota_summary.py" in mask
+    assert "secrets.STATIC_CLOUDFLARE_READ_TOKEN" in mask
+    assert "env:\n          CLOUDFLARE_ACCOUNT_ID" not in mask
     collect, = COLLECTION
+    assert "steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID" in collect
+    assert "&& steps.quota-cloudflare.outputs.account || ''" in collect
     assert "STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}" in collect
     assert "!cancelled() && steps.checkout.outcome == 'success'" in collect
     assert (
@@ -193,7 +201,8 @@ def test_collection_shell_preserves_exit_and_redacted_summary(tmp_path, step, ex
              "GITHUB_STEP_SUMMARY": str(summary), "STATIC_QUOTA_REPORT": "SECRET-OLD-REPORT"},
     )
     assert result.returncode == exit_code
-    assert summary.read_text() == result.stdout == '{"status":"BLOCKED"}\n'
+    assert result.stdout == ""
+    assert summary.read_text() == '{"status":"BLOCKED"}\n'
     assert result.stderr == ""
 
 

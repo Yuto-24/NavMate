@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -88,27 +89,45 @@ def full_run_requirements(client: MsmClient, run: RunId, start: datetime) -> For
     return ForecastRequirements(tuple(times), candidate.variables)
 
 
+def summary_module():
+    # The standalone weather-feed image has no publication tooling.
+    if __package__:
+        from scripts.static_ops import msm_summary
+    else:
+        from static_ops import msm_summary
+    return msm_summary
+
+
 def acquire_listings(
     client: MsmClient, requirements: ForecastRequirements, *, require_content: bool = False,
     existing: dict[str, str] | None = None,
 ) -> dict[str, str]:
     listings = dict(existing or {})
+    report = os.environ.get("MSM_SUMMARY_STAGE") in {"preflight", "generate"}
     for url in client.listing_urls(requirements):
         if url in listings:
             continue
+        status = None
+        success = False
         try:
             with urlopen(url + "/", timeout=60) as response:
+                status = getattr(response, "status", None)
                 payload = response.read(8 * 1024 * 1024 + 1)
                 if len(payload) > 8 * 1024 * 1024:
                     raise ValueError("MSM listing exceeds byte budget")
                 listings[url] = payload.decode("ascii")
                 if require_content and not listings[url].strip():
                     raise ValueError("Empty upstream response is not confirmed absence")
+            success = True
         except HTTPError as error:
+            status = error.code
             if error.code != 404:
                 raise
             # An observed absent directory is distinct from a failed listing.
             listings[url] = ""
+        finally:
+            if report:
+                summary_module().listing(url, status, failed=not success)
     return listings
 
 
@@ -315,6 +334,9 @@ def main() -> None:
                          full_run=args.full_run,
                          regional=args.full_run and not args.bounds and not args.legacy_msm)
     except Exception as error:
+        if os.environ.get("MSM_SUMMARY_STAGE") == "generate":
+            msm_summary = summary_module()
+            msm_summary.write(f"生成エラー — {msm_summary.detail(error)}")
         print(
             json.dumps(
                 {"status": "FAILED", "error_type": type(error).__name__, "message": str(error)}

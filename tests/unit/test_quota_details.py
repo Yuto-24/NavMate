@@ -431,3 +431,114 @@ def test_billing_history_observed_invoice_schema_and_next_page():
                 page([invoice(0), invoice(0)])):
         with pytest.raises(details.api.ProbeError):
             details.cloudflare_billing_history(client(bad), "a" * 32, NOW)
+
+
+@pytest.mark.parametrize("case", ["ok", "billing", "write", "cache", "expired", "reset"])
+def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsys):
+    from scripts.static_ops import collection_gate as gate
+
+    account = "a" * 32
+    repo = "private-owner/private-repo"
+    env = {"VITE_FIREBASE_PROJECT_ID": PROJECT, "CLOUDFLARE_ACCOUNT_ID": account,
+           "GITHUB_REPOSITORY": repo, "GITHUB_REPOSITORY_OWNER": "private-owner"}
+    usage = [quota(op, usage=True) for op in ("read", "write")]
+    limits = [quota(op, usage=False) for op in ("read", "write")]
+    limits[1]["points"][0]["value"]["int64Value"] = "20000"
+    usage[1]["points"][0]["value"]["int64Value"] = "0"
+    if case == "write":
+        usage[1]["points"][0]["value"]["int64Value"] = "42|SECRET\n::warning::"
+        usage.append(quota("delete", usage=True))
+        limits.append(quota("delete", usage=False))
+        limits[-1]["points"][0]["value"]["int64Value"] = "20000"
+    database = {"name": f"projects/{PROJECT}/databases/(default)", "freeTier": True,
+                "type": "FIRESTORE_NATIVE", "locationId": "nam5"}
+    storage = {"metric": {"type": "firestore.googleapis.com/storage/data_and_index_storage_bytes"},
+               "resource": {"type": "firestore.googleapis.com/Database", "labels": {
+                   "project_id": PROJECT, "database_id": "(default)", "location": "nam5"}},
+               "metricKind": "GAUGE", "valueType": "INT64", "unit": "By", "points": [{
+                   "interval": {"endTime": END}, "value": {"int64Value": "536870912"}}]}
+    invoice = {"id": "SECRET", "invoice_id": "private-invoice", "type": "invoice",
+               "occurred_at": END, "currency": "usd", "status": "paid",
+               "amount_to_pay": 923.76, "amount_remaining": 0}
+    monitoring = iter([{"timeSeries": usage, "unit": "1"}, {"timeSeries": limits, "unit": "1"}])
+
+    def get(service, path, query=None, *, graphql=None):
+        if service == "firebase":
+            return {"name": f"projects/{PROJECT}", "projectId": PROJECT, "projectNumber": "123",
+                    "state": "ACTIVE"}
+        if service == "billing":
+            if case == "billing":
+                raise details.api.ProbeError("http_403")
+            return {"projectId": PROJECT, "billingEnabled": False}
+        if service == "firestore":
+            return {"databases": [database]}
+        if service == "monitoring":
+            if "delete_ops_count" in query["filter"]:
+                assert case != "write"
+                return {}
+            if "storage/data_and_index" in query["filter"]:
+                return {"timeSeries": [storage]}
+            return next(monitoring)
+        if path.endswith("/cache/usage"):
+            return {"full_name": repo, "active_caches_size_in_bytes": 1024**3,
+                    "metadata": "other-repository"}
+        if path.endswith("/storage-limit") and case != "cache":
+            return {"max_cache_size_gb": 5}
+        if path.endswith("/billing/history"):
+            assert service == "cloudflare" and account in path
+            return billing_page([invoice])
+        if graphql:
+            return {"data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": [
+                {"sum": {"requests": 932781}}]}]}}}
+        raise details.api.ProbeError("SECRET\n::warning::")
+
+    def audit(*args):
+        return {"checks": [{"source": source, "status": "verified"}
+                           for source in ("firestore", "github")]}
+    monkeypatch.setattr(gate.verify_limits, "audit", audit)
+    finish = NOW + {"expired": timedelta(hours=37), "reset": timedelta(days=1)}.get(
+        case, timedelta()
+    )
+    status, out = gate.evaluate(env, NOW, client=SimpleNamespace(get=get), summary=True,
+                                clock=lambda: finish)
+    assert status == "BLOCKED" and "BLOCKED" in out
+    assert all(x not in out for x in ("private", "SECRET", "::warning", "other-repository",
+                                      "932781", "923.76", "usd", account))
+    assert capsys.readouterr() == ("", "")
+    if case == "expired":
+        assert all(x not in out for x in ("41,000", "536,870,912", "Spark", "記録確認", "OK"))
+        return
+    assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
+    assert ("5,368,709,120" in out) == (case != "cache")
+    assert "536,870,912 | 1,073,741,824" in out
+    assert "記録確認" in out and "未請求分 UNKNOWN" in out
+    assert ("Workers 取得状態 OK" in out) == (case != "reset")
+    assert "GitHub 月次課金 UNKNOWN" in out
+    if case == "reset":
+        assert "41,000" not in out
+        return
+    assert "2026-12-27 11:56:00" in out
+    assert ("Spark" in out) == (case != "billing")
+    assert "41,000 | 50,000 | " + ("UNKNOWN" if case == "billing" else "82.00%") in out
+    assert ("| 0 | 20,000" in out) == (case != "write")
+    if case == "write":
+        assert "日次削除（PT・件） | 41,000 | 20,000 | 205.00%" in out
+    else:
+        assert "日次削除（PT・件） | UNKNOWN" in out
+
+
+@pytest.mark.parametrize("case", ["empty", "pending", "last_month", "incomplete", "invalid"])
+def test_public_invoice_status_requires_current_validated_record(case):
+    from scripts.static_ops import quota_summary
+
+    row = {"id": "private", "invoice_id": "private-invoice", "type": "invoice",
+           "occurred_at": END, "currency": "usd", "status": "paid",
+           "amount_to_pay": 9.88, "amount_remaining": 0}
+    if case == "pending":
+        row["status"] = "pending"
+    if case == "last_month":
+        row["occurred_at"] = "2026-11-30T23:59:59Z"
+    if case == "invalid":
+        row["amount_remaining"] = "SECRET"
+    page = billing_page([] if case == "empty" else [row], total=2 if case == "incomplete" else None)
+    assert not quota_summary.invoice_record(client(page), {"CLOUDFLARE_ACCOUNT_ID": "a" * 32}, NOW)
