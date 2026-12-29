@@ -1,4 +1,5 @@
 import copy
+import sys
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -547,6 +548,45 @@ def test_public_invoice_status_requires_current_validated_record(case):
         row["amount_remaining"] = "SECRET"
     page = billing_page([] if case == "empty" else [row], total=2 if case == "incomplete" else None)
     assert not quota_summary.invoice_record(client(page), {"CLOUDFLARE_ACCOUNT_ID": "a" * 32}, NOW)
+
+
+@pytest.mark.parametrize(("result", "elapsed", "expected"), [
+    ("paid", 1, "記録確認"),
+    ("empty", 1, "UNKNOWN (NO_PAID_INVOICE)"),
+    ("paid", 2, "UNKNOWN (PERIOD_CHANGED)"),
+    ("empty", 2, "UNKNOWN (PERIOD_CHANGED)"),
+    ("denied", 2, "UNKNOWN (HTTP_403)"),
+    ("malformed", 2, "UNKNOWN (INVALID_RESPONSE)"),
+    ("paid", 37 * 3600, "UNKNOWN (STALE_OR_INVALID)"),
+    ("empty", -1, "UNKNOWN (STALE_OR_INVALID)"),
+])
+def test_summary_invoice_utc_month(monkeypatch, capsys, result, elapsed, expected):
+    from scripts.static_ops import collection_gate as gate
+
+    started = datetime(2026, 12, 31, 23, 59, 58, tzinfo=UTC)
+    times = iter([started, started + timedelta(seconds=elapsed)])
+    monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: next(times)))
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
+    monkeypatch.setattr(gate, "os", SimpleNamespace(environ={"CLOUDFLARE_ACCOUNT_ID": "a" * 32}))
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {"checks": []})
+
+    def get(self, service, path, query=None, **kwargs):
+        if not path.endswith("/billing/history"):
+            raise details.api.ProbeError("no_data")
+        if result == "denied":
+            raise details.api.ProbeError("http_403")
+        if result == "malformed":
+            return billing_page([{"invoice_id": "PRIVATE"}])
+        invoice = dict(billing_event(1, kind="invoice"), invoice_id="PRIVATE", amount_remaining=0)
+        return billing_page([invoice] if result == "paid" else [])
+
+    monkeypatch.setattr(gate.native.api.Client, "get", get)
+    with pytest.raises(SystemExit) as exit:
+        gate.main()
+    out, err = capsys.readouterr()
+    assert exit.value.code == 1 and "BLOCKED" in out
+    assert not err and "PRIVATE" not in out and "a" * 32 not in out
+    assert f"- Cloudflare 当月請求書（UTC・paid） {expected}" in out.splitlines()
 
 
 @pytest.mark.parametrize("case", [

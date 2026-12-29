@@ -99,8 +99,9 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
         billing = "有効"
     else:
         billing = unknown(billing_code)
-    paid = current and invoice is True and started.strftime("%Y-%m") == finished.strftime("%Y-%m")
-    invoice_code = diagnostics.get("invoice", "period_changed" if invoice else "no_paid_invoice")
+    same_month = started.strftime("%Y-%m") == finished.strftime("%Y-%m")
+    paid = current and same_month and invoice is True
+    invoice_code = diagnostics.get("invoice", "no_paid_invoice" if same_month else "period_changed")
     blocked = "（必要なプラン等の確認証拠が不足）" if status == "BLOCKED" else ""
     lines = [
         "## NavMate 無料枠と使用状況",
