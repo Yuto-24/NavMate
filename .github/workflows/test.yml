@@ -385,8 +385,13 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: python -m pip install "setuptools>=69" wheel vendor/jma_gpv_weather-0.8.0-py3-none-any.whl ".[test]"
-      - run: npm --prefix web ci
+      - run: |
+          python -m pip install --no-compile "setuptools>=69" wheel vendor/jma_gpv_weather-0.8.0-py3-none-any.whl ".[test]" &
+          python_pid=$!
+          status=0
+          npm --prefix web ci || status=$?
+          wait "$python_pid" || status=$?
+          exit "$status"
       - uses: actions/cache@v4
         with:
           path: web/node_modules/.cache/test-pyodide
@@ -424,21 +429,26 @@ jobs:
             npm --prefix web run test:local:full -- --grep '@local-smoke'
             exit 0
           fi
-          # The expanded Local suite still runs on main and manual runs.
+          case "${{ matrix.suite }}" in
+            local) shard=${{ matrix.shard }} ;;
+            clipboard) shard=6 ;;
+            acceptance) shard=7 ;;
+            *) exit 1 ;;
+          esac
+          local_status=0
+          PWTEST_SHARD_WEIGHTS=23:18:12:14:16:11:10 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard="$shard/7" || local_status=$?
           if [ "${{ matrix.suite }}" = local ]; then
-            PWTEST_SHARD_WEIGHTS=26:20:14:18:26 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/5
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'
             fi
-            exit 0
-          fi
-          if [ "${{ matrix.suite }}" = clipboard ]; then
+          elif [ "${{ matrix.suite }}" = clipboard ]; then
             npm --prefix web exec -- playwright test --config "web/playwright.${{ matrix.suite }}.config.ts" --workers=2
-            exit 0
+          else
+            npm --prefix web exec -- playwright test --config web/playwright.browser-acceptance.config.ts --workers=2
+            AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local
+            npm --prefix web run test:taf
           fi
-          npm --prefix web exec -- playwright test --config web/playwright.browser-acceptance.config.ts --workers=2
-          AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local
-          npm --prefix web run test:taf
+          exit "$local_status"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

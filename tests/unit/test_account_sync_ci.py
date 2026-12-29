@@ -233,10 +233,14 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     assert "--grep '@local-smoke'" in block
     for shard in [2, 3, 4, 5]:
         assert f'{{"suite":"local","shard":{shard}}}' in block
+    assert "local) shard=${{ matrix.shard }} ;;" in block
+    assert "clipboard) shard=6 ;;" in block
+    assert "acceptance) shard=7 ;;" in block
+    assert 'exit "$local_status"' in block
     assert (
-        "PWTEST_SHARD_WEIGHTS=26:20:14:18:26 "
+        "PWTEST_SHARD_WEIGHTS=23:18:12:14:16:11:10 "
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
-        "--workers=2 --fully-parallel --shard=${{ matrix.shard }}/5"
+        '--workers=2 --fully-parallel --shard="$shard/7" || local_status=$?'
     ) in block
     terrain_step = (
         "      - run: npm --prefix web run test:terrain\n"

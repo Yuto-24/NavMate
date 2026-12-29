@@ -127,15 +127,15 @@ export function check() {
   verify(identities(listLocal('test:static', ['--grep', '@local-static'])), [staticLocal]);
   const local = shard => listLocal('test:local', [
     '--grep-invert', '@sea-detail|@map-detail',
-    ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/5`] : []),
-  ], shard ? '26:20:14:18:26' : '');
+    ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/7`] : []),
+  ], shard ? '23:18:12:14:16:11:10' : '');
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
     if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;
   });
   assert.equal(savedRunRefresh, 2);
   verify(localFull, [groups['local-main'], smoke]);
-  const localShards = [1, 2, 3, 4, 5].map(shard => identities(local(shard)));
+  const localShards = [1, 2, 3, 4, 5, 6, 7].map(shard => identities(local(shard)));
   verify(localFull, localShards);
   const seaDetail = identities(listLocal('test:local:full', ['--grep', '@sea-detail']));
   verify(seaDetail, [groups['sea-detail']]);

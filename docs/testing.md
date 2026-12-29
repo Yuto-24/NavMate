@@ -866,6 +866,7 @@ cache を独立した step で管理する。OS ライブラリの追加導入�
 key は runner OS / architecture、Playwright image 版、解決した Python 版、
 pyproject / vendor wheel / test.yml の hash。cache hit 時も同じ pip install を実行し、
 現在の checkout をビルド・導入する。cache miss / eviction は通常取得に戻り、成功 job で保存する。
+`local-browser-tests` では一括コンパイルを省く `pip install --no-compile` と `npm ci` を並行実行し、両方の成功を必須とする。
 依存は完全には固定していないため、cache は lockfile やオフライン導入の代わりにはならない。
 
 2026-10-29、同じcheckoutと既存installコマンドを使い、WSL / CPython 3.12.3 /
@@ -900,13 +901,15 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 
 ### Independent CI shards
 
-`main` やリリースブランチへの push および手動実行の Local 回帰は、2 ワーカー・`--fully-parallel --shard=N/5` でファイル内のケース単位に分配して実行する。
-`@sea-detail` と `@map-detail` を除外したうえで新規テストも自動収集する。
-terrain・Staticの保存注意・manifest不一致・再読込の確認は `shard 1` のみで実施し、PRのLocal検証は従来のsmoke実行を維持する。
+`main` やリリースブランチへの push と手動実行では、既存の Local 5 ジョブと `clipboard`・`acceptance` で Local 回帰を 7 分割する。
+各ジョブが同条件の Local ビルドを作成し、`--fully-parallel --workers=2 --shard=N/7` で実行する。
+`@sea-detail` と `@map-detail` は従来どおり除外し、新規ケースも自動収集する。
+shard 1 のみ terrain と Static の保存注意・manifest 不一致・再読込を実行する。
+shard 6 は Local 後に `clipboard`、shard 7 は Local 後に `acceptance` を実行し、さらに TAF 用に再ビルドして TAF を実行する。
+PR の smoke とフル回帰のジョブ構成（2026-12-30 時点で 36 ジョブ）は維持する。
 認証スイートは対象時に `test:auth` のgrep条件を保ったまま3分割し、同期コンポーネント検証は `shard 1` のみで行う。
 通知確認は `test:notification`、未公開変更の確認は `test:unreleased` として、`push` と手動実行のときだけ専用ランナーで実行する。
 Authと通知はViteで動かすためLocal準備とリリースノート生成だけを行い、他のランナーは各自でビルドする。
-`clipboard`、`acceptance`、TAFの確認範囲は従来どおりとする。
 
 [#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
 `@sea-detail` を [browser-regression](../.github/workflows/browser-regression.yml) に移しました。
@@ -938,8 +941,8 @@ CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`mi
 shard 配分と重み付けは、`storage-upgrade` と Local 回帰の偏りを平準化するために設定している。
 2026-12-29 JST 時点の計測では、[PR #783（認証 E2E 修正）](https://github.com/Yuto-24/NavMate/actions/runs/52339079124) の `storage-upgrade` 42 件が 6.5 分、うち `schema4` 14 件が各ケース開始時刻差から約 165 秒だった。
 [main #771（ETD 時刻入力）](https://github.com/Yuto-24/NavMate/actions/runs/52444111392) では Local の `persistence.spec.ts` が 9.1 分だった。
-Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、Local を `26:20:14:18:26`、Chromium 同期を `3:4:4` としている。
-テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と経過時間も再確認する。
+Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、Local を `23:18:12:14:16:11:10`、Chromium 同期を `3:4:4` としている。
+テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と後続処理を含むジョブ全体の所要時間も再確認する。
 
 `pytest` は独立した4つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
 `Ruff`、`mypy`、`release`、`data`、`schema`、配布物ビルドの共通検査は `shard 1` のみが担当し、引数なしのローカル実行では全件を検証する。
