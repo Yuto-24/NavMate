@@ -1,4 +1,4 @@
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openSeededProject } from "./helpers/calculatedProject";
 import { artifactSessionKey } from "./helpers/localArtifact";
 import { openProjectMenu } from "./helpers/header";
 import { test, expect, type Page } from '@playwright/test';
@@ -264,7 +264,7 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
     await expect(acquire).toBeEnabled();
     await expect(page.locator(".nav-log-table .sea-loading-icon")).toHaveCount(0);
   };
-  await openCalculatedProject(page, calculatedRecord(), harness);
+  await openSeededProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Evaluated SEA");
@@ -273,7 +273,7 @@ test("#314 project switch clears cancelled SEA progress and an old request canno
   const savedId = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).working.project.id, artifactSessionKey);
   await page.getByRole("button", { name: "新規", exact: true }).click();
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await openCalculatedProject(page, calculatedRecord(), harness);
+  await openSeededProject(page, calculatedRecord(), harness);
   await waitForTerrain();
   await page.evaluate(() => { (window as any).seaTest.active = "previous"; });
   await acquire.click();
@@ -326,7 +326,7 @@ async function prepareSeaReview(page: Page) {
     };
   });
   const harness = "/e2e/notification-harness/index.html?review-sea=failure&fail-link=1";
-  await openCalculatedProject(page, calculatedRecord(), harness);
+  await openSeededProject(page, calculatedRecord(), harness);
   await page.evaluate(() => (window as any).seaReview.failed.promise);
 }
 

@@ -36,6 +36,46 @@ export async function openCalculatedProject(page: Page, record = calculatedRecor
   await enterImportWorkflow(page);
   await openProjectMenu(page);
   await expect(page.locator(".saved-project-control")).toBeVisible();
+  await addRecord(page, record, database);
+  await page.goto(path);
+  await enterImportWorkflow(page);
+  await openProjectMenu(page);
+  await openRecord(page, record.id);
+}
+
+export async function openSeededProject(page: Page, record = calculatedRecord(), path = "/") {
+  if (process.env.VITE_DEV_SHARED_PROJECTS === "1") return openCalculatedProject(page, record, path);
+  const fresh = page.url() === "about:blank";
+  if (fresh) {
+    const setup = await page.addInitScript(({ name, record }) => {
+      const create = IDBDatabase.prototype.createObjectStore;
+      IDBDatabase.prototype.createObjectStore = function (storeName, options) {
+        const store = create.call(this, storeName, options);
+        if (this.name === name && storeName === "projects") {
+          IDBDatabase.prototype.createObjectStore = create;
+          (window as any).fixtureProjectKey = store.keyPath;
+          store.add(record);
+        }
+        return store;
+      };
+    }, { name: artifactDatabase, record });
+    try {
+      await page.goto(path);
+    } finally {
+      await setup.dispose();
+    }
+  } else {
+    await addRecord(page, record, artifactDatabase);
+    await page.goto(path);
+  }
+  await enterImportWorkflow(page);
+  if (fresh) expect(await page.evaluate(() => (window as any).fixtureProjectKey)).toBe("id");
+  await openProjectMenu(page);
+  await expect(page.locator(".saved-project-control")).toBeVisible();
+  await openRecord(page, record.id);
+}
+
+async function addRecord(page: Page, record: ReturnType<typeof calculatedRecord>, database: string) {
   await page.evaluate(({ name, record }) => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open(name);
     open.onerror = () => reject(open.error);
@@ -46,10 +86,10 @@ export async function openCalculatedProject(page: Page, record = calculatedRecor
       tx.onabort = () => { open.result.close(); reject(tx.error); };
     };
   }), { name: database, record });
-  await page.goto(path);
-  await enterImportWorkflow(page);
-  await openProjectMenu(page);
-  await page.locator(`[data-project-open="${record.id}"]`).click();
+}
+
+async function openRecord(page: Page, id: string) {
+  await page.locator(`[data-project-open="${id}"]`).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   const menu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
   if (await menu.getAttribute("aria-expanded") === "true") await menu.click();

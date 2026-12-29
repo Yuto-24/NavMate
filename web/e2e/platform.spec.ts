@@ -1,5 +1,5 @@
 import { exportSaved } from "./helpers/header";
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openCalculatedProject, openSeededProject } from "./helpers/calculatedProject";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
 import { test, artifactSessionKey } from "./helpers/localArtifact";
@@ -557,7 +557,7 @@ test("delayed replacement import retains planning edits before route confirmatio
 });
 
 test("#312 #502 layer preferences preserve Project and Last Calculation", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   const before = (await snapshot(page)).working;
   await page.getByText("空域表示", { exact: true }).click();
   await page.getByLabel("民間訓練・試験空域", { exact: true }).uncheck();

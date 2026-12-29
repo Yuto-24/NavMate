@@ -1,6 +1,6 @@
 import { selectAirport } from "./helpers/mapCandidates";
 import { observeProjectEdits } from "./helpers/projectEdits";
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openCalculatedProject, openSeededProject } from "./helpers/calculatedProject";
 import { expectCalculatedSea } from "./helpers/fixtureSea";
 import { exportSaved, openProjectMenu } from "./helpers/header";
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
@@ -140,7 +140,7 @@ test("#534 PR smoke: create, calculate, save and restore a Local project", { tag
 
 test("#355 startup reload recovers after asset failure and preserves saved Project, result and committed inputs", { tag: "@local-main" }, async ({ page, context }) => {
   test.setTimeout(240_000);
-  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await openSeededProject(page, calculatedRecord("ftd-with-terrain"));
   await save(page, "Startup recovery");
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
@@ -716,7 +716,7 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
 });
 
 test("a stale selector cannot delete a Project updated by another tab", { tag: "@local-main" }, async ({ page, context }) => {
-  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await openSeededProject(page, calculatedRecord("ftd-with-terrain"));
   await expectCalculatedSea(page);
   await save(page, "Shared");
   const saved = (await records(page))[0];
@@ -979,7 +979,7 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
 
 for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
   test(`#358 load drains ${operation} and prevents delayed edits from returning`, { tag: "@local-main" }, async ({ page }) => {
-    if (operation === "updateAndRecalculate") await openCalculatedProject(page);
+    if (operation === "updateAndRecalculate") await openSeededProject(page);
     else { await start(page); await confirm(page, "FTD"); }
     await save(page, "Pending work");
     const saved = (await records(page))[0];
@@ -1017,7 +1017,7 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
 }
 
 test("#293 automatic name migration preserves checkpoint, calculation and session input", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   await openProjectMenu(page);
   const field = page.getByLabel("プロジェクト", { exact: true });
   const automaticName = "FTD_RJFM-RJFS_米ノ津-玉名-大牟田";
@@ -1075,7 +1075,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
 
 
 test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without recalculation", { tag: "@local-main" }, async ({ page, browser }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   await save(page, "CUT compatibility");
   const saved = (await records(page))[0];
   const calculated = (await working(page)).last_calculation;
