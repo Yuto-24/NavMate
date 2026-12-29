@@ -15,21 +15,29 @@
 }
 .wb-dialog fieldset { border: 0; padding: 0; margin: var(--section-gap) 0 var(--inset); }
 .wb-dialog label { min-width: 0; }
-.wb-dialog fieldset label { display: grid; gap: var(--control-gap); grid-template-columns: minmax(0, 1fr); }
-.wb-actions { display: flex; justify-content: flex-end; gap: var(--section-gap); }
+.wb-dialog fieldset label, .wb-deleted label, .wb-dialog .ui-disclosure label { display: grid; gap: var(--control-gap); grid-template-columns: minmax(0, 1fr); }
+.wb-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--section-gap); }
 .wb-message { margin-block: var(--section-gap); justify-items: start; }
 .wb-message[role="alert"] { color: var(--red-700); }
 @media (min-width: 540px) {
   .wb-dialog { height: 35rem; }
   .wb-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.wb-review, .wb-change, .wb-dialog .ui-disclosure label {
+.wb-review, .wb-change, .wb-deleted {
   display: grid;
   gap: var(--section-gap);
   overflow-wrap: anywhere;
 }
 .wb-dialog .ui-disclosure label { margin-block-end: var(--section-gap); }
 .wb-history { padding-block: var(--section-gap); border-top: 1px solid var(--line); }
-.wb-change { grid-template-columns: auto minmax(0, 1fr); margin-block: var(--section-gap); }
+.wb-history-heading { display: flex; align-items: baseline; gap: var(--inset); }
+.wb-history-heading time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.wb-change { margin: 0; }
+.wb-history .wb-change { margin-top: var(--control-gap); }
+.wb-change > div { display: grid; gap: var(--control-gap); }
 .wb-change dd, .wb-review p { margin: 0; }
-.wb-change dt { font-weight: 700; }
+.wb-change dd { font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+.wb-change dt { color: var(--muted); }
+@media (min-width: 540px) {
+  .wb-change > div { grid-template-columns: 8rem minmax(0, 1fr); }
+}

@@ -7,6 +7,7 @@ import { Button, Checkbox, ModeCheckbox, SegmentedControl, Dialog, IconButton, I
 
 function Catalog() {
   const [open, setOpen] = useState(false);
+  const [section, setSection] = useState("個人");
   const [rounding, setRounding] = useState(true);
   const [busy, setBusy] = useState(false);
   return <>
@@ -33,6 +34,8 @@ function Catalog() {
       <ModeCheckbox defaultChecked>RAD反方位</ModeCheckbox>
       <SegmentedControl name="rounding" label="四捨五入モード" value={rounding} onChange={setRounding}
         options={[{ value: false, label: "通常" }, { value: true, label: "四捨五入" }]} />
+      <SegmentedControl size="large" name="wb-kind" label="W&B設定の項目切替" value={section} onChange={setSection}
+        options={["個人", "教官", "手荷物", "機体"].map(label => ({ label, value: label }))} />
       <TextArea aria-label="KML/XML" placeholder="KML/XML" />
     </Section>
     <Section title="Dialog">
