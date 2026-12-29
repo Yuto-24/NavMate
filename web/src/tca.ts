@@ -5,7 +5,7 @@ export const tcaPreferenceKey = "autonavlog.tca-visible.v1";
 export const tcaColors = { standard: "#315EA8", imagery: "#8DB6FF" };
 
 type Point = [number, number];
-export const tcaOverview = overview as { outer: Point[][]; inner: Point[][] };
+export const tcaOverview = overview.map(line => line.positions as Point[]);
 type Sector = {
   area: string; sector: string; hours: string; chart: string; effective: string;
   pca?: { chart: string; effective: string };

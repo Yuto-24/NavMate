@@ -48,9 +48,9 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
         <p>衛星画像：Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of the U.S. Geological Survey）、海底地形（GEBCO）。全国最新写真：GRUS画像（© Axelspace）を含みます。</p>
         <p><a href="https://maps.gsi.go.jp/#8/31.89/131.62/&ls=std%7Ckokuarea_tokubetsukanseiku&disp=11" target="_blank" rel="noopener noreferrer">特別管制区：国土交通省航空局（地理院地図配信）</a></p>
         {localMode && <p><a href="https://top.swim.mlit.go.jp/swim/" target="_blank" rel="noopener noreferrer">航空情報センター AIP</a></p>}
-        {localMode && <Disclosure title="TCA（一部収録・図上近似）の収録範囲">
-          <p>国土交通省航空局 SWIM AIP Japan（2026-12-24）AD2等を加工して作成しています。「TCA（一部収録・図上近似）」はAIP付図を参考に描画した学習・参考用の概略表示であり、公示値そのものではありません。</p>
-          <p>従来の13区域81区画は公示値で再構成した根拠として別に維持し、通常地図上の新表示（全国14区域のAIP付図を参考にした概略表示）とは重ねて描画しません。新表示は公示値そのものではなく図上近似を含む概略であり、仙台は図上近似のみで収録しています。</p>
+        {localMode && <Disclosure title="TCAの収録範囲">
+          <p>国土交通省航空局 SWIM AIP Japan（2026-12-24）AD2等を加工して作成しています。</p>
+          <p>地図には高度区分を表示せず全国14区域の外周・除外・セクターおよび周波数分界のみを表示しており、13区域81区画は公示値を基に再構成した参照資料です。</p>
           <p>NOTAM・実際の運用状況は未反映</p>
           {tcaSectors.map(({ area, sector, lower, upper, below, hours, chart, effective, pca }) => (
             <p key={area + sector}>

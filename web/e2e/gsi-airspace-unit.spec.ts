@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import geographiclib from "geographiclib-geodesic";
 import { tcaSectors, tcaOverview } from "../src/tca";
 import { expect, test } from "@playwright/test";
+import boundaries from "../src/tcaOverview.json" with { type: "json" };
 import pcaAreas from "../src/data/gsi-pca.json" with { type: "json" };
 import { parseGsiCivilTrainingAirspaceTile } from "../src/rjfmAirspace";
 import { rjfmMapReferenceFixture, type GsiAirspaceCollectionFixture, gsiTile103PolygonNames, gsiTile103Ring, gsiTileBoundaryLatitude, gsiTile104BoundaryDefinitions, gsiAirspaceTile103Fixture, gsiAirspaceTile104Fixture, gsiTile103WithFirstPolygonRing, hasArtificialTileEdgeBoundary, gsiPayloadForMode } from "./helpers/gsiAirspace";
@@ -648,16 +649,40 @@ test("#504 RJFF AD2-22/24, RJOO AD2-19, RJGG AD2-28", () => {
 });
 
 
-test("TCA overview retains approved outer and inner reference geometry", () => {
-  expect(tcaOverview.outer).toHaveLength(54);
-  expect(tcaOverview.inner).toHaveLength(855);
-  expect([...tcaOverview.outer, ...tcaOverview.inner].reduce((total, line) => total + line.length, 0)).toBe(24718);
-  expect(createHash("sha256").update(JSON.stringify(tcaOverview)).digest("hex")).toBe("05d56d9b1dd77b10e47e8e8b432bbb16dc51396744e4a3011b3d251777d72fab");
-  for (const line of [...tcaOverview.outer, ...tcaOverview.inner]) {
-    expect(line.length).toBeGreaterThanOrEqual(2);
-    for (const [lat, lon] of line) {
-      expect(Number.isFinite(lat) && lat >= 20 && lat <= 46).toBe(true);
-      expect(Number.isFinite(lon) && lon >= 120 && lon <= 150).toBe(true);
+test("TCA overview preserves the approved paths, exclusions and frequency boundaries", () => {
+  expect(tcaOverview).toHaveLength(170);
+  expect(tcaOverview).toEqual(boundaries.map(line => line.positions));
+  expect(tcaOverview.reduce((sum, line) => sum + line.length, 0)).toBe(26796);
+  expect(createHash("sha256").update(JSON.stringify(boundaries)).digest("hex"))
+    .toBe("09ba07286ffc3db7bf25cfb85646202f7dd02875811f44dd1c3f76b0dcc43bf3");
+  const regions = boundaries.map(line => line.region);
+  expect(new Set(regions).size).toBe(14);
+  const regionsFor = (role: string) => boundaries.filter(line => line.role === role).map(line => line.region);
+  expect(regionsFor("exclusion")).toEqual(["三沢", "百里"]);
+  expect(regionsFor("frequency")).toEqual(["鹿児島・宮崎", "那覇", "那覇"]);
+  expect(regionsFor("sector")).toEqual([...Array(6).fill("福岡"), "東京", "東京"]);
+});
+
+test("TCA paths have no loose ends or duplicate edges within a region", () => {
+  const degree = new Map<string, number>();
+  const edges = new Map<string, string>();
+  const shared: string[][] = [];
+  for (const { region, positions } of boundaries) {
+    expect(positions.length).toBeGreaterThanOrEqual(2);
+    expect(positions.every(([lat, lon]) => lat >= 20 && lat <= 46 && lon >= 120 && lon <= 150)).toBe(true);
+    for (let i = 1; i < positions.length; i++) {
+      const ends = [String(positions[i - 1]), String(positions[i])].sort();
+      if (ends[0] === ends[1]) throw new Error("Zero-length TCA edge");
+      for (const end of ends) {
+        const vertex = region + end;
+        degree.set(vertex, (degree.get(vertex) ?? 0) + 1);
+      }
+      const edge = ends.join("/");
+      const other = edges.get(edge);
+      if (other) shared.push([other, region]);
+      edges.set(edge, region);
     }
   }
+  expect([...degree].filter(([, count]) => count < 2)).toEqual([]);
+  expect(shared).toEqual(Array(15).fill(["仙台", "松島"]));
 });
