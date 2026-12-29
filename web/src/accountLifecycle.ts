@@ -1,6 +1,6 @@
 import { getApp } from "firebase/app";
 import { getAuth, type User } from "firebase/auth";
-import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
 import { manageShare, shareEnabled } from "./projectShare";
 import { googleAccount } from "./firebaseAuthProvider";
 import { SESSION_KEY } from "./applicationSession";
@@ -167,6 +167,14 @@ export async function removeLocalAccount(accountId: string): Promise<void> {
   });
 }
 
+export function beginAccountDeletion(ref: ReturnType<typeof recordRef>, expectedId: string) {
+  return runTransaction(ref.firestore, async transaction => {
+    const current = (await transaction.get(ref)).data() as AccountRecord;
+    if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
+    transaction.update(ref, { state: "DELETING", wbStudents: deleteField() });
+  });
+}
+
 export async function deleteCurrentAccount(user: User, expectedId: string, onDeleting: () => void): Promise<void> {
   if (!navigator.onLine) throw onlineRequired();
   try { await user.getIdToken(true); } catch { throw onlineRequired(); }
@@ -177,11 +185,7 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   if (!value || value.accountId !== expectedId || (value.state !== "ACTIVE" && value.state !== "DELETING")) {
     throw new Error("現在のアカウントを確認できません。再ログインしてください。");
   }
-  if (value.state === "ACTIVE") await runTransaction(ref.firestore, async transaction => {
-    const current = (await transaction.get(ref)).data() as AccountRecord;
-    if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
-    transaction.update(ref, { state: "DELETING" });
-  });
+  if (value.state === "ACTIVE") await beginAccountDeletion(ref, expectedId);
   // The server gate is now durable. An interrupted deletion must not reopen
   // this generation from the deleting device's offline cache.
   localStorage.setItem(localKey(user), retired(expectedId));

@@ -31,6 +31,7 @@ export class LocalApplication implements AutoNavLogApplication {
   readonly startup = new StartupProgressStore();
   readonly checkpointLoads = true;
   workingCheckpoint: Project | null = null;
+  weightBalance?: AutoNavLogApplication["weightBalance"];
   sync?: import("./accountSync").AccountSyncControl;
   private active = true;
   private tafCache = new Map<string, TafAcquisition>();

@@ -1,11 +1,14 @@
-import { IconButton, Input, Select } from "./ui";
+import { createPortal } from "react-dom";
+import { WeightBalanceDialog } from "./WeightBalanceDialog";
+import type { AutoNavLogApplication } from "../application";
+import { Button, IconButton, Input, Select } from "./ui";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LegacyAccountControl } from "./LegacyAccountControl";
 import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Share2, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Share2, Info, MoreHorizontal, FolderOpen, Plus, Save, Scale, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -22,6 +25,7 @@ interface HeaderProps {
   operationMessages?: string[];
   syncMessages?: string[];
   auth?: AuthProvider;
+  weightBalance?: AutoNavLogApplication["weightBalance"];
   networkAvailability: PlatformCapabilities["networkAvailability"];
   onBeforeAccountChange?: () => boolean;
   appVersion: string;
@@ -81,7 +85,7 @@ export function AppHeader({ children, onNew, busy, onKeyDown, homeLink }: {
 export function Header(props: HeaderProps | { loading: true; savedProjectsStatus?: keyof typeof projectListMessages }) {
   const loading = "loading" in props;
   const {
-    auth, onBeforeAccountChange, networkAvailability, operationMessages = [], syncMessages = [],
+    auth, weightBalance, onBeforeAccountChange, networkAvailability, operationMessages = [], syncMessages = [],
     appVersion,
     projectName = "",
     revision = null,
@@ -104,6 +108,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   const normalizedProjectName = projectName.trim();
   const personal = useSyncExternalStore(auth?.subscribe ?? noSubscribe, () => !!auth?.getState().account);
 
+  const [wbOpen, setWbOpen] = useState(false);
   const [panel, setPanel] = useState<"project" | "more" | null>(null);
   const pointerInPanel = useRef(false);
   const projectControl = useRef<HTMLDivElement>(null);
@@ -255,6 +260,10 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               <FileUp aria-hidden="true" size={18} /><span>Projectをインポート</span>
             </button>}
             {(onProjectImport || onProjectExport) && <hr />}
+            {personal && weightBalance && <Button variant="plain" className="more-item" disabled={busy}
+              onClick={() => { closePanel(); setWbOpen(true); }}>
+              <Scale aria-hidden="true" size={18} /><span>W&amp;B設定</span>
+            </Button>}
             <button className={`more-item${knownIssuesUnread ? " information-warning" : ""}`}
               type="button" aria-label={informationLabel} onClick={() => { closePanel(); onInformation?.(); }}>
               <Info aria-hidden="true" size={18} /><span>お知らせ</span>
@@ -269,6 +278,8 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           </div>
         </div>
       </div>
+      {wbOpen && personal && weightBalance && createPortal(
+        <WeightBalanceDialog repository={weightBalance} onClose={() => setWbOpen(false)} />, document.body)}
     </AppHeader>
   );
 }

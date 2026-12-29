@@ -65,6 +65,7 @@ export interface AutoNavLogApplication {
   readonly checkpointLoads?: boolean;
   readonly workingCheckpoint?: Project | null;
   readonly auth?: AuthProvider;
+  readonly weightBalance?: () => import("./weightBalance").WbRepository;
   readonly sync?: import("./accountSync").AccountSyncControl;
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;
   getWxMoisture?(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<import("./wxForecast").WxMoistureResult>;

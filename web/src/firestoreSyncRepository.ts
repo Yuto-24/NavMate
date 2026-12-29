@@ -32,17 +32,22 @@ async function requireReadable(data: DocumentData, id: string): Promise<SyncProj
   if (!value) throw invalid();
   return value;
 }
-export async function createFirestoreSyncRepository(context: LocalAccountContext): Promise<AccountSyncRepository> {
+export function firestoreAccount(context: LocalAccountContext) {
   const auth = getAuth(getApp());
   const user = auth.currentUser;
   if (!user || !context.account_id) throw accountBoundaryClosed();
-  const subject = user.providerData.find(identity => identity.providerId === "google.com")!.uid;
+  const subject = user.providerData.find(identity => identity.providerId === "google.com")?.uid;
+  if (!subject) throw accountBoundaryClosed();
   const assert = () => {
     context.assertActive();
     const current = auth.currentUser;
     if (current?.uid !== user.uid || current.providerData.find(identity => identity.providerId === "google.com")?.uid !== subject) throw accountBoundaryClosed();
   };
-  return new FirestoreSyncRepository(getFirestore(getApp()), subject, assert, context.account_id);
+  return { db: getFirestore(getApp()), subject, assert, accountId: context.account_id };
+}
+export async function createFirestoreSyncRepository(context: LocalAccountContext): Promise<AccountSyncRepository> {
+  const { db, subject, assert, accountId } = firestoreAccount(context);
+  return new FirestoreSyncRepository(db, subject, assert, accountId);
 }
 export class FirestoreSyncRepository implements AccountSyncRepository {
   private active = true;

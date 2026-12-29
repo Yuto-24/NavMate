@@ -6,6 +6,8 @@ import { accountBoundaryClosed, type AuthProvider } from "./auth";
 import { LocalApplication } from "./localApplication";
 import { SESSION_KEY } from "./applicationSession";
 import type { PlatformCapabilities } from "./platform";
+import { firestoreAccount } from "./firestoreSyncRepository";
+import { firestoreWeightBalance } from "./firestoreWeightBalance";
 import { localAccountScope } from "./executionMode";
 
 // One immutable context per authentication lifetime. Never retarget an existing
@@ -46,6 +48,9 @@ export function createAccountContext(platform: PlatformCapabilities, auth?: Auth
     return repository;
   }, undefined, auth, scopedPlatform.session.storage);
   application.sync = sync;
+  if (account_id && !workspaceId && createSync && auth?.getState().account?.account_id === account_id) {
+    application.weightBalance = () => firestoreWeightBalance(firestoreAccount(context));
+  }
   return { application, platform: scopedPlatform, dispose() {
     active = false;
     sync?.dispose();

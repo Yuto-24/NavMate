@@ -2421,6 +2421,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
         networkAvailability={platform.networkAvailability}
         onBeforeAccountChange={confirmDiscardMapDraft}
         auth={application.auth}
+        weightBalance={application.weightBalance}
         appVersion={state.runtime.appVersion}
         projectName={projectName}
         revision={state.project?.revision ?? null}

@@ -169,6 +169,16 @@ label.ui-mode-checkbox > span { font: inherit; color: inherit; }
   font-weight: 700;
 }
 
+.ui-segments[data-size="large"] label > span {
+  min-height: var(--large-button-height);
+  font-size: 14px;
+}
+
+.ui-segments[data-size="large"] input:checked + span {
+  background: var(--brand-900);
+  color: white;
+}
+
 .ui-mode-checkbox:has(input:disabled), .ui-segments label:has(input:disabled) {
   opacity: .65;
   cursor: not-allowed;
