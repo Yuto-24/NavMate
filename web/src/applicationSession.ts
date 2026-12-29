@@ -1,7 +1,7 @@
 import { validMapDraft, type MapRoutePoint } from "./mapRouteDraft";
 import type { KeyValueStorage, PlatformCapabilities } from "./platform";
 import type { PlanningForm } from "./forms";
-import { initialPlanningForm } from "./forms";
+import { initialPlanningForm, usableFuelGal, validDepartureTimeJst, validFlightDate } from "./forms";
 import type { NavLogEditDrafts } from "./navLogEditing";
 import type { Project, WorkingRecovery, NavSection, ArrivalPlan } from "./types";
 
@@ -90,6 +90,7 @@ export interface ApplicationSession {
   pendingImportDraft?: boolean;
   selectedImportCandidate?: string;
   mapRouteDraft?: MapRoutePoint[];
+  returnDepartureId?: string;
   legacyRouteInput?: boolean;
   vorColumns: VorColumn[];
   checkPointDraft: CheckPointDraft;
@@ -171,7 +172,12 @@ export function decodeSession(raw: string): ApplicationSession {
       (value.working.project !== null && value.mapRouteDraft.length > 0 && !value.editingRouteProjectId))) {
     throw new Error("Incompatible Map Route Draft");
   }
-  return value as unknown as ApplicationSession;
+  const session = value as unknown as ApplicationSession;
+  if (session.returnDepartureId !== undefined && (typeof session.returnDepartureId !== "string" ||
+      session.working.project !== null || session.mapRouteDraft?.[0]?.id !== session.returnDepartureId ||
+      !validFlightDate(session.form.flightDate) || !validDepartureTimeJst(session.form.departureTimeJst) ||
+      usableFuelGal(session.form) === null || session.form.runUpIncluded)) throw new Error("Incompatible return departure");
+  return session;
 }
 
 export function readSession(platform: PlatformCapabilities["session"]): { session?: ApplicationSession; failed?: boolean } {

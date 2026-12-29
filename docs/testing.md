@@ -144,6 +144,184 @@ git diff -- ci/python-constraints.txt
 runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期の `contracts` と
 移行証跡の検査で新しい組み合わせを確認します。
 
+## 共有リンクの期限テスト
+
+Firestore Emulator を試用環境と自動テストで同じ project ID のまま同時使用すると、時計を将来へ進める全件清掃テストが旧仕様の「期限なし・削除連動オフ」の試用データまで削除する事象が起きました。
+`tests/unit/test_project_share.py` では試験ごとに異なる `demo-share-` 接頭辞の project ID を割り当てます。
+`SHARE_TEST_EMULATOR` の接続先は loopback に限定し、試験では未閲覧時の発行から 60 日、最終有効閲覧から 60 日、固定期限、閲覧処理中の削除猶予の終了による失効を検証します。
+
+元Projectの削除連動は、旧版の `deleteWithProject: false` 送信と、`linkedSource` のない旧レコードも対象です。合成データで次の動作を確認します。
+
+- 通常編集では発行済みの内容を維持し、削除の取消猶予中は閲覧・取込ができます。削除確定後は一覧から消え、閲覧・取込ができません。取込済みの独立Projectは残ります。
+- Firestore Emulatorで元文書を物理削除し、同じIDで再作成しても旧URLは復活しません。新規発行分と旧レコードが混在する一覧と削除処理を確認します。
+- 発行・閲覧と削除の競合、容量上限での削除、途中で停止した削除の再試行を検証します。使用量は削除が確定した分だけ戻り、別のアカウントにある同じIDの共有は残ります。
+
+### 共有APIと無料枠の隔離試験
+
+1. 作業ルートで `trial_dir=$(mktemp -d)` を実行する
+2. `workerd test services/project-share/trial.capnp -d sqlite="$trial_dir"` で同時予約と上限超過を検証する。
+3. `workerd serve services/project-share/trial.capnp -d sqlite="$trial_dir"` を起動する（127.0.0.1 のポート 17957 のみ待受）
+4. `scripts/share_trial.py` の `trial_shares` へ、`demo-` で始まる専用ID、ループバックの Firestore Emulator、readiness、ミリ秒時計を渡して `share_router` へ接続する
+5. 新しい試験専用の Emulator を使い、`nextCheck` や `listOrder` のない旧試用データは混在させない
+6. 単体テストは予算判定をテスト用の関数に差し替えるため、workerd は不要。環境変数 `SHARE_TEST_EMULATOR` に Emulator の `127.0.0.1:ポート` を設定し、`PYTHONPATH=src:. python -m pytest tests/unit/test_project_share.py` を実行する
+
+SQLite DO は太平洋時間の日付ごとに、読み取り・書き込み・削除と、2文書および標準の単一フィールド索引を含む発行量の見積もりを事前に予約する。検索はページ上限で予約し、失敗分は戻さない。試験用の値は本番の上限や保存容量の残量を示さない。
+
+### workerd 上の共有 API 結合テスト（#320）
+
+JS Worker、内部 Python DO、日次予算を予約する SQLite DO をローカルで接続する。署名用公開鍵とアカウント照会は模擬実装を使う。試用 UI と別の隔離環境で実行する。
+
+1. Git で取得したリポジトリに Node.js 22、Wrangler、uvx、workerd（検証時は 2026-11-02）、Java、テスト用 Python 環境を用意する。作業ルートで未作成のディレクトリへバンドルを生成する。
+
+   ```bash
+   trial_dir=$(mktemp -d)
+   python3 services/project-share/bundle.py "$trial_dir/bundle"
+   mkdir "$trial_dir/sql"
+   ```
+
+2. ネットワークを隔離し、専用の Firestore Emulator を `127.0.0.1:17832`、プロジェクト ID `demo-autonavlog-sync` で起動する。
+3. 空の専用ディレクトリと事前取得済みの Pyodide キャッシュを指定して workerd を起動する。
+
+   ```bash
+   workerd serve "$trial_dir/bundle/edge.capnp" -d disk="$trial_dir/sql" \
+     --pyodide-bundle-disk-cache-dir "$PYODIDE_CACHE"
+   ```
+
+4. 同じ隔離環境で `PYTHONPATH=src:. python -m pytest -q services/project-share/test_edge.py` を実行する。模擬認証はポート 17833、共有 API は 17967 を使用する。
+
+検証はFirestore Emulator専用の新しい空データベースで行います。日次発行量の上限10 MB（10,000,000 B）は太平洋時間の暦日ごとに適用します。発行前に予約した分は、確定応答を失った場合も当日は返却しません。使用容量の上限256 MiBは本文と管理情報、標準の単一フィールド索引を含む見積で算出し、管理情報と本文、使用量台帳を同一トランザクションで確定します。削除確定時のみ該当分を返却します。
+
+処理枠は発行・閲覧・一覧と終了・削除で分離して保護します。期限切れの整理は常時毎分の空検索をやめ、1時間ごとに期限対象を最大4件処理し、4件処理した場合のみ1分後に続行します。期限判定は閲覧ごとに行います。
+
+想定3倍試験では発行42件、閲覧420件、一覧先頭ページと取込直前照合と手動終了を各42件実行します。実運用での動作保証は含みません。
+
+workerd 全体の CPU 時間には入口と複数の DO の処理が含まれるため、ホストの実測だけでは Free プランでの各 DO の実効上限を判断できない。
+
+`tests/unit/test_project_share.py` は異なる Project の共有1,000件を用意し、先頭16件の元 Project が削除済みでも、続く984件を取得できることを確認します。
+[Workers Free の外部通信上限](https://developers.cloudflare.com/workers/platform/limits/#subrequests) と照合する際は、Python DO の1回の実行ごとに Firestore への HTTP 通信を数えます。入口の認証と予算用 DO への内部呼び出しは別に集計します。
+`services/project-share/test_edge.py` は workerd を通して、複数ページにまたがる一覧の順序と、Account 削除時に管理情報と本文が両方消えることを確認します。
+
+### 共有 API と Firestore の認証境界（#320）
+
+上記の workerd 結合テストと同じバンドルを使い、外部接続とソケットのないローカル環境で `FIRESTORE.fetch` の応答処理を検証します。新たな空ディレクトリを作成して次のコマンドを実行します。
+
+```bash
+mkdir "$trial_dir/binding-sql"
+workerd test "$trial_dir/bundle/binding-test.capnp" -d disk="$trial_dir/binding-sql" --pyodide-bundle-disk-cache-dir "$PYODIDE_CACHE"
+```
+
+`test_binding.mjs` で Firestore の応答を模擬します。合成データで取込直前の確認に成功すると、Python DO の `check` が200を返します。401、403、307 を各1回受けた場合は、アプリ側へ503と空の JSON オブジェクト `{}` を返し、提供元の詳細は返しません。HTTP の `Authorization` と `Cookie` が Worker から送られないことも確認します。
+
+[開発用の設定例](../services/project-share/firestore.dev.example.json) は仮のプロジェクト番号を使った [Workload Identity Federation（WIF）](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/) の設定の一部です。Wrangler 4.156.2 は `federated_credentials` を認識せず、4.177.0 のドライランでは認識しました。ローカル試験では実際のトークン交換や Free プランでの動作・費用は確認できません。
+
+### 共有データの Cloudflare 保存案を比較する（#320）
+
+共有データを Cloudflare Free に置く案を、既存の Firebase 構成や権限を変えずに比較する独立試験です。Node 22.23.2 と Miniflare 5.20261102.0-beta がある環境で、リポジトリのルートから実行します。
+
+`NODE_PATH="/path/to/node_modules" node --test services/project-share/alternatives/cloudflare.test.cjs`
+
+`NODE_PATH` には `miniflare` を含む `node_modules` を指定してください。ローカルの workerd 上で外向き通信を拒否し、42,065 B と 991,328 B の合成 JSON で D1 と SQLite Durable Objects に同じ SQL を実行します。発行、閲覧、失効、期限を迎えた共有の削除、失敗時のロールバックを確認します。
+
+本人確認の結果と元の状態は合成入力です。削除通知が届かず古い `ACTIVE` を信じると、削除後も閲覧できる反例を確認します。集計値は本番の課金や CPU、日次制限を再現しません。
+
+### D1 と Firestore の有効性照会を組み合わせた試験（#320）
+
+ローカルの D1 と Firestore Emulator の合成試験です。外部ネットワークを切った隔離環境で専用 demo プロジェクトのみ使い、既存試用環境は流用しません。
+
+上記手順の Node 22、Miniflare 5.20261102.0-beta（`NODE_PATH` 指定）、JRE 21、Firestore Emulator 1.20.2 を使います。リポジトリのルートで空の一時ディレクトリを `trial_dir` に、Emulator の JAR のパスを `FIRESTORE_EMULATOR_JAR` に指定します。試験用の Rules は一時コピーだけに加えます。
+
+```bash
+sed '/match \/databases.*documents {/r services/project-share/alternatives/validity.rules.inc' firebase/firestore.rules > "$trial_dir/demo.rules"
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17832 --project_id demo-navmate-share-guard --rules "$trial_dir/demo.rules"
+```
+
+稼働中に別端末の同じ環境から Node を実行し、終了後に専用 Emulator を止めます。
+
+```bash
+FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alternatives/validity.test.cjs
+```
+
+所有者の合成認証は Rules 試験専用です。実トークンの署名検証、計算結果の確認、個人情報の除去は既存実装が担います。共有キーとは別の乱数で非公開レコードを管理し、[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/batchGet) で実体のない `live` と `ended` の経路を個別に照会します。HTTP 200 で指定したパスの `missing` と `readTime` が返ることを確認します。403 だけで削除を確定しません。
+
+試験は失効が間に合わない反例も再現すると成功します。`live` の許可後、D1 の閲覧確定前に元 Project の削除猶予が終わるか Account の削除が始まると、進行中の閲覧で本文を返し、無閲覧期限も延びます。削除通知も次の照会もない場合の本文残存と、旧世代 ID を再利用した場合の共有復活も確認します。出力値は合成データの応答本文のバイト数とローカルの SQL 集計です。
+
+### Firebase Auth 専用 UID と Firestore だけを使う試験（#320）
+
+外部通信のない使い捨て環境だけで実行します。試験中に専用 Emulator 内の Rules を読み込み直すため、他環境は流用できません。
+
+Node 22、firebase-tools 15.10.1、JRE 21 を用意し、Miniflare 5.20261102.0-beta を含む `node_modules` のパスを `NODE_PATH` に、Firestore Emulator 1.20.2 の jar を `FIRESTORE_EMULATOR_JAR` に設定します。
+
+リポジトリルートから空の作業用 `trial_dir` に `firebase.json` を作成し、Auth Emulator を起動します。
+
+```bash
+printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":19099},"ui":{"enabled":false}}}' > "$trial_dir/firebase.json"
+(cd "$trial_dir" && firebase emulators:start --project demo-share-uid --only auth)
+```
+
+別の端末でリポジトリルートから Firestore Emulator を起動します。
+
+```bash
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17832 --project_id demo-share-uid --rules firebase/firestore.rules
+```
+
+両方が起動したら、同じ環境の別端末から実行します。終了後に両方の Emulator を停止し、専用環境を破棄します。
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19099 FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 node --test services/project-share/alternatives/worker-uid.test.cjs
+```
+
+Auth Emulator で作成した合成ユーザーの更新トークンから ID トークンを取得し、ローカルの workerd から Firestore Emulator の REST API に接続します。試験用の `share-state.rules.inc` と `worker-uid.rules.inc` を Emulator 内だけで合成します。専用 UID は元 Account や Project を直接取得できず、既存の Python API の認証だけを差し替えると原本取得が拒否されます。
+
+固定期限と元 Project の削除猶予をそれぞれまたいだ閲覧の確定拒否、1,000 件の一覧と削除、既存の共有予算での予約を確認します。専用 UID は所有者の絞り込みなしで共有管理情報を列挙できます。所有者ごとの認可と公開情報の検査は Worker に残ります。匿名閲覧の HTTP API 全体や実サービスの課金額を検証する試験ではありません。
+
+### Spark の分離と同一プロジェクトでの比較（#320）
+
+同一の Spark 内で本文と管理情報を分けた場合と、本文を別プロジェクトに置いた場合を比較します。試験中に Rules を差し替えるため、外部通信を遮断した使い捨て環境で、空の Emulator だけを使います。
+
+直前の専用 UID 試験と同じ手順で、`demo-share-uid` の Auth（19099）と Firestore（17832）を起動し、`NODE_PATH` などの設定を引き継ぎます。追加の Auth と Firestore は `demo-share-vault` として、それぞれ別の端末でリポジトリルートから起動します。
+
+```bash
+vault_dir=$(mktemp -d)
+printf '%s\n' '{"emulators":{"auth":{"host":"127.0.0.1","port":19199},"hub":{"port":14600},"logging":{"port":14700},"ui":{"enabled":false}}}' > "$vault_dir/firebase.json"
+(cd "$vault_dir" && firebase emulators:start --project demo-share-vault --only auth)
+```
+
+```bash
+java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 17932 --project_id demo-share-vault --rules firebase/firestore.rules
+```
+
+4つの Emulator が起動したら別端末から実行します。終了後はすべて停止して専用環境を破棄します。
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19099 FIRESTORE_EMULATOR_HOST=127.0.0.1:17832 SHARE_AUTH_EMULATOR_HOST=127.0.0.1:19199 SHARE_STORE_EMULATOR_HOST=127.0.0.1:17932 node --test services/project-share/alternatives/spark.test.cjs
+```
+
+実測はローカル workerd 経由の REST と2つの専用 UID による合成検証の範囲に限ります。発行拒否時の保存済み暗号本文の回収、手動終了印後の中断と再開、旧端末の同期前後での連動挙動、および 429 と 503 の模擬応答を確認しました。未送信のオフライン削除は同期まで検出できません。発行結果が不明な場合や回収自体の失敗は未解決です。実課金、実認証、API 全体、無人掃除、原子的な物理削除、上限到達中の手動終了は未実測であり、実運用での動作は保証しません。
+
+予算予約の比較では、毎分の空検索1,440回では両構成とも試用の共有予算（4,000読/日）を超過するため、期限順に次の予定時刻で起動する方式とし、復旧用の空検索を1日24回と仮定しました。この試験では予約の可否を確認します。無人実行のタイマーや各操作への予約の組み込みは対象外です。
+
+#### 既存 Spark での容量と発行結果の回復
+
+既存 Spark 内で容量と発行結果を管理する案を、上記の `spark.test.cjs` の3番目の合成試験で確認します。Node 22.23.2 を使い、Firestore Emulator の JAR 実行時は JVM オプション `-Xmx2g -XX:ActiveProcessorCount=2` を推奨します。この比較試験は保存上限256 MiB・日次発行量10 MBの承認前に行ったものです。
+
+先行2試験では本文を先に保存するため、途中で失敗すると本文だけが残る場合があります。先行試験の累積発行量の予約は削除後も戻りません。3番目の試験では、管理情報、暗号化した本文、使用量の合計を同じ commit で更新します。使用量の更新時刻を条件にして競合や遅れた再送を拒否し、削除完了時にだけ容量を戻します。
+
+発行の応答を失った場合は、別に保持したリクエスト ID で本人の一覧から同じリンクを特定します。未閲覧のまま60日を過ぎた共有は期限順に検索して削除します。発行から59日後の有効閲覧で期限が延びた場合は、試験用 Rules の判定時刻を最終閲覧から60日の直前と到達時点に切り替えて確認します。
+
+Node 22.23.2 で `web/src/syncPayload.ts` の圧縮処理を確認しました。100万 B の反復行は124,780 B に圧縮でき、復元結果が一致しました。ランダムな Base64 入りの本文は元の100万 B のままです。容量試験には後者を使い、日次枠は別に評価します。実際の Project のサイズ分布は不明です。
+
+通常利用と終了処理の予算を別々に予約します。認証済み所有者と共有を事前に紐づけたローカル SQLite DO に停止を記録し、Firestore の 429 を模擬します。停止後は閲覧・取込を拒否し、復旧後の終了要求を試験から再実行します。DO で確認できない場合も本文を返さず、停止を記録できない場合は成功と扱いません。実認証、HTTP API 全体、各操作への予算の適用、無人再試行、実課金量は対象外です。
+
+Google Cloud Metrics Explorer の `api/response_sizes` は通信制御分を除く非圧縮応答ペイロード分布です（[Understand performance monitoring](https://docs.cloud.google.com/firestore/native/docs/understand-performance-monitoring)）。課金転送はシリアル化形式、地域、宛先などで決まります（[Firestore pricing](https://firebase.google.com/docs/firestore/pricing)）。
+
+### 共有一覧の必要なページだけを取得（#320）
+
+以下は処理枠を分ける前の比較試験です。空の専用 Emulator に元 Project と連動する共有を合成データで1,000件用意します。試験用の SQLite DO で日次4,000回のうち3,120回の読み取りを予約し、残り880回で「共有中のリンク」を開きます。
+
+- 新しい順に最大16件を表示し、「さらに読み込む」を押したときだけ続きの1ページを取得します。元 Project が同じ場合は累計733件（残り3回）、すべて異なる場合は412件（残り2回）で止まります。非連動の共有を含めると件数は変わります。
+- 503での表示保持と同じ位置からの再試行、429での表示保持と1件の手動終了を確認します。枠不足で次の終了に失敗しても項目は残り、404では再取得するまでURLを破棄します。通常保存と同期も確認します。
+- 別の空の環境で同一発行時刻の1,000件のうち先頭16件を期限切れにし、別の発行者の20件を加えます。空のページから続きを取得し、ページ末尾の1件を終了して、残る983件を重複・欠落なく取得できることを確認します。取得中に閉じる操作と、削除中の Account での一覧取得拒否も確認します。
+
 ## 必須ブラウザテストを追加するとき
 
 まず、その仕様が壊れたときに失敗する最小のテストを選びます。例えば SEA の行割当、巡航区間との重なり、地形キャッシュ消去・保存拒否時の処理は、固定入力を使う `test:application` で確認できます。旧版ストレージアダプターの出典とハッシュも同じスイートで検証します。
@@ -174,6 +352,7 @@ runtime の起動と `/healthz`、Docker の全 pytest と共通検査、同期�
 | TCA 空域表示（既存 #312 / #502 の airspace pane・layer preferences で検証） | 他空域と独立した `TCA（一部収録・図上近似）` の表示切替・地図操作非干渉、通常地図の「TCA（一部収録・図上近似）」について、全国14区域の外周太線（標準2.8px）・内部境界細線（1.15px）描画、従来の13区域81区画を重ねないこと、ならびに概略表示・出典・NOTAM／現運用未反映の表示を確認する。 再読込後の表示設定保持、切替時の計算済み結果および保存データの不変性、地図の出典内 Disclosure 表示の崩れ | AIP原本33件との照合に基づき、収録済み13区域81区画（全3,240組）の面積重複がないこと、東京PCAの端点と運用時間、那覇4区画の境界、中部・千歳・大阪・福岡・霞目の測地線、および仙台の未収録状態を検証する。 |
 | #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。プロジェクト切替前後の地形要求を個別に保留・解放。2026-12-15 の利用者決定により、Local で発生しない旧 HTTP の SEA 応答順序の再現は廃止 |
 | #621 個別再取得（Chromium 同期コンポーネント） | 対象を押して失敗すると警告が消える、または成功時に別の行まで消える | 2件のうち安全な行だけで再取得し、失敗後の再操作と残る行を実 DOM で確認。既存の永続化テストでは、別件の警告を表示したまま正常な Project を開き、デスクトップで「NAV LOGを作る」ボタン全体が初期表示範囲に収まることを確認。版の照合・保護条件・競合は同期ユニットテストで確認 |
+| #782 認証 E2E（`New orders pending sync` 5件）での同期競合の解消と「新規」 | 「新規」の成否に応じた作業中のプロジェクト ID と表示・下書きが一致しない。別経路の競合を解消すると編集中の経路が切り替わる | 固定の FTD 計算結果を保存し、「新規」で古い画面が破棄されてから一覧を開く。名前の入力が反映された後に競合を通知する。下位テストだけでは実画面と保存先の一致を確認できない |
 | #530・#540・#355・#293・#280、認証・同期・移行 | タブの復元で別作業を開く、復旧後に保存内容を失う、別端末が異なる Last Calculation を開く | FTD/MSM の固定結果を使用。保存・再読込、IndexedDB、SDK 転送は実際に操作。旧版固有のレコードは旧形式の fixture を使用 |
 | `#774 sorts saved projects across all six sort orders locally`（`@local-main`）で旧版を含む4件を通常メニューで表示し、計画日・名称・最終更新日時の3軸と昇降順ボタンを連続で切り替える | 一覧が閉じる、指定した順に並ばない、保存内容が変わる、開いた Project の計画日が異なる | 実計算なし。合成 Project を IndexedDB に用意する。`sync-unit.spec.ts` では別端末から同期した明示保存と自動保存の計画日の出所を確認する |
 | `moves autosave to last edited tab and allows manual save`（`@local-main`）で、B が自動保存されたあとに A を再読み込みし、A の燃料を変更して両タブを個別に保存する | A を再読み込みしただけで B の自動保存が上書きされる、個別保存で B の再編集中の地点が消える、A の計算結果が別の経路に結びつく | `persistence-unit.spec.ts` で自動保存の置き換え失敗時のロールバックを検証。ブラウザでは FTD の計算結果が Worker から A の NAV LOG に反映され、復元と個別保存を経ても A に対応することを確認 |
@@ -931,6 +1110,10 @@ Googleアカウント切替の試験は、SEA待機を含む一連の操作の�
 セルのスピナーは巡航対象だけなので、全経路の完了判定には使いません。
 `sessionStorage`の復元fixtureを書き換える場合も背景保存の完了を待ちます。
 未完了のスナップショットを差し替えると、その後の区間別保存と競合して復元が拒否されます。
+
+先行評価と強制再取得を扱う #526 のテストでは、`updateSea` の完了直後に保存失敗を模擬しますが、地形評価（[通知ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/52270460999/job/161647885725)）だけで 5 秒を超えることがあります。
+そのため、保存失敗を模擬した時点を Promise で待ち、再取得時の通知の検証はその後に開始します。
+また、別の通知が 5 秒で消える前に確認できるよう、再取得は最終区間の保存直前で止めます。
 
 中間評価は専用IndexedDB `navmate.terrain.strips-turns.v2` に、8 MiB・2,048領域を上限として保存します。
 Project用DBや同期データには含めず、生の標高タイルは永続化しません。

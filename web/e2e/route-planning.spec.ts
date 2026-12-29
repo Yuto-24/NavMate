@@ -272,11 +272,23 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
   await expect(page.getByRole('button',{name:'ETD を時計で選択',exact:true})).toHaveCount(0);
   await input.focus();
   await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeVisible();
-  await input.fill('09:00');
-  await expect(input).toHaveValue('09:00');
+  await input.fill('09:05');
+  await expect(input).toHaveValue('09:05');
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeHidden();
+  await input.click();
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeVisible();
   await input.fill('');
   await input.pressSequentially('1234');
   await expect(input).toHaveValue('12:34');
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeHidden();
+  await input.click();
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeVisible();
+  await input.fill('25:99');
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeVisible();
+  await input.fill('12:34');
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeHidden();
+  await input.click();
+  await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeVisible();
   await page.getByLabel('DATE', {exact:true}).focus();
   await expect(page.getByRole('dialog',{name:'ETD JST の時刻選択',exact:true})).toBeHidden();
   await input.focus();
@@ -288,10 +300,12 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
   await expect(dialog).toBeVisible();
   await info.attach('ETD clock', { body: await page.screenshot({path: `/tmp/navmate-ui-etd-${info.project.name}-${width}.png`}), contentType: 'image/png' });
   await dialog.getByRole('button',{name:'23時',exact:true}).click();
-  await dialog.getByRole('button',{name:'55分',exact:true}).click();
   await dialog.getByLabel('ETD の分',{exact:true}).fill('58');
   await dialog.getByRole('button',{name:'キャンセル',exact:true}).click();
   await expect(input).toHaveValue('09:17');await expect(trigger).toBeFocused();
+  await trigger.click();await dialog.getByRole('button',{name:'23時',exact:true}).click();
+  await dialog.getByRole('button',{name:'55分',exact:true}).click();
+  await expect(input).toHaveValue('23:55');await expect(dialog).toBeHidden();
   await trigger.click();await dialog.getByRole('button',{name:'00時',exact:true}).click();
   await dialog.getByLabel('ETD の分',{exact:true}).fill('03');
   await dialog.getByRole('button',{name:'確定',exact:true}).click();
@@ -304,10 +318,7 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
   await expect(dialog.getByLabel('ETD の時',{exact:true})).toHaveValue('13');
   await expect(dialog.getByRole('button',{name:'00分',exact:true})).toBeFocused();
   await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
-  await expect(dialog.getByLabel('ETD の分',{exact:true})).toHaveValue('0');
-  for (let i=0;i<8 && !await dialog.getByRole('button',{name:'確定',exact:true}).evaluate(e=>e===document.activeElement);i++) await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button',{name:'確定',exact:true})).toBeFocused();
-  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
   await expect(input).toHaveValue('13:00');
   for (const key of ['Enter', 'Space']) {
     await input.fill('09:17');
@@ -318,8 +329,7 @@ for (const width of [390, 1440]) test(`24h ETD dial confirms, cancels and preser
     await expect(dialog.getByRole('button', {name:'15分',exact:true})).toBeFocused();
     await expect(dialog.getByLabel('ETD の分',{exact:true})).toHaveValue('17');
     await page.keyboard.press(key);
-    await expect(dialog.getByLabel('ETD の分',{exact:true})).toHaveValue('15');
-    await dialog.getByRole('button',{name:'確定',exact:true}).click();
+    await expect(dialog).toBeHidden();
     await expect(input).toHaveValue('09:15');
   }
   await input.fill('23:59');await expect(input).toHaveValue('23:59');
@@ -361,6 +371,7 @@ test('ETD dial drag from blank space preserves focus and commits hour and minute
   await confirmImportedDraft(page);
   const input = page.getByLabel('ETD JST', { exact: true });
   await input.fill('09:17');
+  await input.click();
   const dialog = page.getByRole('dialog', { name: 'ETD JST の時刻選択', exact: true });
   const dial = dialog.locator('.time24-dial');
   const box = (await dial.boundingBox())!;
@@ -376,8 +387,7 @@ test('ETD dial drag from blank space preserves focus and commits hour and minute
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height * .88, { steps: 5 });
   await page.mouse.up();
-  await expect(dialog.getByLabel('ETD の分', { exact: true })).toHaveValue('30');
-  await dialog.getByRole('button', { name: '確定', exact: true }).click();
+  await expect(dialog).toBeHidden();
   await expect(input).toHaveValue('15:30');
   await input.click();
   await page.getByLabel('DATE', { exact: true }).click();

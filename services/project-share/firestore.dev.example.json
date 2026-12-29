@@ -1,0 +1,13 @@
+{
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "PROJECT": "navmate-6b281" },
+  "federated_credentials": [
+    {
+      "binding": "FIRESTORE",
+      "provider": "gcp",
+      "workload_identity_provider": "projects/123456789012/locations/global/workloadIdentityPools/navmate-dev/providers/cloudflare",
+      "scopes": ["https://www.googleapis.com/auth/datastore"]
+    }
+  ]
+}

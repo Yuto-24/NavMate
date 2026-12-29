@@ -9,7 +9,11 @@ export async function openAccountCalculation(page: Page, record = calculatedReco
     await auth.contexts.at(-1).repository.write(record, null, false);
     return auth.state().account?.displayName;
   }, record);
-  await page.reload();
+  const button = page.getByRole("button", { name: "新規", exact: true });
+  const previous = await button.elementHandle();
+  await button.click();
+  await expect.poll(() => previous.evaluate(node => node.isConnected)).toBe(false);
+  await previous.dispose();
   if (subject) await waitForSyncAccount(page, subject);
   await openProjectMenu(page);
   await page.locator(`[data-project-open="${record.id}"]`).click();

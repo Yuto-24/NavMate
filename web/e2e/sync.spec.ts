@@ -103,6 +103,42 @@ test("real SDK: fresh device Last Calculation, offline edit, blocking conflict b
   } finally { await other.close(); }
 });
 
+if (process.env.VITE_PROJECT_SHARE_EMULATOR === "1") {
+  test("#320 account deletion attempts share purge after DELETING confirmation and completes despite HTTP 503", async ({ page, context, request }) => {
+    await backend(context);
+    const subject = `purge-${crypto.randomUUID()}`;
+    await start(page, subject);
+    const account = await page.evaluate(() => (window as any).authTest.state().account.account_id);
+    const lifecycle = async () => {
+      const response = await request.get(
+        `http://127.0.0.1:8088/v1/projects/demo-autonavlog-sync/databases/(default)/documents/googleAccounts/${subject}`,
+        { headers: { Authorization: "Bearer owner" } },
+      );
+      const { fields } = await response.json();
+      return { account: fields.accountId.stringValue, state: fields.state.stringValue };
+    };
+    const attempts: unknown[] = [];
+    await page.route("**/project-share", async route => {
+      attempts.push({ body: route.request().postDataJSON(), lifecycle: await lifecycle() });
+      await route.fulfill({ status: 503, json: {} });
+    });
+    const commit = /documents:commit\?/;
+    await page.route(commit, route => route.fulfill({
+      status: 403, json: { error: { code: 403, status: "PERMISSION_DENIED", message: "DELETING" } },
+    }));
+    const remove = () => page.evaluate(() => (window as any).authTest.deleteAccount());
+    await expect(remove()).rejects.toThrow();
+    expect(await lifecycle()).toEqual({ account, state: "ACTIVE" });
+    expect(attempts).toEqual([]);
+    await page.unroute(commit);
+
+    await remove();
+    expect(attempts).toEqual([{ body: { action: "purge", account }, lifecycle: { account, state: "DELETING" } }]);
+    expect(await lifecycle()).toEqual({ account, state: "DELETED" });
+    expect(await page.evaluate(() => (window as any).authTest.currentUser())).toBeNull();
+  });
+}
+
 test("account deletion drains Remote and Local, closes an offline device, and re-registers with a new owner", async ({ browser, page, context }) => {
   // CI trace reaches the last re-registration reload at the old 180 s limit.
   test.setTimeout(240_000);

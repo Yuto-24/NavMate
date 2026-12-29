@@ -224,3 +224,15 @@ def test_workers_private_analytics_never_satisfy_account_quota(monkeypatch, requ
     assert result["status"] == "BLOCKED" and result["quota_status"] == "UNKNOWN"
     assert "workers_quota_coverage" in result["unresolved_evidence"]
     assert "123456789" not in json.dumps(result) and "a" * 32 not in json.dumps(result)
+
+
+def test_summary_unexpected_failure_never_prints_exception(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise RuntimeError("SECRET\n::warning::")
+
+    monkeypatch.setattr(gate, "evaluate", fail)
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
+    with pytest.raises(SystemExit) as exit:
+        gate.main()
+    assert exit.value.code == 1
+    assert capsys.readouterr() == ("BLOCKED / UNKNOWN\n", "")

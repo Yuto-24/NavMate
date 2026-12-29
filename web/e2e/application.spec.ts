@@ -289,6 +289,19 @@ test("session decoding preserves invalid text and rejects incompatible UI shapes
     editingRouteProjectId: "project", mapRouteDraft: [{ id: "node", original_node_id: "node", name: "RJFM",
       latitude_deg: 31, longitude_deg: 131, airport_id: "RJFM" }] };
   expect(decodeSession(JSON.stringify(editing))).toEqual(editing);
+  const returning = { ...session, returnDepartureId: "node", mapRouteDraft: editing.mapRouteDraft,
+    form: { ...initialPlanningForm(), departureAirportId: "RJFM", totalUsableFuelGal: "71.7", runUpIncluded: false } };
+  expect(decodeSession(JSON.stringify(returning))).toEqual(returning);
+  expect(() => decodeSession(JSON.stringify({ ...returning, returnDepartureId: "other" }))).toThrow();
+  for (const totalUsableFuelGal of ["", "0", "-1", "201", "NaN"]) {
+    expect(() => decodeSession(JSON.stringify({ ...returning, form: { ...returning.form, totalUsableFuelGal } }))).toThrow();
+  }
+  for (const change of [{ flightDate: "2026-02-30" }, { departureTimeJst: "24:00" }, { runUpIncluded: true }]) {
+    const invalid = { ...returning, form: { ...returning.form, ...change } };
+    expect(() => decodeSession(JSON.stringify(invalid)), JSON.stringify(change)).toThrow(/^Incompatible return departure$/);
+  }
+  const withProject = { ...returning, working: editing.working, editingRouteProjectId: editing.editingRouteProjectId };
+  expect(() => decodeSession(JSON.stringify(withProject))).toThrow(/^Incompatible return departure$/);
   const longNameEditing = { ...editing, mapRouteDraft: editing.mapRouteDraft.map(point =>
     ({ ...point, name: "既存".repeat(100) })) };
   expect(decodeSession(JSON.stringify(longNameEditing))).toEqual(longNameEditing);
@@ -861,4 +874,70 @@ test("#621 a remaining unreadable item has its own warning after retrieval", asy
   const refreshed = await app.refreshProjects();
   expect(refreshed.unavailableProjects).toEqual([{ id: "protected", name: "試用B", canRetrieve: false }]);
   expect(refreshed.storageWarning).toBeUndefined();
+});
+
+for (const signedIn of [false, true]) test(`#320 import_shared_plan_saves_inputs_only_without_forecast_fetch (${signedIn})`, async () => {
+  const { readShare, importShare } = await import("../src/projectShare");
+  const factory = new IDBFactory();
+  const key = "x".repeat(43);
+  const original = { format: "navmate.project", version: 1,
+    inputs: { name: "synthetic", route_nodes: [], visual_references: [] } };
+  const snapshot = { format: "navmate.share", version: 1, project: original,
+    calculation: { display_rows: [{}], selected_forecast_run_id: "synthetic" } };
+  let available = true;
+  globalThis.fetch = async (url, init) => {
+    expect(url).toBe("/project-share");
+    expect(init?.cache).toBe("no-store");
+    expect(init?.credentials).toBe("omit");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({ action: expect.stringMatching(/^(read|check)$/), key });
+    return available ? Response.json(body.action === "read" ? snapshot : {}) : new Response(null, { status: 404 });
+  };
+  let repo!: IndexedDbProjectRepository | AccountProjectRepository;
+  let revokeDuringValidation = true;
+  const app = new LocalApplication(validate => {
+    repo = signedIn ? new AccountProjectRepository(validate,
+      { account_id: "receiver", assertActive() {}, onClose: () => () => {} }, "receiving-device",
+      async record => record, () => factory)
+      : new IndexedDbProjectRepository(validate, async () => {}, () => factory);
+    return repo;
+  }, () => ({
+    async request<T>(operation: string, input?: any) {
+      if (operation === "prepareProjectImport") {
+        expect(JSON.parse(input.text)).toEqual(original);
+        if (revokeDuringValidation) available = false;
+        return { projects: [{ ...original.inputs, metadata: {}, revision: 0, id: crypto.randomUUID(),
+          updated_at: new Date().toISOString() }], invalid: 0 } as T;
+      }
+      if (operation === "validateRecord") return input as T;
+      if (operation === "projectInputFingerprint") return "input" as T;
+      expect(operation).toBe("state");
+      return { ...state } as T;
+    }, dispose() {},
+  }));
+  try {
+    const view = await readShare(key);
+    expect(view.calculation.selected_forecast_run_id).toBe("synthetic");
+    await expect(importShare(key, app, view)).rejects.toThrow();
+    expect((await repo.list()).projects).toHaveLength(0);
+    available = true;
+    revokeDuringValidation = false;
+    const result = await importShare(key, app, view);
+    expect(result.added).toBe(1);
+    expect(result.start?.project?.id).toBe(result.savedProjects[0]!.id);
+    const second = await importShare(key, app, view);
+    expect(second.start?.project?.id).not.toBe(result.start?.project?.id);
+    expect(second.savedProjects).toHaveLength(2);
+    expect((await app.importProject(JSON.stringify(original))).duplicate).toBe(1);
+    available = false;
+    await expect(importShare(key, app, view)).rejects.toThrow();
+    const stored = await repo.read(result.savedProjects[0]!.id);
+    expect(stored.lastCalculation).toBeNull();
+    expect(stored.draft.revision).toBe(0);
+    if (repo instanceof AccountProjectRepository) {
+      const pending = (await repo.pending()).flat();
+      expect(pending).toHaveLength(2);
+      expect(pending[0].expectedVersion).toBeNull();
+    }
+  } finally { app.dispose(); }
 });

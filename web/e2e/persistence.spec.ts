@@ -1,3 +1,4 @@
+import { selectAirport } from "./helpers/mapCandidates";
 import { observeProjectEdits } from "./helpers/projectEdits";
 import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
 import { expectCalculatedSea } from "./helpers/fixtureSea";
@@ -1202,3 +1203,64 @@ test("#319 #541 Project JSON transfers saved Project inputs into independent sav
   } finally { await receiver.close(); }
   expect((await working(page)).project.id).toBe(source.project.id);
 });
+
+for (const nonDefault of [false, true]) {
+  const variant = nonDefault ? "non-default" : "default";
+  test(`#767 keeps the saved outbound route unchanged after creating and saving a return route (${variant} settings)`,
+  { tag: "@local-manual" }, async ({ page }) => {
+    const png = readFileSync(resolve("e2e/fixtures/terrain/dem-signed.png"));
+    await page.route("**/xyz/dem_png/**", route => route.fulfill({ contentType: "image/png", body: png }));
+    await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+    const ac = page.getByLabel("A/C ON");
+    const fairing = page.getByLabel("ノーズフェアリング");
+    const eoc = page.getByLabel("EOC 1分前");
+    const create = page.getByRole("button", { name: "復路を作成", exact: true });
+    if (nonDefault) {
+      await ac.uncheck();
+      await fairing.check();
+      await eoc.uncheck();
+      await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
+      await expect(create).toBeEnabled();
+      await expectCalculatedSea(page);
+      await save(page, "Outbound");
+    }
+    const [outbound] = await records(page);
+    const settings = { air_conditioning_enabled: !nonDefault, nose_fairing_enabled: nonDefault, eoc_one_minute: !nonDefault };
+    expect(outbound.checkpoint).toMatchObject(settings);
+    expect(outbound.lastCalculation.project).toMatchObject(settings);
+    const fuel = page.getByLabel("FUEL gal", { exact: true });
+    await expect(create).toBeEnabled();
+    await fuel.fill("");
+    await expect(create).toBeDisabled();
+    await fuel.fill("90");
+    await expect(create).toBeEnabled();
+    await create.click();
+    const points = page.locator(".route-strip li");
+    await expect(points).toHaveCount(1);
+    await expect(points).toContainText(["RJFS"]);
+    const confirmRoute = page.getByRole("button", { name: "経路を確定", exact: true });
+    await expect(confirmRoute).toBeDisabled();
+    if (!nonDefault) {
+      await page.reload();
+      await expect(points).toContainText(["RJFS"]);
+    }
+    await selectAirport(page, "RJFM");
+    await confirmRoute.click();
+    await expect(page.getByLabel("DATE", { exact: true })).toHaveValue("2026-09-11");
+    await expect(page.getByLabel("ETD JST", { exact: true })).toHaveValue(nonDefault ? "10:00" : "10:05");
+    await expect(fuel).toHaveValue(nonDefault ? "72.3" : "71.5");
+    await expect(ac).toBeChecked({ checked: settings.air_conditioning_enabled });
+    await expect(fairing).toBeChecked({ checked: settings.nose_fairing_enabled });
+    await expect(eoc).toBeChecked({ checked: settings.eoc_one_minute });
+    await expect(page.getByLabel("RUN UP あり")).not.toBeChecked();
+    if (!nonDefault) await fuel.fill("72");
+    await save(page, "Return");
+    const saved = await records(page);
+    expect(saved).toHaveLength(2);
+    expect(saved.find(row => row.id === outbound.id)).toEqual(outbound);
+    expect(saved.find(row => row.id !== outbound.id)).toMatchObject({
+      checkpoint: { departure_airport_id: "RJFS", destination_airport_id: "RJFM",
+        total_usable_fuel_gal: nonDefault ? 72.3 : 72, run_up_included: false, ...settings }, lastCalculation: null,
+    });
+  });
+}

@@ -15,11 +15,12 @@ from datetime import UTC, datetime
 
 try:
     from . import collect_providers as native
-    from . import operations, quota_details, verify_limits
+    from . import operations, quota_details, quota_summary, verify_limits
 except ImportError:
     import collect_providers as native
     import operations
     import quota_details
+    import quota_summary
     import verify_limits
 
 
@@ -75,11 +76,30 @@ def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publicat
     return operations.quota(report, now, scopes, publication=publication, collected=True)
 
 
-def evaluate(env, now, *, client=None, limits_client=None, publication=False, clock=None):
+def evaluate(env, now, *, client=None, limits_client=None, publication=False, clock=None,
+             summary=False):
     """Attempt independent sources and expose fixed statuses only, even on failure."""
+    partial = {} if summary else None
+    diagnostics = {} if summary else None
+    if summary and client is None:
+        env = {key: env.get(key, "") for key in (
+            "CLOUDFLARE_ACCOUNT_ID", "VITE_FIREBASE_PROJECT_ID",
+            "GITHUB_REPOSITORY", "GITHUB_REPOSITORY_OWNER",
+            "STATIC_ACTIONS_READ_TOKEN", "STATIC_CLOUDFLARE_READ_TOKEN",
+            "STATIC_GOOGLE_ACCESS_TOKEN",
+        )}
+        client = native.api.Client(env)
+        client.request_limit -= 1
+
+    def daily(client, project, now):
+        return quota_details.firestore_quota(client, project, now, partial=partial)
+
     fragments, checks = native.collect_fragments(
-        env, now, client, daily_quota=None if publication else quota_details.firestore_quota,
+        env, now, client, partial=partial, diagnostics=diagnostics,
+        daily_quota=None if publication else daily,
     )
+    if summary:
+        invoice = quota_summary.invoice_record(client, env, now, diagnostics)
     limits = verify_limits.audit(now, limits_client)
     plans = {}
     plan_observations = {}
@@ -121,6 +141,11 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         status = "OK"
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         status = "BLOCKED"
+    if summary:
+        return status, quota_summary.render(
+            status, now, evaluated_at, scopes, fragments, partial, checks, limits, invoice,
+            diagnostics,
+        )
     return {
         "status": status,
         "quota_status": "OK" if status == "OK" else "UNKNOWN",
@@ -138,8 +163,17 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--publication", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publication", action="store_true")
+    mode.add_argument("--summary", action="store_true")
     args = parser.parse_args()
+    if args.summary:
+        try:
+            status, markdown = evaluate(os.environ, datetime.now(UTC), summary=True)
+        except Exception:
+            status, markdown = "BLOCKED", "BLOCKED / UNKNOWN"
+        print(markdown)
+        raise SystemExit(0 if status == "OK" else 1)
     result = evaluate(os.environ, datetime.now(UTC), publication=args.publication)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result["status"] == "OK" else 1)

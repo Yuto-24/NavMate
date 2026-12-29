@@ -93,7 +93,10 @@ def rish_empty_index():
     ("midflight_rollover", "Missing or invalid acquired listing", None),
     ("complete", None, "20261202000000"),
 ])
-def test_real_listing_urls_across_utc_midnight(monkeypatch, case, error, expected_run):
+def test_real_listing_urls_across_utc_midnight(monkeypatch, tmp_path, case, error, expected_run):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "preflight")
     reading_time = (ROLLOVER_NOW - timedelta(minutes=2)
                     if case == "midflight_rollover" else ROLLOVER_NOW)
 
@@ -173,6 +176,11 @@ def test_real_listing_urls_across_utc_midnight(monkeypatch, case, error, expecte
         assert result["weather_seconds_remaining"] == 5 * 3600
     assert (CURRENT_DAY in catalog["listings"]) is (case == "wrong_catalog_directory")
     assert calls.count(CURRENT_DAY) == (0 if case == "midflight_rollover" else 1)
+    if case == "not_found":
+        assert "RISH 2026/12/02（UTC）一覧なし・空一覧として処理継続（HTTP 404）" in (
+            summary.read_text())
+    elif case == "expired":
+        assert "期限切れ" in summary.read_text()
 
 
 def test_new_run_uses_only_catalog_and_listings_without_mutation(source, capsys):
@@ -354,12 +362,17 @@ def test_hour_rollover_keeps_25_hour_discovery(source):
 
 def test_failure_writes_no_success_output(source, monkeypatch, tmp_path):
     output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "preflight")
     monkeypatch.setattr(sys, "argv", ["preflight", "--origin", "https://canonical.test",
                                      "--github-output", str(output)])
     source["catalog"]["assets"] = []
     with pytest.raises(ValueError):
         gate.main()
     assert not output.exists()
+    assert "生成・期限・鮮度は未確認" in summary.read_text()
+    assert "RISH 一覧取得はスキップ" in summary.read_text()
 
 
 def test_noop_rejects_incomplete_published_listings_even_when_upstream_is_complete(source):
@@ -511,3 +524,53 @@ def test_refresh_forwards_diagnostics_once_and_preserves_report(
     captured = capsys.readouterr()
     assert captured.err == diagnostic
     assert captured.out == ""
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_summary_keeps_published_freshness_on_skip_and_failure(
+        source, monkeypatch, tmp_path, failure):
+    summary = tmp_path / "summary"
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "preflight")
+    monkeypatch.setattr(sys, "argv", ["preflight", "--origin", "https://canonical.test",
+                                     "--github-output", str(output)])
+    original = gate.preflight
+    monkeypatch.setattr(gate, "preflight", lambda origin: original(origin, NOW))
+    if failure:
+        source["listing"] = HTTPError(DIRECTORY + "?token=secret", 503, "secret", {}, None)
+        with pytest.raises(HTTPError):
+            gate.main()
+        assert not output.exists()
+        text = summary.read_text()
+        assert "事前判定 失敗" in text and "HTTP 503" in text
+        assert "secret" not in text
+    else:
+        source["listing"] = listing(0)
+        gate.main()
+        assert "proceed=false" in output.read_text()
+        text = summary.read_text()
+        assert "事前判定 成功" in text and "更新なし" in text
+    assert "スキップ" in text
+    assert "生成 2026-10-13 05:56:00" in text and "期限 2026-10-13 11:56:00" in text
+    assert "有効" in text
+
+
+@pytest.mark.parametrize("bad", ["missing", "invalid", "invalid_published"])
+def test_candidate_summary_retains_only_verified_published_catalog(
+        source, tmp_path, monkeypatch, bad):
+    summary = tmp_path / "summary"
+    candidate = tmp_path / "candidate.json"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "candidate")
+    from scripts.static_ops import msm_summary
+    if bad == "invalid":
+        candidate.write_text("{}")
+    elif bad == "invalid_published":
+        source["catalog"]["assets"] = []
+    with pytest.raises((ValueError, FileNotFoundError)), msm_summary.stage():
+        gate.require_newer_candidate("https://canonical.test", candidate, NOW)
+    text = summary.read_text()
+    assert ("生成 2026-10-13 05:56:00" in text) == (bad != "invalid_published")
+    assert ("生成・期限・鮮度は未確認" in text) == (bad == "invalid_published")
+    assert "失敗" in text

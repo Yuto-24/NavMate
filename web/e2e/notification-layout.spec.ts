@@ -173,7 +173,7 @@ test('successful information source-link retry clears only the resolved failure'
  await expect(page.locator('.app-notification')).toContainText('Test: new work failed');
  await page.getByRole('button',{name:/^その他/}).click();
  await page.getByRole("button",{name:/^お知らせ/}).click();
- await page.locator('.map-source-details summary').click();
+ await page.getByText('地図の出典', { exact: true }).click();
  const link=page.locator('.map-source-details').getByRole('link',{name:'OpenStreetMap contributors',exact:true});
  await link.click();
  await expect(page.locator('#operation-messages')).toContainText('Test: source link failed');
@@ -327,7 +327,7 @@ async function prepareSeaReview(page: Page) {
   });
   const harness = "/e2e/notification-harness/index.html?review-sea=failure&fail-link=1";
   await openCalculatedProject(page, calculatedRecord(), harness);
-  await expect.poll(() => page.evaluate(() => (window as any).seaReview.failNext)).toBe(false);
+  await page.evaluate(() => (window as any).seaReview.failed.promise);
 }
 
 test("#526 reacquiring terrain and saving clear only the SEA save failure", async ({ page }) => {
@@ -337,8 +337,9 @@ test("#526 reacquiring terrain and saving clear only the SEA save failure", asyn
   for (const recovery of ["reacquire", "save", "unrelated-error"] as const) {
     await test.step(recovery, async () => {
       await expect(acquire).toBeEnabled({ timeout: 90_000 });
-      await page.evaluate(() => { (window as any).seaReview.failNext = true; });
+      await page.evaluate(() => (window as any).seaReview.failNextSave());
       await acquire.click();
+      await page.evaluate(() => (window as any).seaReview.failed.promise);
       await expect(errorToast).toContainText("Test: SEA save failed");
       await expect(acquire).toBeEnabled();
       await page.getByRole("button", { name: /^その他/ }).click();
@@ -348,13 +349,13 @@ test("#526 reacquiring terrain and saving clear only the SEA save failure", asyn
         await page.getByRole("button", { name: "保存", exact: true }).click();
         await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
       } else {
-        await page.evaluate(() => (window as any).seaReview.pauseNext());
+        await page.evaluate(() => (window as any).seaReview.pauseFinalSave());
         await acquire.click();
         await page.evaluate(() => (window as any).seaReview.started.promise);
         if (recovery === "unrelated-error") {
           await page.getByRole("button", { name: /^その他/ }).click();
           await page.getByRole("button", { name: /^お知らせ/ }).click();
-          await page.locator(".map-source-details summary").click();
+          await page.getByText("地図の出典", { exact: true }).click();
           await page.locator(".map-source-details").getByRole("link", { name: "OpenStreetMap contributors", exact: true }).click();
           await expect(errorToast).toContainText("Test: source link failed");
           await page.keyboard.press("Escape");

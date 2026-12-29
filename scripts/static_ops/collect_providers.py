@@ -91,7 +91,9 @@ def pages(client, service, path, field, query=None):
     fail("request_budget_exhausted")
 
 
-def firebase_identity(client, project, now, *, local_database=None):
+def firebase_identity(client, project, now, *, local_database=None, diagnostics=None):
+    if diagnostics is not None:
+        diagnostics["stage"] = "firebase"
     identity = client.get("firebase", f"/v1beta1/projects/{project}")
     number = identity.get("projectNumber")
     if (
@@ -103,12 +105,17 @@ def firebase_identity(client, project, now, *, local_database=None):
     ):
         fail("invalid_firebase_identity")
     billing_error = None
+    if diagnostics is not None:
+        diagnostics["stage"] = "billing"
     try:
         api.check_billing(client, project)
     except api.ProbeError as error:
         if local_database is None or not str(error).startswith("http_"):
             raise
         billing_error = str(error)
+    if diagnostics is not None:
+        diagnostics["billing"] = billing_error or "billing_disabled"
+        diagnostics["stage"] = "database"
     databases = pages(client, "firestore", f"/v1/projects/{project}/databases", "databases")
     # Do not assume (default) is the eligible database or silently ignore another DB.
     if len(databases) != 1:
@@ -329,7 +336,7 @@ def github_storage_summary(client, repository, sku, now):
     }
 
 
-def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
+def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, diagnostics=None):
     """Return native fragments in memory for the collection gate, never for export."""
     client = client or api.Client(env, public_cache=True)
     fragments = {}
@@ -351,10 +358,18 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
 
     def identity():
         project = api.identifier(env, "VITE_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-        return firebase_identity(client, project, now, local_database=local_database)
+        try:
+            return firebase_identity(client, project, now, local_database=local_database,
+                                     diagnostics=diagnostics)
+        except api.ProbeError as error:
+            if (diagnostics is not None and diagnostics.get("stage") in {"firebase", "database"}
+                    and re.fullmatch(r"http_[45][0-9]{2}", str(error))):
+                diagnostics["project_only"] = True
+            raise
 
     run("firebase_identity_and_spark", identity)
     database = fragments.get("firebase_identity_and_spark") or local_database
+    project_only = daily_quota is not None and (diagnostics or {}).get("project_only")
     if local_database:
         partial["verified_project"] = local_database["project"]
     descriptor_rows = None
@@ -372,33 +387,44 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
                 raise
         return descriptor_rows
 
-    observed = partial if local_database else fragments
+    observed = partial if local_database or project_only else fragments
     metric_status = ("unverified_billing" if local_database
                      else "fragment_collected_not_complete_report")
-    if database and daily_quota is not None:
-        run("daily_quota", lambda: daily_quota(client, database["project"], now),
-            success="unverified_billing" if local_database else "quota_response_validated",
+    if (database or project_only) and daily_quota is not None:
+        project = database["project"] if database else env["VITE_FIREBASE_PROJECT_ID"]
+        run("daily_quota", lambda: daily_quota(client, project, now),
+            success="summary_only" if project_only else (
+                "unverified_billing" if local_database else "quota_response_validated"
+            ),
             target=observed)
 
-    def daily_metric(name):
-        value = observed.get("daily_quota", {}).get(name)
+    def daily_metric(name, values):
+        value = values.get(name)
         if value is None:
             fail("missing_daily_quota")
         start = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
         return {
             **value, "observation": "counter", "unit": "count", "limit": METRICS[name][1],
-            "scope": database["project"],
+            "scope": project,
             "source": "Cloud Monitoring serviceruntime.googleapis.com/quota/rate/net_usage",
             "window": {"start": start.isoformat(), "end": (start + timedelta(days=1)).isoformat()},
         }
 
+    validated = partial.pop("validated_daily", {}) if daily_quota is not None else {}
+    values = validated or observed.get("daily_quota", {})
     for name in METRICS:
-        if not database:
+        if project_only and name != "firestore_storage_bytes":
+            run(name, lambda name=name: daily_metric(name, values), "summary_only", target=partial)
+        elif not database:
             checks.append({"check": name, "status": "missing_verified_database"})
+        elif name in validated:
+            run(name, lambda name=name: daily_metric(name, validated),
+                "summary_only", target=partial)
         elif daily_quota is not None and name != "firestore_storage_bytes" and (
             name != "firestore_deletes" or name in observed.get("daily_quota", {})
         ):
-            run(name, lambda name=name: daily_metric(name), metric_status, target=observed)
+            run(name, lambda name=name: daily_metric(name, observed.get("daily_quota", {})),
+                metric_status, target=observed)
         else:
             run(
                 name,

@@ -212,6 +212,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   await expect(page.getByLabel("計算済みNAV LOG")).toBeFocused();
+  const content = page.locator(".nav-log-focus-target");
+  const actions = content.locator(".navlog-export-actions");
+  const actionButtons = actions.locator("button");
+  const createReturn = actions.getByRole("button", { name: "復路を作成", exact: true });
   for (const width of [390, 1100, 1440, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     const regions = await page.evaluate(() => [".input-rail", ".route-workspace", ".status-rail", ".nav-log-scroll", ".fuel-plan-section"].map(selector => {
@@ -221,7 +225,6 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     await expectPlanningLayout(page, width);
     expect(regions[3].y).toBeGreaterThanOrEqual(Math.max(...regions.slice(0, 3).map(region => region.bottom)));
     expect(regions[4].y).toBeGreaterThanOrEqual(regions[3].bottom);
-    const content = page.locator(".nav-log-focus-target");
     // Read one layout snapshot so smooth scrolling cannot mix viewport coordinates.
     const { boxes, details, profile, sea, buttons } = await content.evaluate(element => {
       const rect = (selector: string) => {
@@ -233,7 +236,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
         details: rect(".nav-log-footer-details"),
         profile: rect(".fuel-plan-section + .wx-result"),
         sea: rect(".sea-panel"),
-        buttons: [1, 2].map(index => rect(`.navlog-export-actions button:nth-child(${index})`)),
+        buttons: Array.from(element.querySelectorAll(".navlog-export-actions button"), button => {
+          const { x, y, right } = button.getBoundingClientRect();
+          return { x, y, right };
+        }),
       };
     });
     for (let i = 1; i < 3; i++) {
@@ -242,10 +248,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
     expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
     expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
-    const actions = content.locator(".navlog-export-actions");
-    await expect(actions.locator("button")).toHaveCount(2);
-    await expect(actions.locator("button").nth(0)).toHaveAccessibleName("PNG");
-    await expect(actions.locator("button").nth(1)).toHaveAccessibleName("Google Earth");
+    await expect(actionButtons).toHaveCount(3);
+    await expect(actionButtons.nth(0)).toHaveAccessibleName("復路を作成");
+    await expect(actionButtons.nth(1)).toHaveAccessibleName("PNG");
+    await expect(actionButtons.nth(2)).toHaveAccessibleName("Google Earth");
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
     if (width === 390) {
@@ -256,10 +262,13 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
     }
-    expect(buttons[1]!.x).toBeGreaterThan(buttons[0]!.x + buttons[0]!.width);
-    expect(buttons[1]!.y).toBe(buttons[0]!.y);
-    expect(buttons[1]!.x + buttons[1]!.width).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
-    expect(buttons[1]!.x + buttons[1]!.width).toBeLessThanOrEqual(width);
+    for (let i = 1; i < buttons.length; i++) {
+      expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
+      expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
+    }
+    const googleEarth = buttons[2]!;
+    expect(googleEarth.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    expect(googleEarth.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
       const maxScroll = element.scrollWidth - element.clientWidth;
@@ -285,8 +294,10 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const seaCells = page.locator('.nav-log-table .nav-log-sea-cell[data-display-text]:not([data-display-text=""])');
   await expect(seaCells.first()).toBeVisible();
   await expect(seaCells.locator("input")).toHaveCount(0);
+  await expect(createReturn).toBeDisabled();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
+  await expect(createReturn).toBeEnabled();
   const original = (await snapshot(page)).working;
   const downloadKml = async () => {
     const pending = page.waitForEvent("download");
@@ -338,6 +349,7 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   await expect(page.getByRole("button", { name: "プロジェクトJSONをコピー" })).toHaveCount(0);
   // Export saved Project inputs while preserving the displayed calculation.
   await page.getByLabel("TGL", { exact: true }).fill("2");
+  await expect(createReturn).toBeDisabled();
   await expect(page.locator(".kml-export-notice")).toHaveText("再計算前のため、変更内容とNOTAMは含まれません。");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("position", "static");
   await expect(page.locator("#kml-export-notice")).toHaveCSS("background-color", "rgb(254, 242, 214)");
