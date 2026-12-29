@@ -9,6 +9,7 @@ from http.client import BadStatusLine, IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -81,6 +82,161 @@ def test_network_errors_do_not_expose_response_or_credentials(error):
         c.get("github", "/repos/owner/repo")
     assert "SECRET" not in str(result.value)
     assert "secret.test" not in str(result.value)
+
+
+def denial_body(reason, domain="googleapis.com"):
+    info = {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": domain,
+            "reason": reason, "metadata": {"consumer": "SECRET\n::warning::", "service": "PRIVATE"}}
+    return json.dumps({"error": {
+        "code": 403, "status": "PERMISSION_DENIED", "message": "SECRET|<script>",
+        "details": [{"@type": "type.googleapis.com/google.rpc.Help", "url": "PRIVATE"}, info],
+    }}).encode()
+
+
+@pytest.mark.parametrize(("reason", "label"), [
+    ("SERVICE_DISABLED", " / サービス無効"),
+    ("IAM_PERMISSION_DENIED", " / 権限不足"),
+    ("USER_PROJECT_DENIED", " / 権限不足"),
+    ("BILLING_DISABLED", " / 課金関連"),
+    ("ACCESS_TOKEN_SCOPE_INSUFFICIENT", " / スコープ不足"),
+    ("CONSUMER_INVALID", ""),
+    ("SECURITY_POLICY_VIOLATED", ""),
+    ("CONSUMER_SUSPENDED", ""),
+    ("RATE_LIMIT_EXCEEDED", ""),
+    ("ACCESS_TOKEN_EXPIRED", ""),
+    ("SERVICE_DISABLED\n::warning::SECRET|<script>", ""),
+], ids=[f"case-{i}" for i in range(11)])
+def test_summary_google_denial_is_fixed_per_check(monkeypatch, capsys, reason, label):
+    from scripts.static_ops import collection_gate as gate
+
+    project = ENV["VITE_FIREBASE_PROJECT_ID"]
+    calls = []
+
+    def open_request(request, **kwargs):
+        url = urlsplit(request.full_url)
+        calls.append(url.hostname)
+        if url.hostname == "firebase.googleapis.com":
+            data = {"projectId": project, "projectNumber": "987654321",
+                    "state": "ACTIVE", "name": f"projects/{project}"}
+        elif url.path.endswith("/databases"):
+            data = {"databases": [{"name": f"projects/{project}/databases/(default)",
+                                   "locationId": "nam5", "freeTier": True,
+                                   "type": "FIRESTORE_NATIVE"}]}
+        elif url.path.endswith("/cache/usage"):
+            data = {"full_name": "owner/repo", "active_caches_size_in_bytes": 1024**3}
+        else:
+            code = reason if url.path.endswith("/timeSeries") else "SERVICE_DISABLED"
+            domain = "iam.googleapis.com" if code == "IAM_PERMISSION_DENIED" else "googleapis.com"
+            body = io.BytesIO(denial_body(code, domain))
+            raise HTTPError(request.full_url, 403, "SECRET", {}, body)
+        response = io.BytesIO(json.dumps(data).encode())
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(p, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: NOW))
+    env = {**ENV, "STATIC_ACTIONS_READ_TOKEN": "SECRET"}
+    monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {
+        "checks": [{"source": "github", "status": "verified"}],
+    })
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
+    with pytest.raises(SystemExit) as stopped:
+        gate.main()
+    out, err = capsys.readouterr()
+    assert stopped.value.code == 1 and "BLOCKED" in out and not err
+    assert calls == ["firebase.googleapis.com", "cloudbilling.googleapis.com",
+                     "firestore.googleapis.com", *(["monitoring.googleapis.com"] * 3),
+                     "api.github.com", "api.github.com", *(["api.cloudflare.com"] * 4)]
+    rows = [line for line in out.splitlines() if line.startswith("| Firestore ")]
+    assert len(rows) == 5
+    assert all(row.endswith(f"| UNKNOWN (HTTP_403{label}) |") for row in rows[:4])
+    assert "NOT_COLLECTED" in rows[4]
+    assert "Firebase 課金 UNKNOWN (HTTP_403 / サービス無効)" in out
+    assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
+    assert "Pages 取得状態 UNKNOWN (HTTP_403)" in out
+    assert out.count("HTTP_403 /") == (5 if label else 1)
+    assert not any(value in out for value in (
+        reason, "SERVICE_DISABLED", "SECRET", "PRIVATE", "googleapis.com", project,
+        "987654321", "owner/repo", "a" * 32, "::warning::", "<script>", "ErrorInfo",
+    ))
+
+
+@pytest.mark.parametrize("case", [
+    "invalid", "foreign", "wrong_type", "wrong_status", "duplicate", "conflicting",
+    "missing", "object", "oversized", "timeout", "expired", "deep",
+])
+def test_untrusted_google_denial_stays_unknown(case, capsys):
+    from scripts.static_ops import quota_summary
+
+    payload = json.loads(denial_body("SERVICE_DISABLED"))
+    error = payload["error"]
+    info = error["details"][-1]
+    if case == "foreign":
+        info["domain"] = "googleapis.com.evil.test"
+    if case == "wrong_type":
+        info["@type"] += ".SECRET"
+    if case == "wrong_status":
+        error["code"] = 429
+    if case == "conflicting":
+        error["details"].append({**info, "reason": "BILLING_DISABLED"})
+    if case == "missing":
+        del info["reason"]
+    if case == "object":
+        info["reason"] = {"SECRET": "SERVICE_DISABLED"}
+    raw = json.dumps(payload).encode()
+    if case == "invalid":
+        raw = b"SECRET\xff"
+    if case == "duplicate":
+        raw = raw.replace(b'"reason":', b'"reason":"SECRET","reason":')
+    if case == "oversized":
+        raw += b" " * p.MAX_DENIAL_BYTES
+    if case == "deep":
+        raw = b"[" * 2000 + raw + b"]" * 2000
+    now = [0]
+    sizes = []
+
+    class Body(io.BytesIO):
+        def read1(self, size):
+            if case == "timeout":
+                raise TimeoutError("SECRET")
+            if case == "expired":
+                now[0] += 181
+            chunk = super().read1(min(128, size))
+            sizes.append(len(chunk))
+            return chunk
+
+    def fail(*args, **kwargs):
+        raise HTTPError("https://secret.test", 403, "SECRET", {}, Body(raw))
+
+    c = p.Client(ENV, opener=SimpleNamespace(open=fail), google_diagnostics=True,
+                 clock=lambda: now[0])
+    with pytest.raises(p.ProbeError) as caught:
+        c.get("monitoring", "/timeSeries")
+    assert str(caught.value) == "http_403"
+    assert quota_summary.reason(caught.value.summary_code) == "HTTP_403"
+    assert capsys.readouterr() == ("", "")
+    assert sum(sizes) <= p.MAX_DENIAL_BYTES + 1
+    if case == "expired":
+        assert len(sizes) == 1
+
+
+@pytest.mark.parametrize(("service", "status", "summary"), [
+    ("billing", 403, False), ("monitoring", 429, True), ("github", 403, True),
+    ("cloudflare", 403, True),
+])
+def test_only_summary_google_403_reads_the_error_body(service, status, summary):
+    class Unreadable(io.BytesIO):
+        def read1(self, size):
+            pytest.fail("unexpected read")
+
+    def fail(*args, **kwargs):
+        raise HTTPError("https://secret.test", status, "SECRET", {}, Unreadable())
+
+    c = p.Client(ENV, opener=SimpleNamespace(open=fail), google_diagnostics=summary)
+    with pytest.raises(p.ProbeError) as caught:
+        c.get(service, "/fixture")
+    assert str(caught.value) == caught.value.summary_code == f"http_{status}"
 
 
 def test_request_is_bound_to_provider_and_budgeted():

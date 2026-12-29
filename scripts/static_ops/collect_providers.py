@@ -112,7 +112,7 @@ def firebase_identity(client, project, now, *, local_database=None, diagnostics=
     except api.ProbeError as error:
         if local_database is None or not str(error).startswith("http_"):
             raise
-        billing_error = str(error)
+        billing_error = error.summary_code
     if diagnostics is not None:
         diagnostics["billing"] = billing_error or "billing_disabled"
         diagnostics["stage"] = "database"
@@ -347,7 +347,7 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, 
             target[name] = action()
             status = success
         except api.ProbeError as error:
-            status = str(error)
+            status = error.summary_code
         except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
             status = "invalid_shape"
         checks.append({"check": name, "status": status})
@@ -383,7 +383,7 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, 
             try:
                 descriptor_rows = api.firestore_descriptors(client, database["project"])
             except api.ProbeError as error:
-                descriptor_failure = str(error)
+                descriptor_failure = error.summary_code
                 raise
         return descriptor_rows
 

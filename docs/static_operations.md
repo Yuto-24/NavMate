@@ -1296,7 +1296,14 @@ dedicated Cloudflare billing read access. Actions uses monitoring WIF and genera
 Cloudflare read access. Past billing HTTP failures alone cannot explain all
 Firestore measurements being `UNKNOWN`.
 
-- `HTTP_403` leaves the specific reason unknown.
+- For Google `HTTP_403` responses the public summary maps a single
+  [ErrorInfo](https://docs.cloud.google.com/apis/design/errors) matching type,
+  domain and reason to a fixed category (service disabled, insufficient permissions,
+  billing or insufficient scope). The JSON error code must be the integer 403.
+  The optional `status` field must be `PERMISSION_DENIED` when present.
+  Ambiguous, malformed, oversized (over 16 KiB)
+  or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
+  identifiers and credentials stay hidden.
 - `REQUEST_BUDGET_EXHAUSTED` can occur immediately when a Pages inventory
   reports more than 40 pages.
 - `NO_PAID_INVOICE` means no matching record for the current UTC month.

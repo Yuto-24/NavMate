@@ -74,6 +74,10 @@ CHECKS = (
 class ProbeError(Exception):
     """Only locally selected, non-secret codes may be emitted."""
 
+    def __init__(self, code, *, summary_code=None):
+        super().__init__(code)
+        self.summary_code = summary_code or code
+
 
 class RequestDeadlineExceeded(ProbeError):
     def __init__(self):
@@ -114,10 +118,48 @@ def strict_json(raw: bytes) -> dict:
     return value
 
 
+GOOGLE_DENIALS = {
+    ("googleapis.com", "SERVICE_DISABLED"): "google_service",
+    ("googleapis.com", "USER_PROJECT_DENIED"): "google_permission",
+    ("googleapis.com", "IAM_PERMISSION_DENIED"): "google_permission",
+    ("iam.googleapis.com", "IAM_PERMISSION_DENIED"): "google_permission",
+    ("googleapis.com", "BILLING_DISABLED"): "google_billing",
+    ("googleapis.com", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"): "google_scope",
+}
+MAX_DENIAL_BYTES = 16 * 1024
+
+
+def google_denial(response, clock, deadline):
+    unknown = "http_403"
+    try:
+        with response:
+            raw = bytearray()
+            while clock() < deadline and len(raw) <= MAX_DENIAL_BYTES:
+                chunk = response.read1(MAX_DENIAL_BYTES + 1 - len(raw))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+            if clock() >= deadline or len(raw) > MAX_DENIAL_BYTES:
+                return unknown
+        error = strict_json(raw)["error"]
+        details = error["details"]
+        if (type(error["code"]) is not int or error["code"] != 403
+                or error.get("status", "PERMISSION_DENIED") != "PERMISSION_DENIED"
+                or not isinstance(details, list)):
+            return unknown
+        info, = (item for item in details
+                 if item["@type"] == "type.googleapis.com/google.rpc.ErrorInfo")
+        return GOOGLE_DENIALS.get((info["domain"], info["reason"]), unknown)
+    except (ProbeError, HTTPException, OSError, ValueError, TypeError, KeyError, AttributeError):
+        return unknown
+
+
 class Client:
     def __init__(
         self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep, public_cache=False,
+        google_diagnostics=False,
     ):
+        self.google_diagnostics = google_diagnostics
         self.public_cache = public_cache
         self.env = env
         self.opener = opener or build_opener(NoRedirect)
@@ -232,6 +274,10 @@ class Client:
                 raise RequestDeadlineExceeded()
         except HTTPError as error:
             # Never print the URL, reason, body or headers; these can contain secrets.
+            if (self.google_diagnostics and error.code == 403
+                    and service in {"firebase", "billing", "firestore", "monitoring"}):
+                category = google_denial(error, self.clock, deadline)
+                raise ProbeError("http_403", summary_code=category) from None
             raise ProbeError(f"http_{error.code}") from None
         except (HTTPException, URLError, OSError, ValueError):
             raise ProbeError("transport_failed") from None
