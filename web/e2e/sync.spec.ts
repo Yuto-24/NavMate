@@ -122,7 +122,18 @@ test("account deletion drains Remote and Local, closes an offline device, and re
   try {
     await start(stalePage, subject); await open(stalePage, "Old route");
     await staleContext.setOffline(true);
-    await start(otherPage, `other-${subject}`); await create(otherPage, "Other route");
+    await start(otherPage, `other-${subject}`);
+    const otherRecord = calculatedRecord("ftd-with-terrain");
+    otherRecord.draft.name = otherRecord.checkpoint.name = "Other route";
+    await otherPage.evaluate(record => (window as any).authTest.contexts.at(-1).repository.write(record, null, false), otherRecord);
+    await expect.poll(() => otherPage.evaluate(async id => {
+      const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+      return rows.some((row: any) => row.id === id && !row.sync.dirty);
+    }, otherRecord.id)).toBe(true);
+    await openProjectMenu(otherPage);
+    const otherOption = otherPage.locator("#saved-project option").filter({ hasText: "Other route" });
+    await expect(otherOption).toHaveCount(1);
+    await expect(otherOption).toHaveAttribute("value", otherRecord.id);
     await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
     await page.getByRole("button", { name: "アカウントを削除", exact: true }).click();
     await blockLocalDeletion(page, oldId);
@@ -153,7 +164,8 @@ test("account deletion drains Remote and Local, closes an offline device, and re
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest.state().notice)).toBe("このNavMateアカウントは削除されました。");
     await expect.poll(async () => stalePage.evaluate(oldId => indexedDB.databases().then(rows => rows.some(row => row.name === `autonavlog.projects.${oldId}`)), oldId)).toBe(false);
     expect(await page.evaluate(oldId => indexedDB.databases().then(rows => rows.some(row => row.name === `autonavlog.projects.${oldId}`)), oldId)).toBe(false);
-    await expect(otherPage.locator("#saved-project option").filter({ hasText: "Other route" })).toHaveCount(1);
+    await expect(otherOption).toHaveCount(1);
+    await expect(otherOption).toHaveAttribute("value", otherRecord.id);
     const rejectRegistration = /documents:commit\?/;
     await context.route(rejectRegistration, async route => {
       const writes = route.request().postDataJSON()?.writes ?? [];

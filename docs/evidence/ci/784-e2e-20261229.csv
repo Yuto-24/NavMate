@@ -1,0 +1,653 @@
+spec,line,runtime,classification,purpose,related_checks,distinct_boundary_or_setup
+aip-source-transition.spec.ts,24,browser,browser,pre_aip_db2_fence_and_db3_legacy_reference_upgrade,tests/integration/test_vrep_refresh.py:46 web/e2e/persistence-unit.spec.ts:206,anonymous_and_account_old_tab_rejection_reload_and_fresh_sdk_restore
+aip-source-transition.spec.ts,64,browser,browser,db2_upgrade_blocked_or_inflight_write,web/e2e/persistence-unit.spec.ts:206,native_db2_blocker_vs_versionchange_commit_order_then_read_fence
+aip-source-transition.spec.ts,87,browser,browser,pre_aip_sdk_commit_cannot_overwrite_reference_update,tests/integration/test_vrep_refresh.py:119 web/e2e/firestore-sync.spec.ts:15,shared_db_fence_vs_separate_old_reader_rejection_and_keep_both
+altitude-layout.spec.ts,88,browser,browser_fixture_setup,inbound_table_edits_overflow,tests/unit/test_planning_models.py:95 tests/integration/test_rjfm_inbound_calculation.py:228,seed_confirmed_inbound_keep_resize_and_warning_edits
+altitude-layout.spec.ts,139,browser,browser_fixture_setup,point_leg_label_ownership,tests/integration/test_rjfm_inbound_calculation.py:228,seed_confirmed_route_keep_interval_geometry
+altitude-layout.spec.ts,147,browser,browser,cancel_route_edit_restores_altitudes,tests/integration/test_map_route.py:111,edit_hide_cancel_live_alt_fields
+altitude-layout.spec.ts,169,browser,browser,endpoint_warnings_and_descent,tests/unit/test_cruising_altitude.py:30 tests/unit/test_planning_models.py:95,responsive_warning_and_descent_rows
+altitude-layout.spec.ts,225,browser,browser_fixture_setup,fixed_and_arrival_detail_wrapping,tests/unit/test_planning_models.py:95,seed_confirmed_route_keep_constraint_edits
+application.spec.ts,22,node,unit,422_startup_never_regresses_and_each_application_has_its_own_progress_lifetime,web/e2e/auth.spec.ts:565,StartupProgressStore
+application.spec.ts,41,node,unit,422_downloads_report_comparable_bytes_and_preserve_the_exact_asset,web/e2e/auth.spec.ts:565,startup_stream_reader
+application.spec.ts,62,node,unit,422_migration_joins_local_startup_without_regression_new_work_gets_a_fresh_lifetime,web/e2e/auth.spec.ts:565,StartupProgressStore
+application.spec.ts,80,node,integration,422_startup_waits_for_project_validation_and_cannot_complete_after_an_account_closes,web/e2e/auth.spec.ts:595,LocalApplication_injected_dependencies
+application.spec.ts,108,node,integration,422_strictmode_s_live_subscription_receives_the_first_queued_bootstrap_s_progress,web/e2e/auth.spec.ts:565,LocalApplication_injected_dependencies
+application.spec.ts,156,node,integration,ui_and_application_contract_have_no_transport_dependencies,web/e2e/platform-unit.spec.ts:204,UI_transport_source_boundary
+application.spec.ts,167,node,integration,local_uses_common_operations_real_progress_milestones_and_durable_repository_composition,web/e2e/persistence.spec.ts:103,LocalApplication_injected_dependencies
+application.spec.ts,198,node,integration,local_forwards_worker_phases_before_committing_the_calculation,web/e2e/session.spec.ts:458,LocalApplication_injected_dependencies
+application.spec.ts,234,node,integration,local_failure_never_invokes_legacy_or_emits_successful_progress,web/e2e/local-calculation.spec.ts:276,LocalApplication_injected_dependencies
+application.spec.ts,251,node,unit,session_decoding_preserves_invalid_text_and_rejects_incompatible_ui_shapes,web/e2e/session.spec.ts:442,session_codec_invalid_input
+application.spec.ts,319,node,integration,failed_durable_hydration_restores_the_previous_runtime_working_copy,web/e2e/persistence.spec.ts:846,LocalApplication_injected_dependencies
+application.spec.ts,348,node,integration,local_failed_recalculation_exposes_canonical_recovery_with_storagefails_unchanged_committed_token,web/e2e/persistence.spec.ts:608,LocalApplication_injected_dependencies
+application.spec.ts,392,node,integration,160_ordinary_failure_after_resetting_manual_wind_retains_the_draft_and_last_good_calculation,web/e2e/local-weather.spec.ts:123,LocalApplication_injected_dependencies
+application.spec.ts,419,node,integration,local_route_confirmation_exposes_committed_project_after_storage_failure_for_save_retry,web/e2e/notification-layout.spec.ts:215,LocalApplication_injected_dependencies
+application.spec.ts,449,node,integration,same_account_new_work_drains_prior_requests_reuses_one_client_and_can_repeat,web/e2e/auth.spec.ts:97,LocalApplication_injected_dependencies
+application.spec.ts,479,node,integration,account_switch_interrupts_a_pending_reset_without_bootstrapping_prior_work,web/e2e/auth.spec.ts:397,LocalApplication_injected_dependencies
+application.spec.ts,499,node,integration,local_rounding_calculation_options_do_not_change_project_inputs,web/e2e/web.spec.ts:2803,LocalApplication_injected_dependencies
+application.spec.ts,509,node,integration,failed_local_open_rolls_back_the_previous_on_result_and_live_mode,web/e2e/persistence.spec.ts:779,LocalApplication_injected_dependencies
+application.spec.ts,529,node,integration,explicit_local_save_adopts_the_same_working_project_without_a_recovery_bootstrap,web/e2e/persistence.spec.ts:103,LocalApplication_injected_dependencies
+application.spec.ts,555,node,integration,526_local_serializes_sea_persistence_and_calculation_without_losing_the_saved_result,web/e2e/notification-layout.spec.ts:338,LocalApplication_fake_indexeddb
+application.spec.ts,601,node,unit,529_calculation_and_terrain_updates_preserve_the_distinction_between_derived_data_and_planning_edits,web/e2e/persistence.spec.ts:670,sameProjectDraft
+application.spec.ts,615,node,integration,358_latest_latest_retains_draft_load_restores_checkpoint_cancellation_and_cas,web/e2e/persistence.spec.ts:779,LocalApplication_fake_indexeddb
+application.spec.ts,662,node,integration,477_legacy_reconnect_preserves_the_working_rounding_choice_selectedmode,web/e2e/web.spec.ts:2803,LegacyApplication_injected_http
+application.spec.ts,686,node,integration,540_unrelated_validation_cannot_delay_edits_sea_save_calculate_or_export_account_account,web/e2e/session.spec.ts:284,LocalApplication_fake_indexeddb
+application.spec.ts,722,node,integration,319_imports_add_independent_saved_projects_without_opening_or_replacing_current_work,web/e2e/persistence.spec.ts:1023,LocalApplication_fake_indexeddb
+application.spec.ts,765,node,integration,319_imported_project_belongs_to_the_receiving_account_repository_and_its_new_sync_revision,web/e2e/persistence.spec.ts:1023,LocalApplication_fake_indexeddb
+application.spec.ts,799,node,integration,vrep_explicit_open_commits_the_prepared_record_atomically_account_account_anonymous_failure_success,web/e2e/vrep.spec.ts:30,LocalApplication_fake_indexeddb
+application.spec.ts,862,node,integration,621_a_remaining_unreadable_item_has_its_own_warning_after_retrieval,web/e2e/sync-component.spec.ts:83,LocalApplication_injected_dependencies
+auth-unit.spec.ts,18,node,unit,internal_account_identity_is_stable_across_devices_firebase_uids_and_independent_of_email,web/e2e/auth.spec.ts:267,stable_account_identity
+auth-unit.spec.ts,27,node,integration,account_purge_removes_its_namespace_and_claimed_originals_while_preserving_another_owner,web/e2e/sync.spec.ts:107,account_namespace_fake_indexeddb
+auth-unit.spec.ts,71,node,integration,a_remotely_retired_account_cache_cannot_reopen_its_local_namespace_offline,web/e2e/sync.spec.ts:323,account_namespace_fake_indexeddb
+auth-unit.spec.ts,93,node,integration,remote_generation_change_closes_an_in_flight_old_owner_write_before_purging_its_database,web/e2e/sync.spec.ts:323,account_namespace_fake_indexeddb
+auth-unit.spec.ts,138,node,integration,all_repository_operations_isolate_anonymous_a_and_b_including_latest_cleanup_and_last_calculation,web/e2e/auth.spec.ts:267,account_namespace_fake_indexeddb
+auth-unit.spec.ts,158,node,integration,closed_account_handles_reject_reads_and_writes_including_an_in_flight_transaction,web/e2e/auth.spec.ts:397,account_namespace_fake_indexeddb
+auth-unit.spec.ts,180,node,integration,account_session_cannot_hydrate_another_account_disposing_disables_old_ui_persistence,web/e2e/auth.spec.ts:267,account_handle_application
+auth-unit.spec.ts,197,node,integration,disposed_application_cannot_commit_delayed_worker_output_or_queued_operations,web/e2e/auth.spec.ts:448,account_handle_application
+auth-unit.spec.ts,211,node,unit,sdk_startup_outage_guard_preserves_terminal_responses_and_unrelated_fetches_then_restores_fetch,web/e2e/auth.spec.ts:312,SDK_fetch_guard
+auth-unit.spec.ts,230,node,integration,closing_an_account_aborts_writes_after_request_success_but_before_transaction_commit,web/e2e/auth.spec.ts:397,account_namespace_fake_indexeddb
+auth-unit.spec.ts,253,node,integration,closing_during_async_validation_rejects_repository_operation_without_exposing_data,web/e2e/auth.spec.ts:397,account_namespace_fake_indexeddb
+auth-unit.spec.ts,271,node,integration,deletion_rejects_delayed_account_checks_and_token_events_until_cleanup_ends,web/e2e/sync.spec.ts:107,account_lifecycle_provider
+auth-unit.spec.ts,321,node,integration,external_account_switch_closes_access_during_deletion_preflight_and_opens_only_the_new_owner_afterwards,web/e2e/auth.spec.ts:397,account_lifecycle_provider
+auth-unit.spec.ts,356,node,integration,lifecycle_checks_an_invalidated_lookup_before_accessing_cached_ownership,web/e2e/auth.spec.ts:312,account_lifecycle_provider
+auth-unit.spec.ts,366,node,integration,successful_deletion_retains_its_completion_notice_after_its_own_logout,web/e2e/sync.spec.ts:107,account_lifecycle_provider
+auth-unit.spec.ts,389,node,integration,deleted_account_ends_firebase_authentication_persistence_failure_logoutfails,web/e2e/sync.spec.ts:323,account_lifecycle_provider
+auth.spec.ts,97,browser,browser,new_work_vs_pending_conflict_resolution,web/e2e/application.spec.ts:449 web/e2e/sync-unit.spec.ts:228,react_tab_id_draft_alignment_across_reset_outcomes
+auth.spec.ts,227,browser,browser,map_zoom_during_new_work_and_identity_change,,leaflet_animation_teardown_and_next_viewport
+auth.spec.ts,267,browser,browser,anonymous_and_account_switch_reauthentication,web/e2e/auth-unit.spec.ts:138 web/e2e/auth-unit.spec.ts:180,cross_tab_signout_and_reopened_checkpoint_navlog
+auth.spec.ts,312,browser,browser_fixture_setup,cached_login_outage_vs_revocation,web/e2e/auth-unit.spec.ts:211 web/e2e/auth-unit.spec.ts:138,seed_and_open_retained_named_record_keep_date_after_reload
+auth.spec.ts,335,browser,browser,account_controls_fit_and_focus_restore,,viewport_bounds_accessible_name_and_escape_focus
+auth.spec.ts,369,browser,browser_fixture_setup,persistent_login_after_process_restart,web/e2e/auth-unit.spec.ts:211 web/e2e/auth-unit.spec.ts:138,seed_named_record_before_persistent_chromium_restart
+auth.spec.ts,397,browser,browser,account_switch_closes_before_async_lookup,web/e2e/auth-unit.spec.ts:158 web/e2e/auth-unit.spec.ts:321,firebase_token_refresh_vs_delayed_browser_identity_mapping
+auth.spec.ts,423,browser,browser,logout_storage_failure_retry,web/e2e/auth-unit.spec.ts:389,firebase_storage_denial_and_visible_retry
+auth.spec.ts,448,browser,browser,revocation_during_calculation,web/e2e/auth-unit.spec.ts:197 web/e2e/application.spec.ts:198,worker_blocked_overlay_dismissal_and_snapshot_reopen
+auth.spec.ts,478,browser,browser,revocation_with_failed_logout_persistence,web/e2e/auth-unit.spec.ts:211 web/e2e/auth-unit.spec.ts:389,both_sdk_rejections_with_storage_denial_alert
+auth.spec.ts,494,browser,browser_fixture_setup,popup_block_preserves_anonymous_fuel,,seed_editable_route_before_real_fuel_edit_and_popup
+auth.spec.ts,509,browser,browser,revocation_discards_early_map_draft,web/e2e/application.spec.ts:80 web/e2e/auth-unit.spec.ts:197,airport_click_during_pending_data_download
+auth.spec.ts,565,browser,browser,strictmode_migration_progress_retry_and_reset,web/e2e/application.spec.ts:22 web/e2e/application.spec.ts:62,rendered_progress_frames_and_workspace_exclusion
+auth.spec.ts,595,browser,browser,signout_during_handover_and_failure,web/e2e/application.spec.ts:80,rendered_signout_control_in_both_states
+branding-unit.spec.ts,6,node,integration,navmate_display_name_leaves_compatibility_identities_intact,,UI_brand_storage_compatibility_sources
+branding-unit.spec.ts,28,node,integration,adopted_navmate_icon_metadata_uses_same_origin_assets_without_offline_claims,,manifest_and_png_resources
+browser-acceptance.spec.ts,13,browser,browser,static_lifecycle,tests/integration/test_local_calculation.py:370 web/e2e/persistence-unit.spec.ts:33,served_manifest_real_profile_and_reload
+browser-acceptance.spec.ts,100,browser,browser,narrow_navlog_scroll,,wheel_and_column_viewport
+checkpoint-enter.spec.ts,41,browser,browser_fixture_setup,cancel_and_stacked_toasts,,seed_planning_only_keep_short_screen_pointer_targets
+checkpoint-enter.spec.ts,67,browser,browser,checkpoint_submit_and_ime,tests/integration/test_web_app.py:803,composing_enter_click_and_focus
+checkpoint-enter.spec.ts,181,browser,browser,reject_map_pick_during_pending_save,tests/integration/test_web_app.py:803,intercepted_commit_and_pointer_race
+checkpoint-enter.spec.ts,226,browser,browser,prevent_duplicate_submit_and_allow_retry,tests/integration/test_web_app.py:803,pending_enter_event_and_failure_unlock
+checkpoint-enter.spec.ts,262,browser,browser,map_pick_reveal_name_submit,tests/integration/test_web_app.py:803,pointer_scroll_focus_and_single_enter
+clipboard-import.spec.ts,43,browser,browser,native_clipboard_one_click,web/e2e/platform-unit.spec.ts:44,activation_and_single_request_before_confirmation
+clipboard-import.spec.ts,54,browser,browser,require_user_activation,web/e2e/platform-unit.spec.ts:44,real_click_activation
+clipboard-import.spec.ts,70,browser,browser,clipboard_fallback_manual_submit,web/e2e/platform-unit.spec.ts:44,dialog_and_network_count
+clipboard-import.spec.ts,94,browser,browser,cancel_preserves_then_failed_read_clears,web/e2e/platform-unit.spec.ts:44,dialog_text_and_button_focus
+clipboard-import.spec.ts,115,browser,browser,import_error_preserve_correct_retry,web/e2e/platform-unit.spec.ts:44,network_failure_and_editable_modal
+clipboard-import.spec.ts,141,browser,browser,pending_read_and_import_lock,web/e2e/platform-unit.spec.ts:44,click_queue_and_request_count
+clipboard-import.spec.ts,168,browser,browser,narrow_viewport_fallback_and_transition,web/e2e/platform-unit.spec.ts:44,responsive_paste_confirmation
+dev-shared-firestore.spec.ts,18,emulator,integration,different_anonymous_visitors_share_the_dev_workspace_with_cas_and_durable_deletion,web/e2e/dev-shared.spec.ts:70,anonymous_emulator_CAS
+dev-shared.spec.ts,70,browser,browser,anonymous_desktop_mobile_navlog_roundtrip,web/e2e/dev-shared-firestore.spec.ts:18 web/e2e/sync-unit.spec.ts:69,distinct_anonymous_sessions_render_and_edit_shared_navlog
+dev-shared.spec.ts,98,browser,browser_fixture_setup,dev_shared_offline_save_reconnect,web/e2e/dev-shared-firestore.spec.ts:18 web/e2e/sync-unit.spec.ts:256,seed_online_project_keep_offline_ui_edit_dirty_and_remote_ack
+dev-shared.spec.ts,116,browser,browser_fixture_setup,dev_claim_retains_anonymous_original,web/e2e/sync-unit.spec.ts:154 web/e2e/sync-unit.spec.ts:396,seed_pre_sync_anonymous_record_keep_claim_and_deletion_checks
+dev-shared.spec.ts,148,browser,browser_fixture_setup,dev_private_sync_deletion_isolated_from_shared_and_production,web/e2e/auth-unit.spec.ts:27 web/e2e/dev-shared-firestore.spec.ts:18 web/e2e/firestore-sync.spec.ts:68,seed_shared_stays_keep_private_two_device_sync_and_deletion
+dev-shared.spec.ts,222,browser,browser_fixture_setup,alias_account_cannot_open_or_purge_shared_data,web/e2e/auth-unit.spec.ts:27 web/e2e/auth-unit.spec.ts:138,seed_shared_private_boundary_keep_matching_alias_and_real_idb_purge
+display-rounding.spec.ts,5,node,unit,operational_mc_boundary_formatting_matches_the_altitude_candidate_course,web/e2e/web.spec.ts:2803,course_rounding
+firestore-sync.spec.ts,15,emulator,integration,firestore_rules_enforce_google_ownership_cas_atomic_batches_and_irreversible_expiry,web/e2e/sync.spec.ts:58,firestore_emulator_rules
+firestore-sync.spec.ts,68,emulator,integration,262_account_deletion_allows_owner_cleanup_blocks_writes_and_isolates_re_registration,web/e2e/sync.spec.ts:107,firestore_emulator_rules
+firestore-sync.spec.ts,112,emulator,integration,rules_bound_the_undo_window_at_create_update_and_reject_extending_a_pending_deletion,web/e2e/sync-unit.spec.ts:124,firestore_emulator_rules
+firestore-sync.spec.ts,133,emulator,integration,firestore_adapter_rejects_missing_mismatched_payload_identities_and_malformed_json_before_domain_hydration,web/e2e/sync-payload-unit.spec.ts:30,firestore_emulator_sdk_payload
+firestore-sync.spec.ts,158,emulator,integration,650_isolates_an_unreadable_active_document_and_resumes_after_a_confirmed_repair,web/e2e/sync-component.spec.ts:83,firestore_emulator_sdk_payload
+firestore-sync.spec.ts,216,emulator,integration,650_an_untrusted_envelope_or_unreadable_deletion_rejects_the_whole_list,web/e2e/sync-unit.spec.ts:520,firestore_emulator_sdk_payload
+firestore-sync.spec.ts,241,emulator,integration,large_compressed_records_retain_cas_lost_ack_replay_and_atomic_failures,web/e2e/migration.spec.ts:234,firestore_emulator_sdk_payload
+forms.spec.ts,7,node,unit,tgl_draft_validates_only_whole_numbers_from_0_through_20,web/e2e/web.spec.ts:3568,planningForm_validation
+forms.spec.ts,25,node,unit,project_hydration_never_takes_a_pattern_altitude_from_a_different_arrival_airport,web/e2e/web.spec.ts:3551,planningForm_validation
+forms.spec.ts,63,node,unit,767_builds_return_route_initial_values_from_a_valid_calculated_outbound_nav_log,web/e2e/persistence.spec.ts:1151,outbound_to_returnFlight
+forms.spec.ts,82,node,unit,767_disables_return_route_creation_when_no_valid_calculated_nav_log_is_available,web/e2e/persistence.spec.ts:1151,outbound_to_returnFlight
+fuel-plan-display.spec.ts,36,node,unit,fuel_plan_display_arithmetic_uses_already_rounded_visible_operands,web/e2e/web.spec.ts:2838,rounded_operand_arithmetic
+gsi-airspace-unit.spec.ts,9,node,unit,gsi_live_tile_polygon_contract_fails_closed_on_payload_drift,web/e2e/map-background.spec.ts:212,parseGsiCivilTrainingAirspaceTile
+gsi-airspace-unit.spec.ts,57,node,unit,gsi_live_tile_accepts_2d_and_finite_3d_positions_only,web/e2e/map-background.spec.ts:212,parseGsiCivilTrainingAirspaceTile
+gsi-airspace-unit.spec.ts,95,node,unit,gsi_live_tile_validates_explicit_linestring_boundaries_independently,web/e2e/map-background.spec.ts:212,parseGsiCivilTrainingAirspaceTile
+gsi-airspace-unit.spec.ts,185,node,integration,bundled_naha_pca_preserves_the_published_surface_to_10000ft_area,web/e2e/map-checkpoint.spec.ts:93,pca_source_altitude_bounds
+gsi-airspace-unit.spec.ts,191,node,integration,504_aip_japan_ad_2_2_2_17,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,219,node,integration,504_rjah_ad2_10,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,249,node,integration,504_rjfk_ad2_11_rjfk_ad2_9_rjfm_ad2_7,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,274,node,integration,504_rjfm_ad2_9_mze_rjfk_ad2_13_kge_rjfk_ad2_11,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,290,node,integration,504_rjah_ad2_10_10_13,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,309,node,integration,504_rjcc_ad2_19_rjgg_ad2_28,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,333,node,integration,504_rjgg_ad2_28_ad2_30_enr_3_1_40,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,353,node,integration,504_rjna_ad2_8_rjgg_ad2_23_24_26,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,381,node,integration,504_rjah_ad2_10_ad2_8_ctz,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,431,node,integration,504_rjgg_ad2_23_1a_ad2_28_cbe_349_t,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,451,node,integration,504_rjcc_ad2_17_ad2_19_rjcj_ad2_13_zyt_18_nm,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,464,node,integration,504_rjbb_ad2_15_16_17_19,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,494,node,integration,504_rjgg_ad2_23_2a_2b_ad2_28_cbe_14_nm,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,519,node,integration,504_rjcc_ad2_16_17_19_rjcj_ad2_1,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,556,node,integration,504_rjtt_ad2_26_28_29_rjaa_ad2_31,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,583,node,integration,504_roah_ad2_24_rodn_ad2_7_rotm_ad2_6_enr_5_1_9_10,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,615,node,integration,504_rjcc_ad2_19_rjst_ad2_10_rjsu_ad2_6_rjss_ad2_12,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,634,node,integration,504_rjff_ad2_22_24_rjoo_ad2_19_rjgg_ad2_28,,tca_published_sector_geodesy
+gsi-airspace-unit.spec.ts,651,node,integration,tca_overview_retains_approved_outer_and_inner_reference_geometry,web/e2e/map-background.spec.ts:212,tca_published_sector_geodesy
+header.spec.ts,48,browser,browser,sticky_single_row_and_menu_identity,web/e2e/branding-unit.spec.ts:28,sticky_geometry_keyboard_and_long_names
+header.spec.ts,159,browser,browser,panel_blur_pointer_and_keyboard,,native_pointer_blur_focus_sequence
+historical-adapters.spec.ts,10,node,integration,historical_storage_adapters_match_the_reviewed_version_fixture,web/e2e/storage-upgrade.spec.ts:23,reviewed_fixture_hash
+import-draft.spec.ts,22,browser,browser,fukuoka_vor_export_reimport,tests/integration/test_airport_vor_departure.py:116 web/e2e/platform-unit.spec.ts:90,downloaded_kml_reimported_into_fresh_page
+import-draft.spec.ts,47,browser,browser,single_draft_reload_and_planning,web/e2e/map-route-unit.spec.ts:179 web/e2e/import-route-draft-unit.spec.ts:19,actual_svg_midpoint_viewport_and_session
+import-draft.spec.ts,177,browser,browser,replace_only_after_valid_choice,web/e2e/import-route-draft-unit.spec.ts:80,import_cancel_and_repeat_preserve_live_state
+import-draft.spec.ts,219,browser,browser,unmatched_endpoints_remain_disabled,web/e2e/import-route-draft-unit.spec.ts:50,reopened_draft_and_disabled_action
+import-draft.spec.ts,231,browser,browser,select_unmatched_arrival,web/e2e/import-route-draft-unit.spec.ts:50,restored_pending_route_and_ready_ui
+import-draft.spec.ts,263,browser,browser,manual_fallback_preserves_draft,web/e2e/platform-unit.spec.ts:44,clipboard_denial_and_draft_retention
+import-draft.spec.ts,281,browser,browser,parser_warning_survives_reload,,warning_on_map_after_session_restore
+import-draft.spec.ts,291,browser,browser,fit_import_only_once,web/e2e/map-route-unit.spec.ts:179,actual_leaflet_viewport_after_edit
+import-draft.spec.ts,305,browser,browser,reject_stale_clipboard_replacement,web/e2e/platform-unit.spec.ts:44,prior_import_dialog_vs_current_map
+import-draft.spec.ts,326,browser,browser,occurrence_names_survive_roundtrip,web/e2e/import-route-draft-unit.spec.ts:109 tests/integration/test_import_route_names.py:19,full_reload_confirm_save_reopen
+import-route-draft-unit.spec.ts,19,node,unit,all_parser_candidate_kinds_keep_vertex_order_snap_only_endpoints_and_do_not_mutate_input,web/e2e/import-draft.spec.ts:47,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,38,node,unit,closed_polygon_keeps_first_coordinate_winding_and_repeated_occurrences,web/e2e/import-draft.spec.ts:47,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,50,node,unit,missing_or_stale_airport_matches_stay_unconfirmable_without_losing_imported_geometry,web/e2e/import-draft.spec.ts:219,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,70,node,unit,direct_route_has_no_synthetic_vrep_and_parser_matches_are_authoritative_despite_rounded_distances,web/e2e/import-draft.spec.ts:47,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,80,node,unit,rejects_unusable_coordinate_counts_and_non_finite_out_of_range_geometry,web/e2e/import-draft.spec.ts:177,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,93,node,unit,uses_original_route_geometry_and_refuses_simplified_previews_or_oversized_originals,web/e2e/import-draft.spec.ts:47,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,109,node,unit,imported_names_follow_occurrences_preserve_airport_identity_and_name_only_missing_slots_automatically,web/e2e/import-draft.spec.ts:326,importRouteDraft_candidates
+import-route-draft-unit.spec.ts,124,node,integration,long_imported_names_survive_session_validation_without_weakening_manual_point_limits,web/e2e/import-draft.spec.ts:326,importDraft_session_codec
+information-known-issues.spec.ts,10,browser,browser,known_issue_order_warning_and_read_marker,web/scripts/generate-release-notes.test.mjs:88 web/e2e/information-state.spec.ts:41,generated_bundle_open_and_badge
+information-state.spec.ts,11,node,unit,an_unchanged_a4a92da_legacy_marker_migrates_to_the_update_marker_without_deleting_it,web/e2e/information.spec.ts:183,releaseNotes_injected_storage
+information-state.spec.ts,41,node,unit,known_issue_additions_edits_warn_removals_order_releases_notify_normally_and_metadata_stays_silent,web/e2e/information-known-issues.spec.ts:10,releaseNotes_injected_storage
+information-state.spec.ts,72,node,unit,legacy_migration_accepts_only_an_exact_controlled_information_snapshot,web/e2e/information.spec.ts:183,releaseNotes_injected_storage
+information.spec.ts,93,browser,browser,current_and_prior_releases,web/scripts/generate-release-notes.test.mjs:17,rendered_order_without_auto_open
+information.spec.ts,147,browser,browser,trap_focus_and_persist_seen,web/e2e/platform-unit.spec.ts:70,key_navigation_backdrop_and_reload
+information.spec.ts,173,browser,browser,current_update_stays_read,web/scripts/generate-release-notes.test.mjs:76,exact_id_in_browser_storage
+information.spec.ts,183,browser,browser,changed_legacy_baseline_unread,web/e2e/information-state.spec.ts:11,migrated_marker_and_live_badge
+information.spec.ts,201,browser,browser,invalid_marker_stays_unread,web/e2e/information-state.spec.ts:72,injected_storage_and_workflow_access
+information.spec.ts,214,browser,browser,normal_storage_workflow,tests/integration/test_web_app.py:265,control_for_information_storage_failure
+information.spec.ts,220,browser,browser,denied_information_storage_workflow,web/e2e/platform-unit.spec.ts:70 tests/integration/test_web_app.py:265,native_storage_exception_and_full_save
+information.spec.ts,250,browser,browser,compact_header_project_lifecycle,tests/integration/test_web_app.py:265,save_open_delete_new_via_compact_menu
+local-calculation.spec.ts,19,node_python,integration,python_reference_ftd_golden,tests/integration/test_local_calculation.py:66,node_python_bridge_no_browser
+local-calculation.spec.ts,90,browser,browser,static_ftd_golden,tests/integration/test_local_calculation.py:66 web/e2e/application.spec.ts:198,pyodide_worker_render_no_api
+local-calculation.spec.ts,276,browser,browser,asset_integrity_failure,web/e2e/application.spec.ts:41 web/e2e/application.spec.ts:234,corrupted_download_UI_no_api
+local-calculation.spec.ts,313,browser,browser,strong_wind_warning_blocker,tests/unit/test_nav.py:130,python_parity_render_blocker_no_api
+local-calculation.spec.ts,347,browser,browser,msm_python_provenance,tests/integration/test_local_calculation.py:165,pyodide_forecast_UI_no_fallback
+local-calculation.spec.ts,386,browser,browser,pyodide_golden_matrix,tests/integration/test_local_calculation.py:66 tests/integration/test_local_calculation.py:165,browser_worker_wheels_and_WASM_parity
+local-calculation.spec.ts,449,browser,browser,arita_fixed_descent,tests/integration/test_map_route.py:880 tests/unit/test_rjfm_inbound_plan.py:537,responsive_altitude_control_absence
+local-calculation.spec.ts,497,browser,browser,ole_crs_station_independence,web/e2e/vor-unit.spec.ts:114,rendered_station_selection
+local-calculation.spec.ts,552,browser,browser,background_switch_preserves_navlog,,visible_rows_and_worker_call_count
+local-calculation.spec.ts,561,browser,browser,navlog_sticky_width,,measured_column_geometry
+local-calculation.spec.ts,613,browser,browser,vor_column_selection,web/e2e/vor-unit.spec.ts:133 web/e2e/vor-unit.spec.ts:148 web/e2e/vor-unit.spec.ts:167,visible_options_and_corrected_names
+local-calculation.spec.ts,680,browser,browser_fixture_setup,wind_enter_reload_reset,tests/unit/test_direction_input.py:55,seed_matching_FTD_input_keep_calculation_enter_and_reload
+local-weather-unit.spec.ts,66,node,unit,localclient_appends_weather_error_codes_once_and_leaves_other_errors_unchanged,web/e2e/local-weather.spec.ts:349,LocalClient_weather_error
+local-weather-unit.spec.ts,88,node,integration,corrupt_prepared_cache_is_reacquired_once_and_reports_cache_corruption_if_reacquisition_fails,web/e2e/local-weather.spec.ts:349,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,134,node,integration,interrupted_forecast_reception_reports_the_transport_error_in_japanese,web/e2e/local-weather.spec.ts:349,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,144,node,integration,invalid_forecast_asset_reports_the_catalog_error_in_japanese,web/e2e/local-weather.spec.ts:349,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,152,node,integration,valid_cached_payload_outside_prepared_coverage_stays_cached_and_is_not_reacquired,web/e2e/local-weather.spec.ts:349,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,175,node,integration,catalog_expiry_does_not_discard_offline_candidates_or_renew_cached_timestamps,web/e2e/local-weather.spec.ts:398,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,190,node,integration,each_action_checks_the_server_and_retains_a_validated_previous_catalog,web/e2e/local-weather.spec.ts:398,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,210,node,integration,invalid_server_catalog_preserves_a_healthy_cached_candidate,web/e2e/local-weather.spec.ts:398,weather_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,224,node,integration,wx_only_samples_matching_run_windows_and_reuses_validated_offline_data,web/e2e/wx-route-profile.spec.ts:93,WX_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,258,node,integration,optional_wx_payload_cannot_evict_wind_or_last_good_wx_when_it_cannot_fit,web/e2e/wx-route-profile.spec.ts:93,WX_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,270,node,unit,wx_can_finish_a_third_43_region_run_after_two_last_region_failures,web/e2e/wx-route-profile.spec.ts:248,WX_request_loop_stub
+local-weather-unit.spec.ts,293,node,unit,wx_stops_on_a_repeated_request_or_cancellation,web/e2e/wx-route-profile.spec.ts:248,WX_request_loop_stub
+local-weather-unit.spec.ts,309,node,integration,regional_wx_requests_only_the_pinned_time_and_requested_regions_retaining_station_order,web/e2e/wx-route-profile.spec.ts:93,WX_transport_MemoryCache_fetch
+local-weather-unit.spec.ts,345,node,integration,missing_regional_wx_can_reuse_kyushuonly_kyushu_national_legacy_window_without_changing_run,web/e2e/wx-route-profile.spec.ts:93,WX_transport_MemoryCache_fetch
+local-weather.spec.ts,123,browser,browser,cancel_and_ignore_late_reply,web/e2e/application.spec.ts:392,intercepted_real_worker_and_reload
+local-weather.spec.ts,162,browser,browser,msm_cold_warm_eviction,tests/integration/test_local_forecast.py:58 tests/integration/test_local_calculation.py:165,browser_cache_network_and_saved_navlog
+local-weather.spec.ts,249,browser,browser,outage_after_edit,tests/integration/test_local_calculation.py:897,stale_saved_result_source_render
+local-weather.spec.ts,291,browser,browser,unchanged_refresh_rounding,tests/integration/test_local_calculation.py:847 tests/integration/test_local_calculation.py:868,actual_worker_refresh_count_after_UI_edit
+local-weather.spec.ts,328,browser,browser,quota_evict_weather,web/e2e/persistence-unit.spec.ts:61,real_cache_storage_and_IDB_retry
+local-weather.spec.ts,349,browser,browser_fixture_setup,explicit_weather_failures,web/e2e/local-weather-unit.spec.ts:134 web/e2e/local-weather-unit.spec.ts:144 tests/integration/test_local_forecast.py:232,seed_uncalculated_forecast_keep_network_fault_and_error_UI
+local-weather.spec.ts,398,browser,browser,expired_offline_msm,tests/integration/test_msm_continuity.py:38 web/e2e/local-weather-unit.spec.ts:175,real_cache_and_missing_run_notification
+local-weather.spec.ts,432,browser,browser,advisory_near_fuel,tests/integration/test_msm_continuity.py:226,responsive_layout_and_workflow
+local-weather.spec.ts,481,browser,browser,gsm_fallback_then_refresh,tests/integration/test_local_forecast.py:123 tests/integration/test_local_forecast.py:178,real_network_and_persisted_navlog
+local-weather.spec.ts,524,browser,browser_fixture_setup,older_msm_no_gsm,tests/integration/test_local_forecast.py:150,seed_uncalculated_forecast_keep_GSM_request_guard
+local-weather.spec.ts,533,browser,browser,source_failure_both_runs,tests/integration/test_local_forecast.py:164,observed_requests_and_stale_WX
+map-background.spec.ts,25,browser,browser,imagery_toggle_preserves_route_and_viewport,,leaflet_tile_switch_and_workflow_continuity
+map-background.spec.ts,65,browser,browser,imagery_provider_fallback_and_zoom,,tile_failures_and_real_zoom_controls
+map-background.spec.ts,99,browser,browser,invalid_preferences_and_foreign_coverage,,blocked_device_storage_and_tile_layer_selection
+map-background.spec.ts,144,browser,browser,restricted_hover_preserves_raw_limits,web/e2e/gsi-airspace-unit.spec.ts:9,map_tooltip_edit_and_pointer_events
+map-background.spec.ts,212,browser,browser,airspace_visibility_across_modes,web/e2e/gsi-airspace-unit.spec.ts:651,live_layer_rendering_and_reload
+map-background.spec.ts,351,browser,browser,aip_visibility_persists_across_projects,,layer_state_after_reload_and_project_switch
+map-background.spec.ts,385,browser,browser,lazy_requests_and_failed_layer_isolation,web/e2e/gsi-airspace-unit.spec.ts:9,network_counts_and_visible_remaining_layers
+map-checkpoint.spec.ts,30,browser,browser_fixture_setup,aip_hit_test_pass_through,,seed_planning_route_keep_svg_hover_drag
+map-checkpoint.spec.ts,93,browser,browser,pca_vs_operational_limits,web/e2e/gsi-airspace-unit.spec.ts:185,interactive_overlay_tooltip_and_failure_feedback
+map-checkpoint.spec.ts,168,browser,browser,contrast_controls_and_aviation_colors,,computed_styles_keyboard_map_controls
+map-route-unit.spec.ts,9,node,unit,route_occurrences_endpoint_constraints_and_waypoint_numbering,web/e2e/map-route.spec.ts:475,route_occurrence_and_selection
+map-route-unit.spec.ts,34,node,unit,reorders_intermediate_waypoints_up_and_down_by_occurrence_while_keeping_from_and_to_fixed,web/e2e/map-route.spec.ts:390,route_occurrence_and_selection
+map-route-unit.spec.ts,52,node,unit,confirmed_draft_preserves_occurrence_identities_and_leaves_project_untouched,web/e2e/session.spec.ts:688,route_occurrence_and_selection
+map-route-unit.spec.ts,74,node,unit,528_registered_names_follow_the_saved_occurrence_including_compound_nav_log_labels,web/e2e/session.spec.ts:646,route_occurrence_and_selection
+map-route-unit.spec.ts,101,node,unit,airports_and_references_cluster_together_by_screen_distance,web/e2e/vrep.spec.ts:30,route_occurrence_and_selection
+map-route-unit.spec.ts,113,node,unit,vrep_candidates_match_published_airports_without_discarding_saved_references,web/e2e/vrep.spec.ts:30,route_occurrence_and_selection
+map-route-unit.spec.ts,122,node,integration,reference_snapshot_survives_draft_recovery_without_consulting_a_changed_master,web/e2e/vrep.spec.ts:30,saved_reference_json_and_draft
+map-route-unit.spec.ts,138,node,integration,re_edit_preserves_renamed_adopted_reference_snapshots_through_json_recovery,web/e2e/vrep.spec.ts:30,saved_reference_json_and_draft
+map-route-unit.spec.ts,179,node,unit,planning_route_follows_the_python_wgs84_geodesic_in_web_mercator_and_keeps_physical_endpoints,web/e2e/map-route.spec.ts:167,planningRouteGeometry_mercator
+map-route-unit.spec.ts,199,node,unit,planning_route_handles_a_mercator_inflection_and_splits_at_the_antimeridian_without_a_world_spanning_chord,web/e2e/map-route.spec.ts:167,planningRouteGeometry_mercator
+map-route-unit.spec.ts,219,node,unit,cp_ruler_uses_the_local_wgs84_azimuth_and_places_ticks_1_2_and_3_nm_on_both_sides,web/e2e/platform-unit.spec.ts:169,checkPointRuler_WGS84
+map-route.spec.ts,52,browser,browser,fit_route_after_navigation,web/e2e/map-route-unit.spec.ts:179,actual_map_bounds_and_fit_visibility
+map-route.spec.ts,105,browser,browser,zoom_control_long_press,,browser_selection_touch_and_map_pointer
+map-route.spec.ts,167,browser,browser,map_to_planning_calculate_reopen,tests/integration/test_map_route.py:111,full_local_flow_and_no_api
+map-route.spec.ts,302,browser,browser,two_leg_cp_and_google_earth,tests/integration/test_map_route.py:238 web/e2e/platform-unit.spec.ts:169,saved_state_and_downloaded_altitude_path
+map-route.spec.ts,390,browser,browser,reorder_repeated_waypoints,web/e2e/map-route-unit.spec.ts:34,real_controls_fixed_endpoints_and_labels
+map-route.spec.ts,452,browser,browser,arrival_resets_custom_name,tests/integration/test_map_route.py:180,updated_endpoint_text_after_edit
+map-route.spec.ts,475,browser,browser,repeat_remove_clear_cancel,tests/integration/test_map_route.py:198,list_and_new_work_dialog
+map-route.spec.ts,499,browser,browser,recover_direct_route_after_storage_failure,web/e2e/application.spec.ts:419,actual_storage_error_save_retry
+map-route.spec.ts,532,browser,browser,omaru_selection_and_draft_reload,tests/integration/test_issue_235_inbound_route.py:19,real_marker_click_and_recovery
+map-route.spec.ts,565,browser,browser,preserve_manual_vor_on_origin_change,web/e2e/vor-unit.spec.ts:4,selector_and_reopened_project
+map-route.spec.ts,613,browser,browser,departure_default_except_rjfm,web/e2e/vor-unit.spec.ts:4,checkbox_on_new_route
+map-route.spec.ts,631,browser,browser,vor_tracking_persistence_and_placement,tests/integration/test_airport_vor_departure.py:87,responsive_selector_and_reloaded_navlog
+map-route.spec.ts,710,browser,browser,nationwide_airport_icon_edit,tests/integration/test_airport_vor_departure.py:53,map_marker_interaction_and_endpoint
+map-route.spec.ts,745,browser,browser,kml_vor_restriction_and_pattern,tests/integration/test_airport_vor_departure.py:116,live_warning_and_persisted_altitude
+migration.spec.ts,9,browser,browser,first_login_200_progress_lock_and_fresh_calculation,tests/integration/test_legacy_migration.py:130 web/e2e/application.spec.ts:62,nine_http_steps_live_ui_and_clean_device_sdk_idb
+migration.spec.ts,69,browser,browser,legacy_530_allows_save_and_preserves_work_on_recovery,web/e2e/auth-unit.spec.ts:138 tests/integration/test_legacy_migration.py:130,outage_reload_account_switch_recovery_and_active_marker
+migration.spec.ts,133,browser,browser,initial_401_vs_stalled_vs_offline_status,tests/integration/test_legacy_migration.py:284,retry_ui_fetch_deadline_context_creation_and_no_marker_after_reload
+migration.spec.ts,163,browser,browser,activation_503_prevents_account_open_and_retry_resumes,tests/integration/test_legacy_migration.py:226,offline_reload_remains_locked_until_ui_retry
+migration.spec.ts,194,browser,browser,legacy_activation_blocks_edits_then_navigates,tests/integration/test_legacy_migration.py:284,linked_dialog_inert_form_and_real_redirect
+migration.spec.ts,234,browser,browser,legacy_over_1MiB_rest_to_sdk_roundtrip,tests/unit/test_migration_remote.py:100 web/e2e/firestore-sync.spec.ts:241,fresh_context_idb_draft_checkpoint_calculation_identity
+navlog-png.spec.ts,36,browser,browser,clean_png_and_disabled_controls,web/e2e/vor-unit.spec.ts:187 web/e2e/fuel-plan-display.spec.ts:36,actual_download_canvas_and_hidden_controls
+navlog-scroll.spec.ts,53,browser,browser,initial_and_repeat_scroll,web/e2e/application.spec.ts:198,live_worker_completion_scroll_and_recovery
+navlog-scroll.spec.ts,188,browser,browser,aligned_sticky_columns_after_edits,tests/unit/test_navlog_display.py:194,measured_geometry_scroll_and_numeric_stability
+no-legacy.spec.ts,134,browser,browser,fresh_cloud_two_way_no_legacy,web/e2e/sync-unit.spec.ts:69,monitored_requests_two_contexts_offline
+no-legacy.spec.ts,215,browser,browser,authenticated_offline_no_legacy,web/e2e/auth-unit.spec.ts:138,monitored_requests_logout_reload
+no-legacy.spec.ts,243,browser,browser,anonymous_artifact_no_legacy,tests/integration/test_local_calculation.py:370,bundle_exclusions_and_runtime_network
+notam-archive.spec.ts,9,browser,browser,private_expired_snapshot_review,web/e2e/notam-feed-unit.spec.ts:31 web/e2e/notam-route-unit.spec.ts:101,loopback_only_requests_and_visible_original_text
+notam-archive.spec.ts,109,browser,browser,expired_duplicate_and_no_overlap,web/e2e/notam-route-unit.spec.ts:101 web/e2e/notam-presentation-unit.spec.ts:60,expanded_archive_occurrence_and_no_clear_message
+notam-delivery.spec.ts,25,browser,browser,confirmation_and_hourly_refresh,web/e2e/notam-feed-unit.spec.ts:133,actual_network_window_and_list_position
+notam-delivery.spec.ts,236,browser,browser,passive_notam_hit_test,web/e2e/notam-presentation-unit.spec.ts:937,map_click_reaches_checkpoint_control
+notam-delivery.spec.ts,249,browser,browser,flight_vs_airport_validity_export,web/e2e/notam-route-unit.spec.ts:101 web/e2e/notam-presentation-unit.spec.ts:388,downloaded_kml_vs_rendered_notices_and_scroll
+notam-delivery.spec.ts,288,browser,browser,incomplete_coverage_partial_overlap,web/e2e/notam-route-unit.spec.ts:101,rendered_normal_list_vs_review_group
+notam-delivery.spec.ts,321,browser,browser,stalled_feed_does_not_block_or_leak,web/e2e/notam-feed-unit.spec.ts:31,actual_route_change_during_inflight_request
+notam-feed-unit.spec.ts,18,node,unit,notam_feed_path_is_explicit_same_origin_and_carries_no_route_authentication_or_redirect,web/e2e/notam-delivery.spec.ts:321,snapshot_decoder_injected_fetch
+notam-feed-unit.spec.ts,31,node,unit,notam_complete_zero_partial_authentication_failure_limit_and_fetch_failure_are_distinct,web/e2e/notam-delivery.spec.ts:321,snapshot_decoder_injected_fetch
+notam-feed-unit.spec.ts,49,node,unit,notam_malformed_records_block_complete_status_but_unsupported_geography_retains_readable_notices,web/e2e/notam-delivery.spec.ts:321,snapshot_decoder_injected_fetch
+notam-feed-unit.spec.ts,74,node,integration,fir_screening_considers_any_official_or_text_shape_including_positions_in_wide_area_notices,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,96,node,integration,later_fir_records_are_still_screened_after_more_than_30000_route_edge_comparisons,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,107,node,unit,notam_planned_flight_window_uses_valid_jst_rolls_date_and_needs_an_available_ete,web/e2e/notam-delivery.spec.ts:288,feed_time_and_fields
+notam-feed-unit.spec.ts,119,node,unit,received_items_are_optional_and_keep_their_source_formatting_separate_from_normalized_validity,web/e2e/notam-delivery.spec.ts:288,feed_time_and_fields
+notam-feed-unit.spec.ts,133,node,unit,notam_flight_requests_floor_and_ceil_the_hour_then_pad_both_ends_by_an_hour,web/e2e/notam-delivery.spec.ts:288,feed_time_and_fields
+notam-feed-unit.spec.ts,149,node,integration,point_only_notices_use_30_nm_for_exclusion_without_widening_the_route_list,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,167,node,integration,complete_outer_bounds_can_exclude_but_a_near_or_incompletely_described_part_stays_visible,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,199,node,integration,numbered_crane_coordinates_only_supply_a_conservative_exclusion_envelope,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,218,node,integration,only_a_verified_repeated_obstacle_vertex_may_omit_the_final_longitude_suffix_for_exclusion,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-feed-unit.spec.ts,241,node,integration,an_explicit_outer_ring_bounds_clipped_areas_only_with_a_complete_declaration_and_known_notes,web/e2e/notam-preview.spec.ts:36,snapshot_decoder_route_screening
+notam-presentation-unit.spec.ts,15,node,unit,wide_area_display_excludes_aerodrome_only_notices_at_unrelated_airports_without_an_equipment_list,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,43,node,unit,compact_equipment_headings_keep_the_state_and_only_short_location_references,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,60,node,unit,airport_and_wide_area_copies_share_a_key_only_when_their_content_and_validity_agree,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,79,node,integration,an_obstacle_with_a_closed_bounded_by_flw_point_area_is_mapped_and_screened_by_its_actual_location,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,101,node,integration,numbered_psn_sub_areas_are_treated_as_separate_complete_rings,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,123,node,integration,an_aircraft_type_list_does_not_hide_the_stated_circle_or_defeat_route_filtering,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,146,node,integration,complete_balloon_release_lists_screen_the_individual_points_not_implied_flight_areas,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,173,node,integration,an_air_display_with_a_flight_circle_and_holding_boundary_keeps_the_two_areas_separate,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,193,node,integration,a_vertical_limit_divider_does_not_prevent_drawing_the_outer_flight_area,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,222,node,integration,a_clipped_circle_is_usable_as_an_outer_envelope_not_as_a_displayed_area,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,232,node,unit,area_metadata_does_not_prevent_drawing_a_polygon_or_turn_unsafe_suffixes_into_metadata,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,242,node,unit,radii_in_kilometres_and_consecutive_duplicate_vertices_do_not_prevent_drawing,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,256,node,unit,uncertain_areas_expose_explicit_valid_reference_points_without_inventing_a_shape,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,266,node,unit,rule_based_explanations_preserve_known_exceptions_and_flag_separate_schedules,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,277,node,unit,the_received_header_patterns_describe_activity_without_inventing_a_prohibition_or_time,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,296,node,unit,multiline_qualifiers_cannot_be_dropped_from_known_headings,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,307,node,unit,text_coordinates_are_points_unless_an_explicit_valid_boundary_is_present,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,329,node,unit,decimal_seconds_in_a_psn_form_an_exact_point_and_invalid_positions_are_rejected,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,350,node,integration,kml_emits_the_explicit_polygon_without_duplicating_its_vertices_as_pins_or_changing_stale_export,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,362,node,unit,a_following_excluded_boundary_is_display_only_and_a_dateline_ring_closes_once,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,373,node,integration,feed_points_and_lines_are_available_for_map_and_kml_without_item_e_coordinates,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,388,node,unit,a_combined_airport_retains_a_notice_applicable_to_the_return_only,web/e2e/notam-delivery.spec.ts:288,notam_validity_presentation
+notam-presentation-unit.spec.ts,396,node,unit,legacy_notices_keep_an_available_validity_bound_without_filling_the_unknown_side,web/e2e/notam-delivery.spec.ts:288,notam_validity_presentation
+notam-presentation-unit.spec.ts,404,node,unit,validity_displays_full_jst_dates_across_year_boundaries_and_distinguishes_est_and_perm,web/e2e/notam-delivery.spec.ts:288,notam_validity_presentation
+notam-presentation-unit.spec.ts,412,node,integration,backtracking_boundary_is_a_line_and_a_valid_coordinate_block_before_metadata_stays_a_polygon,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,429,node,integration,numbered_area_clauses_create_independent_stated_radius_circles,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,441,node,unit,unsupported_circle_continuation_leaves_its_center_as_a_point_but_preserves_an_independent_valid_sibling,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,448,node,unit,an_exclusion_that_mentions_a_locality_is_not_metadata_even_if_two_clauses_share_a_center,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,455,node,unit,an_official_circle_does_not_duplicate_the_same_text_circle_or_suppress_a_second_text_circle,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,465,node,unit,standalone_and_airspace_radius_clauses_convert_nautical_miles_without_leaving_point_markers,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,474,node,integration,numbered_flight_areas_and_multiple_bounded_areas_stay_separate_despite_multiline_positions_and_metadata,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,487,node,integration,a_line_band_keeps_its_per_side_width_flat_endpoints_and_each_independent_center_circle,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,504,node,unit,wrapped_boundaries_still_work_and_a_wrapped_excluded_radius_never_becomes_a_separate_circle,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,514,node,unit,generated_footprints_respect_the_vertex_limit_across_numbered_clauses,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,521,node,integration,a_short_straight_band_has_no_disk_bulge_behind_its_first_fix,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,531,node,integration,numbered_flight_areas_remain_separate_and_supported_english_headings_omit_the_body,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,560,node,unit,notam_distance_altitude_reference_polygon,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,592,node,integration,a_numbered_map_area_can_reuse_the_unique_hemisphere_of_a_shared_vertex_without_screening_it_out,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,610,node,unit,published_app_bounds_exclude_only_verified_frequency_complete_area_and_unrelated_endpoints,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,630,node,integration,obstacle_preview_closes_a_boundary_only_at_the_exact_matching_vertex,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,646,node,integration,polygon_closing_longitude_hemisphere_completion_across_types_route_filter_and_kml,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,686,node,unit,only_a_named_airport_s_gca_outage_is_out_of_scope_for_unrelated_endpoints,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,702,node,unit,distance_rules_use_closest_leg_preserve_selected_navigation_facilities_and_honor_wider_bounds,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,735,node,integration,incomplete_psn_boundaries_and_extra_area_clauses_cannot_establish_exclusion,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,752,node,unit,equipment_outage_conditions_survive_heading_shortening,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,757,node,unit,folded_outage_headings_include_time_conditions_on_continuation_lines,web/e2e/notam-delivery.spec.ts:25,notam_heading_identity_or_explanation
+notam-presentation-unit.spec.ts,773,node,integration,contact_details_and_flight_metadata_preserve_a_complete_area_but_not_an_unknown_continuation,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,791,node,integration,numbered_boundaries_accept_wrapped_physical_attributes_without_swallowing_other_areas,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,816,node,integration,aircraft_exceptions_after_numbered_obstacle_areas_do_not_change_their_boundaries,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,843,node,integration,numbered_area_and_altitude_blocks_keep_every_ring_and_reject_incomplete_continuations,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,863,node,integration,complete_boundaries_accept_atc_and_source_notes_without_ignoring_additional_limits,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,893,node,integration,separate_area_and_altitude_labels_preserve_all_numbered_polygons,web/e2e/notam-preview.spec.ts:36,notam_geometry_route_screening
+notam-presentation-unit.spec.ts,919,node,unit,map_shows_releasing_points_and_explicit_flight_area_without_inference,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,937,node,integration,map_cuts_clear_exclusions_and_outlines_ambiguous_exclusions,web/e2e/notam-delivery.spec.ts:249,notam_geometry_KML_export
+notam-presentation-unit.spec.ts,967,node,unit,map_shares_geometry_across_categories_without_changing_the_export,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,981,node,unit,reference_boundaries_with_unresolved_exclusions_are_outlines,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,989,node,unit,unverified_distances_around_a_point_prevent_distant_classification,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,997,node,unit,distant_review_uses_the_q_circle_edge_and_the_full_route_retaining_conflicting_or_incomplete_notices,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1023,node,unit,rounded_q_centers_require_both_circle_edges_to_clear_the_distant_threshold,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1038,node,unit,altitude_and_exclusion_circles_require_a_unique_published_vor_dme_and_two_distant_areas,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1064,node,unit,numbered_altitude_areas_subtract_exclusions_and_add_inclusions_on_the_reference_map_only,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1095,node,unit,map_uses_wgs84_only_when_multiple_datums_are_given_in_any_order,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1131,node,unit,fl130_display_threshold_uses_the_lower_level_retaining_mixed_or_inconsistent_altitude_evidence,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1149,node,unit,distant_facilities_require_published_points_matching_stations_unused_tacan_and_non_endpoint_airports,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1173,node,unit,reference_geometries_preserve_mixed_circles_strip_width_closures_and_partial_exclusions,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1209,node,unit,minor_arcs_replace_a_verified_polygon_edge_only,web/e2e/notam-delivery.spec.ts:236,notam_geometry_display
+notam-presentation-unit.spec.ts,1217,node,unit,release_polygons_use_all_edges_and_interiors_for_the_distant_group_never_for_exclusion,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-presentation-unit.spec.ts,1236,node,unit,flow_control_stays_visible_when_applicable_ambiguous_near_the_fir_boundary_or_missing_boundary_data,web/e2e/notam-preview.spec.ts:36,notam_facility_distance_review
+notam-preview.spec.ts,36,browser,browser,corridor_and_uncertainty_groups,web/e2e/notam-route-unit.spec.ts:23 web/e2e/notam-route-unit.spec.ts:78,rendered_groups_and_request_count
+notam-route-unit.spec.ts,23,node,unit,notam_route_checks_both_sides_of_the_actual_wgs84_leg_and_uses_the_impact_radius,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,40,node,unit,notam_geometry_crossing_the_route_matches_even_when_all_geometry_vertices_are_outside_the_corridor,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,53,node,unit,notam_polygon_containment_is_distinct_from_boundary_intersection_and_respects_holes,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,66,node,unit,notam_corridor_follows_bends_endpoints_and_the_antimeridian_rather_than_an_endpoint_chord,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,78,node,unit,notam_missing_or_ambiguous_impact_geometry_is_retained_for_review,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,101,node,unit,notam_validity_uses_only_confirmed_utc_bounds_never_excludes_est_perm_or_recurring_schedules_by_inference,web/e2e/notam-delivery.spec.ts:288,NOTAM_validity_and_location
+notam-route-unit.spec.ts,121,node,unit,notam_invalid_topology_cannot_exclude_a_notice_from_review,web/e2e/notam-preview.spec.ts:36,WGS84_notice_screening
+notam-route-unit.spec.ts,139,node,unit,notam_with_untrusted_validity_and_location_is_not_hidden_as_expired,web/e2e/notam-delivery.spec.ts:288,NOTAM_validity_and_location
+notification-layout.spec.ts,6,browser,browser,ordinary_error_layout,,scroll_geometry_modal_hit_test
+notification-layout.spec.ts,42,browser,browser,auth_toast_timer_restart_retry,,clock_driven_visibility_and_retry_button
+notification-layout.spec.ts,72,browser,browser,app_toast_repetition_history,,expiry_and_reopened_message_panel
+notification-layout.spec.ts,94,browser,integration_candidate,clear_only_successful_operation_failure,,react_harness_failure_history_and_import_dispatch
+notification-layout.spec.ts,116,browser,browser,sync_undo_and_independent_expiry,web/e2e/sync-unit.spec.ts:124,real_buttons_history_and_distinct_timers
+notification-layout.spec.ts,146,browser,browser,cancelled_load_retains_failure,web/e2e/application.spec.ts:509,native_cancel_dialog_and_successful_reopen
+notification-layout.spec.ts,173,browser,integration_candidate,source_link_retry_scope,web/e2e/platform-unit.spec.ts:163,react_harness_link_retry_and_message_history
+notification-layout.spec.ts,190,browser,browser,incomplete_import_keeps_failure,web/e2e/platform-unit.spec.ts:44,file_input_or_clipboard_modal_cancel_and_history
+notification-layout.spec.ts,203,browser,browser,avoid_duplicate_live_announcements,,rendered_aria_live_region_and_dialog
+notification-layout.spec.ts,215,browser,browser,committed_route_error_focus,web/e2e/application.spec.ts:419,actual_scroll_and_focus_without_stealing
+notification-layout.spec.ts,231,browser,browser,pending_login_dialog_close_and_retry,,toast_visibility_close_cancel_and_viewport
+notification-layout.spec.ts,260,browser,browser,obsolete_sea_request_cannot_clear_progress,web/e2e/terrain-unit.spec.ts:441,late_route_and_progress_on_switch
+notification-layout.spec.ts,338,browser,browser,clear_only_resolved_sea_failure,web/e2e/application.spec.ts:555 web/e2e/terrain-unit.spec.ts:282,real_reacquisition_and_visible_retained_errors
+persistence-unit.spec.ts,33,node,integration,latest_replacement_promotion_saved_draft_and_explicit_open_are_atomic,web/e2e/persistence.spec.ts:280,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,51,node,integration,721_quota_recovery_reads_earlier_tokens_and_skips_unrelated_broken_markers,web/e2e/persistence.spec.ts:341,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,61,node,integration,quota_retries_after_weather_eviction_failed_replacement_retains_all_previous_data,web/e2e/persistence.spec.ts:494,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,87,node,integration,corruption_stays_isolated_and_intact_including_unavailable_latest,web/e2e/persistence.spec.ts:517,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,99,node,integration,540_retries_transient_validation_with_the_same_token_and_reuses_the_recovered_latest,web/e2e/session.spec.ts:284,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,115,node,integration,concurrent_latest_insertions_cannot_create_multiple_retained_slots,web/e2e/persistence.spec.ts:308,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,122,node,integration,stale_writes_and_failed_open_never_discard_valid_latest_or_named_checkpoints,web/e2e/persistence.spec.ts:779,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,134,node,integration,a_transaction_aborted_after_requests_succeeded_rolls_back_both_replacement_and_eviction,web/e2e/persistence.spec.ts:494,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,151,node,integration,storage_denial_is_an_explicit_local_error,web/e2e/session.spec.ts:592,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,158,node,integration,non_json_corruption_does_not_prevent_healthy_project_saves_or_latest_replacement,web/e2e/persistence.spec.ts:517,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,172,node,integration,corrupt_records_without_a_token_are_never_inferred_to_be_latest_deletion_targets,web/e2e/persistence.spec.ts:517,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,182,node,integration,stale_explicit_delete_cannot_remove_a_newer_saved_draft_or_last_calculation,web/e2e/persistence.spec.ts:578,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,195,node,integration,missing_token_existing_data_is_not_equivalent_to_an_absent_project_for_a_new_write,web/e2e/persistence.spec.ts:517,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,206,node,integration,db_existingversion_retains_saved_latest_and_calculation_for_account_anonymous,web/e2e/storage-upgrade.spec.ts:23,IndexedDbProjectRepository_fake_indexeddb
+persistence-unit.spec.ts,242,node,integration,541_concurrent_imports_cannot_both_add_against_the_same_saved_list,web/e2e/persistence.spec.ts:1023,IndexedDbProjectRepository_fake_indexeddb
+persistence.spec.ts,103,browser,browser,create_calculate_save_restore,tests/integration/test_local_calculation.py:66 web/e2e/persistence-unit.spec.ts:33,pr_smoke_UI_IDB
+persistence.spec.ts,142,browser,browser,asset_failure_reload_saved_inputs,web/e2e/application.spec.ts:234 tests/integration/test_local_calculation.py:322,startup_reload_retry_UI
+persistence.spec.ts,199,browser,browser,persistent_profile_explicit_open,tests/integration/test_local_calculation.py:370 web/e2e/persistence-unit.spec.ts:33,chromium_process_restart_weather_cache
+persistence.spec.ts,280,browser,browser,latest_promote_replace_delete,web/e2e/persistence-unit.spec.ts:33,latest_selector_and_delete_UI
+persistence.spec.ts,308,browser,browser,last_edited_autosave,web/e2e/sync-unit.spec.ts:847,real_tab_reload_independent_manual_saves
+persistence.spec.ts,341,browser,browser,latest_continuation_recovery,web/e2e/sync-unit.spec.ts:1001 web/e2e/sync-unit.spec.ts:1145,IDB_session_commit_interruption
+persistence.spec.ts,494,browser,browser,weather_only_eviction_failure,web/e2e/persistence-unit.spec.ts:61,quota_alert_and_real_cache
+persistence.spec.ts,517,browser,browser_fixture_setup,schema_migration_per_record_failure,tests/unit/test_local_persistence.py:37 tests/unit/test_local_persistence.py:79 web/e2e/persistence-unit.spec.ts:87,seed_healthy_uncalculated_Good_then_IDB_quota_recovery_UI
+persistence.spec.ts,555,browser,browser,pinned_forecast_snapshot,tests/integration/test_local_calculation.py:370,empty_cache_no_network_reopen
+persistence.spec.ts,578,browser,browser,stale_selector_delete,web/e2e/persistence-unit.spec.ts:182,two_tabs_stale_selection_alert
+persistence.spec.ts,608,browser,browser,failed_recalculation_recovery,web/e2e/application.spec.ts:348,reload_autosave_after_failure
+persistence.spec.ts,670,browser,browser,terrain_edit_dirty_check,web/e2e/application.spec.ts:601,live_pending_terrain_confirmation
+persistence.spec.ts,732,browser,browser,discarded_edit_prompt,web/e2e/application.spec.ts:601,touch_selection_switch_and_dialog
+persistence.spec.ts,779,browser,browser_fixture_setup,checkpoint_discard_and_reopen,web/e2e/application.spec.ts:615,seed_uncalculated_FTD_before_save_keep_debounce_reload_dialog
+persistence.spec.ts,846,browser,browser_fixture_setup,drain_inflight_before_open,web/e2e/application.spec.ts:615,updateProject_only_seed_uncalculated_FTD_keep_worker_race
+persistence.spec.ts,884,browser,browser,automatic_name_migration,tests/integration/test_project_naming_flows.py:35,legacy_checkpoint_session_input
+persistence.spec.ts,942,browser,browser,cut_seconds_compatibility,tests/unit/test_local_persistence.py:102,old_snapshot_reopen_no_worker_recalc
+persistence.spec.ts,1023,browser,browser,independent_project_json_transfer,web/e2e/application.spec.ts:722 web/e2e/persistence-unit.spec.ts:242,download_upload_two_contexts
+persistence.spec.ts,1151,browser,browser,return_route_original_unchanged,web/e2e/forms.spec.ts:63 web/e2e/forms.spec.ts:82,return_button_save_both_IDB_records
+platform-unit.spec.ts,14,node,unit,project_export_names_preserve_japanese_names_and_use_export_time_in_jst_across_midnight,web/e2e/platform.spec.ts:196,filename_formatter
+platform-unit.spec.ts,29,node,integration,binary_content_and_metadata_reach_importer_without_paths_or_utf_8_conversion,web/e2e/platform.spec.ts:40,files_read_importer_boundary
+platform-unit.spec.ts,44,node,unit,clipboard_has_explicit_unavailable_denied_results_and_does_not_replace_content,web/e2e/clipboard-import.spec.ts:70,clipboard_stub
+platform-unit.spec.ts,58,node,unit,network_is_a_hint_and_persistence_retention_is_best_effort,,network_retention_stub
+platform-unit.spec.ts,70,node,integration,session_policy_and_information_state_operate_on_injected_storage_without_owning_project_data,web/e2e/information.spec.ts:220,session_information_injected_storage
+platform-unit.spec.ts,90,node,unit,3d_kml_serializes_only_the_shared_projection_escapes_names_and_separates_ground_references,web/e2e/platform.spec.ts:579,KML_projection
+platform-unit.spec.ts,114,node,unit,google_earth_export_flies_continuously_through_a_climb_level_off_and_descent,web/e2e/platform.spec.ts:579,KML_flight_path
+platform-unit.spec.ts,163,node,unit,missing_browser_file_save_url_support_is_explicit_and_script_urls_are_rejected,web/e2e/platform.spec.ts:390,browserPlatform_unsupported
+platform-unit.spec.ts,169,node,unit,kml_ground_rulers_retain_saved_centers_and_wgs84_local_perpendicular_distances,web/e2e/platform.spec.ts:579,KML_ground_ruler
+platform-unit.spec.ts,204,node,integration,features_have_no_browser_storage_clipboard_or_file_api_branches_core_stays_independent,web/e2e/application.spec.ts:156,core_feature_source_dependencies
+platform-unit.spec.ts,216,node,unit,detects_reload_and_discarded_tab_return_for_recovery,web/e2e/session.spec.ts:284,navigation_timing_stub
+platform.spec.ts,40,browser,browser,kmz_drop_picker_cancel,web/e2e/platform-unit.spec.ts:29 tests/integration/test_local_calculation.py:426,filechooser_and_drop_events
+platform.spec.ts,69,browser,browser,paste_user_activation,web/e2e/platform-unit.spec.ts:44,clipboard_click_manual_recovery
+platform.spec.ts,94,browser,browser,failed_clipboard_clears_old_text,web/e2e/platform-unit.spec.ts:44,dialog_after_read_failure
+platform.spec.ts,152,browser,browser,cancel_pending_paste,web/e2e/platform-unit.spec.ts:44,modal_recovery_via_file
+platform.spec.ts,183,browser,browser,post_confirmation_import_controls,,paste_edit_hidden_after_confirm
+platform.spec.ts,196,browser,browser,offline_export_workflow_order,web/e2e/platform-unit.spec.ts:14 web/e2e/platform-unit.spec.ts:90,offline_download_focus_return_button_coordinates
+platform.spec.ts,390,browser,browser_fixture_setup,reference_popup_pending_save,web/e2e/platform-unit.spec.ts:163 web/e2e/gsi-airspace-unit.spec.ts:556,seed_FTD_route_keep_popup_noopener_and_held_save
+platform.spec.ts,477,browser,browser,direct_import_layout,,viewport_region_order
+platform.spec.ts,491,browser,browser,legacy_empty_session,web/e2e/application.spec.ts:251,restored_import_controls_and_drop
+platform.spec.ts,508,browser,browser,cancel_draft_replacement,web/e2e/map-route-unit.spec.ts:52,real_file_paste_cancellation
+platform.spec.ts,531,browser,browser,edits_during_delayed_import,,held_file_read_and_live_inputs
+platform.spec.ts,559,browser,browser,layer_preferences_preserve_project,web/e2e/gsi-airspace-unit.spec.ts:185,toggle_storage_reload_working_state
+platform.spec.ts,579,browser,browser,saved_cp_ruler_export,web/e2e/platform-unit.spec.ts:169 tests/integration/test_local_calculation.py:100,downloaded_KML_after_edit_reload
+rjfm-inbound.spec.ts,97,browser,browser,rjfo_inbound_eoc_at_umk,tests/integration/test_rjfm_inbound_calculation.py:228 tests/integration/test_rjfm_inbound_web.py:73,imported_kml_navlog_and_guidance_geometry
+route-planning.spec.ts,11,browser,browser,map_actions_and_inputs_at_breakpoints,tests/integration/test_map_route.py:111,layout_fullscreen_escape_and_viewport
+route-planning.spec.ts,121,browser,browser,checkpoint_order_rename_and_leg,tests/integration/test_web_app.py:803 tests/unit/test_checkpoints.py:96,automatic_selection_and_stable_map
+route-planning.spec.ts,180,browser,browser,draft_source_controls_copy,,visible_labels_and_checkpoint_panel
+route-planning.spec.ts,212,browser,browser,pending_kmz_blocks_fullscreen,tests/unit/test_kml_security.py:170,delayed_file_read_and_modal_interlock
+route-planning.spec.ts,239,browser,browser,resumed_unsaved_pick,tests/integration/test_web_app.py:803,restored_form_direct_map_event
+route-planning.spec.ts,264,browser,browser_fixture_setup,etd_dial_confirm_cancel_direct,,seed_planning_route_keep_keyboard_and_dial
+route-planning.spec.ts,340,browser,browser_fixture_setup,etd_actions_short_viewport,,seed_planning_route_keep_input_anchor_and_dialog_bounds
+route-planning.spec.ts,366,browser,browser_fixture_setup,etd_blank_space_drag_commit,,seed_planning_route_keep_native_blur_and_drag
+route-planning.spec.ts,397,browser,browser,allow_edits_during_sea,web/e2e/terrain-unit.spec.ts:36 web/e2e/application.spec.ts:555,real_drag_and_saved_project_identity
+schema4-transition.spec.ts,22,browser,browser_fixture_setup,anonymous_schema4_upgrade_edit_rejection_and_reload,tests/integration/test_schema4_transition.py:30 web/e2e/persistence-unit.spec.ts:122,precompute_independent_ftd_saved_msm_latest_oracles_keep_browser_read_write_rollback
+schema4-transition.spec.ts,46,browser,browser_fixture_setup,old_open_deletes_only_same_device_latest,web/e2e/sync-unit.spec.ts:80 tests/integration/test_schema4_transition.py:30,reuse_same_oracles_keep_real_old_sdk_delete_and_other_device_recovery
+schema4-transition.spec.ts,81,browser,browser,stale_schema4_writer_and_keep_both_conflict_cleanup,web/e2e/sync-unit.spec.ts:98,shared_conflict_vs_separate_unacked_recovery_clear_only_copy_calculation
+schema4-transition.spec.ts,120,browser,browser,inflight_schema4_sdk_commit_rejected_after_new_save,web/e2e/firestore-sync.spec.ts:15,old_schema_update_time_race_and_separate_profile_pending_retention
+schema4-transition.spec.ts,148,browser,browser,lost_ack_then_offline_edit_recovered_by_candidate,web/e2e/sync-unit.spec.ts:145 web/e2e/firestore-sync.spec.ts:241,drop_real_commit_response_then_replay_across_schema_and_device
+sea-display.spec.ts,14,node,unit,sea_follows_each_cp_interval_endpoint_not_rca_eoc_or_duplicate_names_and_parent_rows,web/e2e/sea.spec.ts:550,seaDisplay_interval_projection
+sea-display.spec.ts,24,node,unit,a_final_visual_leg_retains_all_cp_sea_intervals_despite_omitted_calculation_rows,web/e2e/sea.spec.ts:550,seaDisplay_interval_projection
+sea-display.spec.ts,31,node,unit,315_cruise_cautions_use_positive_overlap_automatic_sea_and_updated_planning_results,web/e2e/sea.spec.ts:22,seaDisplay_interval_projection
+sea.spec.ts,22,browser,browser,automatic_unknown_restored_progress,tests/unit/test_sea.py:50 web/e2e/application.spec.ts:555,live_dem_reload_recalculation_and_geometry
+sea.spec.ts,172,browser,browser,partial_or_complete_dem_diagnostics,web/e2e/terrain-unit.spec.ts:160 tests/unit/test_sea.py:97,real_interceptions_automatic_display_and_markers
+sea.spec.ts,550,browser,browser,visual_cp_blank_outside_cruise,web/e2e/sea-display.spec.ts:24 tests/unit/test_sea.py:97,rendered_rows_and_persisted_intervals
+session.spec.ts,67,browser,browser,suspended_assets_confirm,web/e2e/application.spec.ts:22 web/e2e/application.spec.ts:41,startup_interaction_before_worker_ready
+session.spec.ts,138,browser,browser,ready_confirm_no_progress,web/e2e/application.spec.ts:22,no_progress_flash_in_DOM
+session.spec.ts,151,browser,browser,restore_and_new_route_tabs,web/e2e/application.spec.ts:62 tests/integration/test_local_calculation.py:322,independent_real_tab_bootstrap
+session.spec.ts,178,browser,browser,reload_failed_worker,web/e2e/application.spec.ts:234,replace_failed_worker_via_UI
+session.spec.ts,219,browser,browser,stale_blocker_recalculate,tests/integration/test_local_calculation.py:733,historical_blockers_unapplied_altitude_UI
+session.spec.ts,284,browser,browser,restore_committed_planning_only,web/e2e/application.spec.ts:251 web/e2e/forms.spec.ts:7,invalid_input_no_storage_write_on_reload
+session.spec.ts,315,browser,browser,failed_autosave_export,web/e2e/persistence-unit.spec.ts:151 web/e2e/application.spec.ts:419,downloaded_saved_data_after_IDB_failure
+session.spec.ts,369,browser,browser,restore_without_autocalculation,tests/integration/test_local_calculation.py:322,reload_invalid_TAS_worker_count
+session.spec.ts,388,browser,browser,new_and_opener_isolation,web/e2e/platform-unit.spec.ts:216 tests/integration/test_local_calculation.py:528,opener_session_clone_and_new_tab
+session.spec.ts,442,browser,browser_fixture_setup,corrupt_session_recovery,web/e2e/application.spec.ts:251,seed_confirmed_session_then_corrupt_reload_alert
+session.spec.ts,458,browser,browser,interrupted_calculation_reload,web/e2e/auth-unit.spec.ts:197,late_worker_result_not_replayed
+session.spec.ts,487,browser,browser,kmz_choice_recovery,tests/integration/test_local_calculation.py:426,modal_closed_on_reload
+session.spec.ts,507,browser,browser,checkpoint_vor_editability,tests/integration/test_local_calculation.py:322,restored_workflow_position
+session.spec.ts,535,browser,browser,late_autosave_after_recovery,web/e2e/application.spec.ts:686,live_invalid_input_after_delayed_worker
+session.spec.ts,592,browser,browser_fixture_setup,storage_denied_on_new,web/e2e/platform-unit.spec.ts:70 tests/integration/test_local_calculation.py:564,seed_confirmed_session_keep_removeItem_denial_and_live_edit
+session.spec.ts,610,browser,browser,unfinished_paste_lifetime,web/e2e/platform-unit.spec.ts:44,dialog_not_recovered_on_reload
+session.spec.ts,622,browser,browser,startup_rename_focus,,pencil_remount_focus
+session.spec.ts,646,browser,browser,draft_rename_preserves_calculation,web/e2e/map-route-unit.spec.ts:74,rename_UI_and_saved_result
+session.spec.ts,688,browser,browser,route_reedit_cancel_reconfirm,web/e2e/map-route-unit.spec.ts:52 tests/integration/test_map_route.py:563,responsive_draft_reload_cancel
+session.spec.ts,723,browser,browser,route_extension_phase_reassignment,tests/integration/test_map_route.py:856,rendered_editor_close_and_last_calculation
+session.spec.ts,746,browser,browser_fixture_setup,delete_other_preserves_draft,web/e2e/persistence-unit.spec.ts:182,seed_saved_project_keep_new_draft_delete_reload
+session.spec.ts,821,browser,browser,changed_wind_calculation_bar,,button_style_width_and_recalculation
+session.spec.ts,858,browser,browser,two_leg_descent_diagnostics,,focused_leg_rotation_and_ARIA
+static-production.spec.ts,8,browser,browser,storage_limits_no_service_worker,web/e2e/platform-unit.spec.ts:58,real_artifact_context_and_registration
+static-production.spec.ts,35,browser,browser,manifest_mismatch_recovery,web/e2e/application.spec.ts:234,served_build_mismatch_and_reload
+static-production.spec.ts,57,browser,browser,served_msm_outage_retention,tests/integration/test_local_calculation.py:897,real_artifact_feed_and_render
+static-production.spec.ts,101,browser,browser,declared_notam_get_only,web/e2e/notam-feed-unit.spec.ts:18,browser_fetch_guard_and_manifest
+storage-upgrade.spec.ts,23,browser,browser,old_tab_fenced_saved_and_latest_survive_reload_and_new_device,web/e2e/persistence-unit.spec.ts:206 web/e2e/sync-unit.spec.ts:80,old_open_write_delete_pending_rejected_session_and_cloud_intact
+storage-upgrade.spec.ts,56,browser,browser,delayed_old_outbox_cannot_overwrite_new_save,web/e2e/sync-unit.spec.ts:98,shared_replay_vs_separate_profile_unsent_old_domain_rejection
+storage-upgrade.spec.ts,80,browser,browser,versionchange_waits_for_old_transaction_commit,web/e2e/persistence-unit.spec.ts:206,cross_tab_event_order_and_old_writer_fence
+storage-upgrade.spec.ts,94,browser,browser,blocked_idb_upgrade_retains_rows_then_retries,web/e2e/persistence-unit.spec.ts:206,live_old_connection_close_and_same_browser_retry
+storage-upgrade.spec.ts,104,browser,browser,old_sdk_inflight_precondition_rejected_after_new_save,web/e2e/firestore-sync.spec.ts:15,pause_old_commit_after_read_shared_and_separate_profiles
+storage-upgrade.spec.ts,141,browser,browser,compressed_project_stale_outbox_and_fresh_device_edit,web/e2e/firestore-sync.spec.ts:241 web/e2e/sync-payload-unit.spec.ts:10,old_writer_failure_and_fresh_sdk_edit_after_both_contexts_close
+sync-component.spec.ts,4,browser,browser,signin_waits_for_ui_after_reload,,playwright_locator_survives_document_replacement
+sync-component.spec.ts,25,browser,browser,propagate_signin_rejection_once,,playwright_page_evaluate_rejected_promise_and_call_count
+sync-component.spec.ts,37,browser,browser,exact_account_pending_across_reload,,wait_for_function_restarts_in_new_frame_context
+sync-component.spec.ts,55,browser,browser,mismatched_account_timeout,,playwright_real_wait_timeout_and_exact_identity
+sync-component.spec.ts,60,browser,browser,refresh_error_after_resolve_or_import,web/e2e/sync-unit.spec.ts:228 web/e2e/sync-unit.spec.ts:165,dialog_closed_alert_present_and_no_undo
+sync-component.spec.ts,70,browser,browser,draft_guard_before_resolve_or_import,,native_cancel_then_confirm_controls_modal_and_alert
+sync-component.spec.ts,83,browser,browser,individual_retrieval_keeps_other_warning,web/e2e/sync-unit.spec.ts:688 web/e2e/application.spec.ts:862,protected_row_action_hidden_and_visible_retry
+sync-payload-unit.spec.ts,10,node,integration,python_wire_vector_old_json_and_large_unicode_record_restore_exactly,web/e2e/firestore-sync.spec.ts:241,python_wire_vector_roundtrip
+sync-payload-unit.spec.ts,23,node,unit,oversized_and_incompressible_payloads_fail_without_dropping_fields,web/e2e/firestore-sync.spec.ts:241,gzip_payload_codec
+sync-payload-unit.spec.ts,30,node,unit,corrupt_gzip_noncanonical_base64_invalid_utf_8_and_trailing_data_are_rejected,web/e2e/firestore-sync.spec.ts:133,gzip_payload_codec
+sync-unit.spec.ts,69,node,integration,union_full_last_calculation_fresh_device_offline_copies_and_account_isolation,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,80,node,integration,latest_moves_only_on_edit_own_open_discards_durably_another_device_s_latest_survives,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,98,node,integration,stale_remote_revision_autosaves_locally_blocks_further_edits_and_keeps_both_atomically,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,114,node,integration,remote_refresh_while_an_open_project_is_clean_does_not_reject_the_first_local_autosave,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,124,node,integration,durable_deletion_undo_expiry_without_tab_offline_stale_resurrection_prevented,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,145,node,integration,lost_commit_acknowledgement_survives_restart_and_newer_local_edits,web/e2e/firestore-sync.spec.ts:241,account_repository_fake_remote_CAS
+sync-unit.spec.ts,154,node,integration,anonymous_claim_is_durable_hidden_from_anonymous_b_interrupted_import_resumes_for_a,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,165,node,integration,anonymous_latest_collision_preserves_account_latest_until_named_save_or_discard,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,178,node,integration,own_sync_acknowledgement_never_conflicts_with_the_next_edit,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,188,node,integration,first_sync_unions_cloud_latest_before_importing_an_anonymous_latest_on_the_same_device,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,209,node,integration,reload_retains_the_old_checkpoint_and_autosaves_before_a_remote_revision_conflict,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,228,node,integration,resolution_retry_retains_one_atomic_choice_choice,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,256,node,integration,quota_and_backend_outage_preserve_local_writes_and_retry_without_idle_full_downloads,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,280,node,integration,two_tabs_cannot_pin_an_obsolete_sent_mutation_over_a_newer_local_edit,web/e2e/firestore-sync.spec.ts:241,account_repository_fake_remote_CAS
+sync-unit.spec.ts,291,node,integration,another_tab_s_acknowledgement_advances_the_sent_base_without_a_false_conflict,web/e2e/firestore-sync.spec.ts:241,account_repository_fake_remote_CAS
+sync-unit.spec.ts,301,node,integration,remote_tombstone_cannot_replace_the_loaded_session_baseline_before_reload,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,316,node,integration,anonymous_latest_remains_locally_editable_while_initial_cloud_union_is_unavailable,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,332,node,integration,650_restart_releases_a_named_save_left_import_pending_by_an_earlier_client,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,346,node,integration,a_delayed_server_snapshot_cannot_roll_back_an_acknowledged_autosave,web/e2e/firestore-sync.spec.ts:241,account_repository_fake_remote_CAS
+sync-unit.spec.ts,361,node,integration,concurrent_expiry_converges_tombstones_without_a_conflict_or_a_retained_copy,web/e2e/sync.spec.ts:58,account_repository_fake_remote_CAS
+sync-unit.spec.ts,383,node,integration,invalid_anonymous_records_stay_unclaimed_and_visible_as_unavailable,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,396,node,integration,anonymous_claim_rechecks_a_concurrent_race,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,415,node,integration,claim_after_latest_snapshot_preserves_import_recovery_during_operation,web/e2e/sync.spec.ts:231,anonymous_import_account_repository
+sync-unit.spec.ts,452,node,integration,358_checkpoint_open_syncs_atomically_retains_calculation_and_conflicts_with_a_concurrent_remote_edit,web/e2e/persistence.spec.ts:779,checkpoint_recovery_account_repository
+sync-unit.spec.ts,474,node,integration,358_cancelled_preview_keeps_the_loaded_account_recovery_baseline_and_stale_open_preserves_deletion,web/e2e/persistence.spec.ts:779,checkpoint_recovery_account_repository
+sync-unit.spec.ts,491,node,integration,one_invalid_active_record_does_not_block_downloads_and_is_not_overwritten,web/e2e/firestore-sync.spec.ts:158,malformed_record_fake_remote
+sync-unit.spec.ts,520,node,integration,an_invalid_tombstone_does_not_allow_a_partial_snapshot,web/e2e/firestore-sync.spec.ts:216,malformed_record_fake_remote
+sync-unit.spec.ts,531,node,integration,restart_preserves_a_malformed_cloud_record_even_when_the_pending_edit_matches_its_base,web/e2e/firestore-sync.spec.ts:158,malformed_record_fake_remote
+sync-unit.spec.ts,555,node,integration,a_malformed_active_conflict_arriving_after_list_does_not_block_an_unrelated_upload,web/e2e/firestore-sync.spec.ts:158,malformed_record_fake_remote
+sync-unit.spec.ts,582,node,integration,621_restores_an_unreadable_local_copy_from_the_identical_committed_version,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,607,node,integration,621_healthy_local_content_and_sync_metadata_stay_byte_for_byte_unchanged,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,615,node,integration,621_protected_local_states_survive_automatic_and_individual_retrieval,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,636,node,integration,621_invalid_missing_unconfirmed_or_unreachable_cloud_leaves_a_retryable_item_intact,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,653,node,integration,621_a_temporary_worker_error_leaves_local_content_intact_and_disables_retrieval,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,664,node,integration,621_manual_individual_automatic_repair_rechecks_editing_version_and_account_during_validation,web/e2e/firestore-sync.spec.ts:158,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,688,node,integration,621_individual_retrieval_fetches_only_the_selected_project_and_retains_other_notices,web/e2e/sync-component.spec.ts:83,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,719,node,integration,621_failed_repair_transaction_preserves_the_row_and_logs_only_its_failure_stage_and_kind,web/e2e/sync-component.spec.ts:83,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,736,node,integration,621_publishes_successful_recovery_even_if_another_project_s_upload_fails,web/e2e/sync-component.spec.ts:83,versioned_repair_fake_indexeddb
+sync-unit.spec.ts,762,node,integration,an_invalid_queued_state_project_stays_local_while_two_healthy_projects_sync,web/e2e/firestore-sync.spec.ts:158,malformed_record_fake_remote
+sync-unit.spec.ts,800,node,integration,652_idle_status_reads_and_cross_tab_undo,web/e2e/sync.spec.ts:58,tab_activity_account_sync
+sync-unit.spec.ts,847,node,integration,moves_autosave_to_last_edited_tab_and_allows_manual_save_account_account,web/e2e/persistence.spec.ts:308,tab_activity_account_sync
+sync-unit.spec.ts,900,node,integration,720_a_v3_receipt_cannot_erase_the_replacement_before_acknowledgement,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,923,node,integration,722_retiring_two_active_latest_in_one_conflict_group_keeps_both_deletions,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,945,node,integration,722_unsent_a_to_b_to_a_keeps_the_old_deletion_and_new_latest_in_one_retryable_commit,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,976,node,integration,722_a_conflict_on_an_earlier_deletion_holds_the_replacement_until_resolution,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,1001,node,integration,721_recover_the_last_committed_successor_before_render_account_account_scenario,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,1145,node,integration,721_quota_recovery_stays_bound_to_this_tab_and_commit_account_account,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,1162,node,integration,721_only_the_committed_continuation_recovers_across_another_replacement_account_account,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync-unit.spec.ts,1222,node,integration,722_replay_the_outstanding_a_edit_before_retiring_a_and_activating_its_successor,web/e2e/persistence.spec.ts:341,Latest_successor_CAS_fake_indexeddb
+sync.spec.ts,58,browser,browser,offline_edit_keep_both_undo_account_switch,web/e2e/sync-unit.spec.ts:69 web/e2e/sync-unit.spec.ts:98 web/e2e/sync-unit.spec.ts:124 web/e2e/firestore-sync.spec.ts:15,sdk_two_contexts_cut_and_fuel_conflict_dialog
+sync.spec.ts,107,browser,browser_fixture_setup,deletion_block_retry_old_device_and_reregistration,web/e2e/auth-unit.spec.ts:27 web/e2e/auth-unit.spec.ts:71 web/e2e/firestore-sync.spec.ts:68,seed_other_route_keep_identity_count_403_blocked_idb_offline_rejoin_and_new_owner_sync
+sync.spec.ts,202,browser,browser_fixture_setup,offline_delete_disabled_before_and_after_confirmation,web/e2e/auth-unit.spec.ts:271,seed_keep_route_preserve_network_events_and_real_idb
+sync.spec.ts,231,browser,browser_fixture_setup,anonymous_latest_collision_durable_modal,web/e2e/sync-unit.spec.ts:165 web/e2e/sync-unit.spec.ts:188,seed_initial_saved_inputs_preserve_reload_escape_and_named_save
+sync.spec.ts,267,browser,browser,reject_delayed_conflict_refresh_after_new_work,web/e2e/application.spec.ts:449 web/e2e/sync-unit.spec.ts:98,two_device_sdk_conflict_and_rendered_blank_state
+sync.spec.ts,323,browser,browser_fixture_setup,successor_present_before_stale_device_start,web/e2e/auth-unit.spec.ts:71 web/e2e/auth-unit.spec.ts:93 web/e2e/auth-unit.spec.ts:389 web/e2e/firestore-sync.spec.ts:68,seed_retired_route_keep_four_startup_fault_paths_and_explicit_relogin
+sync.spec.ts,397,browser,browser_fixture_setup,expired_token_delete_preflight,web/e2e/auth-unit.spec.ts:271 web/e2e/auth-unit.spec.ts:321,seed_keep_expired_route_keep_sdk_token_failure_and_relogin
+sync.spec.ts,414,browser,browser,legacy_cut_rederived_after_device_transfer,tests/integration/test_local_calculation.py:1126 tests/unit/test_local_persistence.py:102,legacy_remote_payload_to_second_browser_navlog
+taf-unit.spec.ts,5,node,unit,taf_adapter_sends_one_strict_request_without_credentials,web/e2e/taf.spec.ts:24,TAF_adapter_injected_fetch
+taf-unit.spec.ts,14,node,unit,missing_unsafe_configuration_never_requests_legacy_or_upstream,web/e2e/taf.spec.ts:24,TAF_adapter_injected_fetch
+taf-unit.spec.ts,20,node,unit,http_quota_cors_malformed_oversize_errors_are_taf_unavailable,web/e2e/taf.spec.ts:24,TAF_adapter_injected_fetch
+taf-unit.spec.ts,31,node,unit,timeout_includes_stalled_body_subsequent_request_can_recover,web/e2e/taf.spec.ts:24,TAF_adapter_injected_fetch
+taf.spec.ts,24,browser,browser,taf_quota_timeout_recovery,web/e2e/taf-unit.spec.ts:20 web/e2e/taf-unit.spec.ts:31,actual_fetch_reload_recovery_and_saved_navigation
+terrain-browser.spec.ts,9,browser,browser,decode_native_png,web/e2e/terrain-unit.spec.ts:15,native_decoder_and_corrupt_image_rejection
+terrain-browser.spec.ts,25,browser,browser,terrain_point_provenance_and_boundary,web/e2e/terrain-unit.spec.ts:25 tests/unit/test_sea.py:145,browser_domparser_webcrypto_and_datum
+terrain-browser.spec.ts,49,browser,browser,terrain_kml_invalid_vs_unconfirmed,tests/unit/test_sea.py:145,native_xml_diagnostics_and_obstacle_exclusion
+terrain-browser.spec.ts,74,browser,browser,reject_unsafe_kml_without_effects,tests/unit/test_kml_security.py:76,native_parser_no_request_or_storage_mutation
+terrain-browser.spec.ts,113,browser,browser,gsi_fetch_receiver,web/e2e/terrain-unit.spec.ts:107,browser_native_fetch_binding
+terrain-browser.spec.ts,124,browser,browser,evaluation_cache_survives_reload,web/e2e/terrain-unit.spec.ts:322,actual_indexeddb_names_and_reload
+terrain-unit.spec.ts,15,node,unit,signed_rgb_zero_and_missing_are_distinct_alpha_and_dimensions_are_rejected,web/e2e/terrain-browser.spec.ts:9,dem_rgba_decoder
+terrain-unit.spec.ts,25,node,unit,closed_footprints_include_tiny_polygons_and_exact_tile_pixel_edges,web/e2e/sea.spec.ts:22,terrain_coverage_planner
+terrain-unit.spec.ts,36,node,unit,548_raster_planning_yields_to_cancellation_inside_a_single_large_region,web/e2e/sea.spec.ts:22,terrain_coverage_planner
+terrain-unit.spec.ts,44,node,unit,concave_region_excludes_a_pixel_inside_its_bounding_box_but_outside_its_polygon,web/e2e/sea.spec.ts:22,terrain_coverage_planner
+terrain-unit.spec.ts,51,node,unit,unbounded_invalid_empty_and_crossing_regions_never_claim_coverage_or_fetch,web/e2e/sea.spec.ts:172,terrain_source_stub
+terrain-unit.spec.ts,64,node,unit,partial_dem_coverage_retains_valid_samples_without_making_missing_data_zero,web/e2e/sea.spec.ts:172,terrain_source_stub
+terrain-unit.spec.ts,78,node,unit,provider_exceptions_and_nonfinite_values_cannot_escape_or_produce_complete_coverage,web/e2e/sea.spec.ts:172,terrain_source_stub
+terrain-unit.spec.ts,90,node,unit,transport_caches_validated_bytes_with_acquisition_provenance_and_never_exposes_cache_mutation,web/e2e/terrain-browser.spec.ts:113,GsiDemSource_injected_fetch_decoder
+terrain-unit.spec.ts,107,node,unit,transport_distinguishes_missing_offline_invalid_payload_and_cancellation_failures_are_retried,web/e2e/terrain-browser.spec.ts:113,GsiDemSource_injected_fetch_decoder
+terrain-unit.spec.ts,117,node,unit,cache_expiry_eviction_and_bounded_response_reads_do_not_create_valid_stale_or_oversized_data,web/e2e/terrain-browser.spec.ts:113,GsiDemSource_injected_fetch_decoder
+terrain-unit.spec.ts,140,node,integration,sea_combines_all_strips_retains_provenance_and_any_missing_strip_prevents_confirmation,web/e2e/sea.spec.ts:172,SEA_terrain_coverage
+terrain-unit.spec.ts,160,node,integration,496_missing_strips_do_not_hide_a_later_maximum_failures_and_cancellation_stay_distinct,web/e2e/sea.spec.ts:172,SEA_terrain_coverage
+terrain-unit.spec.ts,183,node,unit,526_convex_scan_bands_match_independent_polygon_square_separating_axes,web/e2e/sea.spec.ts:22,terrain_coverage_planner
+terrain-unit.spec.ts,211,node,integration,526_cp_boundaries_reuse_common_regions_exclude_outside_peaks_and_match_a_cold_evaluation,web/e2e/terrain-browser.spec.ts:124,SEA_terrain_coverage_cache
+terrain-unit.spec.ts,247,node,integration,526_completed_intervals_publish_independently_shared_sectors_evaluate_once_and_manual_refresh_is_cold,web/e2e/terrain-browser.spec.ts:124,SEA_terrain_coverage_cache
+terrain-unit.spec.ts,282,node,integration,526_finite_transport_retries_preserve_evaluated_tiles_and_never_retry_dem_missing_values,web/e2e/terrain-browser.spec.ts:124,SEA_terrain_coverage_cache
+terrain-unit.spec.ts,310,node,unit,526_region_cache_has_finite_byte_and_entry_budgets_and_eviction_only_loses_reuse,web/e2e/terrain-browser.spec.ts:124,SeaEvaluationCache_budget
+terrain-unit.spec.ts,322,node,integration,526_terrain_cache_goes_cold_after_eviction_and_keeps_results_in_memory_when_storage_is_denied,web/e2e/terrain-browser.spec.ts:124,SeaEvaluationCache_fake_indexeddb
+terrain-unit.spec.ts,362,node,integration,497_classifies_only_mapped_ocean_gaps_around_the_miyazaki_coast_and_aoshima,web/e2e/terrain-browser.spec.ts:124,SEA_terrain_coverage_cache
+terrain-unit.spec.ts,407,node,integration,55_fetches_only_missing_dem10b_tiles_for_3nm_corridor_using_existing_cache,web/e2e/wx-route-profile-unit.spec.ts:199,GsiDemSource_SeaEvaluationCache_WxTerrainEnvelope
+terrain-unit.spec.ts,441,node,unit,55_clear_isolates_in_flight_dem_responses_from_the_new_cache,web/e2e/terrain-browser.spec.ts:113,GsiDemSource_injected_fetch_decoder
+terrain-unit.spec.ts,461,node,integration,748_new_maxima_follow_tile_order_including_shared_regions_without_more_requests,web/e2e/terrain-browser.spec.ts:124,SEA_terrain_coverage_cache
+unreleased-notes.spec.ts,9,browser,browser,local_docker_information,web/scripts/unreleased-notes.test.mjs:31 web/scripts/unreleased-notes.test.mjs:117,live_information_panel_no_github_network_or_vite_error
+vor-unit.spec.ts,4,node,unit,departure_defaults_follow_from_until_an_explicit_choice_is_made,web/e2e/map-route.spec.ts:565,departure_origin_default
+vor-unit.spec.ts,29,node,integration,ake_is_present_once_with_aip_coordinates_and_station_declination_provenance,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,41,node,integration,ake_participates_in_the_existing_nearest_and_route_priority_selection,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,52,node,integration,ake_radial_and_distance_use_station_declination_and_to_coordinates,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,70,node,integration,suc_uses_the_vor_row_and_station_declination_from_enr_4_1,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,90,node,integration,suc_participates_in_nearest_and_route_priority_selection_within_the_catalog_radius,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,103,node,integration,suc_radial_and_distance_match_independent_wgs84_inverses_to_to,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,114,node,integration,shared_station_resource_keeps_ole_crs_provenance_and_excludes_departure_only_oye,web/e2e/local-calculation.spec.ts:497,station_catalog_RAD_or_selection
+vor-unit.spec.ts,133,node,unit,418_new_automatic_columns_reserve_existing_assignments_regardless_of_column_order,web/e2e/local-calculation.spec.ts:613,vor_assignment_or_reciprocal
+vor-unit.spec.ts,148,node,unit,418_explicit_choice_moves_only_the_conflicting_automatic_column,web/e2e/local-calculation.spec.ts:613,vor_assignment_or_reciprocal
+vor-unit.spec.ts,162,node,unit,418_exhausted_candidates_never_produce_duplicate_assignments,web/e2e/local-calculation.spec.ts:613,vor_assignment_or_reciprocal
+vor-unit.spec.ts,167,node,integration,418_kge_is_kajiki_hkc_remains_kagoshima_and_names_cannot_change_radial_or_distance,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,179,node,unit,418_route_edits_re_evaluate_automatic_stations_without_retaining_old_route_assignments,web/e2e/local-calculation.spec.ts:613,vor_assignment_or_reciprocal
+vor-unit.spec.ts,187,node,unit,477_reciprocal_rad_wraps_north_leaves_distances_and_unavailable_bearings_unchanged,web/e2e/local-calculation.spec.ts:613,vor_assignment_or_reciprocal
+vor-unit.spec.ts,203,node,integration,notam_and_nav_log_share_the_resolved_automatic_station_after_changing_departure,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vor-unit.spec.ts,216,node,integration,418_521_airport_columns_follow_endpoint_order_merge_shared_stations_and_omit_missing_associations,web/e2e/local-calculation.spec.ts:613,station_catalog_RAD_or_selection
+vrep.spec.ts,30,browser,browser,mixed_cluster_and_saved_reference,web/e2e/map-route-unit.spec.ts:101 web/e2e/map-route-unit.spec.ts:122,real_zoom_popover_occurrence_selection_and_database
+web.spec.ts,481,browser,browser,paste_focus_trap_and_restore,web/e2e/platform-unit.spec.ts:44,keyboard_modal_and_opener_focus
+web.spec.ts,497,browser,browser,retain_altitude_candidates_on_pattern_edit,tests/unit/test_planning_models.py:95 tests/unit/test_cruising_altitude.py:30,bound_selectors_after_live_changes
+web.spec.ts,559,browser,browser,legacy_progress_and_completion_focus,tests/integration/test_web_app.py:265,gated_http_request_and_navlog_focus
+web.spec.ts,581,browser,browser,adopted_altitude_variation_and_wind,tests/integration/test_web_app.py:265 tests/unit/test_navlog_display.py:194,legacy_response_to_visible_cells
+web.spec.ts,666,browser,browser,save_baseline_after_reload,tests/integration/test_web_app.py:2133,native_new_work_prompt_after_reload
+web.spec.ts,700,browser,browser,desktop_output_without_a4,,actual_sizing_controls_and_screenshot
+web.spec.ts,802,browser,browser,last_good_after_cookie_loss,tests/integration/test_web_app.py:1173,browser_session_restore_and_delete
+web.spec.ts,897,browser,browser,coalesce_valid_precalculation_edits,tests/integration/test_web_app.py:1063,actual_autosave_timing_and_network_count
+web.spec.ts,1012,browser,browser,manual_save_flushes_failed_autosave,tests/integration/test_issue_94_facade_persistence.py:740,intercepted_error_visible_value_and_retry
+web.spec.ts,1075,browser,browser,flush_pending_pattern_once,tests/integration/test_issue_94_facade_persistence.py:740,one_live_request_before_checkpoint
+web.spec.ts,1131,browser,browser,private_draft_until_explicit_save,tests/integration/test_web_app.py:1983 tests/integration/test_issue_94_facade_persistence.py:290,actual_tabs_and_shared_selector
+web.spec.ts,1237,browser,browser,new_work_replaces_tab_only,tests/integration/test_web_app.py:1983,tab_recovery_and_shared_list
+web.spec.ts,1288,browser,browser,edit_preempts_pending_destination_transaction,tests/integration/test_issue_94_facade_persistence.py:335,gated_autosave_and_newer_input
+web.spec.ts,1342,browser,browser,vrep_altitude_drives_navlog,tests/integration/test_web_app.py:687,live_edit_request_and_rendered_result
+web.spec.ts,1402,browser,browser,clear_pattern_failure_after_manual_success,tests/integration/test_web_app.py:1335,visible_error_until_success
+web.spec.ts,1435,browser,browser,latest_valid_pattern_recalculation,tests/unit/test_planning_models.py:199 tests/integration/test_web_app.py:533,invalid_field_then_recalculation_and_final_input
+web.spec.ts,1472,browser,browser,phase_specific_tas_persistence,tests/unit/test_project_fingerprints.py:130,split_leg_inputs_and_reopened_values
+web.spec.ts,1530,browser,browser,stale_response_after_project_switch,tests/integration/test_web_app.py:2042,browser_request_race_and_duplicate_detection
+web.spec.ts,1668,browser,browser,mobile_tgl_clear_and_reenter,web/e2e/forms.spec.ts:7,actual_input_and_numeric_payload
+web.spec.ts,1701,browser,browser,route_confirmation_scroll_mobile,,real_screen_scroll_and_overflow
+web.spec.ts,1731,browser,browser,rename_reprojects_table_map_navlog,tests/integration/test_web_app.py:1388 tests/unit/test_route_node_names.py:38,live_cross_view_geometry
+web.spec.ts,1856,browser,browser_fixture_setup,cruise_boundary_card_separates_conditions,tests/unit/test_performance.py:240,seed_legacy_calculated_state_keep_warning_and_corner_display
+web.spec.ts,2011,browser,browser_fixture_setup,intermediate_workflow_order,,seed_legacy_calculation_keep_breakpoint_geometry
+web.spec.ts,2097,browser,browser,compact_bar_current_result_and_run,tests/integration/test_issue_94_facade_persistence.py:554,visible_summary_and_recovered_last_calculation
+web.spec.ts,2147,browser,browser_fixture_setup,inbound_guidance_after_navlog,tests/integration/test_rjfm_inbound_web.py:251,seed_legacy_inbound_result_keep_widths_and_redaction
+web.spec.ts,2223,browser,browser,fixed_departure_inputs,tests/integration/test_rjfm_departure_calculation.py:104,leg_specific_editability_in_dom
+web.spec.ts,2251,browser,browser,departure_overlay_and_diagnostics,tests/integration/test_rjfm_departure_calculation.py:104,real_map_layers_reload_and_runway_warning
+web.spec.ts,2547,browser,browser,checkpoint_crud_and_ftd_settings,tests/integration/test_web_app.py:803,map_pick_and_form_actions
+web.spec.ts,2720,browser,browser,departure_altitude_in_navlog_input,tests/integration/test_web_app.py:265,edited_planning_to_rendered_cell
+web.spec.ts,2734,browser,browser_fixture_setup,legacy_vor_selection_coordinates,web/e2e/vor-unit.spec.ts:52,seed_legacy_ftd_keep_live_station_selector_and_reference_cells
+web.spec.ts,2803,browser,browser_fixture_setup,lesson_rounding_on_parent_and_detail,web/e2e/display-rounding.spec.ts:5 tests/unit/test_navlog_display.py:47,seed_fixed_date_ftd_keep_rounding_toggle_and_text
+web.spec.ts,2838,browser,browser_fixture_setup,fuel_plan_below_horizontal_scroll,web/e2e/fuel-plan-display.spec.ts:36,seed_legacy_ftd_keep_measured_table_geometry
+web.spec.ts,2872,browser,browser_fixture_setup,numeric_cell_fit,,seed_legacy_result_keep_native_input_edit_and_measurement
+web.spec.ts,2895,browser,browser_fixture_setup,summary_sticky_and_scroll_stability,tests/unit/test_navlog_display.py:194,seed_legacy_result_keep_scroll_and_remeasure
+web.spec.ts,2991,browser,browser_fixture_setup,independently_edit_vor_columns,web/e2e/vor-unit.spec.ts:148,seed_legacy_result_keep_toolbar_and_assignment_changes
+web.spec.ts,3067,browser,browser,magnetic_course_candidates_by_phase,tests/unit/test_cruising_altitude.py:30 web/e2e/display-rounding.spec.ts:5,actual_phase_selectors_and_missing_inputs
+web.spec.ts,3117,browser,browser,safe_input_auto_recalculate,tests/unit/test_direction_input.py:27,actual_field_validation_and_save
+web.spec.ts,3213,browser,browser,toat_visible_equal_and_different,tests/unit/test_navlog_display.py:143,real_blur_recalculation_and_mobile_field_mapping
+web.spec.ts,3282,browser,browser,eoc_wind_basis_leg,tests/unit/test_direction_input.py:65,actual_edit_request_and_persisted_section
+web.spec.ts,3343,browser,browser,stale_automatic_result_ignored,tests/integration/test_issue_94_facade_persistence.py:335,browser_recalculation_race_and_newer_request
+web.spec.ts,3393,browser,browser_fixture_setup,mobile_calculated_body_width,,seed_legacy_result_keep_mobile_overflow
+web.spec.ts,3413,browser,browser,kmz_document_modal_focus,tests/unit/test_kml_security.py:170,real_file_selection_and_focus_trap
+web.spec.ts,3436,browser,browser,explicit_group_candidate,tests/unit/test_kml_connected_lines.py:18,modal_selection_before_confirmation
+web.spec.ts,3483,browser,browser,distinguish_same_name_candidates,tests/unit/test_kml_connected_lines.py:140,rendered_option_disambiguation
+web.spec.ts,3507,browser,browser,picker_drop_kmz_same_group_flow,tests/unit/test_kml_connected_lines.py:18 web/e2e/platform-unit.spec.ts:29,distinct_native_upload_events
+web.spec.ts,3551,browser,browser,read_only_resolved_endpoints,tests/integration/test_web_app.py:884,rendered_endpoint_control_state
+web.spec.ts,3568,browser,browser,run_up_fairing_ac_save_reload,tests/unit/test_fuel.py:26,actual_control_state_after_reload
+web.spec.ts,3639,browser,browser,descent_rate_recalculate_render_restore,tests/integration/test_web_app.py:1466,actual_500_vs_1000_ui_and_reload
+web.spec.ts,3733,browser,browser,single_omaru_after_reload,tests/unit/test_kml_connected_lines.py:18 tests/integration/test_import_route_names.py:19,rendered_and_restored_occurrence_count
+web.spec.ts,3766,browser,browser,missing_vs_failed_taf,web/e2e/taf-unit.spec.ts:20,visible_state_and_unchanged_navigation
+web.spec.ts,3811,browser,browser,startup_and_import_retry,tests/integration/test_web_app.py:1586,failed_request_then_modal_edit_and_retry
+web.spec.ts,3837,browser,browser,forecast_identity_and_gsm_information,tests/integration/test_forecast_calculation.py:35,browser_mode_changes_reload_and_layout
+wx-route-profile-unit.spec.ts,28,node,unit,wx_feed_draws_the_5_c_isotherm_only_across_available_temperature_levels,web/e2e/wx-route-profile.spec.ts:93,WX_profile_projection
+wx-route-profile-unit.spec.ts,43,node,unit,wx_dew_point_shading_and_the_3_c_contour_use_the_same_mesh_without_bridging_missing_levels,web/e2e/wx-route-profile.spec.ts:93,WX_profile_projection
+wx-route-profile-unit.spec.ts,58,node,unit,wx_wind_stations_retain_interval_centers_within_the_forecast_query_limit,web/e2e/wx-route-profile.spec.ts:9,WX_profile_projection
+wx-route-profile-unit.spec.ts,76,node,unit,wx_preview_uses_physical_wgs84_distance_and_150_kt_jst_timing_without_calculating,web/e2e/wx-route-profile.spec.ts:9,WX_profile_projection
+wx-route-profile-unit.spec.ts,90,node,unit,wx_preview_uses_live_altitude_leaves_missing_inputs_blank_and_does_not_fabricate_arrival_paths,web/e2e/wx-route-profile.spec.ts:9,WX_profile_projection
+wx-route-profile-unit.spec.ts,104,node,unit,wx_preview_distinguishes_fixed_level_and_boundary_only_guidance,web/e2e/wx-route-profile.spec.ts:9,WX_profile_projection
+wx-route-profile-unit.spec.ts,119,node,unit,calculated_wx_only_uses_the_canonical_path_timing_and_selected_forecast_run,web/e2e/wx-route-profile.spec.ts:93,WX_profile_projection
+wx-route-profile-unit.spec.ts,144,node,unit,ftd_wind_interpolates_vectors_instead_of_bearings_clamps_and_preserves_calm,web/e2e/wx-route-profile.spec.ts:9,WX_profile_projection
+wx-route-profile-unit.spec.ts,158,node,unit,55_plots_3nm_dem_corridor_sector_gaps_and_overflow,web/e2e/wx-route-profile.spec.ts:215,WxTerrainEnvelope_injected_tiles
+wx-route-profile-unit.spec.ts,199,node,unit,55_fetches_only_missing_dem10b_tiles_for_3nm_corridor_using_existing_cache,web/e2e/terrain-unit.spec.ts:407,WxTerrainEnvelope_injected_tiles
+wx-route-profile-unit.spec.ts,231,node,unit,55_reevaluates_corridor_dem_on_reload_or_route_change_without_polling_timers,web/e2e/wx-route-profile.spec.ts:228,WxTerrainEnvelope_injected_tiles
+wx-route-profile.spec.ts,9,browser,browser,ftd_live_preview_after_edit,web/e2e/wx-route-profile-unit.spec.ts:90 web/e2e/wx-route-profile-unit.spec.ts:144,chart_switch_and_marker_update
+wx-route-profile.spec.ts,93,browser,browser,msm_multiheight_before_navlog,tests/integration/test_wx_profile.py:57 web/e2e/local-weather-unit.spec.ts:224,actual_worker_sampling_and_visible_station_rows
+wx-route-profile.spec.ts,215,browser,browser,direct_ground_after_failed_first_sample,web/e2e/terrain-unit.spec.ts:407,live_retry_and_terrain_point_rendering
+wx-route-profile.spec.ts,228,browser,browser,suppress_old_route_tile_requests,web/e2e/wx-route-profile-unit.spec.ts:231 web/e2e/terrain-unit.spec.ts:441,network_observation_after_restore
+wx-route-profile.spec.ts,248,browser,browser,obsolete_fetch_does_not_block_navlog,web/e2e/local-weather-unit.spec.ts:293,worker_cancellation_and_concurrent_ui
+wx-route-profile.spec.ts,301,browser,browser,regional_failure_recovery_and_ftd,tests/integration/test_wx_moisture.py:220 web/e2e/local-weather-unit.spec.ts:309 web/e2e/wx-route-profile-unit.spec.ts:43,regional_fetch_failure_drawing_refetch_and_mode_switch
+wx-route-profile.spec.ts,408,browser,browser,progressive_ground_during_sea,web/e2e/terrain-unit.spec.ts:247,delayed_dem_and_ridge_before_completion
+wx-route-profile.spec.ts,431,browser,browser,independent_planning_and_result_wx_reload,web/e2e/wx-route-profile-unit.spec.ts:119 tests/integration/test_wx_profile.py:40,reloaded_etd_preview_vs_saved_navlog
