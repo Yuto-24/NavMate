@@ -38,8 +38,8 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   const [kind, setKind] = useState<WbKind>("student");
   const [rows, setRows] = useState<WbRow[]>([]);
   const [selected, setSelected] = useState<WbRow>();
-  const [listFocus, setListFocus] = useState<"add" | "history" | { id: string }>();
-  const [view, setView] = useState<"browse" | "edit" | "history">("browse");
+  const [listFocus, setListFocus] = useState<"add" | { id: string }>();
+  const [editing, setEditing] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const reviewTrigger = useRef<HTMLElement | null>(null);
   const [pending, setPending] = useState<{ row: WbRow; action: WbAction }>();
@@ -50,7 +50,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   const active = rows.filter(row => !row.withdrawn);
   const archived = rows.filter(row => row.withdrawn);
   const sharedList = kind === "instructor" || kind === "aircraft";
-  const adding = multiple && view === "edit" && !selected;
+  const adding = multiple && editing && !selected;
   const busy = status === "loading" || status === "saving";
   const retry = status === "loadError" || status === "conflict" || status === "unconfirmed";
   const initial = inputs(selected);
@@ -65,7 +65,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   };
 
   function select(row?: WbRow) {
-    setView("browse");
+    setEditing(false);
     setSelected(row);
     setDraft(inputs(row));
     setStatus("loaded");
@@ -92,8 +92,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         const result = await repository().list(kind, true);
         if (cancelled) return;
         setRows(result);
-        if (view === "history") setStatus("loaded");
-        else select(kind === "baggage" ? result[0]
+        select(kind === "baggage" ? result[0]
           : result.find(item => item.id === selected?.id && !!item.withdrawn === showDeleted));
       } catch {
         if (!cancelled) setStatus("loadError");
@@ -130,8 +129,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
     try {
       const saved = await repository().save(kind, row, action);
       if (!saved) { setStatus(action === "save" && adding && kind === "aircraft" ? "duplicate" : "conflict"); return; }
-      const next = kind === "student" && saved.withdrawn ? rows.filter(item => item.id !== saved.id)
-        : row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
+      const next = row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
       setRows(next);
       setShowDeleted(false);
       if (saved.withdrawn) setListFocus("add");
@@ -171,25 +169,21 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
       <SegmentedControl size="large" label="W&B設定の項目切替" name="wb-kind" options={tabs} value={kind}
         disabled={status === "saving" || !!pending} onChange={refresh} />
     </div>
-    <Section title={kind === "student" ? titles[kind] : titles[kind] + (view === "history" ? "の全履歴" : "（全員共通）")}
-      actions={multiple && !pending && !busy && !retry && view !== "edit" && <div className="wb-actions">
-        {selected || view === "history" ? <Button autoFocus onClick={() => {
-          setListFocus(selected ? { id: selected.id } : "history");
+    <Section title={kind === "student" ? titles[kind] : titles[kind] + "（全員共通）"}
+      actions={multiple && !pending && !busy && !retry && !editing && <div className="wb-actions">
+        {selected ? <Button autoFocus onClick={() => {
+          setListFocus({ id: selected.id });
           select();
         }}>一覧へ戻る</Button> : <>
-          {sharedList && !showDeleted && <Button autoFocus={listFocus === "history"} onClick={() => {
-            setStatus("loaded");
-            setView("history");
-          }}>全履歴</Button>}
-          {sharedList && <Button onClick={() => {
+          <Button onClick={() => {
             setListFocus(undefined);
             setStatus("loaded");
             setShowDeleted(!showDeleted);
-          }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>}
+          }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>
           {!showDeleted && <Button autoFocus={listFocus === "add"} onClick={() => {
             setListFocus("add");
             setStatus("loaded");
-            setView("edit");
+            setEditing(true);
           }}>追加</Button>}
         </>}
       </div>}>
@@ -205,10 +199,11 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
           <strong>{wbTarget(pending.row)}</strong>
           <WeightBalanceChange before={selected ?? null} after={pending.row} />
         </> : <>
-          {kind === "student" ? <p>「{wbTarget(pending.row)}」の登録を削除しますか？ 削除した内容は元に戻せません。</p>
-            : pending.action === "withdraw"
-            ? <p>「{wbTarget(pending.row)}」を削除しますか？ 全員の選択一覧から外れますが、「削除済み」から復元できます。</p>
-            : <p>「{wbTarget(pending.row)}」を元の内容で復元しますか？ 全員の選択一覧に戻ります。</p>}
+          {pending.action === "withdraw" ? <p>「{wbTarget(pending.row)}」{kind === "student"
+            ? "を削除済みに移しますか？ 後から元の内容で復元できます。"
+            : "を削除しますか？ 全員の選択一覧から外れますが、「削除済み」から復元できます。"}</p>
+            : <p>「{wbTarget(pending.row)}」を元の内容で復元しますか？ {kind === "student"
+              ? "削除前の内容のまま一覧に戻ります。" : "全員の選択一覧に戻ります。"}</p>}
           <WeightBalanceChange before={null} after={pending.row} />
         </>}
         <div className="wb-actions">
@@ -220,21 +215,22 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
         </div>
       </div>}
       <div hidden={!!pending}>
-        {sharedList && view === "history" ? !busy && !retry &&
-          <WeightBalanceHistory repository={repository} kind={kind} />
-        : multiple && view === "browse" ? selected ? <div className="wb-detail">
+        {multiple && !editing ? selected ? <div className="wb-detail">
           {kind === "aircraft" && <strong>{wbTarget(selected)}</strong>}
           <WeightBalanceChange before={null} after={selected} />
           {!busy && !retry && <>
             <div className="wb-actions">
               {selected.withdrawn ? <Button onClick={event => confirmChange("restore", selected, event.currentTarget)}>復元</Button>
-                : <Button variant="primary" onClick={() => { setStatus("loaded"); setView("edit"); }}>変更</Button>}
+                : <Button variant="primary" onClick={() => { setStatus("loaded"); setEditing(true); }}>変更</Button>}
             </div>
             {history(selected)}
           </>}
-        </div> : !busy && !retry && <RecordList rows={showDeleted ? archived : active} onSelect={select}
-          returnId={typeof listFocus === "object" ? listFocus.id : undefined}
-          empty={showDeleted ? `削除済みの${titles[kind]}はありません。` : `${titles[kind]}はまだ登録されていません。`} />
+        </div> : !busy && !retry && <>
+          <RecordList rows={showDeleted ? archived : active} onSelect={select}
+            returnId={typeof listFocus === "object" ? listFocus.id : undefined}
+            empty={showDeleted ? `削除済みの${titles[kind]}はありません。` : `${titles[kind]}はまだ登録されていません。`} />
+          {sharedList && !showDeleted && <WeightBalanceHistory key={kind} repository={repository} kind={kind} />}
+        </>
         : <>
           {(!(status === "loading" || status === "loadError") || selected || dirty) &&
             <form autoComplete="off" onSubmit={event => {

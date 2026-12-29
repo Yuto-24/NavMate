@@ -76,7 +76,7 @@ service cloud.firestore {
       return changed.size() == 0 || (kind == 'aircraft'
           && changed.hasOnly(['emptyWeightLb', 'momentIndex'])
           && a.emptyWeightLb == b.emptyWeightLb && a.momentIndex == b.momentIndex)
-        || (kind == 'instructor' && changed.hasOnly(['weightLb']) && a.weightLb == b.weightLb)
+        || (kind in ['instructor', 'student'] && changed.hasOnly(['weightLb']) && a.weightLb == b.weightLb)
         || (kind == 'baggage' && changed.hasOnly(['fixedLb', 'perPersonLb'])
           && a.fixedLb == b.fixedLb && a.perPersonLb == b.perPersonLb);
     }
@@ -85,7 +85,7 @@ service cloud.firestore {
       let wasWithdrawn = before != null && 'archived' in before;
       return after.keys().hasOnly([withdrawn ? 'archived' : 'revision', 'value'])
         && ((!withdrawn && !wasWithdrawn)
-          || (kind in ['aircraft', 'instructor'] && before != null
+          || (kind in ['aircraft', 'instructor', 'student'] && before != null
             && withdrawn != wasWithdrawn && wbSameValue(kind, before.value, after.value)));
     }
     function wbChange(kind, id, before) {
@@ -122,15 +122,13 @@ service cloud.firestore {
         let id = next.changedId;
         let rows = next.rows;
         return next.keys().hasOnly(['changedId', 'rows']) && id.matches('[a-zA-Z0-9-]+')
-          && rows.size() > 0 && rows.diff(before).affectedKeys() == [id].toSet()
-          && (!(id in rows) || (rows[id].keys().hasOnly(['revision', 'value'])
-            && wbRevision(before.get(id, null), rows[id]) && wbPerson(rows[id].value)));
+          && id in rows && rows.diff(before).affectedKeys() == [id].toSet()
+          && wbRevision(before.get(id, null), rows[id]) && wbPerson(rows[id].value)
+          && wbTransition('student', before.get(id, null), rows[id]);
       }
       allow update: if owner(subject) && resource.data.state == 'ACTIVE'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wbStudents'])
-        && ('wbStudents' in request.resource.data
-          ? studentChange(resource.data.get('wbStudents', {}).get('rows', {}), request.resource.data.wbStudents)
-          : resource.data.wbStudents.rows.size() == 1);
+        && studentChange(resource.data.get('wbStudents', {}).get('rows', {}), request.resource.data.wbStudents);
       allow read: if owner(subject);
       allow create: if owner(subject) && request.resource.data.keys().hasOnly(['schema', 'accountId', 'state'])
         && request.resource.data.schema == 1 && request.resource.data.accountId is string

@@ -1,11 +1,11 @@
-import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp,
+import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp,
   type DocumentData, type SnapshotMetadata } from "firebase/firestore";
 import { accountBoundaryClosed } from "./auth";
 import type { firestoreAccount } from "./firestoreSyncRepository";
 import { nextWbRow, validWbValue, type WbAction, type WbChange, type WbKind, type WbRepository, type WbRow, type WbShared } from "./weightBalance";
 
 function decode<K extends WbKind>(kind: K, id: string, data: DocumentData): WbRow<K> {
-  const withdrawn = "archived" in data && (kind === "aircraft" || kind === "instructor");
+  const withdrawn = "archived" in data && kind !== "baggage";
   const revision = withdrawn ? data.archived : data.revision;
   if (Object.keys(data).length !== 2 || !Number.isSafeInteger(revision) || revision < 1 ||
       !validWbValue(kind, id, data.value)) throw new Error("WB_INVALID");
@@ -55,7 +55,8 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
       const data = await readOwner();
       if (kind === "student") {
         const rows: Record<string, DocumentData> = data.wbStudents?.rows ?? {};
-        return Object.entries(rows).map(([id, row]) => decode(kind, id, row));
+        return Object.entries(rows).map(([id, row]) => decode(kind, id, row))
+          .filter(row => includeWithdrawn || !row.withdrawn);
       }
       const snapshot = await getDocsFromServer(records(kind));
       confirmed(snapshot.metadata);
@@ -93,12 +94,8 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
             ...raw?.value, ...(raw?.archived && { archived: true }), at: serverTimestamp(),
           });
         } else {
-          const rows = { ...owner.wbStudents?.rows };
-          if (next.withdrawn) delete rows[row.id];
-          else rows[row.id] = record;
-          transaction.update(account, {
-            wbStudents: Object.keys(rows).length ? { changedId: row.id, rows } : deleteField(),
-          });
+          const rows = { ...owner.wbStudents?.rows, [row.id]: record };
+          transaction.update(account, { wbStudents: { changedId: row.id, rows } });
         }
         return next;
       }).catch(async (error: unknown) => {

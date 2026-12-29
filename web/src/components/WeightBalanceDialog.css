@@ -58,4 +58,3 @@
 .wb-record:hover { background: var(--slate-100); }
 .wb-record span { font-variant-numeric: tabular-nums; font-weight: 400; }
 .wb-record svg, .wb-empty { color: var(--muted); }
-.wb-all-history .wb-history:first-child { padding-top: 0; border-top: none; }

@@ -36,7 +36,7 @@ export function WeightBalanceChange({ before, after }: Pick<WbChange, "before" |
 export function WeightBalanceHistory({ repository, kind, id }: {
   repository: () => WbRepository; kind: WbShared; id?: string;
 }) {
-  const [open, setOpen] = useState(id === undefined);
+  const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   const [entries, setEntries] = useState<WbChange[] | "error">();
   useEffect(() => {
@@ -68,8 +68,7 @@ export function WeightBalanceHistory({ repository, kind, id }: {
         {before && !before.withdrawn && !after.withdrawn &&
           <WeightBalanceChange before={before} after={after} />}
       </div>);
-  return id === undefined ? <div className="wb-all-history">{content}</div>
-    : <Disclosure title="変更履歴（新しい順）" onToggle={event => setOpen(event.currentTarget.open)}>
-      {open && content}
-    </Disclosure>;
+  return <Disclosure title="変更履歴（新しい順）" onToggle={event => setOpen(event.currentTarget.open)}>
+    {open && content}
+  </Disclosure>;
 }

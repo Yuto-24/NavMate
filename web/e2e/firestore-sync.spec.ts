@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase/app";
-import { collection, connectFirestoreEmulator, deleteDoc, disableNetwork, doc, getDoc, getDocFromServer, getDocsFromServer,
+import { collection, connectFirestoreEmulator, deleteDoc, deleteField, disableNetwork, doc, getDoc, getDocFromServer, getDocsFromServer,
   getFirestore, serverTimestamp, setDoc, terminate, updateDoc, writeBatch, type DocumentReference } from "firebase/firestore";
 import { MAX_DECODED_BYTES, SYNC_PAYLOAD_PREFIX } from "../src/syncPayload";
 import { FirestoreSyncRepository } from "../src/firestoreSyncRepository";
@@ -353,14 +353,17 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
   } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
 });
 
-test("registers and scopes students strictly to the signed-in user and handles concurrent edits and deletion", async () => {
+test("restores private students with the same ID and content and erases active and deleted students on account withdrawal", async () => {
   const a = wbClient(), b = wbClient(), guest = wbClient(true);
   const value = { name: "TEST\nA", weightLb: 140.5 };
   const row = { id: "self", revision: 0, value };
   try {
     await a.register();
     await b.register();
+    const sharedHistory = () => Promise.all((["aircraft", "instructor", "baggage"] as const).map(kind => b.repo.history(kind)));
+    const before = await sharedHistory();
     const first = (await a.repo.save("student", row))!;
+    await denied(updateDoc(a.account, { wbStudents: deleteField() }));
     const peer = (await a.repo.save("student", { id: "peer", revision: 0, value: { name: "TEST-B", weightLb: 150 } }))!;
     expect(await a.repo.list("student")).toEqual(expect.arrayContaining([first, peer]));
     expect(await b.repo.list("student")).toEqual([]);
@@ -368,7 +371,7 @@ test("registers and scopes students strictly to the signed-in user and handles c
     for (const client of [b, guest]) {
       const other = doc(client.db, a.account.path);
       await denied(getDocFromServer(other));
-      await denied(updateDoc(other, { wbStudents: { changedId: "peer", rows: { self: stored.rows.self } } }));
+      await denied(updateDoc(other, { wbStudents: { changedId: "peer", rows: { ...stored.rows, peer: { archived: 2, value: peer.value } } } }));
     }
     await denied(guest.repo.list("student"));
     await denied(guest.repo.history("instructor"));
@@ -388,20 +391,39 @@ test("registers and scopes students strictly to the signed-in user and handles c
     const next = { ...edited, revision: 2 };
     expect(race.filter(Boolean)).toEqual([next]);
     expect(await a.repo.save("student", first, "withdraw")).toBeNull();
-    expect(await a.repo.save("student", next, "withdraw")).toMatchObject({ withdrawn: true });
+    await denied(update({ peer: stored.rows.peer }));
+    await denied(update({ ...stored.rows, self: { archived: 3, value } }));
+    const archived = (await a.repo.save("student", next, "withdraw"))!;
+    expect(archived).toEqual({ ...next, revision: 3, withdrawn: true });
     expect(await a.repo.save("student", next)).toBeNull();
-    expect(await a.repo.list("student", true)).toEqual([peer]);
-    expect((await getDocFromServer(a.account)).data()!.wbStudents.rows).toEqual({ peer: stored.rows.peer });
+    expect(await a.repo.save("student", row)).toBeNull();
+    expect(await a.repo.list("student")).toEqual([peer]);
+    expect(await a.repo.list("student", true)).toEqual(expect.arrayContaining([archived, peer]));
+    expect(await b.repo.list("student", true)).toEqual([]);
+    await denied(guest.repo.list("student", true));
+    const restore = { changedId: "self", rows: { ...stored.rows, self: { revision: 4, value: next.value } } };
+    await denied(update({ ...restore.rows, self: { revision: 4, value } }));
+    await denied(update({ ...restore.rows, self: { archived: 4, value: next.value } }));
+    for (const client of [b, guest]) {
+      const other = doc(client.db, a.account.path);
+      await denied(getDocFromServer(other));
+      await denied(updateDoc(other, { wbStudents: restore }));
+    }
+    const results = await Promise.all([a.repo.save("student", archived, "restore"), a.repo.save("student", archived, "restore")]);
+    const restored = { ...next, revision: 4 };
+    expect(results.filter(Boolean)).toEqual([restored]);
+    expect(await a.repo.list("student")).toEqual(expect.arrayContaining([restored, peer]));
+    expect(await a.repo.save("student", archived, "restore")).toBeNull();
     await a.repo.save("student", peer, "withdraw");
-    expect((await getDocFromServer(a.account)).data()).not.toHaveProperty("wbStudents");
-    await a.repo.save("student", row);
-    await a.repo.save("student", { ...peer, revision: 0 });
+    expect(await sharedHistory()).toEqual(before);
+    const retained = (await getDocFromServer(a.account)).data()!.wbStudents;
+    expect(retained.rows).toEqual({ self: restore.rows.self, peer: { archived: 2, value: peer.value } });
     const project = doc(a.account, "generations", a.accountId, "projects", crypto.randomUUID());
     const original = projectData(project.id);
     await setDoc(project, original);
     await updateDoc(b.account, { state: "DELETING" });
     await denied(updateDoc(a.account, { state: "DELETING" }));
-    expect((await getDocFromServer(a.account)).data()).toMatchObject({ state: "ACTIVE", wbStudents: stored });
+    expect((await getDocFromServer(a.account)).data()).toMatchObject({ state: "ACTIVE", wbStudents: retained });
     expect((await getDocFromServer(project)).data()).toEqual(original);
     await beginAccountDeletion(a.account, a.accountId);
     expect((await getDocFromServer(a.account)).data()).toEqual({ schema: 1, accountId: a.accountId, state: "DELETING" });
@@ -412,7 +434,7 @@ test("registers and scopes students strictly to the signed-in user and handles c
     const accountId = `account_v2_${crypto.randomUUID()}`;
     await updateDoc(a.account, { state: "ACTIVE", accountId });
     await expect(a.repo.list("student")).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
-    expect(await firestoreWeightBalance({ ...a, accountId }).list("student")).toEqual([]);
+    expect(await firestoreWeightBalance({ ...a, accountId }).list("student", true)).toEqual([]);
   } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
 });
 
