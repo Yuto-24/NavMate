@@ -6,10 +6,14 @@ export type WbValues = {
   baggage: { fixedLb: number; perPersonLb: number };
   profile: Person;
 };
-export type WbRow<K extends WbKind = WbKind> = { id: string; revision: number; value: WbValues[K] };
+export type WbRow<K extends WbKind = WbKind> = { id: string; revision: number; value: WbValues[K]; withdrawn?: true };
+export type WbShared = Exclude<WbKind, "profile">;
+export type WbAction = "save" | "withdraw" | "restore";
+export type WbChange = { before: WbRow | null; after: WbRow; at: Date };
 export interface WbRepository {
-  list<K extends WbKind>(kind: K): Promise<WbRow<K>[]>;
-  save<K extends WbKind>(kind: K, row: WbRow<K>): Promise<WbRow<K> | null>;
+  list<K extends WbKind>(kind: K, includeWithdrawn?: boolean): Promise<WbRow<K>[]>;
+  history(kind: WbShared, id: string): Promise<WbChange[]>;
+  save<K extends WbKind>(kind: K, row: WbRow<K>, action?: WbAction): Promise<WbRow<K> | null>;
 }
 
 const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -34,8 +38,16 @@ export function validWbValue<K extends WbKind>(kind: K, id: string, value: unkno
   }
 }
 
-export function nextWbRow<K extends WbKind>(kind: K, row: WbRow<K>, current: WbRow<K> | undefined): WbRow<K> | null {
+export function nextWbRow<K extends WbKind>(kind: K, row: WbRow<K>, current: WbRow<K> | undefined,
+  action: WbAction = "save"): WbRow<K> | null {
   if (!validWbValue(kind, row.id, row.value)) throw new Error("WB_INVALID");
   if (row.revision !== (current?.revision ?? 0)) return null;
-  return { id: row.id, revision: row.revision + 1, value: row.value };
+  const revision = row.revision + 1;
+  if (action === "save") {
+    if (current?.withdrawn || row.withdrawn) throw new Error("WB_INVALID");
+    return { id: row.id, revision, value: row.value };
+  }
+  if (!current || (kind !== "aircraft" && kind !== "instructor")
+    || action !== (current.withdrawn ? "restore" : "withdraw")) throw new Error("WB_INVALID");
+  return { id: row.id, revision, value: current.value, ...(action === "withdraw" && { withdrawn: true }) };
 }

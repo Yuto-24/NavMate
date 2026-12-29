@@ -23,3 +23,13 @@
   .wb-dialog { height: 35rem; }
   .wb-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.wb-review, .wb-change, .wb-dialog .ui-disclosure label {
+  display: grid;
+  gap: var(--section-gap);
+  overflow-wrap: anywhere;
+}
+.wb-dialog .ui-disclosure label { margin-block-end: var(--section-gap); }
+.wb-history { padding-block: var(--section-gap); border-top: 1px solid var(--line); }
+.wb-change { grid-template-columns: auto minmax(0, 1fr); margin-block: var(--section-gap); }
+.wb-change dd, .wb-review p { margin: 0; }
+.wb-change dt { font-weight: 700; }

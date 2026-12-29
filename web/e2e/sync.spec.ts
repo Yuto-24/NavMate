@@ -476,10 +476,14 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(wb(target)).toBeVisible();
   }
   const tab = (target: Page, name: string) => wb(target).getByRole("radio", { name, exact: true }).check();
-  const field = (target: Page, name: string) => name.startsWith("登録済み")
+  const field = (target: Page, name: string) => name.startsWith("登録済み") || name.startsWith("取り下げ済み")
     ? wb(target).getByRole("combobox", { name, exact: true }) : wb(target).getByLabel(name, { exact: true });
+  const click = (target: Page, name: string) => wb(target).getByRole("button", { name, exact: true }).click();
+  const review = (target: Page) => wb(target).getByRole("group", { name: "変更内容の確認" });
   async function submit(target: Page, name = "保存") {
-    await wb(target).getByRole("button", { name, exact: true }).click();
+    await click(target, name + "内容を確認");
+    await expect(review(target)).toBeVisible();
+    await click(target, "この内容で" + name);
     await expect(wb(target).getByRole("status")).toContainText("しました");
   }
   const registration = "TEST-" + crypto.randomUUID().toUpperCase();
@@ -508,6 +512,10 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
     await expect(aircraftTab).toBeChecked();
     await expect(aircraftTab).toBeFocused();
+    await expect(field(page, "資料の適用情報")).toHaveValue(applicability);
+    await click(page, "追加内容を確認");
+    await expect(review(page)).toContainText(registration);
+    await click(page, "入力に戻る");
     await expect(field(page, "資料の適用情報")).toHaveValue(applicability);
     await submit(page, "追加");
     const frame = await wb(page).evaluateHandle(dialog => {
@@ -554,12 +562,38 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(second, "資料の適用情報").fill("TEST-B");
     await submit(second);
     await field(page, "資料の適用情報").fill("TEST-C");
-    await wb(page).getByRole("button", { name: "保存", exact: true }).click();
+    await click(page, "保存内容を確認");
+    await expect(review(page)).toContainText(applicability);
+    await expect(review(page)).toContainText("TEST-C");
+    await click(page, "この内容で保存");
     await expect(wb(page).getByRole("alert")).toContainText("更新されました");
     await expect(field(page, "資料の適用情報")).toHaveValue("TEST-C");
     page.once("dialog", dialog => dialog.accept());
     await wb(page).getByText("最新を再読込").click();
     await expect(field(page, "資料の適用情報")).toHaveValue("TEST-B");
+    await click(second, "取り下げ");
+    await expect(review(second)).toContainText(registration);
+    await click(second, "入力に戻る");
+    await expect(field(second, "登録済み機体")).toHaveValue(registration);
+    await click(second, "取り下げ");
+    await click(second, "取り下げを実行");
+    await expect(wb(second).getByRole("status")).toContainText("取り下げました");
+    await click(page, "W&B設定を再読込");
+    await wb(page).getByText("取り下げ済み", { exact: true }).click();
+    await expect(field(page, "登録済み機体").locator("option", { hasText: registration })).toHaveCount(0);
+    await field(page, "取り下げ済みの機体").selectOption(registration);
+    await click(page, "復元する");
+    await expect(review(page)).toContainText("TEST-B");
+    await click(page, "復元を実行");
+    await expect(field(page, "登録済み機体")).toHaveValue(registration);
+    await wb(page).getByText("変更履歴（共有）", { exact: true }).first().click();
+    const changes = wb(page).locator(".wb-history");
+    await expect(changes).toHaveCount(4);
+    await expect(changes.first()).toContainText("復元");
+    await expect(changes.nth(1)).toContainText("取り下げ");
+    await expect(changes.nth(2)).toContainText("TEST-B");
+    await click(second, "W&B設定を再読込");
+    await field(second, "登録済み機体").selectOption(registration);
     await tab(second, "教官");
     await field(second, "登録済み教官").selectOption({ label: instructor });
     await expect(field(second, "体重 (lb)")).toHaveValue("150");
@@ -569,6 +603,8 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(field(second, "氏名")).toHaveValue("");
     await tab(page, "個人");
     await expect(field(page, "氏名")).toHaveValue("TEST-PRIVATE");
+    await expect(wb(page).getByText("変更履歴（共有）")).toHaveCount(0);
+    await expect(wb(page).getByRole("button", { name: "取り下げ" })).toHaveCount(0);
     await page.evaluate(() => (window as any).authTest.signOut());
     await expect(wb(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^アカウント（未ログイン/ })).toBeVisible();

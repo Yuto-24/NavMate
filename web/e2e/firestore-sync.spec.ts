@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase/app";
-import { connectFirestoreEmulator, deleteDoc, disableNetwork, doc, getDoc, getDocFromServer, getDocsFromServer,
-  getFirestore, setDoc, terminate, updateDoc } from "firebase/firestore";
+import { collection, connectFirestoreEmulator, deleteDoc, disableNetwork, doc, getDoc, getDocFromServer, getDocsFromServer,
+  getFirestore, serverTimestamp, setDoc, terminate, updateDoc, writeBatch, type DocumentReference } from "firebase/firestore";
 import { MAX_DECODED_BYTES, SYNC_PAYLOAD_PREFIX } from "../src/syncPayload";
 import { FirestoreSyncRepository } from "../src/firestoreSyncRepository";
 import { beginAccountDeletion } from "../src/accountLifecycle";
@@ -271,6 +271,14 @@ test("large compressed records retain CAS, lost-ACK replay and atomic failures",
   } finally { repository.dispose(); await terminate(db); await deleteApp(app); }
 });
 
+function writeShared(ref: DocumentReference, before: { value: object; archived?: number; revision?: number } | null,
+  after: { revision?: number; archived?: number; value: object }, version = String(after.revision ?? after.archived), at: unknown = serverTimestamp(), extra = {}) {
+  const batch = writeBatch(ref.firestore);
+  batch.set(ref, after);
+  batch.set(doc(ref, "history", version), { ...before?.value, ...(before?.archived && { archived: true }), at, ...extra });
+  return batch.commit();
+}
+
 function wbClient(anonymous = false) {
   const subject = crypto.randomUUID(), accountId = `account_v2_${crypto.randomUUID()}`;
   const app = initializeApp({ projectId: "demo-autonavlog-sync", apiKey: "test" }, subject);
@@ -307,11 +315,11 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
     await expect(deleteDoc(ref)).rejects.toMatchObject(denied);
     for (const invalid of [{ ...value, registration: "TEST" }, { ...value, applicability: "  " },
       { ...value, momentIndex: Infinity }, { ...value, momentIndex: NaN }, { ...value, emptyWeightLb: -1 }]) {
-      await expect(setDoc(ref, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
+      await expect(writeShared(ref, { value: changed!.value, revision: 2 }, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
     }
     const instructorRef = doc(a.db, "wb", "instructor", "records", a.subject);
     for (const name of ["\u00a0", "\ufeff", "\u000b", "\u2002\u2028\u2029\u205f", " \r\n\t\n"]) {
-      await expect(setDoc(instructorRef, { revision: 1, value: { name, weightLb: 150 } })).rejects.toMatchObject(denied);
+      await expect(writeShared(instructorRef, null, { revision: 1, value: { name, weightLb: 150 } })).rejects.toMatchObject(denied);
     }
     const instructor = await a.repo.save("instructor", { id: a.subject, revision: 0, value: { name: "TEST\nA", weightLb: 150 } });
     expect(instructor?.value.name).toBe("TEST\nA");
@@ -320,11 +328,16 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
     const baggage = (await a.repo.list("baggage"))[0] ?? { id: "baggage", revision: 0 };
     const saved = await a.repo.save("baggage", { ...baggage, value: { fixedLb: 0, perPersonLb: 3.25 } });
     expect(await b.repo.list("baggage")).toEqual([saved]);
+    const latest = { revision: saved!.revision, value: saved!.value };
+    expect((await b.repo.history("baggage", "baggage"))[0].after).toEqual(saved);
+    await expect(writeShared(doc(a.db, "wb/baggage/records/baggage"), latest,
+      { value: latest.value, archived: latest.revision + 1 })).rejects.toMatchObject(denied);
     await expect(deleteDoc(doc(a.db, "wb/baggage/records/baggage"))).rejects.toMatchObject(denied);
     await expect(b.repo.save("baggage", { ...saved!, value: { fixedLb: -1, perPersonLb: 0 } })).rejects.toThrow("WB_INVALID");
-    await expect(setDoc(doc(a.db, "wb/baggage/records/other"), { revision: 1, value: saved!.value })).rejects.toMatchObject(denied);
+    await expect(writeShared(doc(a.db, "wb/baggage/records/other"), null, { revision: 1, value: saved!.value })).rejects.toMatchObject(denied);
     await expect(getDocFromServer(doc(guest.db, ref.path))).rejects.toMatchObject(denied);
-    await expect(setDoc(doc(guest.db, ref.path), { value, revision: 3 })).rejects.toMatchObject(denied);
+    await expect(writeShared(doc(guest.db, ref.path), { value: changed!.value, revision: 2 },
+      { value, revision: 3 })).rejects.toMatchObject(denied);
     await expect(firestoreWeightBalance({ ...a, accountId: "old" }).save("aircraft", changed!)).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
     await beginAccountDeletion(a.account, a.accountId);
     await updateDoc(a.account, { state: "DELETED" });
@@ -346,6 +359,7 @@ test("allows a verified Google account to read and update only their own persona
     const first = await a.repo.save("profile", { id: "profile", revision: 0, value });
     expect(await a.repo.list("profile")).toEqual([first]);
     expect(await b.repo.list("profile")).toEqual([]);
+    await expect(getDocsFromServer(collection(a.db, "wb/profile/records/profile/history"))).rejects.toMatchObject(denied);
     const other = doc(b.db, a.account.path);
     await expect(getDocFromServer(other)).rejects.toMatchObject(denied);
     const next = { revision: 2, value };
@@ -372,4 +386,125 @@ test("allows a verified Google account to read and update only their own persona
     await expect(a.repo.list("profile")).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
     expect(await firestoreWeightBalance({ ...a, accountId }).list("profile")).toEqual([]);
   } finally { await Promise.all([a.close(), b.close()]); }
+});
+
+test("atomically records immutable previous snapshot and server timestamp in change history on shared writes", async () => {
+  const a = wbClient(), b = wbClient(), guest = wbClient(true);
+  const id = a.subject, value = { name: "TEST", weightLb: 151 };
+  const ref = doc(a.db, "wb", "instructor", "records", id);
+  const first = { revision: 1, value };
+  const log = doc(ref, "history", "1");
+  try {
+    await a.register();
+    await b.register();
+    await denied(setDoc(ref, first));
+    await denied(setDoc(log, { at: serverTimestamp() }));
+    await denied(writeShared(ref, null, first, "1", serverTimestamp(), { after: first }));
+    const row = (await a.repo.save("instructor", { id, value, revision: 0 }))!;
+    await denied(setDoc(doc(ref, "history", "2"), { ...first.value, at: serverTimestamp() }));
+    await denied(updateDoc(log, { at: serverTimestamp() }));
+    await denied(deleteDoc(log));
+    await denied(getDocFromServer(doc(guest.db, log.path)));
+    await denied(getDocsFromServer(collection(guest.db, ref.path, "history")));
+    const second = { ...first, revision: 2 };
+    await denied(setDoc(ref, second));
+    await denied(writeShared(ref, null, second));
+    await denied(writeShared(ref, { ...first, value: { ...value, weightLb: 180 } }, second));
+    const exiting = writeBatch(a.db);
+    exiting.set(ref, second);
+    exiting.set(doc(ref, "history", "2"), { ...first.value, at: serverTimestamp() });
+    exiting.update(a.account, { state: "DELETING" });
+    await denied(exiting.commit());
+    await denied(writeShared(ref, first, second, "2", serverTimestamp(), { archived: true }));
+    await denied(writeShared(ref, first, second, "2", serverTimestamp(), { wbProfile: first }));
+    await denied(writeShared(ref, first, { ...second, archived: 2 }));
+    await denied(writeShared(ref, first, second, "3"));
+    await denied(writeShared(ref, first, second, "2", new Date(0)));
+    await denied(writeShared(ref, first, { archived: 2, value: { ...value, weightLb: 155 } }));
+    const edits = await Promise.all([
+      a.repo.save("instructor", { ...row, value: { ...value, weightLb: 152 } }),
+      b.repo.save("instructor", row, "withdraw"),
+    ]);
+    expect(edits.filter(Boolean)).toHaveLength(1);
+    const winner = edits.find(Boolean)!;
+    expect(winner.revision).toBe(2);
+    const entries = await b.repo.history("instructor", id);
+    expect(entries.map(({ before, after }) => ({ before, after }))).toEqual([
+      { before: row, after: winner }, { before: null, after: row },
+    ]);
+    await beginAccountDeletion(a.account, a.accountId);
+    await denied(getDocFromServer(log));
+    expect(await b.repo.history("instructor", id)).toEqual(entries);
+  } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
+});
+
+test("restores archived aircraft and instructor back to active selection and records restore history", async () => {
+  const a = wbClient(), b = wbClient();
+  try {
+    await a.register();
+    await b.register();
+    for (const kind of ["aircraft", "instructor"] as const) {
+      const id = a.subject.toUpperCase();
+      const value = kind === "aircraft"
+        ? { registration: id, emptyWeightLb: 2000, momentIndex: 240, applicability: "TEST" }
+        : { name: "TEST", weightLb: 150 };
+      const row = (await a.repo.save(kind, { id, value, revision: 0 }))!;
+      const archived = (await b.repo.save(kind, row, "withdraw"))!;
+      expect(archived).toEqual({ id, value, revision: 2, withdrawn: true });
+      expect(await a.repo.list(kind)).not.toContainEqual(archived);
+      expect(await a.repo.list(kind, true)).toContainEqual(archived);
+      expect(await a.repo.save(kind, { id, value, revision: 0 })).toBeNull();
+      expect(await a.repo.save(kind, row)).toBeNull();
+      await expect(a.repo.save(kind, archived)).rejects.toThrow("WB_INVALID");
+      const ref = doc(a.db, "wb", kind, "records", id);
+      const before = { value, archived: 2 };
+      await denied(writeShared(ref, before, { ...before, archived: 3 }));
+      const changed = "registration" in value ? { ...value, momentIndex: 260 } : { ...value, weightLb: 155 };
+      await denied(writeShared(ref, before, { value: changed, revision: 3 }));
+      const restored = await Promise.all([a.repo.save(kind, archived, "restore"), b.repo.save(kind, archived, "restore")]);
+      expect(restored.filter(Boolean)).toEqual([{ id, value, revision: 3 }]);
+      expect(await b.repo.list(kind)).toContainEqual({ id, value, revision: 3 });
+      expect((await a.repo.history(kind, id)).map(row => row.after.revision)).toEqual([3, 2, 1]);
+    }
+  } finally { await Promise.all([a.close(), b.close()]); }
+});
+
+test("preserves near-limit instructor and legacy aircraft values through update, withdrawal and restoration with consistent history", async () => {
+  const a = wbClient();
+  const id = a.subject.toUpperCase();
+  const ref = doc(a.db, "wb", "aircraft", "records", id);
+  const value = { registration: id, emptyWeightLb: 2010, momentIndex: 250, applicability: "X".repeat(600 * 1024) };
+  const legacy = { id, revision: 7, value };
+  try {
+    await a.register();
+    const url = `http://127.0.0.1:8088/v1/projects/demo-autonavlog-sync/databases/(default)/documents/${ref.path}`;
+    const response = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { revision: { integerValue: "7" }, value: { mapValue: { fields: {
+        registration: { stringValue: id }, emptyWeightLb: { doubleValue: 2010 },
+        momentIndex: { doubleValue: 250 }, applicability: { stringValue: value.applicability },
+      } } } } }) });
+    expect(response.status).toBe(200);
+    expect(await a.repo.list("aircraft")).toContainEqual(legacy);
+    expect(await a.repo.history("aircraft", id)).toEqual([]);
+    await denied(setDoc(doc(ref, "history", "7"), { at: serverTimestamp() }));
+    await denied(setDoc(ref, { value, revision: 8 }));
+    const update = await a.repo.save("aircraft", { ...legacy, value: { ...value, momentIndex: 260 } });
+    expect(update?.revision).toBe(8);
+    const withdrawn = await a.repo.save("aircraft", update!, "withdraw");
+    const restored = await a.repo.save("aircraft", withdrawn!, "restore");
+    expect(restored?.value.applicability.length).toBe(600 * 1024);
+    const changes = await a.repo.history("aircraft", id);
+    expect(changes.map(change => change.before)).toEqual([withdrawn, update, legacy]);
+    expect(changes.map(change => change.after)).toEqual([restored, withdrawn, update]);
+    expect(changes.every(change => change.at instanceof Date)).toBe(true);
+
+    const name = "X".repeat(1024 * 1024 - 200);
+    const instructor = await a.repo.save("instructor", { id, revision: 0, value: { name, weightLb: 140 } });
+    const edited = await a.repo.save("instructor", { ...instructor!, value: { name, weightLb: 145 } });
+    const hidden = await a.repo.save("instructor", edited!, "withdraw");
+    const active = await a.repo.save("instructor", hidden!, "restore");
+    const history = await a.repo.history("instructor", id);
+    expect(history.map(change => change.before)).toEqual([hidden, edited, instructor, null]);
+    expect(history.map(change => change.after)).toEqual([active, hidden, edited, instructor]);
+  } finally { await a.close(); }
 });

@@ -36,9 +36,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == state
         && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.accountId.matches('account_v1_[0-9a-f]{64}');
     }
+    function wbVersion(row) {
+      return 'archived' in row ? row.archived : row.revision;
+    }
     function wbRevision(previous, next) {
-      return next.keys().hasOnly(['revision', 'value']) && next.revision is int
-        && next.revision == (previous == null ? 1 : previous.revision + 1)
+      return wbVersion(next) is int
+        && wbVersion(next) == (previous == null ? 1 : wbVersion(previous) + 1)
         && next.value is map;
     }
     function wbNumber(n) {
@@ -68,16 +71,56 @@ service cloud.firestore {
     function wbActive(subject) {
       return owner(subject) && get(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == 'ACTIVE';
     }
+    function wbSameValue(kind, a, b) {
+      let changed = a.diff(b).affectedKeys().difference(['at', 'archived'].toSet());
+      return changed.size() == 0 || (kind == 'aircraft'
+          && changed.hasOnly(['emptyWeightLb', 'momentIndex'])
+          && a.emptyWeightLb == b.emptyWeightLb && a.momentIndex == b.momentIndex)
+        || (kind == 'instructor' && changed.hasOnly(['weightLb']) && a.weightLb == b.weightLb)
+        || (kind == 'baggage' && changed.hasOnly(['fixedLb', 'perPersonLb'])
+          && a.fixedLb == b.fixedLb && a.perPersonLb == b.perPersonLb);
+    }
+    function wbTransition(kind, before, after) {
+      let withdrawn = 'archived' in after;
+      let wasWithdrawn = before != null && 'archived' in before;
+      return after.keys().hasOnly([withdrawn ? 'archived' : 'revision', 'value'])
+        && ((!withdrawn && !wasWithdrawn)
+          || (kind in ['aircraft', 'instructor'] && before != null
+            && withdrawn != wasWithdrawn && wbSameValue(kind, before.value, after.value)));
+    }
+    function wbChange(kind, id, before) {
+      let version = string(wbVersion(request.resource.data));
+      let path = /databases/$(database)/documents/wb/$(kind)/records/$(id)/history/$(version);
+      let subject = request.auth.token.firebase.identities['google.com'][0];
+      return getAfter(/databases/$(database)/documents/googleAccounts/$(subject)).data.state == 'ACTIVE'
+        && wbRevision(before, request.resource.data) && wbShared(kind, id, request.resource.data.value)
+        && wbTransition(kind, before, request.resource.data) && !exists(path) && existsAfter(path);
+    }
     match /wb/{kind}/records/{id} {
       allow read: if kind in ['aircraft', 'instructor', 'baggage'] && wbMember();
-      allow create: if wbMember() && wbRevision(null, request.resource.data)
-        && wbShared(kind, id, request.resource.data.value);
-      allow update: if wbMember() && wbRevision(resource.data, request.resource.data)
-        && wbShared(kind, id, request.resource.data.value);
+      allow create: if wbMember() && wbChange(kind, id, null);
+      allow update: if wbMember() && wbChange(kind, id, resource.data);
+      match /history/{version} {
+        function priorValue(before) {
+          return ('archived' in request.resource.data) == ('archived' in before)
+            && (!('archived' in request.resource.data) || request.resource.data.archived == true)
+            && wbSameValue(kind, before.value, request.resource.data);
+        }
+        function validHistory() {
+          let path = /databases/$(database)/documents/wb/$(kind)/records/$(id);
+          let next = wbVersion(getAfter(path).data);
+          return version == string(next) && request.resource.data.at == request.time
+            && (!exists(path) ? request.resource.data.keys().hasOnly(['at'])
+              : (wbVersion(get(path).data) != next && priorValue(get(path).data)));
+        }
+        allow read: if kind in ['aircraft', 'instructor', 'baggage'] && wbMember();
+        allow create: if wbMember() && validHistory();
+      }
     }
     match /googleAccounts/{subject} {
       allow update: if owner(subject) && resource.data.state == 'ACTIVE'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wbProfile'])
+        && request.resource.data.wbProfile.keys().hasOnly(['revision', 'value'])
         && wbRevision(resource.data.get('wbProfile', null), request.resource.data.wbProfile)
         && wbPerson(request.resource.data.wbProfile.value);
       allow read: if owner(subject);

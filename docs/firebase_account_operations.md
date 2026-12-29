@@ -44,7 +44,11 @@ Before enabling profile writes, identify a verified recovery build on the same o
 
 Use synthetic accounts to check the old state-only deletion with the candidate Rules. It succeeds without a profile. After a profile is saved, it must fail with the account still `ACTIVE`, the profile intact and Projects untouched. Preserve unsaved edits in stale tabs, reload the compatible build online on the same origin, verify the version and account, then explicitly retry deletion. Confirm that `wbProfile` is absent at `DELETING` and after re-registration.
 
-After profile writes are possible, use the verified compatible build or a forward fix. Reverting to the state-only Web build leaves affected users unable to start deletion, even with the old Rules. Do not relax or revert the Rules. Shared aircraft, instructor and baggage records survive account deletion. Users cannot withdraw these records or rename an aircraft key by updating it.
+After profile writes are possible, use the verified compatible build or a forward fix. Reverting to the state-only Web build leaves affected users unable to start deletion, even with the old Rules. Do not relax or revert the Rules. Shared aircraft, instructor and baggage records survive account deletion.
+
+Logged-in users can withdraw and restore shared aircraft and instructor records with the same IDs and values. Aircraft keys cannot be renamed. Baggage remains one shared record. Each shared write atomically appends an immutable history entry for the new revision with the previous values (none on creation) and a server timestamp. The resulting values come from the next entry or the current parent record. History contains no editor identity or personal profile. Physical deletion is denied.
+
+The new client reads older rows and preserves their previous state on the first change without inventing earlier history. Older W&B prototypes cannot write without history and reject a list containing an `archived` field. Verify the client and Rules together and use a compatible recovery build.
 
 ## 3. Large payload (`gzip-v1:`) rollout and compatibility
 
