@@ -1,13 +1,13 @@
-export type WbKind = "aircraft" | "instructor" | "baggage" | "profile";
+export type WbKind = "aircraft" | "instructor" | "baggage" | "student";
 type Person = { name: string; weightLb: number };
 export type WbValues = {
-  aircraft: { registration: string; emptyWeightLb: number; momentIndex: number; applicability: string };
+  aircraft: { registration: string; emptyWeightLb: number; momentIndex: number };
   instructor: Person;
   baggage: { fixedLb: number; perPersonLb: number };
-  profile: Person;
+  student: Person;
 };
 export type WbRow<K extends WbKind = WbKind> = { id: string; revision: number; value: WbValues[K]; withdrawn?: true };
-export type WbShared = Exclude<WbKind, "profile">;
+export type WbShared = Exclude<WbKind, "student">;
 export type WbAction = "save" | "withdraw" | "restore";
 export type WbChange = { before: WbRow | null; after: WbRow; at: Date };
 export interface WbRepository {
@@ -26,13 +26,13 @@ export function validWbValue<K extends WbKind>(kind: K, id: string, value: unkno
   const keys = Object.keys(v).length;
   switch (kind) {
     case "aircraft":
-      return keys === 4 && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(id) && v.registration === id
-        && positive(v.emptyWeightLb) && positive(v.momentIndex) && text(v.applicability);
+      return keys === 3 && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(id) && v.registration === id
+        && positive(v.emptyWeightLb) && positive(v.momentIndex);
     case "baggage":
       return id === "baggage" && keys === 2 && nonnegative(v.fixedLb) && nonnegative(v.perPersonLb);
-    case "profile":
+    case "student":
     case "instructor":
-      return (kind === "profile" ? id === "profile" : /^[a-zA-Z0-9-]+$/.test(id))
+      return /^[a-zA-Z0-9-]+$/.test(id)
         && keys === 2 && text(v.name) && positive(v.weightLb);
     default: return false;
   }
@@ -47,7 +47,7 @@ export function nextWbRow<K extends WbKind>(kind: K, row: WbRow<K>, current: WbR
     if (current?.withdrawn || row.withdrawn) throw new Error("WB_INVALID");
     return { id: row.id, revision, value: row.value };
   }
-  if (!current || (kind !== "aircraft" && kind !== "instructor")
+  if (!current || (kind !== "aircraft" && kind !== "instructor" && kind !== "student")
     || action !== (current.withdrawn ? "restore" : "withdraw")) throw new Error("WB_INVALID");
   return { id: row.id, revision, value: current.value, ...(action === "withdraw" && { withdrawn: true }) };
 }

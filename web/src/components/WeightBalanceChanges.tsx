@@ -10,7 +10,7 @@ export function wbTarget({ value }: WbRow) {
 
 function fields({ value }: WbRow) {
   if ("registration" in value) return [
-    ["自重", value.emptyWeightLb + " lb"], ["Moment ÷ 1000", String(value.momentIndex)], ["適用資料", value.applicability],
+    ["自重", value.emptyWeightLb + " lb"], ["Moment ÷ 1000", String(value.momentIndex)],
   ] as const;
   if ("name" in value) return [["氏名", value.name], ["体重", value.weightLb + " lb"]] as const;
   return [["固定分", value.fixedLb + " lb"], ["搭乗者1人あたり", value.perPersonLb + " lb"]] as const;

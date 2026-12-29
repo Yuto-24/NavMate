@@ -6,10 +6,10 @@ import { changedFields, wbTarget, WeightBalanceChange, WeightBalanceHistory } fr
 import "./WeightBalanceDialog.css";
 
 const tabs = [
-  { value: "profile", label: "個人" }, { value: "instructor", label: "教官" },
+  { value: "student", label: "学生" }, { value: "instructor", label: "教官" },
   { value: "baggage", label: "手荷物" }, { value: "aircraft", label: "機体" },
 ] as const;
-const titles = { aircraft: "機体", instructor: "教官", baggage: "手荷物", profile: "個人プロフィール" };
+const titles = { aircraft: "機体", instructor: "教官", baggage: "手荷物", student: "学生" };
 const messages = {
   loading: "読み込み中…",
   loaded: "",
@@ -19,7 +19,7 @@ const messages = {
   withdrawn: "削除しました。",
   restored: "復元しました。",
   archived: "この登録記号は削除済みです。「削除済み」から復元してください。",
-  conflict: "別の端末または他のアカウントで内容が更新されました。最新の状態を読み込んでから、もう一度保存してください。",
+  conflict: "内容が更新または削除されました。最新の状態を読み込んでから、もう一度保存してください。",
   loadError: "W&B設定を読み込めませんでした。通信状態を確認し、時間をおいてもう一度お試しください。",
   unconfirmed: "保存結果を確認できませんでした。再読込して内容が反映されているか確認してください。",
   duplicate: "同じ機体登録記号がすでに登録されています。別の記号を入力するか、登録済みの機体を選んで更新してください。",
@@ -35,7 +35,7 @@ function numeric(text: string | undefined) {
 
 export function WeightBalanceDialog({ repository, onClose }: { repository: () => WbRepository; onClose: () => void }) {
   const tabGroup = useRef<HTMLDivElement>(null);
-  const [kind, setKind] = useState<WbKind>("profile");
+  const [kind, setKind] = useState<WbKind>("student");
   const [rows, setRows] = useState<WbRow[]>([]);
   const [selected, setSelected] = useState<WbRow>();
   const [showDeleted, setShowDeleted] = useState(false);
@@ -45,7 +45,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   const [draft, setDraft] = useState<Draft>({});
   const [status, setStatus] = useState<keyof typeof messages>("loading");
   const [reload, setReload] = useState(0);
-  const multiple = kind === "aircraft" || kind === "instructor";
+  const multiple = kind !== "baggage";
   const active = rows.filter(row => !row.withdrawn);
   const archived = rows.filter(row => row.withdrawn);
   const retired = archived.find(row => row.id === archivedId) ?? archived[0];
@@ -110,14 +110,13 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
   function review() {
     if (busy || retry || pending || !dirty) return;
     const id = selected?.id ?? (kind === "aircraft" ? draft.registration?.trim() ?? ""
-      : kind === "instructor" ? crypto.randomUUID() : kind);
-    const text = (key: string) => draft[key] === initial[key] ? initial[key] ?? "" : draft[key]?.trim() ?? "";
+      : multiple ? crypto.randomUUID() : kind);
+    const name = draft.name === initial.name ? initial.name ?? "" : draft.name?.trim() ?? "";
     const value = kind === "aircraft" ? {
       registration: id, emptyWeightLb: weight, momentIndex: moment,
-      applicability: text("applicability"),
     } : kind === "baggage" ? {
       fixedLb: numeric(draft.fixedLb), perPersonLb: numeric(draft.perPersonLb),
-    } : { name: text("name"), weightLb: numeric(draft.weightLb) };
+    } : { name, weightLb: numeric(draft.weightLb) };
     if (!validWbValue(kind, id, value)) { setStatus("invalid"); return; }
     if (adding && archived.some(item => item.id === id)) { setStatus("archived"); return; }
     confirmChange("save", { id, revision: selected?.revision ?? 0, value });
@@ -129,10 +128,11 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
     try {
       const saved = await repository().save(kind, row, action);
       if (!saved) { setStatus(action === "save" && adding && kind === "aircraft" ? "duplicate" : "conflict"); return; }
-      const next = row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
+      const next = kind === "student" && saved.withdrawn ? rows.filter(item => item.id !== saved.id)
+        : row.revision ? rows.map(item => item.id === row.id ? saved : item) : [...rows, saved];
       setRows(next);
       setShowDeleted(false);
-      if (saved.withdrawn) setArchivedId(saved.id);
+      if (saved.withdrawn && kind !== "student") setArchivedId(saved.id);
       select(saved.withdrawn ? next.find(item => !item.withdrawn) : saved);
       setStatus(action === "withdraw" ? "withdrawn" : action === "restore" ? "restored" : adding ? "added" : "saved");
     } catch {
@@ -142,7 +142,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
     }
   }
   function history(row: WbRow) {
-    return kind !== "profile" && <WeightBalanceHistory key={`${kind}-${row.id}-${row.revision}`}
+    return kind !== "student" && <WeightBalanceHistory key={`${kind}-${row.id}-${row.revision}`}
       repository={repository} kind={kind} id={row.id} />;
   }
   function field(key: string, label: string, number = false) {
@@ -167,13 +167,13 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
       <SegmentedControl size="large" label="W&B設定の項目切替" name="wb-kind" options={tabs} value={kind}
         disabled={status === "saving" || !!pending} onChange={refresh} />
     </div>
-    <Section title={titles[kind] + (kind === "profile" ? "（本人のみ）" : "（全員共通）")}
+    <Section title={titles[kind] + (kind === "student" ? "（本人のみ）" : "（全員共通）")}
       actions={multiple && !pending && !busy && !retry && <div className="wb-actions">
-        <Button onClick={() => {
+        {kind !== "student" && <Button onClick={() => {
           if (!discard()) return;
           select(selected ?? active[0]);
           setShowDeleted(!showDeleted);
-        }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>
+        }}>{showDeleted ? "登録済みに戻る" : `削除済み（${archived.length}）`}</Button>}
         {!showDeleted && selected && <Button onClick={() => { if (discard()) select(); }}>追加</Button>}
       </div>}>
       {!pending && messages[status] && <div className="wb-message"
@@ -188,7 +188,8 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
           <strong>{wbTarget(pending.row)}</strong>
           <WeightBalanceChange before={selected ?? null} after={pending.row} />
         </> : <>
-          {pending.action === "withdraw"
+          {kind === "student" ? <p>「{wbTarget(pending.row)}」の登録を削除しますか？ 削除した内容は元に戻せません。</p>
+            : pending.action === "withdraw"
             ? <p>「{wbTarget(pending.row)}」を削除しますか？ 全員の選択一覧から外れますが、「削除済み」から復元できます。</p>
             : <p>「{wbTarget(pending.row)}」を元の内容で復元しますか？ 全員の選択一覧に戻ります。</p>}
           <WeightBalanceChange before={null} after={pending.row} />
@@ -219,7 +220,7 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
           {(!(status === "loading" || status === "loadError") || selected || dirty) &&
             <form autoComplete="off" onSubmit={event => { event.preventDefault(); review(); }}>
               <fieldset disabled={busy || retry}>
-                {multiple && selected && <label>{kind === "aircraft" ? "登録済み機体" : "登録済み教官"}
+                {multiple && selected && <label>登録済み{titles[kind]}
                   <Select value={selected.id} onChange={event => {
                     if (discard()) select(active.find(item => item.id === event.target.value));
                   }}>
@@ -232,8 +233,6 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
                     {field("emptyWeightLb", "自重 (lb)", true)}
                     {field("momentIndex", "Moment ÷ 1000", true)}
                   </div>
-                  {adding && field("applicability", "適用資料（必須）")}
-                  {!adding && retry && draft.applicability !== initial.applicability && field("applicability", "適用資料")}
                 </> : kind === "baggage" ? <div className="wb-pair">
                   {field("fixedLb", "全機共通の固定分 (lb)", true)}
                   {field("perPersonLb", "搭乗者1人あたり (lb)", true)}
@@ -249,10 +248,9 @@ export function WeightBalanceDialog({ repository, onClose }: { repository: () =>
                 </Button>
               </div>
               {multiple && selected && !busy && !retry && <Disclosure key={selected.id} title="詳細">
-                {kind === "aircraft" && field("applicability", "適用資料")}
                 <div className="wb-actions">
                   <Button variant="danger" disabled={dirty} onClick={() => confirmChange("withdraw", selected)}>
-                    {kind === "aircraft" ? "この機体を削除" : "この教官を削除"}
+                    この{titles[kind]}を削除
                   </Button>
                 </div>
               </Disclosure>}

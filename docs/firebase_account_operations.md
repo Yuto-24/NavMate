@@ -38,17 +38,17 @@ firebase deploy --only firestore:rules,firestore:indexes --project YOUR_FIREBASE
 - **Account Deletion co-deployment**: `googleAccounts/{subject}` records and the corresponding Firestore Rules must be deployed together before exposing Account Deletion UI in a Local build.
 - For Rules updates on an active production environment, also follow the `--rules-transition` gate in [static_operations.md](static_operations.md#rulesが異なる更新だけに必要な検証記録).
 
-### W&B profile rollout and recovery (#379)
+### W&B student list rollout and recovery (#379)
 
-Before enabling profile writes, identify a verified recovery build on the same origin. One option is to ship a separately approved Web build that removes `wbProfile` atomically when entering `DELETING` but does not write W&B settings. Verify deletion with both existing and candidate Rules. Keep that build available for recovery. The Rules transition and W&B release still require separate approvals and compatibility evidence for both Web versions.
+Before enabling student registration, identify a verified recovery build on the same origin. One option is to ship a separately approved Web build that removes `wbStudents` atomically when entering `DELETING` but does not write W&B settings. Verify deletion with both existing and candidate Rules. Keep that build available for recovery. The Rules transition and W&B release still require separate approvals and compatibility evidence for both Web versions.
 
-Use synthetic accounts to check the old state-only deletion with the candidate Rules. It succeeds without a profile. After a profile is saved, it must fail with the account still `ACTIVE`, the profile intact and Projects untouched. Preserve unsaved edits in stale tabs, reload the compatible build online on the same origin, verify the version and account, then explicitly retry deletion. Confirm that `wbProfile` is absent at `DELETING` and after re-registration.
+Use synthetic accounts to check the old state-only deletion with the candidate Rules. It succeeds without registered students. After a student is saved, it must fail with the account still `ACTIVE`, the student list intact and Projects untouched. Preserve unsaved edits in stale tabs, reload the compatible build online on the same origin, verify the version and account, then explicitly retry deletion. Confirm that `wbStudents` is absent at `DELETING` and after re-registration.
 
-After profile writes are possible, use the verified compatible build or a forward fix. Reverting to the state-only Web build leaves affected users unable to start deletion, even with the old Rules. Do not relax or revert the Rules. Shared aircraft, instructor and baggage records survive account deletion.
+For recovery or rollback, use only builds that remove the user's entire student list when account deletion begins. Reverting to the state-only Web build leaves affected users unable to start deletion, even with the old Rules. Do not relax or revert the Rules. Shared aircraft, instructor and baggage records survive account deletion.
 
-Logged-in users can withdraw and restore shared aircraft and instructor records with the same IDs and values. Aircraft keys cannot be renamed. Baggage remains one shared record. Each shared write atomically appends an immutable history entry for the new revision with the previous values (none on creation) and a server timestamp. The resulting values come from the next entry or the current parent record. History contains no editor identity or personal profile. Physical deletion is denied.
+Logged-in users can withdraw and restore shared aircraft and instructor records with the same IDs and values. Aircraft keys cannot be renamed. Baggage remains one shared record. Each shared write atomically appends an immutable history entry for the new revision with the previous values (none on creation) and a server timestamp. The resulting values come from the next entry or the current parent record. History contains no editor identity or private student data. Physical deletion of shared records is denied.
 
-The new client reads older rows and preserves their previous state on the first change without inventing earlier history. Older W&B prototypes cannot write without history and reject a list containing an `archived` field. Verify the client and Rules together and use a compatible recovery build.
+Verify the client and Rules together. Only the account owner can read or change `wbStudents`. Each edit changes one entry in `rows`, identified by `changedId`. Removing the last student clears `wbStudents` entirely. Verify that a stale update or deletion cannot overwrite a concurrent edit.
 
 ## 3. Large payload (`gzip-v1:`) rollout and compatibility
 

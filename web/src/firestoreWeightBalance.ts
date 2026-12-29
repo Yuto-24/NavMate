@@ -1,4 +1,4 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp,
+import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp,
   type DocumentData, type SnapshotMetadata } from "firebase/firestore";
 import { accountBoundaryClosed } from "./auth";
 import type { firestoreAccount } from "./firestoreSyncRepository";
@@ -33,7 +33,10 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
   return {
     async list<K extends WbKind>(kind: K, includeWithdrawn = false) {
       const data = await readOwner();
-      if (kind === "profile") return data.wbProfile === undefined ? [] : [decode(kind, kind, data.wbProfile)];
+      if (kind === "student") {
+        const rows: Record<string, DocumentData> = data.wbStudents?.rows ?? {};
+        return Object.entries(rows).map(([id, row]) => decode(kind, id, row));
+      }
       const snapshot = await getDocsFromServer(records(kind));
       confirmed(snapshot.metadata);
       return snapshot.docs.map(row => decode(kind, row.id, row.data())).filter(row => includeWithdrawn || !row.withdrawn);
@@ -66,11 +69,11 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
     async save<K extends WbKind>(kind: K, row: WbRow<K>, action?: WbAction) {
       assert();
       if (!validWbValue(kind, row.id, row.value)) throw new Error("WB_INVALID");
-      const ref = kind === "profile" ? null : doc(records(kind), row.id);
+      const ref = kind === "student" ? null : doc(records(kind), row.id);
       const result = await runTransaction(db, async transaction => {
         assert();
         const owner = active((await transaction.get(account)).data());
-        const raw = ref ? (await transaction.get(ref)).data() : owner.wbProfile;
+        const raw = ref ? (await transaction.get(ref)).data() : owner.wbStudents?.rows[row.id];
         assert();
         const next = nextWbRow(kind, row, raw === undefined ? undefined : decode(kind, row.id, raw), action);
         if (!next) return null;
@@ -82,7 +85,14 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
           transaction.set(doc(ref, "history", String(next.revision)), {
             ...raw?.value, ...(raw?.archived && { archived: true }), at: serverTimestamp(),
           });
-        } else transaction.update(account, { wbProfile: record });
+        } else {
+          const rows = { ...owner.wbStudents?.rows };
+          if (next.withdrawn) delete rows[row.id];
+          else rows[row.id] = record;
+          transaction.update(account, {
+            wbStudents: Object.keys(rows).length ? { changedId: row.id, rows } : deleteField(),
+          });
+        }
         return next;
       }).catch(async (error: unknown) => {
         // Rules may reject a competing write before the SDK retries. Confirm the newer revision on the server.
@@ -90,8 +100,8 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
         const owner = await readOwner();
         const snapshot = ref && await getDocFromServer(ref);
         if (snapshot) confirmed(snapshot.metadata);
-        const raw = snapshot ? snapshot.data() : owner.wbProfile;
-        if (raw && decode(kind, row.id, raw).revision > row.revision) return null;
+        const raw = snapshot ? snapshot.data() : owner.wbStudents?.rows[row.id];
+        if ((raw ? decode(kind, row.id, raw).revision : 0) !== row.revision) return null;
         throw error;
       });
       assert();

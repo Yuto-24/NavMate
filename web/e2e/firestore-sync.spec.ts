@@ -6,6 +6,7 @@ import { collection, connectFirestoreEmulator, deleteDoc, disableNetwork, doc, g
 import { MAX_DECODED_BYTES, SYNC_PAYLOAD_PREFIX } from "../src/syncPayload";
 import { FirestoreSyncRepository } from "../src/firestoreSyncRepository";
 import { beginAccountDeletion } from "../src/accountLifecycle";
+import { validWbValue } from "../src/weightBalance";
 import { firestoreWeightBalance } from "../src/firestoreWeightBalance";
 import { IDBFactory } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
@@ -296,7 +297,7 @@ function wbClient(anonymous = false) {
 test("allows a verified Google account to read and update SR22 G6 shared masters with a matching generation", async () => {
   const a = wbClient(), b = wbClient(), guest = wbClient(true);
   const id = `TEST-${a.subject.toUpperCase()}`;
-  const value = { registration: id, emptyWeightLb: 2000.5, momentIndex: 280.27005, applicability: "TEST-A" };
+  const value = { registration: id, emptyWeightLb: 2000.5, momentIndex: 280.27005 };
   const ref = doc(a.db, "wb", "aircraft", "records", id);
   const denied = { code: "permission-denied" };
   try {
@@ -306,15 +307,18 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
     const first = await a.repo.save("aircraft", { id, value, revision: 0 });
     expect(first?.revision).toBe(1);
     expect(await b.repo.list("aircraft")).toContainEqual(first);
-    const changed = await b.repo.save("aircraft", { ...first!, value: { ...value, applicability: "TEST\r\nB" } });
+    const changed = await b.repo.save("aircraft", { ...first!, value: { ...value, momentIndex: 281 } });
     expect(changed?.revision).toBe(2);
-    expect(changed?.value.applicability).toBe("TEST\r\nB");
+    expect(changed?.value).toEqual({ ...value, momentIndex: 281 });
     expect(await a.repo.save("aircraft", first!)).toBeNull();
     expect(await a.repo.list("aircraft")).toContainEqual(changed);
     await expect(setDoc(ref, { value, revision: 2 })).rejects.toMatchObject(denied);
     await expect(deleteDoc(ref)).rejects.toMatchObject(denied);
-    for (const invalid of [{ ...value, registration: "TEST" }, { ...value, applicability: "  " },
+    for (const invalid of [{ ...value, registration: "TEST" }, { ...value, extra: "TEST" },
+      { registration: id, momentIndex: 280 }, { registration: id, emptyWeightLb: 2000 },
+      { emptyWeightLb: 2000, momentIndex: 280 }, { ...value, momentIndex: 0 },
       { ...value, momentIndex: Infinity }, { ...value, momentIndex: NaN }, { ...value, emptyWeightLb: -1 }]) {
+      expect(validWbValue("aircraft", id, invalid)).toBe(false);
       await expect(writeShared(ref, { value: changed!.value, revision: 2 }, { value: invalid, revision: 3 })).rejects.toMatchObject(denied);
     }
     const instructorRef = doc(a.db, "wb", "instructor", "records", a.subject);
@@ -349,43 +353,66 @@ test("allows a verified Google account to read and update SR22 G6 shared masters
   } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
 });
 
-test("allows a verified Google account to read and update only their own personal profile with a matching generation", async () => {
-  const a = wbClient(), b = wbClient();
-  const value = { name: "TEST\n", weightLb: 140.5 };
-  const denied = { code: "permission-denied" };
+test("registers and scopes students strictly to the signed-in user and handles concurrent edits and deletion", async () => {
+  const a = wbClient(), b = wbClient(), guest = wbClient(true);
+  const value = { name: "TEST\nA", weightLb: 140.5 };
+  const row = { id: "self", revision: 0, value };
   try {
     await a.register();
     await b.register();
-    const first = await a.repo.save("profile", { id: "profile", revision: 0, value });
-    expect(await a.repo.list("profile")).toEqual([first]);
-    expect(await b.repo.list("profile")).toEqual([]);
-    await expect(getDocsFromServer(collection(a.db, "wb/profile/records/profile/history"))).rejects.toMatchObject(denied);
-    const other = doc(b.db, a.account.path);
-    await expect(getDocFromServer(other)).rejects.toMatchObject(denied);
-    const next = { revision: 2, value };
-    await expect(updateDoc(other, { wbProfile: next })).rejects.toMatchObject(denied);
-    for (const invalid of [{ ...value, weightLb: 0 }, { ...value, name: "　\r\n" }, { ...value, extra: true }]) {
-      await expect(updateDoc(a.account, { wbProfile: { ...next, value: invalid } })).rejects.toMatchObject(denied);
+    const first = (await a.repo.save("student", row))!;
+    const peer = (await a.repo.save("student", { id: "peer", revision: 0, value: { name: "TEST-B", weightLb: 150 } }))!;
+    expect(await a.repo.list("student")).toEqual(expect.arrayContaining([first, peer]));
+    expect(await b.repo.list("student")).toEqual([]);
+    const stored = (await getDocFromServer(a.account)).data()!.wbStudents;
+    for (const client of [b, guest]) {
+      const other = doc(client.db, a.account.path);
+      await denied(getDocFromServer(other));
+      await denied(updateDoc(other, { wbStudents: { changedId: "peer", rows: { self: stored.rows.self } } }));
     }
-    expect((await a.repo.save("profile", first!))?.revision).toBe(2);
-    expect(await a.repo.save("profile", first!)).toBeNull();
+    await denied(guest.repo.list("student"));
+    await denied(guest.repo.save("student", row));
+    const shared = doc(a.db, "wb/student/records/self");
+    await denied(getDocFromServer(shared));
+    await denied(writeShared(shared, null, stored.rows.self));
+    await denied(getDocsFromServer(collection(shared, "history")));
+    const update = (rows: object) => updateDoc(a.account, { wbStudents: { changedId: "self", rows } });
+    for (const invalid of [{ ...value, weightLb: 0 }, { ...value, name: "　\r\n" }, { ...value, extra: true }]) {
+      await denied(update({ ...stored.rows, self: { revision: 2, value: invalid } }));
+    }
+    await denied(update({ self: { revision: 2, value } }));
+    await denied(update({ ...stored.rows, self: { revision: 3, value } }));
+    const edited = { ...first, value: { ...value, weightLb: 145 } };
+    const race = await Promise.all([a.repo.save("student", edited), a.repo.save("student", edited)]);
+    const next = { ...edited, revision: 2 };
+    expect(race.filter(Boolean)).toEqual([next]);
+    expect(await a.repo.save("student", first, "withdraw")).toBeNull();
+    expect(await a.repo.save("student", next, "withdraw")).toMatchObject({ withdrawn: true });
+    expect(await a.repo.save("student", next)).toBeNull();
+    expect(await a.repo.list("student", true)).toEqual([peer]);
+    expect((await getDocFromServer(a.account)).data()!.wbStudents.rows).toEqual({ peer: stored.rows.peer });
+    await a.repo.save("student", peer, "withdraw");
+    expect((await getDocFromServer(a.account)).data()).not.toHaveProperty("wbStudents");
+    await a.repo.save("student", row);
+    await a.repo.save("student", { ...peer, revision: 0 });
     const project = doc(a.account, "generations", a.accountId, "projects", crypto.randomUUID());
     const original = projectData(project.id);
     await setDoc(project, original);
     await updateDoc(b.account, { state: "DELETING" });
-    await expect(updateDoc(a.account, { state: "DELETING" })).rejects.toMatchObject(denied);
-    expect((await getDocFromServer(a.account)).data()).toMatchObject({ state: "ACTIVE", wbProfile: next });
+    await denied(updateDoc(a.account, { state: "DELETING" }));
+    expect((await getDocFromServer(a.account)).data()).toMatchObject({ state: "ACTIVE", wbStudents: stored });
     expect((await getDocFromServer(project)).data()).toEqual(original);
     await beginAccountDeletion(a.account, a.accountId);
     expect((await getDocFromServer(a.account)).data()).toEqual({ schema: 1, accountId: a.accountId, state: "DELETING" });
-    await expect(getDocFromServer(doc(a.db, "wb/baggage/records/baggage"))).rejects.toMatchObject(denied);
+    await denied(getDocFromServer(doc(a.db, "wb/baggage/records/baggage")));
+    await denied(updateDoc(a.account, { wbStudents: stored }));
     await deleteDoc(project);
     await updateDoc(a.account, { state: "DELETED" });
     const accountId = `account_v2_${crypto.randomUUID()}`;
     await updateDoc(a.account, { state: "ACTIVE", accountId });
-    await expect(a.repo.list("profile")).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
-    expect(await firestoreWeightBalance({ ...a, accountId }).list("profile")).toEqual([]);
-  } finally { await Promise.all([a.close(), b.close()]); }
+    await expect(a.repo.list("student")).rejects.toMatchObject({ code: "ACCOUNT_CONTEXT_CLOSED" });
+    expect(await firestoreWeightBalance({ ...a, accountId }).list("student")).toEqual([]);
+  } finally { await Promise.all([a.close(), b.close(), guest.close()]); }
 });
 
 test("atomically records immutable previous snapshot and server timestamp in change history on shared writes", async () => {
@@ -416,7 +443,7 @@ test("atomically records immutable previous snapshot and server timestamp in cha
     exiting.update(a.account, { state: "DELETING" });
     await denied(exiting.commit());
     await denied(writeShared(ref, first, second, "2", serverTimestamp(), { archived: true }));
-    await denied(writeShared(ref, first, second, "2", serverTimestamp(), { wbProfile: first }));
+    await denied(writeShared(ref, first, second, "2", serverTimestamp(), { wbStudents: first }));
     await denied(writeShared(ref, first, { ...second, archived: 2 }));
     await denied(writeShared(ref, first, second, "3"));
     await denied(writeShared(ref, first, second, "2", new Date(0)));
@@ -446,7 +473,7 @@ test("restores archived aircraft and instructor back to active selection and rec
     for (const kind of ["aircraft", "instructor"] as const) {
       const id = a.subject.toUpperCase();
       const value = kind === "aircraft"
-        ? { registration: id, emptyWeightLb: 2000, momentIndex: 240, applicability: "TEST" }
+        ? { registration: id, emptyWeightLb: 2000, momentIndex: 240 }
         : { name: "TEST", weightLb: 150 };
       const row = (await a.repo.save(kind, { id, value, revision: 0 }))!;
       const archived = (await b.repo.save(kind, row, "withdraw"))!;
@@ -469,33 +496,20 @@ test("restores archived aircraft and instructor back to active selection and rec
   } finally { await Promise.all([a.close(), b.close()]); }
 });
 
-test("preserves near-limit instructor and legacy aircraft values through update, withdrawal and restoration with consistent history", async () => {
+test("preserves aircraft and near-limit instructor values through update, withdrawal and restoration", async () => {
   const a = wbClient();
   const id = a.subject.toUpperCase();
-  const ref = doc(a.db, "wb", "aircraft", "records", id);
-  const value = { registration: id, emptyWeightLb: 2010, momentIndex: 250, applicability: "X".repeat(600 * 1024) };
-  const legacy = { id, revision: 7, value };
+  const value = { registration: id, emptyWeightLb: 2010, momentIndex: 250 };
   try {
     await a.register();
-    const url = `http://127.0.0.1:8088/v1/projects/demo-autonavlog-sync/databases/(default)/documents/${ref.path}`;
-    const response = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
-      body: JSON.stringify({ fields: { revision: { integerValue: "7" }, value: { mapValue: { fields: {
-        registration: { stringValue: id }, emptyWeightLb: { doubleValue: 2010 },
-        momentIndex: { doubleValue: 250 }, applicability: { stringValue: value.applicability },
-      } } } } }) });
-    expect(response.status).toBe(200);
-    expect(await a.repo.list("aircraft")).toContainEqual(legacy);
-    expect(await a.repo.history("aircraft", id)).toEqual([]);
-    await denied(setDoc(doc(ref, "history", "7"), { at: serverTimestamp() }));
-    await denied(setDoc(ref, { value, revision: 8 }));
-    const update = await a.repo.save("aircraft", { ...legacy, value: { ...value, momentIndex: 260 } });
-    expect(update?.revision).toBe(8);
+    const first = (await a.repo.save("aircraft", { id, revision: 0, value }))!;
+    const update = await a.repo.save("aircraft", { ...first, value: { ...value, momentIndex: 260 } });
     const withdrawn = await a.repo.save("aircraft", update!, "withdraw");
     const restored = await a.repo.save("aircraft", withdrawn!, "restore");
-    expect(restored?.value.applicability.length).toBe(600 * 1024);
+    expect(restored?.value).toEqual({ ...value, momentIndex: 260 });
     const changes = await a.repo.history("aircraft", id);
-    expect(changes.map(change => change.before)).toEqual([withdrawn, update, legacy]);
-    expect(changes.map(change => change.after)).toEqual([restored, withdrawn, update]);
+    expect(changes.map(change => change.before)).toEqual([withdrawn, update, first, null]);
+    expect(changes.map(change => change.after)).toEqual([restored, withdrawn, update, first]);
     expect(changes.every(change => change.at instanceof Date)).toBe(true);
 
     const name = "X".repeat(1024 * 1024 - 200);

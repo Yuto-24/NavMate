@@ -465,7 +465,7 @@ test("#465 legacy CUT payload is rederived after real SDK sync", async ({ browse
   } finally { await other.close(); }
 });
 
-test("#379 W&B settings: shared aircraft, instructor and baggage, personal profile and update conflict", async ({ page, context, browser }) => {
+test("#379 W&B settings: shared aircraft, instructor and baggage, private students and update conflict", async ({ page, context, browser }) => {
   await backend(context);
   const other = await browser.newContext({ viewport: { width: 375, height: 812 } });
   const second = await other.newPage();
@@ -510,14 +510,14 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     const loading = new Promise<void>(resolve => { resume = resolve; });
     await page.route(listen, async route => { await loading; await route.continue(); });
     const reload = wb(page).getByRole("button", { name: "W&B設定を再読込" });
-    const profileTab = wb(page).getByRole("radio", { name: "個人" });
+    const studentTab = wb(page).getByRole("radio", { name: "学生" });
     const aircraftTab = wb(page).getByRole("radio", { name: "機体" });
     try {
       await openSettings(page);
       await expect(reload).toBeDisabled();
-      await expect(wb(page).locator('[role="radiogroup"] label')).toHaveText(["個人", "教官", "手荷物", "機体"]);
-      await expect(profileTab).toBeChecked();
-      await expectTabWrap(wb(page).getByRole("button", { name: "W&B設定を閉じる" }), profileTab);
+      await expect(wb(page).locator('[role="radiogroup"] label')).toHaveText(["学生", "教官", "手荷物", "機体"]);
+      await expect(studentTab).toBeChecked();
+      await expectTabWrap(wb(page).getByRole("button", { name: "W&B設定を閉じる" }), studentTab);
     } finally {
       resume();
     }
@@ -530,18 +530,17 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(page, "自重 (lb)").fill("2000");
     await field(page, "Moment ÷ 1000").fill("280");
     await expect(wb(page)).not.toContainText("算出 Arm (in)");
-    await field(page, "適用資料（必須）").fill("TEST-\r\nA");
-    const applicability = await field(page, "適用資料（必須）").inputValue();
-    expect(applicability).toMatch(/^TEST- ?A$/);
+    await expect(wb(page).locator("form input")).toHaveCount(3);
     page.once("dialog", dialog => dialog.dismiss());
     await wb(page).getByRole("radio", { name: "教官" }).click();
     await expect(aircraftTab).toBeChecked();
     await expect(aircraftTab).toBeFocused();
-    await expect(field(page, "適用資料（必須）")).toHaveValue(applicability);
+    await expect(field(page, "機体登録記号")).toHaveValue(registration);
     await click(page, "追加内容を確認");
     await expect(review(page)).toContainText(registration);
+    await expect(review(page).locator("dt")).toHaveText(["自重", "Moment ÷ 1000"]);
     await click(page, "入力に戻る");
-    await expect(field(page, "適用資料（必須）")).toHaveValue(applicability);
+    await expect(field(page, "機体登録記号")).toHaveValue(registration);
     await submit(page, "追加");
     const frame = await wb(page).evaluateHandle(dialog => {
       const tabs = dialog.querySelector('[role="radiogroup"]')!;
@@ -567,9 +566,15 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await fixed.fill(await fixed.inputValue() === "18" ? "19" : "18");
     await field(page, "搭乗者1人あたり (lb)").fill("3.25");
     await submit(page);
-    await tab(page, "個人");
+    await tab(page, "学生");
     await field(page, "氏名").fill("TEST-PRIVATE");
     await field(page, "体重 (lb)").fill("135");
+    await submit(page, "追加");
+    await click(page, "追加");
+    await field(page, "氏名").fill("TEST-PEER");
+    await field(page, "体重 (lb)").fill("145");
+    await submit(page, "追加");
+    await field(page, "体重 (lb)").fill("146");
     await submit(page);
     await tab(page, "機体");
     await field(page, "登録済み機体").selectOption(registration);
@@ -584,7 +589,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await field(second, "登録済み機体").selectOption(registration);
     await expect(field(second, "自重 (lb)")).toHaveValue("2000");
     await expect(field(second, "Moment ÷ 1000")).toHaveValue("280");
-    await expect(field(second, "適用資料")).not.toBeVisible();
+    await expect(wb(second).locator("form input")).toHaveCount(2);
     await expect(wb(second).getByRole("button", { name: "この機体を削除" })).toHaveCount(0);
     await field(second, "自重 (lb)").fill("2000.0");
     await click(second, "保存内容を確認");
@@ -598,7 +603,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(review(page)).toContainText("2000 lb → 2025 lb");
     await expect(review(page)).not.toContainText("Moment");
     await click(page, "この内容で保存");
-    await expect(wb(page).getByRole("alert")).toContainText("更新されました");
+    await expect(wb(page).getByRole("alert")).toContainText("更新または削除されました");
     await expect(field(page, "自重 (lb)")).toBeDisabled();
     await expectTabWrap(reload, wb(page).getByRole("button", { name: "最新を再読込" }));
     await expect(field(page, "自重 (lb)")).toHaveValue("2025");
@@ -606,7 +611,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await wb(page).getByText("最新を再読込").click();
     await expect(field(page, "自重 (lb)")).toHaveValue("2050");
     await details(second).click();
-    await expect(field(second, "適用資料")).toHaveValue(applicability);
+    await expect(wb(second).locator("form input")).toHaveCount(2);
     await click(second, "この機体を削除");
     await expect(review(second, "削除の確認")).toContainText(registration);
     await expect(review(second, "削除の確認")).toContainText("復元できます");
@@ -626,7 +631,7 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await click(page, "復元する");
     await expect(field(page, "登録済み機体")).toHaveValue(registration);
     await details(page).click();
-    await expect(field(page, "適用資料")).toHaveValue(applicability);
+    await expect(field(page, "自重 (lb)")).toHaveValue("2050");
     await wb(page).getByText("変更履歴（新しい順）", { exact: true }).click();
     const changes = wb(page).locator(".wb-history");
     await expect(changes.locator("time")).toHaveCount(4);
@@ -650,9 +655,25 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, personal profi
     await expect(field(second, "氏名")).toHaveValue(instructor);
     await tab(second, "手荷物");
     await expect(field(second, "搭乗者1人あたり (lb)")).toHaveValue("3.25");
-    await tab(second, "個人");
+    await tab(second, "学生");
     await expect(field(second, "氏名")).toHaveValue("");
-    await tab(page, "個人");
+    await tab(page, "学生");
+    const students = field(page, "登録済み学生");
+    await expect(students.locator("option")).toHaveCount(2);
+    await students.selectOption({ label: "TEST-PEER" });
+    await expect(field(page, "体重 (lb)")).toHaveValue("146");
+    await expect(deleted(page)).toHaveCount(0);
+    await details(page).click();
+    await click(page, "この学生を削除");
+    await expect(review(page, "削除の確認")).toContainText("元に戻せません");
+    await click(page, "キャンセル");
+    await expect(students.locator("option")).toHaveCount(2);
+    await click(page, "この学生を削除");
+    await click(page, "削除する");
+    await expect(students.locator("option")).toHaveCount(1);
+    await click(page, "W&B設定を再読込");
+    await expect(reload).toBeEnabled();
+    await expect(students.locator("option")).toHaveCount(1);
     await expect(field(page, "氏名")).toHaveValue("TEST-PRIVATE");
     await expect(wb(page).getByText("変更履歴（新しい順）")).toHaveCount(0);
     await expect(wb(page).getByRole("button", { name: /削除/ })).toHaveCount(0);

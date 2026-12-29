@@ -56,8 +56,8 @@ service cloud.firestore {
     }
     function wbShared(kind, id, v) {
       return (kind == 'aircraft' && id.matches('[A-Z0-9]+(-[A-Z0-9]+)*')
-          && v.keys().hasOnly(['registration', 'emptyWeightLb', 'momentIndex', 'applicability'])
-          && v.registration == id && wbText(v.applicability)
+          && v.keys().hasOnly(['registration', 'emptyWeightLb', 'momentIndex'])
+          && v.registration == id
           && wbNumber(v.emptyWeightLb) && v.emptyWeightLb > 0
           && wbNumber(v.momentIndex) && v.momentIndex > 0)
         || (kind == 'instructor' && id.matches('[a-zA-Z0-9-]+') && wbPerson(v))
@@ -118,11 +118,19 @@ service cloud.firestore {
       }
     }
     match /googleAccounts/{subject} {
+      function studentChange(before, next) {
+        let id = next.changedId;
+        let rows = next.rows;
+        return next.keys().hasOnly(['changedId', 'rows']) && id.matches('[a-zA-Z0-9-]+')
+          && rows.size() > 0 && rows.diff(before).affectedKeys() == [id].toSet()
+          && (!(id in rows) || (rows[id].keys().hasOnly(['revision', 'value'])
+            && wbRevision(before.get(id, null), rows[id]) && wbPerson(rows[id].value)));
+      }
       allow update: if owner(subject) && resource.data.state == 'ACTIVE'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wbProfile'])
-        && request.resource.data.wbProfile.keys().hasOnly(['revision', 'value'])
-        && wbRevision(resource.data.get('wbProfile', null), request.resource.data.wbProfile)
-        && wbPerson(request.resource.data.wbProfile.value);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wbStudents'])
+        && ('wbStudents' in request.resource.data
+          ? studentChange(resource.data.get('wbStudents', {}).get('rows', {}), request.resource.data.wbStudents)
+          : resource.data.wbStudents.rows.size() == 1);
       allow read: if owner(subject);
       allow create: if owner(subject) && request.resource.data.keys().hasOnly(['schema', 'accountId', 'state'])
         && request.resource.data.schema == 1 && request.resource.data.accountId is string

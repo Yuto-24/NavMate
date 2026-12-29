@@ -171,7 +171,7 @@ export function beginAccountDeletion(ref: ReturnType<typeof recordRef>, expected
   return runTransaction(ref.firestore, async transaction => {
     const current = (await transaction.get(ref)).data() as AccountRecord;
     if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
-    transaction.update(ref, { state: "DELETING", wbProfile: deleteField() });
+    transaction.update(ref, { state: "DELETING", wbStudents: deleteField() });
   });
 }
 
