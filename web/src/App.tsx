@@ -2339,9 +2339,9 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
   const navLogDisabled = busy || !calculationIsCurrent || hasNavLogEditErrors(navLogEditErrors)
     || ["pending", "saving", "error"].includes(navLogEditStatus.kind);
   const canOpenWb = localMode && !buildingRoute && (!devSharedMode || !!application.auth?.getState().account);
-  const wbAction = canOpenWb && <Button variant="secondary" aria-haspopup="dialog" disabled={busy || loadingProject}
+  const wbAction = canOpenWb && <Button variant="primary" size="large" aria-haspopup="dialog" disabled={busy || loadingProject}
     onClick={() => setWbProjectId(state.project!.id)}>
-    <Scale aria-hidden="true" size={18} />W&amp;B出力
+    W&amp;B出力 <Scale aria-hidden="true" size={20} />
   </Button>;
   const returnInputs = !navLogDisabled && !buildingRoute && canCalculate && !loadingProject &&
     state.savedProjects.some(item => item.id === state.project?.id && item.kind === "SAVED")

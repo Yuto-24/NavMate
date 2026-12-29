@@ -297,7 +297,7 @@ function noticeText(outcome: CalculationOutcome, code: string) {
   return outcome.issues.find(issue => issue.code === code)?.message.replace(/^Caution\s+/, "");
 }
 
-function FuelPlanTable({ display, shortage, wbAction }: { wbAction?: ReactNode; display: Partial<FuelPlanDisplay>; shortage?: string }) {
+function FuelPlanTable({ display, shortage }: { display: Partial<FuelPlanDisplay>; shortage?: string }) {
   const bofRows = [
     ["CLIMB", display.climbMinutes, display.climbGal],
     ["CRUISE", display.cruiseMinutes, display.cruiseGal],
@@ -356,7 +356,6 @@ function FuelPlanTable({ display, shortage, wbAction }: { wbAction?: ReactNode; 
           </tr>
         </tbody>
       </table>
-      {wbAction && <div className="fuel-plan-action">{wbAction}</div>}
     </section>
   );
 }
@@ -749,6 +748,8 @@ export function NavLogTable({
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
+  const returnAction = <Button variant="secondary" size="large" disabled={!onReturn || exporting}
+    onClick={onReturn}>復路を作成</Button>;
   const exportPng = async () => {
     if (!sectionRef.current || !savePng || exporting || exportDisabled) return;
     setExporting(true);
@@ -992,7 +993,7 @@ export function NavLogTable({
             </p>)}
           </aside>
         )}
-        <FuelPlanTable wbAction={wbAction} display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
+        <FuelPlanTable display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
         {wxResult?.(visibleSea?.intervals ?? [])}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
@@ -1005,11 +1006,12 @@ export function NavLogTable({
               <p>{issue.message}</p>
             </aside>
           ))}
-          <div className="navlog-export-actions nav-log-download-actions">
-            <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
+          <div className="navlog-export-actions nav-log-download-actions" data-wb={wbAction ? "" : undefined}>
+            {wbAction || returnAction}
             <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
               onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
             {kmlExport}
+            {wbAction && returnAction}
           </div>
         </div>
       </div>

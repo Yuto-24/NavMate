@@ -216,7 +216,8 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const actions = content.locator(".navlog-export-actions");
   const actionButtons = actions.locator("button");
   const createReturn = actions.getByRole("button", { name: "復路を作成", exact: true });
-  for (const width of [390, 1100, 1440, 1600]) {
+  const withWb = isLocal() && process.env.VITE_DEV_SHARED_PROJECTS !== "1";
+  for (const width of [390, 820, 1100, 1440, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     const regions = await page.evaluate(() => [".input-rail", ".route-workspace", ".status-rail", ".nav-log-scroll", ".fuel-plan-section"].map(selector => {
       const rect = document.querySelector(selector)!.getBoundingClientRect();
@@ -248,13 +249,17 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
     expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
     expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
-    await expect(actionButtons).toHaveCount(3);
-    await expect(actionButtons.nth(0)).toHaveAccessibleName("復路を作成");
-    await expect(actionButtons.nth(1)).toHaveAccessibleName("PNG");
-    await expect(actionButtons.nth(2)).toHaveAccessibleName("Google Earth");
+    const labels = withWb ? ["W&B出力", "PNG", "Google Earth", "復路を作成"] : ["復路を作成", "PNG", "Google Earth"];
+    await expect(actionButtons).toHaveCount(labels.length);
+    for (const [index, label] of labels.entries()) await expect(actionButtons.nth(index)).toHaveAccessibleName(label);
+    if (withWb) {
+      await expect(actionButtons.first()).toHaveClass((await actionButtons.nth(1).getAttribute("class"))!);
+      expect(buttons[0]!.x).toBeCloseTo(boxes[3]!.x, 0);
+      if (width !== 390) expect(buttons[3]!.y).toBe(buttons[0]!.y);
+    }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
-    if (width === 390) {
+    if (width <= 820) {
       expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
@@ -262,13 +267,13 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
     }
-    for (let i = 1; i < buttons.length; i++) {
+    for (let i = 1; i < 3; i++) {
       expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
       expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
     }
-    const googleEarth = buttons[2]!;
-    expect(googleEarth.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
-    expect(googleEarth.right).toBeLessThanOrEqual(width);
+    const last = buttons.at(-1)!;
+    expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    for (const button of buttons) expect(button.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
       const maxScroll = element.scrollWidth - element.clientWidth;
@@ -634,7 +639,7 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   expect(tiles.length).toBe(new Set(tiles).size);
 });
 
-test("#381 opens W&B output only from NAV LOG FUEL PLAN without duplicate flight plan entry",
+test("#381 opens W&B output from the NAV LOG export row without duplicate entries",
   { tag: "@local-main" }, async ({ page }) => {
     test.skip(!isLocal() || process.env.VITE_DEV_SHARED_PROJECTS === "1");
     await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
@@ -644,11 +649,12 @@ test("#381 opens W&B output only from NAV LOG FUEL PLAN without duplicate flight
     const close = dialog.getByRole("button", { name: "W&B出力を閉じる" });
     await expect(page.locator(".flight-plan-section")).toBeVisible();
     await expect(page.locator(".flight-plan-section").getByRole("button", action)).toHaveCount(0);
-    const fromFuel = page.locator(".fuel-plan-section").getByRole("button", action);
+    await expect(page.locator(".fuel-plan-section").getByRole("button", action)).toHaveCount(0);
+    const fromExports = page.locator(".navlog-export-actions").getByRole("button", action);
     const qnh = dialog.getByLabel("出発 QNH (inHg)", { exact: true });
     const runway = dialog.getByLabel("出発 RWY", { exact: true });
     const before = await snapshot(page);
-    await fromFuel.click();
+    await fromExports.click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Excel出力" })).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "W&Bへ引き継ぐ" })).toBeDisabled();
@@ -662,7 +668,7 @@ test("#381 opens W&B output only from NAV LOG FUEL PLAN without duplicate flight
     await dialog.getByLabel("前左席 搭乗者区分").selectOption("manual");
     await dialog.getByLabel("前左席 体重 (lb)", { exact: true }).fill("130");
     await close.click();
-    await fromFuel.click();
+    await fromExports.click();
     await expect(qnh).toHaveValue("");
     await expect(runway).toHaveValue("");
     await expect(dialog.getByLabel("前左席 搭乗者区分")).toHaveValue("");
@@ -672,11 +678,11 @@ test("#381 opens W&B output only from NAV LOG FUEL PLAN without duplicate flight
     expect(after.working.last_calculation).toEqual(before.working.last_calculation);
     expect(after.working.project.revision).toEqual(before.working.project.revision);
     await page.getByLabel("ETD JST", { exact: true }).fill("11:30");
-    await fromFuel.click();
+    await fromExports.click();
     await expect(dialog).toContainText("再計算");
     await close.click();
     await page.getByLabel("FUEL gal", { exact: true }).fill("84");
-    await fromFuel.click();
+    await fromExports.click();
     await expect(dialog).toContainText("前回計算値");
     await expect(dialog.locator(".wb-summary span").filter({ hasText: "現在FOB" })).toContainText("84 gal");
   });
