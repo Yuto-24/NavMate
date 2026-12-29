@@ -696,7 +696,7 @@ export function ReadOnlyNavLog({ outcome, endpointName }: {
 export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire, peakSelection,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, wbAction, wxResult,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, kmlNotice, wbAction, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -724,6 +724,7 @@ export function NavLogTable({
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
+  kmlNotice?: ReactNode;
   wbAction?: ReactNode;
   wxResult?: (intervals: SeaPlan["intervals"]) => ReactNode;
   roundingDisabled?: boolean;
@@ -748,8 +749,6 @@ export function NavLogTable({
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [exporting, setExporting] = useState(false);
-  const returnAction = <Button variant="secondary" size="large" disabled={!onReturn || exporting}
-    onClick={onReturn}>復路を作成</Button>;
   const exportPng = async () => {
     if (!sectionRef.current || !savePng || exporting || exportDisabled) return;
     setExporting(true);
@@ -1007,11 +1006,14 @@ export function NavLogTable({
             </aside>
           ))}
           <div className="navlog-export-actions nav-log-download-actions" data-wb={wbAction ? "" : undefined}>
-            {wbAction || returnAction}
-            <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
-              onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
-            {kmlExport}
-            {wbAction && returnAction}
+            {wbAction}
+            <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
+            <div className="nav-log-file-actions">
+              <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
+                onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
+              {kmlExport}
+            </div>
+            {kmlNotice}
           </div>
         </div>
       </div>

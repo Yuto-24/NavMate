@@ -249,13 +249,12 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
     expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
     expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
-    const labels = withWb ? ["W&B出力", "PNG", "Google Earth", "復路を作成"] : ["復路を作成", "PNG", "Google Earth"];
+    const labels = withWb ? ["W&B出力", "復路を作成", "PNG", "Google Earth"] : ["復路を作成", "PNG", "Google Earth"];
     await expect(actionButtons).toHaveCount(labels.length);
     for (const [index, label] of labels.entries()) await expect(actionButtons.nth(index)).toHaveAccessibleName(label);
     if (withWb) {
-      await expect(actionButtons.first()).toHaveClass((await actionButtons.nth(1).getAttribute("class"))!);
+      await expect(actionButtons.first()).toHaveClass((await actionButtons.nth(2).getAttribute("class"))!);
       expect(buttons[0]!.x).toBeCloseTo(boxes[3]!.x, 0);
-      if (width !== 390) expect(buttons[3]!.y).toBe(buttons[0]!.y);
     }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
@@ -267,12 +266,17 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[2]!.width).toBe(420);
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
     }
-    for (let i = 1; i < 3; i++) {
+    for (let i = 1; i < buttons.length; i++) {
+      if (withWb && width === 390 && i === 2) {
+        expect(buttons[i]!.y).toBeGreaterThan(buttons[i - 1]!.y);
+        expect(buttons[i]!.x).toBeCloseTo(buttons[0]!.x, 0);
+        continue;
+      }
       expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
       expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
     }
     const last = buttons.at(-1)!;
-    expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    if (!withWb) expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     for (const button of buttons) expect(button.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {

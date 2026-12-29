@@ -2667,7 +2667,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
             wxResult={intervals => <WxRouteProfile output={{ stale: profileStale, disabled: busy, intervals, seaPending,
               save: create => void runTask(async () => platform.files.save(await create()),
                 { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
-            kmlExport={<>
+            kmlExport={
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
@@ -2675,12 +2675,12 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
-              {kmlNotice && <div className="kml-notices">
-                <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
-                  {kmlNotice}
-                </div>
-              </div>}
-            </>}
+            }
+            kmlNotice={kmlNotice && <div className="kml-notices">
+              <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
+                {kmlNotice}
+              </div>
+            </div>}
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
             onRoundingChange={(enabled) => void handleCalculate(enabled)}
