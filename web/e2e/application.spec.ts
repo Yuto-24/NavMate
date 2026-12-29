@@ -296,6 +296,12 @@ test("session decoding preserves invalid text and rejects incompatible UI shapes
   for (const totalUsableFuelGal of ["", "0", "-1", "201", "NaN"]) {
     expect(() => decodeSession(JSON.stringify({ ...returning, form: { ...returning.form, totalUsableFuelGal } }))).toThrow();
   }
+  for (const change of [{ flightDate: "2026-02-30" }, { departureTimeJst: "24:00" }, { runUpIncluded: true }]) {
+    const invalid = { ...returning, form: { ...returning.form, ...change } };
+    expect(() => decodeSession(JSON.stringify(invalid)), JSON.stringify(change)).toThrow(/^Incompatible return departure$/);
+  }
+  const withProject = { ...returning, working: editing.working, editingRouteProjectId: editing.editingRouteProjectId };
+  expect(() => decodeSession(JSON.stringify(withProject))).toThrow(/^Incompatible return departure$/);
   const longNameEditing = { ...editing, mapRouteDraft: editing.mapRouteDraft.map(point =>
     ({ ...point, name: "既存".repeat(100) })) };
   expect(decodeSession(JSON.stringify(longNameEditing))).toEqual(longNameEditing);
