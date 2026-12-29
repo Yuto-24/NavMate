@@ -16,16 +16,28 @@ export default defineConfig({
         env: { ...process.env, PYTHONPATH: resolve("../src"), PYTHONDONTWRITEBYTECODE: "1" },
         stdio: ["pipe", "pipe", "ignore"],
       });
-    const replies = createInterface({ input: validator.stdout })[Symbol.asyncIterator]();
+    const lines = createInterface({ input: validator.stdout });
+    const replies = lines[Symbol.asyncIterator]();
+    let failed = false;
+    const failValidator = () => {
+      if (failed) return;
+      failed = true;
+      lines.close();
+      validator.kill();
+    };
+    validator.on("error", failValidator);
+    validator.stdin.on("error", failValidator);
     server.httpServer?.once("close", () => validator.stdin.end());
     server.middlewares.use("/__schema5_record", async (req, res) => {
+      const unavailable = () => { res.statusCode = 503; res.end(); };
       try {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
+        if (failed) return unavailable();
         // Queue the read with the write so concurrent tabs receive replies in request order.
         validator.stdin.write(Buffer.concat(chunks).toString("base64") + "\n");
         const reply = await replies.next();
-        if (reply.done) return res.destroy();
+        if (failed || reply.done) return unavailable();
         const result = JSON.parse(reply.value);
         if (result === null || Buffer.byteLength(result) + 1 > 4 * 1024 * 1024) {
           res.statusCode = 422; res.end("domain validation failed"); return;
