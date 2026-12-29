@@ -545,8 +545,9 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   const names = page.locator(".saved-project-name");
   const loopRow = page.locator(`[data-project-open="${loop.id}"]`);
   await expect(headings).toHaveCount(0);
-  await expect(loopRow.locator(".saved-project-route")).toHaveText("RJFM → RJFM");
-  await expect(page.locator(`[data-project-open="${rows[1].id}"] .saved-project-route`)).toHaveText("RJFS → RJFM");
+  const example = page.locator(`[data-project-open="${rows[0].id}"]`);
+  const updatedDate = /^更新 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/;
+  await expect(example.locator("span")).toHaveText(["Bravo 1224", updatedDate]);
   const before = await records(page);
   const ids = [...rows, loop].map(row => row.id);
   const expectOrder = async (indices: number[]) => {
@@ -554,7 +555,6 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
     expect(actual).toEqual(indices.map(i => ids[i]));
   };
   await expectOrder([0, 1, 4, 2, 3]);
-  await expect(page.locator(`[data-project-open="${rows[0].id}"] .saved-project-dates`)).toContainText("計画日 2026-06-20");
   const direction = page.getByRole("button", { name: /^並び順/ });
   const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
   const tabs = page.getByRole("radiogroup", { name: "並び替え項目" }).locator("label > span");
@@ -574,6 +574,12 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   const pairToggle = list.getByRole("button", { name: "RJFM ↔ RJFS 4件" });
   await expect(loopToggle).toHaveAttribute("aria-expanded", "true");
   await expect(pairToggle).toHaveAttribute("aria-expanded", "true");
+  const headingHeight = await loopToggle.evaluate(button => button.offsetHeight);
+  expect(headingHeight).toBeGreaterThanOrEqual(28);
+  expect(headingHeight).toBeLessThanOrEqual(32);
+  expect(await example.evaluate(button => button.offsetHeight)).toBeLessThanOrEqual(56);
+  const deleteSize = await list.locator("[data-project-delete]").first().evaluate(button => Math.min(button.offsetWidth, button.offsetHeight));
+  expect(deleteSize).toBeGreaterThanOrEqual(44);
   await loopToggle.press("Enter");
   await expect(loopToggle).toBeFocused();
   await expect(loopRow).toBeHidden();
@@ -592,6 +598,7 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
     if (await direction.textContent() !== label) await direction.press("Space");
     await expect(direction).toHaveText(label);
     await expectOrder(indices);
+    await expect(example.locator("span")).toHaveText(["Bravo 1224", axis === "更新日時" ? updatedDate : "計画日 2026-06-20"]);
     if (axis === "名称") {
       await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
       await expect(loopToggle).toHaveAttribute("aria-expanded", "false");

@@ -689,20 +689,21 @@ test("#774 legacy list keeps missing values last and preserves ties across dates
     expect(rows).toEqual(indices.map(i => ids[i]));
   };
   await expectOrder([5, 0, 2, 1, 3, 4]);
-  await expect(page.locator(".saved-project-route")).toHaveText([
-    "RJFS → RJFS", "未設定", "未設定 → RJFS", "RJFM → 未設定", "未設定", "未設定",
-  ]);
+  const dates = page.locator(".saved-project-date");
+  await expect(dates.filter({ hasText: /^計画日/ })).toHaveCount(0);
   await expect(page.getByText("更新 —", { exact: true })).toHaveCount(2);
   await direction.click();
   await expectOrder([1, 5, 0, 2, 3, 4]);
   await page.getByRole("radio", { name: "計画日" }).check();
   await expectOrder([3, 1, 4, 5, 0, 2]);
+  await expect(dates.filter({ hasText: /^更新/ })).toHaveCount(0);
   await expect(page.getByText("計画日 —", { exact: true })).toHaveCount(3);
   await direction.click();
   await expectOrder([1, 4, 3, 5, 0, 2]);
   await page.getByRole("radio", { name: "名称" }).check();
   await expect(page.locator(".saved-project-pair")).toHaveText(["RJFS ↔ RJFS", "空港未設定"]);
   await expectOrder([5, 3, 1, 0, 2, 4]);
+  await expect(dates).toHaveText(["計画日 —", "計画日 2026-04-10", "計画日 2026-06-20", "計画日 —", "計画日 —", "計画日 2026-06-20"]);
   await direction.click();
   await expectOrder([5, 0, 2, 1, 3, 4]);
 });
