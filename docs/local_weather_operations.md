@@ -54,7 +54,7 @@ GitHub の定期起動が遅れた場合に備え、Cloudflare の補完起動 W
 
 ## 2. Weather library wheel and installer contract
 
-- Tooling and the current application use the vendored `jma-gpv-weather==0.8.0` wheel (`vendor/README.md`).
+- Tooling and the current application use the vendored `jma-gpv-weather==0.9.0` wheel (`vendor/README.md`).
 - When rebuilding an older approved application for a forecast-only update, resolve that application's own single vendored weather wheel with its exact `pyproject.toml` pin; do not force a newer tooling pin onto an older approved checkout.
 - Missing or ambiguous candidate wheels stop the build; `pip` rejects pin mismatches (`test_candidate_weather_dependency.py`).
 - Upstream delivery record (2026-09-26 JST): [jma-gpv-weather PR #19](https://github.com/Yuto-24/jma-gpv-weather/pull/19) (`208f288fc95bcd1d1e951e7b62046b490d1b7958`, v0.6.0; 239 upstream tests + live RISH GSM 264h crop + Pyodide Node/Chromium round-trip); AutoNavLog integration tracked in [PR #217](https://github.com/Yuto-24/AutoNavLog/pull/217). Synthetic GSM policy fixtures are documented in [tests/fixtures/forecast-policy-README.md](../tests/fixtures/forecast-policy-README.md).

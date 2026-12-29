@@ -17,7 +17,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 TMPDIR="$work" python -m pip install -c "$pins" --build-constraint "$pins" \
     --no-clean --report "$work/install.json" \
-    vendor/jma_gpv_weather-0.8.0-py3-none-any.whl "$@"
+    vendor/jma_gpv_weather-0.9.0-py3-none-any.whl "$@"
 python - "$pins" "$work" <<'PYTHON'
 import json
 import re
