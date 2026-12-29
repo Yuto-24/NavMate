@@ -516,14 +516,15 @@ test("quota evicts only Weather cache, preserves last good records, and notifies
 test("#774 sorts saved projects across all six sort orders locally", { tag: "@local-main" }, async ({ page }) => {
   await start(page);
   const sample = calculatedRecord("ftd-with-terrain");
+  const inbound = calculatedRecord("inbound");
   const rows = [
     ["Bravo 1224", "06-20", "2026-12-04T00:00:00.000002Z"],
     ["Alpha 0915", "06-20", "2026-12-04T00:00:00.000001Z"],
     ["Charlie 0707", "04-10", "2026-12-02T00:00:00Z"],
     ["Delta 0301", "11-05", "2026-12-01T00:00:00Z"],
-  ].map(([name, date, updatedAt]) => {
+  ].map(([name, date, updatedAt], index) => {
     const id = crypto.randomUUID();
-    const project = { ...sample.draft, id, name, updated_at: updatedAt,
+    const project = { ...(index === 1 ? inbound : sample).draft, id, name, updated_at: updatedAt,
       flight_date: `2026-${date}`, planned_departure_time_jst: `2026-${date}T09:00:00+09:00` };
     return { ...sample, id, token: crypto.randomUUID(), updatedAt, draft: { ...project }, checkpoint: project, lastCalculation: null };
   });
@@ -531,15 +532,23 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   rows[0].draft.planned_departure_time_jst = "2026-01-01T09:00:00+09:00";
   rows[2].schemaVersion = 1;
   delete rows[2].updatedAt;
-  await put(page, rows);
+  const loop = calculatedRecord("visual-cp");
+  loop.draft.name = loop.checkpoint.name = rows[0].checkpoint.name;
+  loop.lastCalculation = null;
+  await put(page, [...rows, loop]);
   await page.reload();
   await enterImportWorkflow(page);
   await openProjectMenu(page);
   await page.setViewportSize({ width: 320, height: 440 });
+  const headings = page.locator(".saved-project-pair");
   const names = page.locator(".saved-project-name");
+  const loopRow = page.locator(`[data-project-open="${loop.id}"]`);
+  await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+  await expect(loopRow.locator(".saved-project-route")).toHaveText("RJFM → RJFM");
+  await expect(page.locator(`[data-project-open="${rows[1].id}"] .saved-project-route`)).toHaveText("RJFS → RJFM");
   const before = await records(page);
-  await expect(names).toHaveText(rows.map(row => row.checkpoint.name));
-  await expect(page.locator(".saved-project-dates").first()).toContainText("計画日 2026-06-20");
+  await expect(names).toHaveText([loop.checkpoint.name, ...rows.map(row => row.checkpoint.name)]);
+  await expect(page.locator(`[data-project-open="${rows[0].id}"] .saved-project-dates`)).toContainText("計画日 2026-06-20");
   const direction = page.getByRole("button", { name: /^並び順/ });
   const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
   const controls = await direction.boundingBox();
@@ -554,7 +563,8 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
     const label = ascending ? "昇順" : "降順";
     if (await direction.textContent() !== label) await direction.press("Space");
     await expect(direction).toHaveText(label);
-    await expect(names).toHaveText(indices.map(i => rows[i].checkpoint.name));
+    await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+    await expect(names).toHaveText([loop.checkpoint.name, ...indices.map(i => rows[i].checkpoint.name)]);
     await expect(names.first()).toBeVisible();
     await expect(list).toHaveJSProperty("scrollTop", 50);
     expect(await direction.boundingBox()).toEqual(controls);
@@ -570,12 +580,14 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   page.once("dialog", dialog => dialog.dismiss());
   await remove.press("Enter");
   await expect(remove).toBeFocused();
-  await expect(names).toHaveCount(4);
+  await expect(names).toHaveCount(5);
   page.once("dialog", dialog => dialog.accept());
   await remove.press("Enter");
-  await expect(names).toHaveCount(3);
+  await expect(names).toHaveCount(4);
   await expect(target).toHaveAttribute("aria-current", "true");
-  await expect(page.locator("[data-project-open]").first()).toBeFocused();
+  await expect(page.locator(`[data-project-open="${rows[1].id}"]`)).toBeFocused();
+  await expect(loopRow).toHaveCount(1);
+  await expect(remove).toHaveCount(0);
 });
 
 test("migration and corruption are isolated per Project, originals survive failed migration writes", { tag: "@local-manual" }, async ({ page }) => {

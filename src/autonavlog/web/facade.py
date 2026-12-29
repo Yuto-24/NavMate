@@ -2138,6 +2138,8 @@ class AutoNavLogWebApplication:
                     "revision": summary.revision,
                     "updatedAt": summary.updated_at.isoformat(),
                     "flightDate": summary.flight_date.isoformat() if summary.flight_date else None,
+                    "departureAirportId": summary.departure_airport_id,
+                    "destinationAirportId": summary.destination_airport_id,
                     "kind": summary.kind,
                 }
                 for summary in summaries

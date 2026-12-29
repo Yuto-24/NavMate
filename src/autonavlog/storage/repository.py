@@ -34,6 +34,8 @@ class ProjectSummary(BaseModel):
     status: ProjectStatus
     revision: int
     flight_date: date | None = Field(default=None, exclude=True)
+    departure_airport_id: str | None = Field(default=None, exclude=True)
+    destination_airport_id: str | None = Field(default=None, exclude=True)
     web_owner_id: str | None = None
     kind: Literal["LATEST", "SAVED"] = "SAVED"
 

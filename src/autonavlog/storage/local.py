@@ -203,6 +203,8 @@ class LocalProjectRepository:
             name=project.name,
             updated_at=project.updated_at,
             flight_date=project.flight_date,
+            departure_airport_id=project.departure_airport_id,
+            destination_airport_id=project.destination_airport_id,
             status=project.status,
             revision=project.revision,
             web_owner_id=web_owner_id,
@@ -444,7 +446,12 @@ class LocalProjectRepository:
                     draft = self._autosave_only_for_owner_locked(summary.id, summary_owner_key)
                     if draft is not None:
                         visible.append(summary.model_copy(
-                            update={"kind": "LATEST", "flight_date": draft.flight_date}
+                            update={
+                                "kind": "LATEST",
+                                "flight_date": draft.flight_date,
+                                "departure_airport_id": draft.departure_airport_id,
+                                "destination_airport_id": draft.destination_airport_id,
+                            }
                         ))
             return self._sort_summaries(visible)
 

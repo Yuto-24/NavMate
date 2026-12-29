@@ -83,12 +83,16 @@ test("Latest moves only on edit; own open discards durably, another device's Lat
   aLatest.draft.flight_date = "2026-11-05";
   saved.draft.flight_date = "2026-04-10";
   saved.checkpoint!.flight_date = "2026-06-20";
+  aLatest.draft.departure_airport_id = saved.draft.departure_airport_id = "RJFS";
+  aLatest.draft.destination_airport_id = saved.draft.destination_airport_id = "RJFM";
+  saved.checkpoint!.departure_airport_id = "RJFM";
+  saved.checkpoint!.destination_airport_id = "RJFS";
   await a.write(aLatest, null, true); await a.write(saved, null, false); await b.write(bLatest, null, true);
   await remote.sync(a); await remote.sync(b); await remote.sync(a);
   expect((await a.list()).projects).toHaveLength(3);
   expect((await b.list()).projects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: aLatest.id, flightDate: "2026-11-05" }),
-    expect.objectContaining({ id: saved.id, flightDate: "2026-06-20" }),
+    expect.objectContaining({ id: aLatest.id, flightDate: "2026-11-05", departureAirportId: "RJFS", destinationAirportId: "RJFM" }),
+    expect.objectContaining({ id: saved.id, flightDate: "2026-06-20", departureAirportId: "RJFM", destinationAirportId: "RJFS" }),
   ]));
   await b.open(await b.read(aLatest.id));
   await remote.sync(b);

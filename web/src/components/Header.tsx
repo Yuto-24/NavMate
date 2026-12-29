@@ -37,22 +37,32 @@ function projectLabel(project: SavedProject) {
   return project.kind === "LATEST" ? "自動保存" : project.name;
 }
 
+function orderValue(project: SavedProject, order: ProjectOrder) {
+  if (order === "name") return projectLabel(project)?.trim() || null;
+  if (order === "date") return plannedDate(project);
+  const time = Date.parse(project.updatedAt);
+  if (!Number.isFinite(time)) return null;
+  const utcSecond = new Date(time).toISOString().slice(0, 19);
+  const fraction = project.updatedAt.match(/\.(\d+)/)?.[1] ?? "";
+  return utcSecond + fraction.padEnd(6, "0");
+}
+
 function orderedProjects(projects: SavedProject[], order: ProjectOrder, ascending: boolean) {
-  const direction = ascending ? 1 : -1;
   const rows = projects.map(project => {
-    if (order === "name") return { project, value: projectLabel(project)?.trim() || null };
-    if (order === "date") return { project, value: plannedDate(project) };
-    const time = Date.parse(project.updatedAt);
-    if (!Number.isFinite(time)) return { project, value: null };
-    const utcSecond = new Date(time).toISOString().slice(0, 19);
-    const fraction = project.updatedAt.match(/\.(\d+)/)?.[1] ?? "";
-    return { project, value: utcSecond + fraction.padEnd(6, "0") };
+    const from = project.departureAirportId?.trim().toUpperCase();
+    const to = project.destinationAirportId?.trim().toUpperCase();
+    const group = from && to ? [from, to].sort().join(" ↔ ") : null;
+    const route = from || to ? `${from || "未設定"} → ${to || "未設定"}` : "未設定";
+    return { project, group, route, value: orderValue(project, order) };
   });
-  rows.sort(({ value: a }, { value: b }) => {
-    if (a === null || b === null) return Number(a === null) - Number(b === null);
-    return direction * a.localeCompare(b, "ja");
+  return rows.sort((a, b) => {
+    if (a.group !== b.group) {
+      if (a.group === null || b.group === null) return a.group === null ? 1 : -1;
+      return a.group < b.group ? -1 : 1;
+    }
+    if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null);
+    return (ascending ? 1 : -1) * a.value.localeCompare(b.value, "ja");
   });
-  return rows.map(row => row.project);
 }
 
 interface HeaderProps {
@@ -240,27 +250,30 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
                 </Button>
               </div>
               <ul className="saved-project-list" aria-label="保存済みプロジェクト一覧">
-                {displayedProjects.map(project => {
+                {displayedProjects.map(({ project, route, group }, index) => {
                   const name = projectLabel(project)?.trim() || "名称未設定";
                   const date = plannedDate(project) ?? "—";
                   const time = Date.parse(project.updatedAt);
                   const updated = Number.isFinite(time) ? updatedFormat.format(time) : "—";
                   return <li key={project.id}>
+                    {group !== displayedProjects[index - 1]?.group &&
+                      <h3 className="saved-project-pair">{group ?? "空港未設定"}</h3>}
                     <Button variant="plain" data-project-open={project.id}
                       aria-current={currentProjectId === project.id || undefined} aria-disabled={busy}
-                      aria-label={`${name}を開く（計画日：${date}、最終更新日時：${updated}）`}
+                      aria-label={`${name}を開く（${route}、計画日：${date}、最終更新日時：${updated}）`}
                       onClick={async event => {
                         if (busy) return;
                         const button = event.currentTarget;
                         button.focus({ preventScroll: true });
                         if (await onLoad?.(project.id) && button.matches(":focus")) closePanel();
                       }}>
+                      <span className="saved-project-route">{route}</span>
                       <span className="saved-project-name">{name}</span>
                       <span className="saved-project-dates">
                         <span>計画日 {date}</span><span>更新 {updated}</span>
                       </span>
                     </Button>
-                    <IconButton size="header" data-project-delete={project.id} aria-label={`${name}を削除`}
+                    <IconButton size="header" data-project-delete={project.id} aria-label={`${name}（${route}・${date}・${updated}）を削除`}
                       aria-disabled={busy} onClick={event => deleteProject(project.id, event.currentTarget)}>
                       <Trash2 aria-hidden="true" size={18} />
                     </IconButton>

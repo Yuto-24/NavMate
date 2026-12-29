@@ -66,7 +66,11 @@ def test_project_index_is_rebuilt_by_directory_scan_when_corrupt(
     assert summaries[0].revision == saved.project.revision
     rebuilt = read_json_model(repository.index_path, ProjectIndex)
     assert summaries[0].flight_date == saved.project.flight_date
-    assert rebuilt.projects == [summaries[0].model_copy(update={"flight_date": None})]
+    assert summaries[0].departure_airport_id == saved.project.departure_airport_id
+    assert summaries[0].destination_airport_id == saved.project.destination_airport_id
+    assert rebuilt.projects == [summaries[0].model_copy(update={
+        "flight_date": None, "departure_airport_id": None, "destination_airport_id": None,
+    })]
 
 
 def test_project_index_v1_rebuilds_with_web_owner_metadata(
