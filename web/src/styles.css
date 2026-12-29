@@ -184,13 +184,19 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   list-style: none; margin: 0; padding: 0; min-height: 64px; max-height: 390px;
   overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain;
 }
-.saved-project-list li {
+.saved-project-group > ul { list-style: none; margin: 0; padding: 0; }
+.saved-project-group li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--slate-200);
 }
-.saved-project-pair {
-  grid-column: 1 / -1; margin: 0; padding: 5px 10px; background: var(--slate-100);
+.saved-project-group h3 { margin: 0; }
+.saved-project-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 6px 10px;
+  border-radius: 0; border-top: 1px solid var(--slate-200); background: var(--slate-100);
   color: var(--brand-950); font-size: 13px; font-weight: 700;
 }
+.saved-project-toggle:hover { background: var(--slate-200); }
+.saved-project-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.saved-project-count { margin-left: auto; font-size: 12px; font-weight: 500; }
 .saved-project-route { display: block; font-size: 12px; font-weight: 600; color: var(--brand-900); }
 .saved-project-list [data-project-open] {
   min-width: 0; text-align: left; padding: 7px 10px; color: var(--brand-950);
