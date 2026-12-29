@@ -19,9 +19,9 @@ const projectListMessages = {
 };
 
 const projectOrders = [
-  { value: "date", label: "計画日" },
   { value: "name", label: "名称" },
-  { value: "updated", label: "最終更新日時" },
+  { value: "date", label: "計画日" },
+  { value: "updated", label: "更新日時" },
 ] as const;
 type ProjectOrder = typeof projectOrders[number]["value"];
 
@@ -307,7 +307,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
                       return <li key={project.id}>
                         <Button variant="plain" data-project-open={project.id}
                           aria-current={currentProjectId === project.id || undefined} aria-disabled={busy}
-                          aria-label={`${name}を開く（${route}、計画日：${date}、最終更新日時：${updated}）`}
+                          aria-label={`${name}を開く（${route}、計画日：${date}、更新日時：${updated}）`}
                           onClick={async event => {
                             if (busy) return;
                             const button = event.currentTarget;

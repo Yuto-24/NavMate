@@ -175,7 +175,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   display: flex; flex-direction: column; gap: 8px; margin-top: 16px; min-height: 0;
 }
 .saved-project-heading { flex: none; display: flex; align-items: center; gap: 8px; }
-.saved-project-heading .ui-segments { flex: 1; grid-auto-columns: auto; }
+.saved-project-heading .ui-segments { flex: 1; }
 .saved-project-heading .ui-segments label > span { padding: 0 5px; min-height: 40px; }
 .saved-project-heading .project-direction {
   display: flex; align-items: center; gap: 3px; padding: 0 8px; min-height: 40px; font-size: 12px;

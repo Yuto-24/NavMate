@@ -557,6 +557,16 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(page.locator(`[data-project-open="${rows[0].id}"] .saved-project-dates`)).toContainText("計画日 2026-06-20");
   const direction = page.getByRole("button", { name: /^並び順/ });
   const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
+  const tabs = page.getByRole("radiogroup", { name: "並び替え項目" }).locator("label > span");
+  await expect(tabs).toHaveText(["名称", "計画日", "更新日時"]);
+  await expect(page.getByRole("radio", { name: "更新日時", exact: true })).toBeChecked();
+  await expect(direction).toHaveText("降順");
+  const boxes = await tabs.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+  for (const box of boxes) {
+    expect(Math.abs(box.width - boxes[0].width)).toBeLessThan(1);
+    expect(box.height).toBe(boxes[0].height);
+    expect(box.top).toBe(boxes[0].top);
+  }
   const byName = page.getByRole("radio", { name: "名称" });
   await byName.check();
   await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
@@ -573,9 +583,9 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await list.evaluate(element => { element.scrollTop = 50; });
   await expect(list).toHaveJSProperty("scrollTop", 50);
   for (const [axis, ascending, indices] of [
-    ["最終更新日時", true, [3, 2, 4, 1, 0]], ["計画日", true, [2, 0, 1, 3, 4]],
+    ["更新日時", true, [3, 2, 4, 1, 0]], ["計画日", true, [2, 0, 1, 3, 4]],
     ["計画日", false, [4, 3, 0, 1, 2]], ["名称", false, [4, 3, 2, 0, 1]],
-    ["名称", true, [4, 1, 0, 2, 3]], ["最終更新日時", false, [0, 1, 4, 2, 3]],
+    ["名称", true, [4, 1, 0, 2, 3]], ["更新日時", false, [0, 1, 4, 2, 3]],
   ] as const) {
     await page.getByRole("radio", { name: axis }).check();
     const label = ascending ? "昇順" : "降順";
@@ -862,7 +872,7 @@ touchTest("#529 switching saved projects prompts only for the edits that the swi
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
   const open = page.locator(`[data-project-open="${first.id}"]`);
-  const saved = page.getByRole("radio", { name: "最終更新日時" });
+  const saved = page.getByRole("radio", { name: "更新日時" });
   await openProjectMenu(page);
   expect((await working(page)).project.id).toBe(first.id);
 
