@@ -924,7 +924,7 @@ test("tab last-good calculation survives reload and cookie loss until explicit d
     };
   });
   expect(deleteButtonLayout).toEqual({
-    buttonWidth: 40,
+    buttonWidth: 44,
     iconWidth: 18,
     paddingLeft: "0px",
     paddingRight: "0px",
