@@ -12,7 +12,9 @@
 
 同じ `main`（`c0a82fe5`）取込環境と保存済み `msm-portable` を用い、Python で 0.9.0 候補と既存 vendor 0.8.0 を比較した。最新 21Z・固定 18Z の正常、`assets` 空、先頭バイト破損の計 6 ケースで、計算値・取得要求列・エラーはいずれも一致した。変化したのは `forecast_provenance.package_version` と Project の `calculated_against_fingerprint` のみで、[既存規則](../../../src/autonavlog/application/project_fingerprints.py#L239)（FTD では MSM 版は判定対象外）に沿っている。
 
-0.8.0 の両 Run の作業状態を候補版の `bootstrap` で復元すると旧結果と選択 Run が残り、`RECALCULATION_REQUIRED` となる。再計算は利用者操作のみ。0.9.0 候補の作業状態を読み込み直すと計算は有効だが、 MSM データを保持しない新規 Worker では W&B の予想 QNH は未取得となり、手入力できる。これは候補版の局所照会契約の検証結果である。本人の後続指示により、#381側で最終成功時のW&B用MSLPを同一Project・Run・空港・対象時刻に紐づけて保存し、前回計算値と明示して再利用する統合試用を実施済み。製品の永続化・Account Sync との整合は #381 の独立で検証する。
+0.8.0 の両 Run の作業状態を候補版の `bootstrap` で復元すると旧結果と選択 Run が残り、`RECALCULATION_REQUIRED` となる。再計算は利用者操作のみ。0.9.0 候補の作業状態を読み込み直すと計算は有効だが、 MSM データを保持しない新規 Worker では W&B の予想 QNH は未取得となり、手入力できる。これは候補版の局所照会契約の検証結果である。
+
+[旧 PR #755 の最終実装](https://github.com/Yuto-24/NavMate/commit/ee03b4391832e652b67bb3f3c54abb46329e0de5) では、最終成功計算の `forecast_metadata.wb_mslp_samples_v1` に、固定 Run・空港・位置・対象時刻が一致する出発・到着の MSLP 予報値を保存する。Worker 再起動後に保存値を復元しても、即時照会は `null` を返す。保存値の再利用は #381（共通入力）で扱う。
 
 初回調査（NavMate `cb9bd037`）では、[Issue #380（W&B 専用の MSLP 由来推定 QNH 参考値）](https://github.com/Yuto-24/NavMate/issues/380) に向け、公開 API の仕様を確認し、配信ファイル・原本・観測を比較した。
 
@@ -184,7 +186,7 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 - [#382 W&B 確認・Excel 出力](https://github.com/Yuto-24/NavMate/issues/382) の非公開原本について、入力形式と参照関係を確認した。
 - `INPUT!C17` と `INPUT!C23` は `inHg × 100` の数値を受け取る（例 `2978` は `29.78 inHg`）。
 - `DATA!O5` と `DATA!O9` は基準 `2992` からの差 `1` あたり `10 ft` で扱う。
-- 丸め前の単位換算式は [NIST 圧力単位換算](https://www.nist.gov/pml/owm/metric-si/unit-conversion/pressure-and-gas-flow-unit-conversions) に基づく `hPa ÷ 33.86389 × 100` を用いる。整数化規則は未合意である。
+- 丸め前の単位換算式は [NIST 圧力単位換算](https://www.nist.gov/pml/owm/metric-si/unit-conversion/pressure-and-gas-flow-unit-conversions) に基づく `hPa ÷ 33.86389 × 100` を用いる。inHg の小数第 2 位まで四捨五入した参考値を 100 倍した整数で扱う。
 
 ## 上流 jma-gpv-weather 向け最小要件案
 
@@ -199,28 +201,32 @@ A 群の直接比較（RJCC・RJFK・RJTT・ROAH の各 7 時刻、各日 28 観
 | 異常・欠損系 | 旧データ（MSLP 未収録）・領域外・NaN・時刻欠損を明示的に返す |
 | 互換性と独立性 | 既存の風・気温照会に MSLP を必須化せず、上流 [#6 MSM Pzs](https://github.com/Yuto-24/jma-gpv-weather/issues/6) にも依存しない |
 
-残件は上流正式版の提供後に行う wheel の再ビルド・照合、実配信の確認、および #381 以降の後続実装である。
+上流 [PR #30 配布準備](https://github.com/Yuto-24/jma-gpv-weather/pull/30) の正式マージから再現した [0.9.0 wheel](../../../vendor/README.md) に固定し、移植時にも SHA-256 の一致を確認した。
 
-## NavMate 側の確定利用条件と未確定事項
+## NavMate 側の利用条件
 
 ### 確定済みの利用条件
 
 - 参照対象は有効な計算結果の MSM Run、出発時刻（ETD）、到着時刻（[ETD に最終区間の採用累積秒を加算した時刻](../../../src/autonavlog/web/facade.py#L1107-L1114)）とする。
-- FTD 指定時、取得失敗、未配信、Run 不一致、範囲外は未取得と明示し、手入力に委ねる。標準値代用、別モデル切替、計算再実行、Run 更新は行わない。
+- FTD と GSM は対象外であり、欠損や不一致は出発・到着ごとに未取得とし、標準値での代用・別モデルへの切替・再計算・Run の自動更新は行わない。
 - 画面では MSLP 由来の非公式な推定 QNH 参考値であること、モデル、Run、有効時刻、取得元を明示し、手動修正を許可する。
-- 保存は [#381 W&B 保存](https://github.com/Yuto-24/NavMate/issues/381)、確認と Excel 出力は [#382 W&B 確認・Excel 出力](https://github.com/Yuto-24/NavMate/issues/382) で扱う。
+- 手入力を優先し、編集と下書きの保存は [#381 W&B 共通入力](https://github.com/Yuto-24/NavMate/issues/381)、確認と Excel 出力は [#382 W&B 確認・Excel 出力](https://github.com/Yuto-24/NavMate/issues/382) で扱う。
 
 ### #381（W&B 共通入力）接続契約
 
 - **接続先**　[`web/src/weightBalanceQnh.ts`](../../../web/src/weightBalanceQnh.ts) を #381（W&B 共通入力）の Draft PR [#753](https://github.com/Yuto-24/NavMate/blob/a4247fd85d5ae654f4b7cce5509f17c465746c3d/web/src/weightBalanceInput.ts) の `buildWbInput` 内 `conditions(end)` へ一時接続した。
 - **対象・時刻**　`wbMslpTarget(project, flight, end, airport)` は #381 の `flightValues` 検証済み `flight`（未計算・失敗・古い場合は `null`）から固定 MSM Run・空港 ID と座標、および出発 `project.planned_departure_time_jst` または到着 `flight.etaUtc`（ETD + 最終採用累積秒）を UTC ISO ミリ秒（端数も維持）で指定する。
-- **出典・照合**　上流の `values["mslp_pa"]`（`mslpPa`）、`provenance.initial_time_utc`、`provenance.trace` のモデル・座標・`valid_time_utc`・`used_times_utc`（正時 1 面または前後毎時 2 面昇順）、照会元の空港 ID を `WbMslpSample` へ対応づける。UTC 時刻は ISO ミリ秒 Z へ正規化し、`.629Z` 等は保持して正時は `.000Z` とする。Lsurf 原本の `source_hashes` とは別に、区画別に照合した NPZ の `assetSha256` を使う。既存 [`local_forecast.py`](../../../src/autonavlog/weather/local_forecast.py#L155) の `prepared_assets[str(run)]` は最後の区画の SHA しか保持しないためである。
+- **出典・照合**　上流の `values["mslp_pa"]`（`mslpPa`）、`provenance.initial_time_utc`、`provenance.trace` のモデル・座標・`valid_time_utc`・`used_times_utc`（正時 1 面または前後毎時 2 面昇順）、照会元の空港 ID を `WbMslpSample` へ対応づける。`sample.validTimeUtc` と `usedTimesUtc` は UTC の ISO ミリ秒 Z へ正規化し、`.629Z` 等は保持して正時は `.000Z` とする。Lsurf 原本の `source_hashes` とは別に、区画別に照合した NPZ の `assetSha256` を使う。既存 [`local_forecast.py`](../../../src/autonavlog/weather/local_forecast.py#L155) の `prepared_assets[str(run)]` は最後の区画の SHA しか保持しないためである。
 - **返却**　元 Pa を `33.86389 Pa` 単位で `roundHalfUp` し `source`（`mslp-estimate`）・`value`（inHg）・`hundredths`（Excel 用整数）・`sample` を返す。末尾 0 を含む小数 2 桁表示に精度保証はない。FTD／GSM は `inapplicable`、欠測・不一致は `missing`（`value` は `null`、`reason` 付き、片側独立）。
 - **手入力**　``number(`${end}.qnhInHg`, candidate.value, candidate.source)`` の再利用と `Source` 拡張・自動候補別保持で手入力優先と解除復帰を両立する。保存は `edits` のみ、#382（Excel 出力）および [#750 SR22-Weight-Balance 連携](https://github.com/Yuto-24/NavMate/issues/750) との共用を想定する。
 
 一時領域で #753（`8552c213`）の `buildWbInput` 内 `conditions(end)` へ仮接続し、strict 型検査と Node 実行を通過した。`calculated-msm.json` と `msm-portable` 実 fixture（Run `20260915180000`・9/16 03 UTC 宮崎 `101368.71670645394 Pa`→`29.93`）で手入力 `29.77` 優先・解除復帰・欠測／stale 保持・不正値手動 `null`・到着欠損・Project と結果の不変を確認した。
 
-### 未承認事項と提案
+### 確認済み方針
+
+2026-12-29 の #380 再開時の本人指示により、参考値は inHg の小数第 2 位まで四捨五入し、追加取得は行わない。地域制限も新たに設けない。
+
+### 旧提案（合意前の記録）
 
 1. 対象範囲は固定 MSM Run の取得済み区画の実収録範囲全体を推奨する。九州 7 空港のみではそれ以外が手入力となる。なお全国全時刻の収録は保証しない。
 2. 製品採用時の丸めは九州 WX 準拠の四捨五入を推奨する。切捨てでは四捨五入に対し差 0 か −0.01 inHg（Excel 気圧高度で 0 か +10 ft）となる。
