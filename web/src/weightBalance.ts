@@ -12,7 +12,7 @@ export type WbAction = "save" | "withdraw" | "restore";
 export type WbChange = { before: WbRow | null; after: WbRow; at: Date };
 export interface WbRepository {
   list<K extends WbKind>(kind: K, includeWithdrawn?: boolean): Promise<WbRow<K>[]>;
-  history(kind: WbShared, id: string): Promise<WbChange[]>;
+  history(kind: WbShared, id?: string): Promise<WbChange[]>;
   save<K extends WbKind>(kind: K, row: WbRow<K>, action?: WbAction): Promise<WbRow<K> | null>;
 }
 

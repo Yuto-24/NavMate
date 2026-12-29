@@ -13,9 +13,9 @@
   min-width: 0;
   gap: var(--inset);
 }
-.wb-dialog fieldset { border: 0; padding: 0; margin: var(--section-gap) 0 var(--inset); }
+.wb-dialog fieldset { overflow-wrap: anywhere; border: 0; padding: 0; margin: var(--section-gap) 0 var(--inset); }
 .wb-dialog label { min-width: 0; }
-.wb-dialog fieldset label, .wb-deleted label, .wb-dialog .ui-disclosure label { display: grid; gap: var(--control-gap); grid-template-columns: minmax(0, 1fr); }
+.wb-dialog fieldset label { display: grid; gap: var(--control-gap); grid-template-columns: minmax(0, 1fr); }
 .wb-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--section-gap); }
 .wb-message { margin-block: var(--section-gap); justify-items: start; }
 .wb-message[role="alert"] { color: var(--red-700); }
@@ -23,14 +23,14 @@
   .wb-dialog { height: 35rem; }
   .wb-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.wb-review, .wb-change, .wb-deleted {
+.wb-review, .wb-change, .wb-detail {
   display: grid;
   gap: var(--section-gap);
   overflow-wrap: anywhere;
 }
-.wb-dialog .ui-disclosure label { margin-block-end: var(--section-gap); }
-.wb-history { padding-block: var(--section-gap); border-top: 1px solid var(--line); }
-.wb-history-heading { display: flex; align-items: baseline; gap: var(--inset); }
+.wb-delete { margin-top: var(--section-gap); padding-top: var(--section-gap); border-top: 1px solid var(--line); }
+.wb-history { overflow-wrap: anywhere; padding-block: var(--section-gap); border-top: 1px solid var(--line); }
+.wb-history-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--inset); }
 .wb-history-heading time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .wb-change { margin: 0; }
 .wb-history .wb-change { margin-top: var(--control-gap); }
@@ -42,9 +42,9 @@
   .wb-change > div { grid-template-columns: 8rem minmax(0, 1fr); }
 }
 
-.wb-people { margin: 0; padding: 0; list-style: none; }
-.wb-people li + li { border-top: 1px solid var(--line); }
-.wb-people .wb-person {
+.wb-records { margin: 0; padding: 0; list-style: none; }
+.wb-records li + li { border-top: 1px solid var(--line); }
+.wb-records .wb-record {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--inset);
@@ -55,8 +55,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.wb-person:hover { background: var(--slate-100); }
-.wb-person span { font-variant-numeric: tabular-nums; font-weight: 400; }
-.wb-person svg, .wb-empty { color: var(--muted); }
-.wb-person-detail { display: grid; gap: var(--section-gap); overflow-wrap: anywhere; }
-.wb-person-detail .wb-actions { justify-content: space-between; }
+.wb-record:hover { background: var(--slate-100); }
+.wb-record span { font-variant-numeric: tabular-nums; font-weight: 400; }
+.wb-record svg, .wb-empty { color: var(--muted); }
+.wb-all-history .wb-history:first-child { padding-top: 0; border-top: none; }

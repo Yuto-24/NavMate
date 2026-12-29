@@ -2,7 +2,7 @@ import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, runT
   type DocumentData, type SnapshotMetadata } from "firebase/firestore";
 import { accountBoundaryClosed } from "./auth";
 import type { firestoreAccount } from "./firestoreSyncRepository";
-import { nextWbRow, validWbValue, type WbAction, type WbChange, type WbKind, type WbRepository, type WbRow } from "./weightBalance";
+import { nextWbRow, validWbValue, type WbAction, type WbChange, type WbKind, type WbRepository, type WbRow, type WbShared } from "./weightBalance";
 
 function decode<K extends WbKind>(kind: K, id: string, data: DocumentData): WbRow<K> {
   const withdrawn = "archived" in data && (kind === "aircraft" || kind === "instructor");
@@ -30,6 +30,26 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
     confirmed(owner.metadata);
     return active(owner.data());
   }
+  async function recordHistory(kind: WbShared, head: WbRow) {
+    const { id } = head;
+    const ref = doc(records(kind), id);
+    const snapshot = await getDocsFromServer(collection(ref, "history"));
+    confirmed(snapshot.metadata);
+    const changes: (Omit<WbChange, "at"> & { at: Timestamp })[] = [];
+    let after = head;
+    for (const entry of snapshot.docs.sort((a, b) => Number(b.id) - Number(a.id))) {
+      if (Number(entry.id) > head.revision) continue;
+      const { at, archived, ...value } = entry.data();
+      if (!(at instanceof Timestamp) || entry.id !== String(after.revision)) throw new Error("WB_INVALID");
+      const previous = after.revision === 1 ? null : decode(kind, id, {
+        [archived ? "archived" : "revision"]: after.revision - 1, value,
+      });
+      changes.push({ before: previous, after, at });
+      if (!previous) break;
+      after = previous;
+    }
+    return changes;
+  }
   return {
     async list<K extends WbKind>(kind: K, includeWithdrawn = false) {
       const data = await readOwner();
@@ -43,28 +63,15 @@ export function firestoreWeightBalance({ db, subject, accountId, assert }: Retur
     },
     async history(kind, id) {
       await readOwner();
-      const ref = doc(records(kind), id);
-      // Pin the parent revision first to exclude subsequent concurrent updates.
-      const current = await getDocFromServer(ref);
+      // Pin the parent revisions first to exclude subsequent concurrent updates.
+      const current = id === undefined ? await getDocsFromServer(records(kind))
+        : await getDocFromServer(doc(records(kind), id));
       confirmed(current.metadata);
-      if (!current.exists()) return [];
-      const head = decode(kind, id, current.data());
-      const snapshot = await getDocsFromServer(collection(ref, "history"));
-      confirmed(snapshot.metadata);
-      const changes: WbChange[] = [];
-      let after = head;
-      for (const entry of snapshot.docs.sort((a, b) => Number(b.id) - Number(a.id))) {
-        if (Number(entry.id) > head.revision) continue;
-        const { at, archived, ...value } = entry.data();
-        if (!(at instanceof Timestamp) || entry.id !== String(after.revision)) throw new Error("WB_INVALID");
-        const previous = after.revision === 1 ? null : decode(kind, id, {
-          [archived ? "archived" : "revision"]: after.revision - 1, value,
-        });
-        changes.push({ before: previous, after, at: at.toDate() });
-        if (!previous) break;
-        after = previous;
-      }
-      return changes;
+      const parents = "docs" in current ? current.docs : current.exists() ? [current] : [];
+      const groups = await Promise.all(parents.map(row => recordHistory(kind, decode(kind, row.id, row.data()))));
+      return groups.flat()
+        .sort((a, b) => b.at.seconds - a.at.seconds || b.at.nanoseconds - a.at.nanoseconds)
+        .map(change => ({ ...change, at: change.at.toDate() }));
     },
     async save<K extends WbKind>(kind: K, row: WbRow<K>, action?: WbAction) {
       assert();

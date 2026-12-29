@@ -34,9 +34,9 @@ export function WeightBalanceChange({ before, after }: Pick<WbChange, "before" |
 }
 
 export function WeightBalanceHistory({ repository, kind, id }: {
-  repository: () => WbRepository; kind: WbShared; id: string;
+  repository: () => WbRepository; kind: WbShared; id?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(id === undefined);
   const [retry, setRetry] = useState(0);
   const [entries, setEntries] = useState<WbChange[] | "error">();
   useEffect(() => {
@@ -55,18 +55,21 @@ export function WeightBalanceHistory({ repository, kind, id }: {
     return () => { cancelled = true; };
   }, [open, retry, repository, kind, id]);
 
-  return <Disclosure title="変更履歴（新しい順）" onToggle={event => setOpen(event.currentTarget.open)}>
-    {open && (entries === "error" ? <div role="alert" className="wb-message">
+  const content = entries === "error" ? <div role="alert" className="wb-message">
       変更履歴を読み込めませんでした。
       <Button onClick={() => setRetry(value => value + 1)}>再読み込み</Button>
     </div> : !entries ? "読み込み中…" : !entries.length ? "まだ変更履歴はありません。"
-      : entries.map(({ at, before, after }) => <div className="wb-history" key={after.revision}>
+      : entries.map(({ at, before, after }) => <div className="wb-history" key={`${after.id}-${after.revision}`}>
+        {id === undefined && <strong>{wbTarget(after)}</strong>}
         <div className="wb-history-heading">
           <strong>{!before ? "追加" : after.withdrawn ? "削除" : before.withdrawn ? "復元" : "更新"}</strong>
           <time dateTime={at.toISOString()}>{at.toLocaleString("ja-JP")}</time>
         </div>
         {before && !before.withdrawn && !after.withdrawn &&
           <WeightBalanceChange before={before} after={after} />}
-      </div>))}
-  </Disclosure>;
+      </div>);
+  return id === undefined ? <div className="wb-all-history">{content}</div>
+    : <Disclosure title="変更履歴（新しい順）" onToggle={event => setOpen(event.currentTarget.open)}>
+      {open && content}
+    </Disclosure>;
 }

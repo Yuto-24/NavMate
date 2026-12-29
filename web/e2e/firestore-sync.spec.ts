@@ -371,6 +371,7 @@ test("registers and scopes students strictly to the signed-in user and handles c
       await denied(updateDoc(other, { wbStudents: { changedId: "peer", rows: { self: stored.rows.self } } }));
     }
     await denied(guest.repo.list("student"));
+    await denied(guest.repo.history("instructor"));
     await denied(guest.repo.save("student", row));
     const shared = doc(a.db, "wb/student/records/self");
     await denied(getDocFromServer(shared));
@@ -511,6 +512,13 @@ test("preserves aircraft and near-limit instructor values through update, withdr
     expect(changes.map(change => change.before)).toEqual([withdrawn, update, first, null]);
     expect(changes.map(change => change.after)).toEqual([restored, withdrawn, update, first]);
     expect(changes.every(change => change.at instanceof Date)).toBe(true);
+    const other = id + "-B";
+    const additional = await a.repo.save("aircraft", { id: other, revision: 0, value: { ...value, registration: other } });
+    const removed = await a.repo.save("aircraft", additional!, "withdraw");
+    const all = await a.repo.history("aircraft");
+    expect(all.filter(entry => entry.after.id === id)).toEqual(changes);
+    expect(all.filter(entry => entry.after.id === other).map(entry => entry.after)).toEqual([removed, additional]);
+    expect(all.every(({ after }, i) => "registration" in after.value && (!i || all[i - 1].at >= all[i].at))).toBe(true);
 
     const name = "X".repeat(1024 * 1024 - 200);
     const instructor = await a.repo.save("instructor", { id, revision: 0, value: { name, weightLb: 140 } });
