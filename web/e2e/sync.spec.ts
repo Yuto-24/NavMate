@@ -4,15 +4,20 @@ import { enterImportWorkflow } from "./helpers/importWorkflow";
 import { test, expect, type Page } from "@playwright/test";
 import { openAccountCalculation } from "./helpers/accountCalculation";
 import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
-async function start(page: Page, subject: string) {
+async function openSyncPage(page: Page) {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   await page.goto("/e2e/auth-harness/index.html?sync");
+}
+async function signIn(page: Page, subject: string) {
   await signInSyncAccount(page, subject);
   // Preserve the exact-account check across a reload after successful sign-in.
   await waitForSyncAccount(page, subject);
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-
+}
+async function start(page: Page, subject: string) {
+  await openSyncPage(page);
+  await signIn(page, subject);
 }
 
 async function state(page: Page) { return page.evaluate(() => (window as any).authTest.contexts.at(-1).sync.getState()); }
@@ -359,12 +364,17 @@ test("New rejects a delayed sync-resolution continuation in the retained runtime
 for (const failure of ["none", "logout", "purge", "successor-deleting"] as const) test(`#181 successor before stale-device reconnect requires explicit login: ${failure}`, async ({ browser, page, context }) => {
   await backend(context);
   const subject = `successor-${crypto.randomUUID()}`;
-  await start(page, subject); await create(page, "Retired route");
-  const oldId = await page.evaluate(() => (window as any).authTest.state().account.account_id);
   const staleContext = await browser.newContext(); await backend(staleContext);
   const stalePage = await staleContext.newPage();
   try {
-    await start(stalePage, subject); await open(stalePage, "Retired route");
+    await Promise.all([start(page, subject), openSyncPage(stalePage)]);
+    await create(page, "Retired route");
+    const oldId = await page.evaluate(() => (window as any).authTest.state().account.account_id);
+    await expect.poll(async () => page.evaluate(async () => {
+      const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
+      return rows.some((row: any) => row.draft.name === "Retired route" && !row.sync.dirty);
+    })).toBe(true);
+    await signIn(stalePage, subject); await open(stalePage, "Retired route");
     await staleContext.setOffline(true);
     await page.evaluate(() => (window as any).authTest.deleteAccount());
     await page.evaluate(subject => (window as any).authTest.register(subject), subject);
@@ -450,28 +460,29 @@ test("#181 expired deletion preflight retains Remote and Local data without sche
 test("#465 legacy CUT payload is rederived after real SDK sync", async ({ browser, page, context }) => {
   await backend(context);
   const subject = `cut-legacy-${crypto.randomUUID()}`;
-  await start(page, subject); await create(page, "Legacy CUT route");
-  const expected = await page.locator(".nav-leg-heading-row .nav-log-cut-cell").allTextContents();
-  expect(expected.some(value => /^\d+$/.test(value))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => {
-    const remote = (window as any).authTest.contexts.at(-1).sync.remote;
-    return remote ? (await remote.list()).some((value: any) => value.record.draft.name === "Legacy CUT route") : false;
-  })).toBe(true);
-  // Emulate a pre-fix writer at the transport boundary, using the real SDK and Rules.
-  await page.evaluate(async () => {
-    const remote = (window as any).authTest.contexts.at(-1).sync.remote;
-    const old = (await remote.list()).find((value: any) => value.record.draft.name === "Legacy CUT route");
-    const next = structuredClone(old);
-    next.version = crypto.randomUUID(); next.revision++;
-    for (const row of next.record.lastCalculation.outcome.display_rows) row.thirty_degree_cut_seconds = 999;
-    const result = await remote.commit([{ expectedVersion: old.version, value: next }]);
-    if (!result.committed) throw Error("Legacy fixture commit failed");
-  });
   const other = await browser.newContext();
   try {
     await backend(other);
     const second = await other.newPage();
-    await start(second, subject); await open(second, "Legacy CUT route");
+    await Promise.all([start(page, subject), openSyncPage(second)]);
+    await create(page, "Legacy CUT route");
+    const expected = await page.locator(".nav-leg-heading-row .nav-log-cut-cell").allTextContents();
+    expect(expected.some(value => /^\d+$/.test(value))).toBe(true);
+    await expect.poll(() => page.evaluate(async () => {
+      const remote = (window as any).authTest.contexts.at(-1).sync.remote;
+      return remote ? (await remote.list()).some((value: any) => value.record.draft.name === "Legacy CUT route") : false;
+    })).toBe(true);
+    // Emulate a pre-fix writer at the transport boundary, using the real SDK and Rules.
+    await page.evaluate(async () => {
+      const remote = (window as any).authTest.contexts.at(-1).sync.remote;
+      const old = (await remote.list()).find((value: any) => value.record.draft.name === "Legacy CUT route");
+      const next = structuredClone(old);
+      next.version = crypto.randomUUID(); next.revision++;
+      for (const row of next.record.lastCalculation.outcome.display_rows) row.thirty_degree_cut_seconds = 999;
+      const result = await remote.commit([{ expectedVersion: old.version, value: next }]);
+      if (!result.committed) throw Error("Legacy fixture commit failed");
+    });
+    await signIn(second, subject); await open(second, "Legacy CUT route");
     await expect(second.locator(".nav-leg-heading-row .nav-log-cut-cell")).toHaveText(expected);
     expect(await second.locator(".nav-log-cut-cell").allTextContents()).not.toContain("999");
   } finally { await other.close(); }
