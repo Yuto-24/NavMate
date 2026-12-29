@@ -240,7 +240,7 @@ E2E, new MSM runs, pre/post-publish verification, and the recovery policy remain
 | Job | Explicit opt-in variable | Meaning |
 | --- | --- | --- |
 | `monitor` | `STATIC_MONITOR_ENABLED=true` | Public catalog freshness only; no provider credentials or quota collection |
-| `quota-monitor` | `STATIC_QUOTA_MONITOR_ENABLED=true` | Deferred #281 native collection and official-limit checks |
+| `quota-monitor` | `STATIC_QUOTA_MONITOR_ENABLED=true` | Native collection, official-limit checks and [public quota summary](#public-quota-summary-281) |
 
 Unset, false or unrecognized values disable the corresponding job. Neither job depends
 on the other. A weather failure does not suppress opted-in quota collection; an absent
@@ -1213,8 +1213,8 @@ plan/quota mapping. The collector uses a shared budget of 40 requests and 180 se
 After Firebase and the GitHub cache usage and limit queries, it checks Cloudflare
 subscriptions and Pages inventories. The three monthly GitHub summaries and the Workers
 estimate use only the remaining budget. It uses only fixed account
-endpoints. No raw response, contract row, quantity, build configuration or environment
-variable is emitted in the summary. Successful checks say
+endpoints. No raw response, contract row, Cloudflare quantity, build configuration or
+environment variable is emitted in the summary. Successful checks say
 `inventory_validated_not_evidence`; they do not fill any schema-v2 plan/metric or
 renew `observed_at` / `limits_checked_at`.
 
@@ -1279,6 +1279,31 @@ Complete unattended collection remains unverified for [#281, free-tier monitorin
 
 `verify_limits.py` verified all four official limit pages. Account billing and operational acceptance remain unverified.
 
+### Public quota summary (#281)
+
+The [December 28 decision](https://github.com/Yuto-24/NavMate/issues/281) covers
+the `quota-monitor` Job Summary only. The job stays skipped without its own opt-in.
+`collection_gate.py --summary` writes a fixed set of labels, numbers, UTC timestamps
+and states to the summary. Incomplete evidence still yields `BLOCKED` and exit 1.
+
+- Firestore shows the verified project's daily counts (Pacific time), storage and monthly
+  outbound status. On a Google billing HTTP error, verified measurements remain available
+  for display only. The plan and utilization rates remain `UNKNOWN`.
+- The runner token reads only the repository cache usage and configured limit. The
+  percentage uses the official free allowance. Each provider's limit check is independent.
+  A failed limit check leaves usage visible. Personal billing credentials stay private.
+- Actions logs step environment variables. The existing Cloudflare read token must return
+  a single account from [GET /accounts](https://developers.cloudflare.com/api/accounts/methods/list/).
+  The runner [masks the ID](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#masking-a-value-in-a-log)
+  before the collection step receives it. Multiple accounts, a denied lookup or a mismatch
+  with the configured account leave Cloudflare `UNKNOWN` while other providers continue.
+  This lookup reserves one of the 40 provider requests. With the same token and remaining
+  budget, the monitor checks [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
+  for a current UTC-month `paid` invoice record with no outstanding balance.
+  Empty or incomplete history and unbilled usage remain `UNKNOWN`. The summary exposes
+  only the confirmation state and Pages and Workers fetch status. Account usage, amounts,
+  invoice details and identifiers stay private.
+
 ### Local quota inspection (#281)
 
 As of 2026-12-28 JST, quota monitoring is inactive.
@@ -1323,7 +1348,7 @@ It exits with code 1 and does not treat missing data as zero or success.
   last changed the cron schedule or re-enabled the workflow. In **Actions →
   static-monitor → Summary**, inspect `quota-monitor` separately from the catalog.
   A skipped job cannot trigger a quota failure notification. Use the private
-  viewer for measurements.
+  viewer for details outside the [public quota summary](#public-quota-summary-281).
 
 #### Manual quota details
 
@@ -1549,7 +1574,7 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   `endTime` to [nanosecond precision](https://protobuf.dev/reference/protobuf/google.protobuf/#timestamp).
   Equivalent timezone offsets and trailing fractional zeros are accepted.
 - The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
-- The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. GitHub cache usage GET requests prioritize authenticated access when a dedicated token is configured and use anonymous access for public repositories only when that token is absent. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
+- The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. The [public quota summary](#public-quota-summary-281) requires the runner token. The local collector can use anonymous access for public cache usage when no token is available. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
 - The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. See [observed units](#github-personal-billing-verification-281). Complete billing coverage remains unverified.
 
 Incomplete evidence keeps `status` at `BLOCKED` and `quota_status` at `UNKNOWN`. Failed collection checks preserve fixed reason codes in `status` and report `observation` as `UNKNOWN`.

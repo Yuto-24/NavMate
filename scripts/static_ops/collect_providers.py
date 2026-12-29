@@ -380,8 +380,8 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
             success="unverified_billing" if local_database else "quota_response_validated",
             target=observed)
 
-    def daily_metric(name):
-        value = observed.get("daily_quota", {}).get(name)
+    def daily_metric(name, values):
+        value = values.get(name)
         if value is None:
             fail("missing_daily_quota")
         start = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -392,13 +392,18 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None):
             "window": {"start": start.isoformat(), "end": (start + timedelta(days=1)).isoformat()},
         }
 
+    validated = partial.pop("validated_daily", {}) if daily_quota is not None else {}
     for name in METRICS:
         if not database:
             checks.append({"check": name, "status": "missing_verified_database"})
+        elif name in validated:
+            run(name, lambda name=name: daily_metric(name, validated),
+                "summary_only", target=partial)
         elif daily_quota is not None and name != "firestore_storage_bytes" and (
             name != "firestore_deletes" or name in observed.get("daily_quota", {})
         ):
-            run(name, lambda name=name: daily_metric(name), metric_status, target=observed)
+            run(name, lambda name=name: daily_metric(name, observed.get("daily_quota", {})),
+                metric_status, target=observed)
         else:
             run(
                 name,

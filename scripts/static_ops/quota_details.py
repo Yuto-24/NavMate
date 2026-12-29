@@ -17,7 +17,7 @@ api = native.api
 fail = native.fail
 
 
-def firestore_quota(client, project, now):
+def firestore_quota(client, project, now, *, partial=None):
     start = now.astimezone(native.PACIFIC).replace(
         hour=0, minute=0, second=0, microsecond=0
     ).astimezone(UTC)
@@ -25,6 +25,7 @@ def firestore_quota(client, project, now):
     if end <= start:
         fail("quota_not_visible")
     results = {}
+    rejected = set()
     operations = {
         f"firestore.googleapis.com/{op}_operations_per_project": op
         for op in ("read", "write", "delete")
@@ -48,12 +49,8 @@ def firestore_quota(client, project, now):
         if (data.get("executionErrors") or data.get("unreachable")
                 or data.get("nextPageToken") or data.get("unit") != "1"):
             fail("incomplete_quota_response")
-        for row in api.require_list(data.get("timeSeries", [])):
-            labels = row["metric"]["labels"]
-            op = operations.get(labels["quota_metric"])
-            if not op:
-                continue
-            key = f"firestore_{op}s"
+
+        def validate(row, labels, op, key, kind, metric, usage):
             expected = {"quota_metric": labels["quota_metric"]}
             if usage:
                 expected["method"] = ""
@@ -94,10 +91,27 @@ def firestore_quota(client, project, now):
                 if not usage and value != verify_limits.LIMITS[key]:
                     fail("quota_limit_mismatch")
                 result[kind] = value
-    return {
+
+        for row in api.require_list(data.get("timeSeries", [])):
+            labels = row["metric"]["labels"]
+            op = operations.get(labels["quota_metric"])
+            if not op:
+                continue
+            key = f"firestore_{op}s"
+            try:
+                validate(row, labels, op, key, kind, metric, usage)
+            except (api.ProbeError, KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                if partial is None:
+                    raise
+                rejected.add(key)
+    daily = {
         key: {"used": values["rate/net_usage"], "observed_at": end.isoformat()}
-        for key, values in results.items() if len(values) == 2
+        for key, values in results.items() if key not in rejected and len(values) == 2
     }
+    if rejected:
+        partial["validated_daily"] = daily
+        fail("invalid_quota_series")
+    return daily
 
 
 def artifacts(client, repository, now):
@@ -134,7 +148,7 @@ def artifacts(client, repository, now):
 
 
 
-def cloudflare_billing_history(client, account, now):
+def cloudflare_billing_history(client, account, now, *, monitor=False):
     """Account-wide billing events, not an estimate of current unbilled usage."""
     start = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     path = f"/client/v4/accounts/{account}/billing/history"
@@ -144,9 +158,11 @@ def cloudflare_billing_history(client, account, now):
     currencies = {}
     invoices = {}
     invoice_ids = set()
+    paid_invoice = False
     other = 0
     for page in range(1, api.MAX_REQUESTS + 1):
-        data = client.get("cloudflare_billing", path, {"page": page, "per_page": 50})
+        service = "cloudflare" if monitor else "cloudflare_billing"
+        data = client.get(service, path, {"page": page, "per_page": 50})
         if data.get("success") is not True or data.get("errors"):
             fail("provider_error")
         meta = data.get("result_info")
@@ -217,6 +233,9 @@ def cloudflare_billing_history(client, account, now):
                 if not amount.is_finite() or amount < 0:
                     fail("invalid_billing_event")
                 amounts.append(amount)
+            if monitor:
+                paid_invoice |= kind == "invoice" and status == "paid" and amounts[1] == 0
+                continue
             if kind == "charge":
                 result = currencies.setdefault(currency, {"events": 0, "amount": Decimal(0),
                                                           "amount_to_pay": Decimal(0)})
@@ -227,6 +246,8 @@ def cloudflare_billing_history(client, account, now):
             for key, amount in zip(keys, amounts, strict=True):
                 result[key] += amount
         if not more:
+            if monitor:
+                return paid_invoice
             return {"month": start.strftime("%Y-%m"), "currencies": currencies,
                     "invoices": invoices, "other_events": other, "history_count": len(seen)}
     fail("request_budget_exhausted")
