@@ -922,8 +922,10 @@ main 系の新アプリ公開では同一 SHA の `test.yml` の main push と�
 
 Chromium 同期を `--fully-parallel --workers=1 --shard=N/3`、WebKit 同期を `@webkit-sync` の 1 ランナーで実行する。
 契約確認と移行証跡を 3 ジョブに分けて実行する。
-`contracts` は Rules、`schema4-transition.spec.ts` を除く `storage-upgrade` の両 project、Firestore 移行証跡を順次実行する。
-`migration-chromium` と `migration-ipad-webkit` は各 migration 完了後に同じエミュレータ上で `schema4-transition.spec.ts` をそれぞれ `chromium` と `webkit` で実行する。
+`contracts` は同じ Firestore エミュレータ上で Firestore Rules 試験、Project 共有の `pytest`、`storage-upgrade` を順次実行する。その後、別の Firestore エミュレータで Firestore 移行証跡の試験を実行する。
+`contracts` の `storage-upgrade` では、`chromium` が `schema4-transition.spec.ts` を含む全件を、`webkit` が同ファイル以外を実行する。
+`migration-chromium` は Chromium の `migration` 全件のみを実行する。
+`migration-ipad-webkit` は iPad WebKit の `migration` 全件の完了後に同じエミュレータ上で `storage-upgrade`（`webkit`）の `schema4-transition.spec.ts` を実行する。
 HTTP ハーネスは migration ジョブのみで使用し、公開証跡の成立には同一 attempt における 3 ジョブと対応ステップの成功が必要となる。
 移行テストで Pyodide を事前最適化するときは、Local と Legacy の Vite キャッシュを分ける。
 [PR #731 の移行テスト](https://github.com/Yuto-24/NavMate/actions/runs/51907658152)では、後から起動した Legacy が Local のキャッシュを置き換え、`pyodide.js` が `504 Outdated Optimize Dep` となり、メニューの表示待ちがタイムアウトした。

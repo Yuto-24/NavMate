@@ -19,7 +19,7 @@ case "${1:-}" in
       SHARE_TEST_EMULATOR="$FIRESTORE_EMULATOR_HOST" PYTHONPATH=src:. python -m pytest -q tests/unit/test_project_share.py
     fi
     if [ "${2:-}" = ci ]; then
-      npm --prefix web run test:storage-upgrade -- --grep-invert 'schema4-transition[.]spec[.]ts'
+      npm --prefix web run test:storage-upgrade -- --grep-invert '^webkit .*schema4-transition[.]spec[.]ts'
     else
       npm --prefix web run test:storage-upgrade
     fi
@@ -30,9 +30,8 @@ case "${1:-}" in
   migration-chromium|migration-ipad-webkit)
     case "$#:${2:-}" in 1:|2:ci) ;; *) exit 2 ;; esac
     npm --prefix web run test:migration -- --project="${1#migration-}"
-    if [ "${2:-}" = ci ]; then
-      project=${1#migration-}
-      npm --prefix web run test:storage-upgrade -- --project="${project#ipad-}" --grep 'schema4-transition[.]spec[.]ts'
+    if [ "$1" = migration-ipad-webkit ] && [ "${2:-}" = ci ]; then
+      npm --prefix web run test:storage-upgrade -- --project=webkit --grep 'schema4-transition[.]spec[.]ts'
     fi
     ;;
   *)

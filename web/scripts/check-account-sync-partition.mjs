@@ -151,8 +151,8 @@ export function check() {
   const storage = collect('storage-upgrade');
   const schema4 = 'schema4-transition[.]spec[.]ts';
   const storageShards = [
-    collect('storage-upgrade', '--grep-invert', schema4),
-    ...['chromium', 'webkit'].map(project => collect('storage-upgrade', '--project', project, '--grep', schema4)),
+    collect('storage-upgrade', '--grep-invert', `^webkit .*${schema4}`),
+    collect('storage-upgrade', '--project', 'webkit', '--grep', schema4),
   ];
   verify(storage, storageShards);
   const contracts = { firestore: collect('firestore').length,

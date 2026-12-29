@@ -63,15 +63,12 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
         (["contracts", "storage"], ["firestore", "storage-upgrade"]),
         (
             ["contracts", "ci"],
-            ["firestore", "storage-upgrade -- --grep-invert schema4-transition[.]spec[.]ts"],
-        ),
-        (
-            ["migration-chromium", "ci"],
             [
-                "migration -- --project=chromium",
-                "storage-upgrade -- --project=chromium --grep schema4-transition[.]spec[.]ts",
+                "firestore",
+                "storage-upgrade -- --grep-invert ^webkit .*schema4-transition[.]spec[.]ts",
             ],
         ),
+        (["migration-chromium", "ci"], ["migration -- --project=chromium"]),
         (
             ["migration-ipad-webkit", "ci"],
             [
@@ -103,8 +100,8 @@ def test_failed_rules_stop_remaining_contract_tests(command_runner):
 
 
 def test_failed_migration_stops_before_schema4(command_runner):
-    migration = "--prefix web run test:migration -- --project=chromium"
-    result, calls = command_runner(["migration-chromium", "ci"], migration)
+    migration = "--prefix web run test:migration -- --project=ipad-webkit"
+    result, calls = command_runner(["migration-ipad-webkit", "ci"], migration)
     assert result.returncode != 0
     assert calls == [migration]
 
