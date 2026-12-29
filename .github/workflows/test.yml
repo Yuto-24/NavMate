@@ -425,7 +425,7 @@ jobs:
           fi
           # The expanded Local suite still runs on main and manual runs.
           if [ "${{ matrix.suite }}" = local ]; then
-            npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --shard=${{ matrix.shard }}/5
+            PWTEST_SHARD_WEIGHTS=26:20:14:18:26 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/5
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'
             fi
@@ -534,7 +534,8 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || matrix.suite == 'contracts' && 'storage' || '' }}
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || (matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.
           if [[ "$SUITE" == migration-* ]]; then

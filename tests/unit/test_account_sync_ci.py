@@ -61,6 +61,24 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
     ("suite", "expected"),
     [
         (["contracts", "storage"], ["firestore", "storage-upgrade"]),
+        (
+            ["contracts", "ci"],
+            ["firestore", "storage-upgrade -- --grep-invert schema4-transition[.]spec[.]ts"],
+        ),
+        (
+            ["migration-chromium", "ci"],
+            [
+                "migration -- --project=chromium",
+                "storage-upgrade -- --project=chromium --grep schema4-transition[.]spec[.]ts",
+            ],
+        ),
+        (
+            ["migration-ipad-webkit", "ci"],
+            [
+                "migration -- --project=ipad-webkit",
+                "storage-upgrade -- --project=webkit --grep schema4-transition[.]spec[.]ts",
+            ],
+        ),
         (["migration-chromium"], ["migration -- --project=chromium"]),
         (["migration-ipad-webkit"], ["migration -- --project=ipad-webkit"]),
     ],
@@ -84,6 +102,13 @@ def test_failed_rules_stop_remaining_contract_tests(command_runner):
     assert calls == ["--prefix web run test:firestore"]
 
 
+def test_failed_migration_stops_before_schema4(command_runner):
+    migration = "--prefix web run test:migration -- --project=chromium"
+    result, calls = command_runner(["migration-chromium", "ci"], migration)
+    assert result.returncode != 0
+    assert calls == [migration]
+
+
 def test_workflow_requires_every_isolated_runner_and_complete_selection():
     source = (ROOT / ".github/workflows/test.yml").read_text()
     block = source.split("  account-sync-tests:\n")[1].split("  msm-trigger:\n")[0]
@@ -98,7 +123,9 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     assert "node web/scripts/check-account-sync-partition.mjs" in web
     assert "shard: [1, 2, 3]" in block
     assert "matrix.suite == 'chromium' && format('{0}/3', matrix.shard)" in block
-    assert "matrix.suite == 'contracts' && 'storage' || ''" in block
+    assert "(matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-'))" in block
+    assert "&& 'ci' || ''" in block
+    assert "PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}" in block
     assert "- {suite: webkit, shard: 1}" in block
     for suite in ["contracts", "migration-chromium", "migration-ipad-webkit"]:
         assert block.count(f"- {{suite: {suite}, shard: 1}}") == 1
@@ -198,8 +225,9 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     for shard in [2, 3, 4, 5]:
         assert f'{{"suite":"local","shard":{shard}}}' in block
     assert (
+        "PWTEST_SHARD_WEIGHTS=26:20:14:18:26 "
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
-        "--workers=2 --shard=${{ matrix.shard }}/5"
+        "--workers=2 --fully-parallel --shard=${{ matrix.shard }}/5"
     ) in block
     terrain_step = (
         "      - run: npm --prefix web run test:terrain\n"

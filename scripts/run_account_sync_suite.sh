@@ -13,15 +13,24 @@ case "${1:-}" in
     fi
     ;;
   contracts)
-    [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = storage ]; } || exit 2
+    case "$#:${2:-}" in 1:|2:storage|2:ci) ;; *) exit 2 ;; esac
     npm --prefix web run test:firestore
-    npm --prefix web run test:storage-upgrade
+    if [ "${2:-}" = ci ]; then
+      npm --prefix web run test:storage-upgrade -- --grep-invert 'schema4-transition[.]spec[.]ts'
+    else
+      npm --prefix web run test:storage-upgrade
+    fi
     if [ "$#" = 1 ]; then
       npm --prefix web run test:migration
     fi
     ;;
   migration-chromium|migration-ipad-webkit)
+    case "$#:${2:-}" in 1:|2:ci) ;; *) exit 2 ;; esac
     npm --prefix web run test:migration -- --project="${1#migration-}"
+    if [ "${2:-}" = ci ]; then
+      project=${1#migration-}
+      npm --prefix web run test:storage-upgrade -- --project="${project#ipad-}" --grep 'schema4-transition[.]spec[.]ts'
+    fi
     ;;
   *)
     echo "Unknown account-sync suite: ${1:-missing}" >&2

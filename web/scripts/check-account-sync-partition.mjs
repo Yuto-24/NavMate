@@ -42,11 +42,16 @@ export function verify(full, shards) {
 }
 
 function collect(config, ...options) {
+  return collectWeighted('', config, ...options);
+}
+
+function collectWeighted(weights, config, ...options) {
   const args = [resolve(web, 'node_modules/@playwright/test/cli.js'), 'test',
     '--config', `playwright.${config}.config.ts`, '--list', '--reporter=json'];
   args.push(...options);
   return identities(JSON.parse(execFileSync(process.execPath, args,
-    { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })));
+    { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, PWTEST_SHARD_WEIGHTS: weights } })));
 }
 
 export function verifyMatrix(block, expected) {
@@ -70,7 +75,9 @@ export function check() {
   const webkit = collect('sync', '--project', 'webkit');
   assert.equal(webkit.length, 1, 'WebKit runs the representative sync flow');
   const parallel = shard => ['--fully-parallel', '--workers=1', `--shard=${shard}/3`];
-  verify(full, [...[1, 2, 3].map(shard => collect('sync', '--project', 'chromium', ...parallel(shard))), webkit]);
+  const chromium = [1, 2, 3].map(shard =>
+    collectWeighted('3:4:4', 'sync', '--project', 'chromium', ...parallel(shard)));
+  verify(full, [...chromium, webkit]);
   const components = collect('sync-component');
   verify(components, [collect('sync-component', '--project', 'chromium')]);
   const notifications = collect('notification');
@@ -98,9 +105,10 @@ export function check() {
 
   assert.ok(localBlock.includes("npm --prefix web run test:local:full -- --grep '@local-smoke'"));
   assert.ok(localBlock.includes("npm --prefix web run test:static -- --grep '@local-static'"));
-  const listLocal = (script, args = []) => JSON.parse(execFileSync('npm', [
+  const listLocal = (script, args = [], weights = '') => JSON.parse(execFileSync('npm', [
     '--silent', 'run', script, '--', '--list', '--reporter=json', ...args,
-  ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+  ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, PWTEST_SHARD_WEIGHTS: weights } }));
   const auth = args => identities(listLocal('test:auth', args));
   verify(auth(), [1, 2, 3].map(shard => auth(parallel(shard))));
   const groups = localAssignments(listLocal('test:local:full'));
@@ -118,15 +126,17 @@ export function check() {
   assert.equal(staticLocal.length, 2);
   verify(identities(listLocal('test:static', ['--grep', '@local-static'])), [staticLocal]);
   const local = shard => listLocal('test:local', [
-    '--grep-invert', '@sea-detail|@map-detail', ...(shard ? [`--shard=${shard}/5`] : []),
-  ]);
+    '--grep-invert', '@sea-detail|@map-detail',
+    ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/5`] : []),
+  ], shard ? '26:20:14:18:26' : '');
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
     if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;
   });
   assert.equal(savedRunRefresh, 2);
   verify(localFull, [groups['local-main'], smoke]);
-  verify(localFull, [1, 2, 3, 4, 5].map(shard => identities(local(shard))));
+  const localShards = [1, 2, 3, 4, 5].map(shard => identities(local(shard)));
+  verify(localFull, localShards);
   const seaDetail = identities(listLocal('test:local:full', ['--grep', '@sea-detail']));
   verify(seaDetail, [groups['sea-detail']]);
   assert.equal(seaDetail.length, 4, 'all four SEA detail cases must run in regression');
@@ -138,8 +148,17 @@ export function check() {
   verify(identities(listLocal('test:local')), [localFull, seaDetail, mapDetail]);
   const migration = collect('migration');
   verify(migration, ['chromium', 'ipad-webkit'].map(project => collect('migration', '--project', project)));
+  const storage = collect('storage-upgrade');
+  const schema4 = 'schema4-transition[.]spec[.]ts';
+  const storageShards = [
+    collect('storage-upgrade', '--grep-invert', schema4),
+    ...['chromium', 'webkit'].map(project => collect('storage-upgrade', '--project', project, '--grep', schema4)),
+  ];
+  verify(storage, storageShards);
   const contracts = { firestore: collect('firestore').length,
-    'storage-upgrade': collect('storage-upgrade').length, migration: migration.length };
+    'storage-upgrade': storage.length, migration: migration.length };
+  console.log(JSON.stringify({ localShards: localShards.map(s => s.length),
+    chromiumShards: chromium.map(s => s.length), storageShards: storageShards.map(s => s.length) }));
   console.log(JSON.stringify({ local: localFull.length, sync: full.length, syncComponents: components.length, notifications: notifications.length, contracts }));
 }
 
