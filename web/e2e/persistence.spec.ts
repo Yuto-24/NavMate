@@ -544,22 +544,22 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   const headings = page.locator(".saved-project-pair");
   const names = page.locator(".saved-project-name");
   const loopRow = page.locator(`[data-project-open="${loop.id}"]`);
-  await expect(headings).toHaveCount(0);
   const example = page.locator(`[data-project-open="${rows[0].id}"]`);
   const updatedDate = /^更新 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/;
-  await expect(example.locator("span")).toHaveText(["Bravo 1224", updatedDate]);
+  await expect(example.locator("span")).toHaveText(["Bravo 1224", "計画日 2026-06-20"]);
   const before = await records(page);
   const ids = [...rows, loop].map(row => row.id);
   const expectOrder = async (indices: number[]) => {
     const actual = await page.locator("[data-project-open]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-project-open")));
     expect(actual).toEqual(indices.map(i => ids[i]));
   };
-  await expectOrder([0, 1, 4, 2, 3]);
+  await expectOrder([4, 3, 2, 0, 1]);
   const direction = page.getByRole("button", { name: /^並び順/ });
   const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
   const tabs = page.getByRole("radiogroup", { name: "並び替え項目" }).locator("label > span");
   await expect(tabs).toHaveText(["名称", "計画日", "更新日時"]);
-  await expect(page.getByRole("radio", { name: "更新日時", exact: true })).toBeChecked();
+  const byName = page.getByRole("radio", { name: "名称" });
+  await expect(byName).toBeChecked();
   await expect(direction).toHaveText("降順");
   const boxes = await tabs.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
   for (const box of boxes) {
@@ -567,8 +567,6 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
     expect(box.height).toBe(boxes[0].height);
     expect(box.top).toBe(boxes[0].top);
   }
-  const byName = page.getByRole("radio", { name: "名称" });
-  await byName.check();
   await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
   const loopToggle = list.getByRole("button", { name: "RJFM ↔ RJFM 1件" });
   const pairToggle = list.getByRole("button", { name: "RJFM ↔ RJFS 4件" });
@@ -617,6 +615,7 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(page.getByRole("button", { name: "プロジェクトメニュー" })).toBeFocused();
   await openProjectMenu(page);
   await expect(target).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("radio", { name: "更新日時", exact: true })).toBeChecked();
   await expect(loopRow).toBeVisible();
   const remove = page.locator(`[data-project-delete="${rows[0].id}"]`);
   page.once("dialog", dialog => dialog.dismiss());
@@ -650,8 +649,8 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(target).toBeHidden();
   await page.reload();
   await openProjectMenu(page);
-  await expect(headings).toHaveCount(0);
-  await byName.check();
+  await expect(byName).toBeChecked();
+  await expect(direction).toHaveText("降順");
   await expect(remaining).toHaveAttribute("aria-expanded", "true");
   await expect(target).toBeVisible();
 });

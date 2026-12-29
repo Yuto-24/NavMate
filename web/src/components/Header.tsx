@@ -191,7 +191,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   const personal = useSyncExternalStore(auth?.subscribe ?? noSubscribe, () => !!auth?.getState().account);
 
   const [panel, setPanel] = useState<"project" | "more" | null>(null);
-  const [order, setOrder] = useState<ProjectOrder>("updated");
+  const [order, setOrder] = useState<ProjectOrder>("name");
   const [ascending, setAscending] = useState(false);
   const [collapsedPairs, setCollapsedPairs] = useState<Set<string>>(() => new Set());
   const togglePair = (pair: string) => setCollapsedPairs(current => {
