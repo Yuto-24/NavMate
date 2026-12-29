@@ -62,18 +62,23 @@ jobs:
             https://www.googleapis.com/auth/monitoring.read
           create_credentials_file: false
           export_environment_variables: false
+      - name: Mask Cloudflare account before collection
+        id: quota-cloudflare
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        env:
+          STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
+        run: python3 scripts/static_ops/quota_summary.py
       - name: Collect and validate current provider evidence
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID && steps.quota-cloudflare.outputs.account || '' }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
-          STATIC_GITHUB_READ_TOKEN: ${{ secrets.STATIC_GITHUB_READ_TOKEN }}
           STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}
           STATIC_GOOGLE_ACCESS_TOKEN: ${{ steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token || '' }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/static_ops/collection_gate.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/static_ops/collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"

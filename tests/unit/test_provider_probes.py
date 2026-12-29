@@ -678,3 +678,69 @@ def test_cf_billing_credential_is_scoped_and_no_fallback():
     with pytest.raises(p.ProbeError, match="missing_credential"):
         api.get("cloudflare_billing", path)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("case", ["single", "multiple", "invalid", "denied"])
+def test_monitor_masks_only_one_validated_account(monkeypatch, tmp_path, capsys, case):
+    from scripts.static_ops import quota_summary
+
+    account = "a" * 32
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("STATIC_CLOUDFLARE_READ_TOKEN", "SECRET-CF")
+
+    def read(request, **kwargs):
+        assert request.full_url == "https://api.cloudflare.com/client/v4/accounts?per_page=5&page=1"
+        assert request.get_header("Authorization") == "Bearer SECRET-CF"
+        if case == "denied":
+            raise URLError("SECRET")
+        row = {"id": "SECRET\n::warning::" if case == "invalid" else account, "name": "SECRET"}
+        data = {"success": True, "result": [row], "result_info": {
+            "page": 1, "count": 1, "per_page": 5, "total_count": 2 if case == "multiple" else 1,
+        }}
+        response = io.BytesIO(json.dumps(data).encode())
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(p, "build_opener", lambda *_: SimpleNamespace(open=read))
+    quota_summary.mask_account()
+    if case == "single":
+        assert capsys.readouterr() == (f"::add-mask::{account}\n", "")
+        assert output.read_text() == f"account={account}\n"
+    else:
+        assert capsys.readouterr() == ("", "")
+        assert not output.exists()
+
+
+def test_summary_uses_only_runner_wif_and_cloudflare_read(monkeypatch):
+    from scripts.static_ops import collection_gate as gate
+
+    env = {**ENV, "STATIC_ACTIONS_READ_TOKEN": "SECRET-RUNNER"}
+    calls = []
+
+    def read(request, **kwargs):
+        calls.append((request.full_url, request.get_header("Authorization")))
+        if request.full_url.endswith("/cache/usage"):
+            data = {"full_name": "owner/repo", "active_caches_size_in_bytes": 1}
+            response = io.BytesIO(json.dumps(data).encode())
+            response.status = 200
+            return response
+        raise HTTPError(request.full_url, 403, "SECRET", {}, io.BytesIO(b"SECRET"))
+
+    monkeypatch.setattr(p, "build_opener", lambda *_: SimpleNamespace(open=read))
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {"checks": [
+        {"source": "github", "status": "verified"}, {"source": "firestore", "status": "SECRET"},
+    ]})
+    status, markdown = gate.evaluate(env, NOW, summary=True, clock=lambda: NOW)
+    assert status == "BLOCKED" and "SECRET" not in markdown
+    assert "1 | 10,737,418,240 | <0.01%" in markdown
+    assert "50,000" not in markdown and "記録確認" not in markdown
+    github = [(url, auth) for url, auth in calls if url.startswith("https://api.github.com/")]
+    assert github == [(f"https://api.github.com/repos/owner/repo/actions/cache/{suffix}",
+                       "Bearer SECRET-RUNNER") for suffix in ("usage", "storage-limit")]
+    assert {auth for _, auth in calls} == {
+        "Bearer SECRET-RUNNER", "Bearer SECRET-CF", "Bearer SECRET-GCP",
+    }
+    assert any("/billing/history?" in url and auth == "Bearer SECRET-CF" for url, auth in calls)
+    assert all("SECRET-RUNNER" not in auth or (url, auth) in github for url, auth in calls)

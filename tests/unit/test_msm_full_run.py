@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.error import HTTPError
 
 import pytest
 from jma_gpv_weather import Bounds, MsmPreparedData, RunId
 
 from autonavlog.weather.local_msm import LocalMsmClient, LocalWeatherError, WeatherCatalog
 from scripts import prepare_msm_feed
+from scripts.static_ops import msm_summary
+from scripts.static_ops import validate_feed as validator
 from scripts.static_ops.validate_feed import validate_feed
 
 START = datetime(2026, 10, 31, 14, tzinfo=UTC)
@@ -57,6 +61,50 @@ def full_source(monkeypatch):
 
     monkeypatch.setattr("jma_gpv_weather.normalized.prepare_records", records)
     return FixtureClock
+
+
+def test_summary_distinguishes_observed_404_from_validation_after_midnight(
+        full_source, tmp_path, monkeypatch):
+    from jma_gpv_weather.errors import MsmError
+
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "generate")
+    monkeypatch.setattr(validator, "datetime", full_source)
+    generated = START.replace(hour=23, minute=56)
+    full_source.current = generated
+    acquire = prepare_msm_feed.urlopen
+    calls = []
+
+    def fetch(url, **kwargs):
+        calls.append(url)
+        if "/2026/10/30/" in url:
+            raise HTTPError(url, 404, "secret response", {}, None)
+        response = acquire(url, **kwargs)
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(prepare_msm_feed, "urlopen", fetch)
+    with msm_summary.stage():
+        report = prepare_msm_feed.produce(tmp_path, tmp_path / "cache", generated.replace(minute=0),
+                                          25, Bounds(), now=generated, full_run=True)
+    report_path = tmp_path / "report.json"
+    report_path.write_text(json.dumps(report))
+    monkeypatch.setattr(sys, "argv", ["validate_feed", str(tmp_path), str(report_path)])
+    monkeypatch.setenv("MSM_SUMMARY_STAGE", "validate")
+    validator.main()
+    assert "生成カタログ検証 成功" in summary.read_text()
+    full_source.current = generated + timedelta(minutes=6)
+    with pytest.raises(MsmError, match="Missing or invalid acquired listing"):
+        validator.main()
+    text = summary.read_text()
+    assert "RISH 2026/10/30（UTC）一覧なし・空一覧として処理継続（HTTP 404）" in text
+    assert "RISH 2026/10/31（UTC）取得成功（HTTP 200）" in text
+    assert "カタログ生成 成功" in text
+    assert "生成カタログ検証 失敗" in text
+    assert "RISH 2026/11/01（UTC）の取得済み一覧が不足または無効（HTTP 未確認）" in text
+    assert "secret" not in text
+    assert not any("/2026/11/01" in url for url in calls)
 
 
 def consumer(output):

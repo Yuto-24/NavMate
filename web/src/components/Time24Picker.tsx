@@ -10,7 +10,7 @@ interface Time24PickerProps {
 const two = (n: number) => String(n).padStart(2, "0");
 const validTime = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
-/** A dialog edits a temporary value; only confirmation updates the planning form. */
+/** Selecting a minute or typing a complete time commits the planning value. */
 export function Time24Picker({ value, onChange, disabled = false }: Time24PickerProps) {
   disabled ||= !onChange;
   const id = useId();
@@ -33,6 +33,10 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
     trigger.current?.focus({ preventScroll: true });
     restoringFocus.current = false;
   };
+  const commit = (h: number, m: number) => {
+    onChange?.(`${two(h)}:${two(m)}`);
+    close();
+  };
   const open = () => {
     if (disabled || restoringFocus.current || dialog.current?.matches(":popover-open")) return;
     const [h, m] = validTime(value) ? value.split(":").map(Number) : [0, 0];
@@ -54,7 +58,11 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
     const dx = event.clientX - bounds.left - bounds.width / 2;
     const dy = event.clientY - bounds.top - bounds.height / 2;
     const angle = (Math.atan2(dx, -dy) + Math.PI * 2) % (Math.PI * 2);
-    if (mode === "minute") setMinute(Math.round(angle / (Math.PI * 2) * 60) % 60);
+    if (mode === "minute") {
+      const picked = Math.round(angle / (Math.PI * 2) * 60) % 60;
+      setMinute(picked);
+      return picked;
+    }
     else {
       const slot = Math.round(angle / (Math.PI * 2) * 12) % 12;
       const inner = Math.hypot(dx, dy) < bounds.width * .33;
@@ -77,7 +85,13 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
           event.currentTarget.inputMode = phoneTouch ? "none" : "numeric";
         }}
         aria-haspopup="dialog" aria-controls={`${id}-clock`} onFocus={open} onClick={open}
-        onKeyDown={event => { if (event.key === "Escape") close(); }}
+        onKeyDown={event => {
+          if (event.key === "Escape") close();
+          if (event.key === "Enter" && validTime(event.currentTarget.value)) {
+            event.preventDefault();
+            close();
+          }
+        }}
         onChange={event => {
           const raw = event.target.value;
           const next = /^\d{3,4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}` : raw;
@@ -85,6 +99,7 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
           if (validTime(next)) {
             const [h, m] = next.split(":").map(Number);
             setHour(h!); setMinute(m!);
+            if (dialog.current?.matches(":popover-open")) close();
           }
         }} />
     </div>
@@ -99,7 +114,13 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
       <div className="time24-dial" role="group" aria-label={mode === "hour" ? "時（24時間）" : "分"}
         onPointerDown={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); pick(event); }}
         onPointerMove={event => { if (dragging) pick(event); }}
-        onPointerUp={event => { if (!dragging) return; pick(event); setDragging(false); if (mode === "hour") setMode("minute"); }}
+        onPointerUp={event => {
+          if (!dragging) return;
+          const picked = pick(event);
+          setDragging(false);
+          if (mode === "hour") setMode("minute");
+          else if (picked !== undefined) commit(hour, picked);
+        }}
         onPointerCancel={() => setDragging(false)}>
         <span className="time24-hand" aria-hidden="true" style={{ height: inner ? "26%" : "40%", transform: `rotate(${angle}deg)` }} />
         {values.map(n => {
@@ -108,11 +129,11 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
           const theta = fraction * Math.PI * 2;
           return <button key={n} type="button" className="time24-tick" aria-label={`${two(n)}${mode === "hour" ? "時" : "分"}`}
             data-tick={n} tabIndex={n === (mode === "minute" ? Math.floor(selected / 5) * 5 : selected) ? 0 : -1} aria-pressed={selected === n} style={{ left: `${50 + Math.sin(theta) * radius}%`, top: `${50 - Math.cos(theta) * radius}%` }}
-            onClick={() => { if (mode === "hour") { setHour(n); setMode("minute"); } else setMinute(n); }}
+            onClick={() => { if (mode === "hour") { setHour(n); setMode("minute"); } else commit(hour, n); }}
             onKeyDown={event => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                if (mode === "hour") { focusMinuteAfterSelection.current = true; setHour(n); setMode("minute"); } else setMinute(n);
+                if (mode === "hour") { focusMinuteAfterSelection.current = true; setHour(n); setMode("minute"); } else commit(hour, n);
                 return;
               }
               if (!["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].includes(event.key)) return;
@@ -132,7 +153,7 @@ export function Time24Picker({ value, onChange, disabled = false }: Time24Picker
       </div>
       <div className="time24-actions">
         <Button variant="secondary" onClick={close}>キャンセル</Button>
-        <Button variant="primary" disabled={disabled} onClick={() => { onChange(`${two(hour)}:${two(minute)}`); close(); }}>確定</Button>
+        <Button variant="primary" disabled={disabled} onClick={() => commit(hour, minute)}>確定</Button>
       </div>
     </div>}
   </div>;
