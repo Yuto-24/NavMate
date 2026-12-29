@@ -80,7 +80,7 @@ function tomorrowIso(): string {
   return [byType.year, byType.month, byType.day].join("-");
 }
 
-export function usableFuelGal(form: PlanningForm): number | null {
+export function usableFuelGal(form: Pick<PlanningForm, "totalUsableFuelGal">): number | null {
   if (!form.totalUsableFuelGal.trim()) return null;
   const entered = Number(form.totalUsableFuelGal);
   if (!Number.isFinite(entered) || entered <= 0 || entered > 200) return null;

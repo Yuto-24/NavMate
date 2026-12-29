@@ -696,7 +696,7 @@ export function ReadOnlyNavLog({ outcome, endpointName }: {
 export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire, peakSelection,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, savePng, onExportMessage, kmlExport, wxResult,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -720,6 +720,7 @@ export function NavLogTable({
   radReciprocal?: boolean;
   onRadReciprocalChange?: (enabled: boolean) => void;
   exportDisabled?: boolean;
+  onReturn?: () => void;
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
@@ -1003,6 +1004,7 @@ export function NavLogTable({
             </aside>
           ))}
           <div className="navlog-export-actions nav-log-download-actions">
+            <Button variant="secondary" size="large" disabled={!onReturn || exporting} onClick={onReturn}>復路を作成</Button>
             <Button variant="primary" size="large" disabled={exportDisabled || exporting || !savePng}
               onClick={() => void exportPng()}>{exporting ? "PNGを作成中…" : "PNG"}<Download aria-hidden="true" size={20} /></Button>
             {kmlExport}

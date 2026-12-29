@@ -1062,8 +1062,10 @@ The project role grants only `resourcemanager.projects.get`, `firebase.projects.
 `monitoring.metricDescriptors.list` and `serviceusage.services.use`.
 [Listing databases](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases/list)
 requires the datastore OAuth scope. IAM grants no document access or write permissions.
-Token issuance by the main-only workflow remains unverified before merge. Do not
-extend the trust to a PR branch or grant a local user impersonation for testing.
+The [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52445651673#summary-162239131620)
+verified token issuance on `main`. This does not establish API access or scheduled
+execution. Do not extend the trust to a PR branch or grant a local user impersonation
+for testing.
 
 On 2026-12-28 JST the owner's CLI confirmed billing was disabled. The same lookup
 with the monitored project as the [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project)
@@ -1286,9 +1288,28 @@ the `quota-monitor` Job Summary only. The job stays skipped without its own opt-
 `collection_gate.py --summary` writes a fixed set of labels, numbers, UTC timestamps
 and states to the summary. Incomplete evidence still yields `BLOCKED` and exit 1.
 
+The [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52445651673#summary-162239131620)
+passed catalog and Google authentication checks. The quota job exited 1
+as `BLOCKED` because required plan data was missing. The earlier summary cannot
+identify each `UNKNOWN` cause. The private WSL monitor uses CLI credentials and
+dedicated Cloudflare billing read access. Actions uses monitoring WIF and general
+Cloudflare read access. Past billing HTTP failures alone cannot explain all
+Firestore measurements being `UNKNOWN`.
+
+- `HTTP_403` leaves the specific reason unknown.
+- `REQUEST_BUDGET_EXHAUSTED` can occur immediately when a Pages inventory
+  reports more than 40 pages.
+- `NO_PAID_INVOICE` means no matching record for the current UTC month.
+- `SUMMARY_ONLY` measurements never enter the gate. Utilization rates stay
+  `UNKNOWN` without a confirmed plan.
+
 - Firestore shows the verified project's daily counts (Pacific time), storage and monthly
   outbound status. On a Google billing HTTP error, verified measurements remain available
   for display only. The plan and utilization rates remain `UNKNOWN`.
+  On Firebase metadata or database listing HTTP errors, the summary can still show
+  daily quota counts when the project, period, usage and matching limit series
+  validate. Billing status remains visible if the database check fails. Disabled
+  billing alone cannot establish Spark or utilization rates.
 - The runner token reads only the repository cache usage and configured limit. The
   percentage uses the official free allowance. Each provider's limit check is independent.
   A failed limit check leaves usage visible. Personal billing credentials stay private.
