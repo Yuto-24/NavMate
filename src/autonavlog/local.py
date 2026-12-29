@@ -8,6 +8,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -128,6 +130,7 @@ class LocalWxProfileApplication:
 class LocalApplication:
     def __init__(self, data_root: Path, *, forecast_fixture: Path | None = None) -> None:
         self.local_weather = None if forecast_fixture else LocalForecastWeather()
+        self._wb_calculation: tuple[UUID, str] | None = None
         self._data_root = data_root
         self._forecast_fixture = forecast_fixture
         local_weather = self.local_weather
@@ -210,6 +213,7 @@ class LocalApplication:
         self._temporary.cleanup()
         self._temporary = replacement._temporary
         self.local_weather = replacement.local_weather
+        self._wb_calculation = None
         self.app = replacement.app
         self.session = replacement.session
         return state
@@ -222,6 +226,7 @@ class LocalApplication:
         )
 
     def begin_weather(self) -> None:
+        self._wb_calculation = None
         if self.local_weather is not None:
             self.local_weather.begin()
 
@@ -247,9 +252,84 @@ class LocalApplication:
         except LocalWeatherError as error:
             return json.dumps({"error": {"code": error.code, "message": str(error)}})
 
+    def _wb_targets(self) -> list[dict[str, Any]]:
+        """The two airport samples belong to the exact last successful flight."""
+        last = self.session.last_calculation
+        if last is None or last.project.weather_mode != "FORECAST":
+            return []
+        project, outcome = last.project, last.outcome
+        run = project.selected_forecast_run_id
+        if (project.selected_forecast_model != "MSM" or not run
+                or outcome.selected_forecast_run_id != run or not outcome.sections):
+            return []
+        ete = outcome.sections[-1].cumulative_ete_seconds
+        seconds = (ete.manual_override if ete.adopted_source == "MANUAL"
+                   else ete.automatic_value if ete.adopted_source == "AUTOMATIC" else None)
+        if seconds is None or not math.isfinite(seconds) or seconds <= 0:
+            return []
+        departure_ms = math.trunc(project.planned_departure_time_jst.timestamp() * 1000)
+        arrival_ms = math.trunc(departure_ms + seconds * 1000)
+        result = []
+        for airport_id, timestamp in (
+            (project.departure_airport_id, departure_ms),
+            (project.destination_airport_id, arrival_ms),
+        ):
+            try:
+                airport = self.app.airports.get(airport_id)
+                valid = datetime.fromtimestamp(timestamp / 1000, UTC).isoformat(
+                    timespec="milliseconds"
+                ).replace("+00:00", "Z")
+            except (KeyError, ValueError, OverflowError, OSError):
+                continue
+            result.append({
+                "model": "MSM", "runId": run, "airportId": airport_id,
+                "latitudeDeg": airport.latitude_deg, "longitudeDeg": airport.longitude_deg,
+                "validTimeUtc": valid,
+            })
+        return result
+
+    def _remember_wb_samples(self) -> None:
+        last = self.session.last_calculation
+        if last is None or self.local_weather is None:
+            return
+        samples = []
+        for target in self._wb_targets():
+            try:
+                sample = self.local_weather.wb_mslp(target)
+                if not sample.get("reason") and all(sample.get(k) == v for k, v in target.items()):
+                    samples.append(sample)
+            except (ValueError, KeyError, TypeError, OverflowError, ForecastDataError):
+                # W&B is an input aid; missing pressure must never fail NAV LOG.
+                continue
+        # This existing extensible member travels with WorkingCalculation through
+        # IndexedDB, Account Sync and restore without a schema change.
+        last.forecast_metadata["wb_mslp_samples_v1"] = samples
+
     def dispatch(self, path: str, body: dict[str, Any] | None = None) -> str:
         """Execute application operations using the existing facade on transient MEMFS."""
         payload = body or {}
+        if path == "wbMslp":
+            project, last = self.session.project, self.session.last_calculation
+            if project is None or last is None or last.project.id != project.id:
+                return "null"
+            if (self.local_weather is None
+                    or self._wb_calculation != (project.id, last.calculation_fingerprint)
+                    or not self.session.readiness
+                    or not self.session.readiness.calculation_is_current
+                    or project.weather_mode != "FORECAST" or payload.get("model") != "MSM"
+                    or project.selected_forecast_model != "MSM"
+                    or project.selected_forecast_run_id != payload.get("runId")
+                    or last.outcome.selected_forecast_run_id != payload.get("runId")
+                    or payload.get("airportId") not in (
+                        project.departure_airport_id, project.destination_airport_id,
+                    )):
+                return "null"
+            airport = self.app.airports.get(payload["airportId"])
+            if (payload.get("latitudeDeg"), payload.get("longitudeDeg")) != (
+                airport.latitude_deg, airport.longitude_deg,
+            ):
+                return "null"
+            return json.dumps(self.local_weather.wb_mslp(payload), allow_nan=False)
         if path == "validateCalculation":
             self.validate_calculation_input(payload)
             return "{}"
@@ -440,6 +520,13 @@ class LocalApplication:
                 ), None)
                 if failure is not None:
                     raise failure
+                last = self.session.last_calculation
+                if last is not None and last is not before["last_calculation"]:
+                    self._wb_calculation = (last.project.id, last.calculation_fingerprint)
+                    self._remember_wb_samples()
+                    state["workingRecovery"]["last_calculation"]["forecast_metadata"] = (
+                        last.forecast_metadata
+                    )
             except Exception as error:
                 for field, value in before.items():
                     setattr(self.session, field, value)

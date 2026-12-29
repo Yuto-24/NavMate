@@ -8,6 +8,7 @@ import type { AutoNavLogApplication, CalculationOptions, CalculationCancellation
 import { sameProjectContent, sameProjectDraft } from "./projectLoad";
 import type { CheckPointInput, Project, WebState, WorkingRecovery } from "./types";
 import { LocalClient } from "./localClient";
+import type { WbMslpReader, WbMslpResult } from "./weightBalanceQnh";
 import { StartupProgressStore } from "./startupProgress";
 import type { LocalProjectRepository, LocalProjectRecord, ReplacedLatest, LocalProjectRepositoryFactory } from "./localProjectRepository";
 
@@ -37,6 +38,9 @@ export class LocalApplication implements AutoNavLogApplication {
   private tafCache = new Map<string, TafAcquisition>();
   private tafGeneration = 0;
   private tafResults = new WeakMap<WebState, { generation: number; saved: boolean }>();
+
+  readonly getWbMslp: WbMslpReader = target =>
+    this.serial(() => this.request<WbMslpResult>("wbMslp", target)).catch(() => null);
 
   getWxProfile(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult> {
     return this.client?.getWxProfile?.(input, signal) ?? Promise.resolve({ error: { code: "WX_UNAVAILABLE" } });

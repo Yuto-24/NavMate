@@ -72,7 +72,7 @@ CMD ["/opt/autonavlog/scripts/run_ci_checks.sh"]
 
 # Batch-only producer for static Weather files; no application endpoint or Project input.
 FROM python-base AS weather-feed
-RUN python -m pip install vendor/jma_gpv_weather-0.8.0-py3-none-any.whl .
+RUN python -m pip install vendor/jma_gpv_weather-0.9.0-py3-none-any.whl .
 COPY scripts/prepare_msm_feed.py scripts/prepare_wx_feed.py ./scripts/
 ENTRYPOINT ["python", "/opt/autonavlog/scripts/prepare_msm_feed.py"]
 CMD ["--help"]

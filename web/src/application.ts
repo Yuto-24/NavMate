@@ -70,6 +70,7 @@ export interface AutoNavLogApplication {
   finishDestinationTaf?(state: WebState, isCurrent: () => boolean): Promise<WebState | null>;
   getWxMoisture?(input: import("./wxForecast").WxMoistureInput, signal?: AbortSignal): Promise<import("./wxForecast").WxMoistureResult>;
   getWxProfile?(input: import("./wxForecast").WxForecastInput, signal?: AbortSignal): Promise<import("./wxForecast").WxForecastResult>;
+  readonly getWbMslp?: import("./weightBalanceQnh").WbMslpReader;
   seaPlan?(): Promise<import("./sea").SeaPlan>;
   updateSea?(input: import("./sea").SeaUpdate): Promise<WebState>;
   exportProject?(ids: string[]): Promise<string>;

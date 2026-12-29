@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from jma_gpv_weather import GsmClient, GsmPreparedData, MsmClient
+from jma_gpv_weather import Availability, GsmClient, GsmPreparedData, MslpQuery, MsmClient, RunId
 from jma_gpv_weather.errors import (
     CacheIntegrityError,
     GsmCacheIntegrityError,
@@ -71,6 +71,7 @@ class _PortableClient:
         self.payloads: dict[str, Any] = {}
         self.failures: dict[str, ForecastDataError] = {}
         self.prepared_assets: dict[str, str] = {}
+        self.prepared_tiles: dict[str, list[PreparedAsset]] = {}
 
     def clear(self) -> None:
         self.catalog = None
@@ -80,6 +81,7 @@ class _PortableClient:
         self.payloads.clear()
         self.failures.clear()
         self.prepared_assets.clear()
+        self.prepared_tiles.clear()
 
     def discover_runs(self, requirements: Any, **kwargs: Any) -> Any:
         if self.catalog is None:
@@ -130,6 +132,7 @@ class _PortableClient:
         if self.catalog is None:
             raise LocalWeatherRequest(self.model)
         self.prepared_assets.pop(str(run), None)
+        self.prepared_tiles.pop(str(run), None)
         failure: ForecastDataError = LocalWeatherError(
             "WEATHER_PREPARED_UNAVAILABLE",
             WEATHER_CHECK_DATETIME,
@@ -150,6 +153,7 @@ class _PortableClient:
                 options["available_runs"] = self._discover_catalog(requirements, catalog)
                 prepared = self._prepare_assets(assets, run, requirements, options)
                 self.prepared_assets[str(run)] = asset.sha256
+                self.prepared_tiles[str(run)] = assets
                 if catalog is self.current_catalog and all(
                     url in catalog.listings
                     for url in super().listing_urls(requirements)  # type: ignore[misc]
@@ -332,6 +336,7 @@ class _MsmProvider(MsmWeatherProvider):
                 return
             except ForecastDataError as error:
                 sha256 = self.client.prepared_assets.pop(run, None)
+                self.client.prepared_tiles.pop(run, None)
                 if sha256 is None or sha256 in self.client.failures:
                     raise
                 self.client.failures[sha256] = error
@@ -354,6 +359,39 @@ class LocalForecastWeather:
         for client in self.clients.values():
             client.clear()
         self.provider.begin_calculation()
+
+    def wb_mslp(self, target: dict[str, Any]) -> dict[str, Any]:
+        client = self.clients["MSM"]
+        run = target["runId"]
+        lat, lon = target["latitudeDeg"], target["longitudeDeg"]
+        region = region_for(lat, lon)
+        asset = next((item for item in client.prepared_tiles.get(run, ())
+                      if not isinstance(item, RegionalAsset) or item.region == region), None)
+        if (asset is None or asset.sha256 in client.failures
+                or asset.sha256 not in client.payloads):
+            return {"reason": "DATA_NOT_PREPARED"}
+        data = client.payloads[asset.sha256]
+        result = data.query_mslp(MslpQuery(
+            lat, lon, datetime.fromisoformat(target["validTimeUtc"]),
+            RunId(datetime.strptime(run, "%Y%m%d%H%M%S").replace(tzinfo=UTC)),
+        ))
+        if result.availability != Availability.AVAILABLE:
+            return {"reason": result.reason_code}
+        origin = result.provenance
+        trace = origin.trace
+
+        def utc(value: str) -> str:
+            moment = datetime.fromisoformat(value).astimezone(UTC)
+            return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        return {
+            "model": trace["model"], "runId": origin.initial_time_utc.strftime("%Y%m%d%H%M%S"),
+            "airportId": target["airportId"],
+            "latitudeDeg": trace["latitude"], "longitudeDeg": trace["longitude"],
+            "validTimeUtc": utc(trace["valid_time_utc"]),
+            "usedTimesUtc": [utc(value) for value in trace["used_times_utc"]],
+            "mslpPa": result.values["mslp_pa"], "assetSha256": asset.sha256,
+        }
 
     def catalog(self, model: ForecastModel, text: str, *, current: bool = True) -> None:
         client = self.clients[model]

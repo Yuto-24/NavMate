@@ -23,7 +23,7 @@ def test_prepare_local_replaces_generated_tree(tmp_path, monkeypatch):
         (root / "src/autonavlog/runtime_data.py").read_text()
     )
     (tmp_path / "web/package.json").write_text(json.dumps({"dependencies": {"pyodide": "0.27.7"}}))
-    (tmp_path / "vendor/jma_gpv_weather-0.8.0-py3-none-any.whl").write_bytes(b"vendor")
+    (tmp_path / "vendor/jma_gpv_weather-0.9.0-py3-none-any.whl").write_bytes(b"vendor")
     (tmp_path / "web/public/current.txt").write_text("current")
     inputs = [
         "performance/manifest.json",
@@ -95,7 +95,7 @@ def test_local_archive_contains_runtime_inputs_without_map_source_archives(tmp_p
     )
     (tmp_path / "data").symlink_to(root / "data", target_is_directory=True)
     (tmp_path / "web/package.json").write_text(json.dumps({"dependencies": {"pyodide": "0.27.7"}}))
-    (tmp_path / "vendor/jma_gpv_weather-0.8.0-py3-none-any.whl").write_bytes(b"vendor")
+    (tmp_path / "vendor/jma_gpv_weather-0.9.0-py3-none-any.whl").write_bytes(b"vendor")
     for name in ("AUTONAVLOG_MSM_FEED", "AUTONAVLOG_GSM_FEED", "AUTONAVLOG_TEST_FIXTURES"):
         monkeypatch.delenv(name, raising=False)
 
