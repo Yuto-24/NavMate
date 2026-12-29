@@ -611,6 +611,9 @@ export interface SavedProject {
   status: string;
   revision: number;
   updatedAt: string;
+  flightDate?: string | null;
+  departureAirportId?: string | null;
+  destinationAirportId?: string | null;
 }
 
 export interface WorkingRecovery {

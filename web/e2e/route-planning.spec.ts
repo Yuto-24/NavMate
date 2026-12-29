@@ -424,9 +424,8 @@ test("#548 saved Project accepts map drags and planning edits throughout automat
   await expect.poll(() => held).toBeGreaterThanOrEqual(2);
   expect(await projectId()).not.toBe(savedId);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption({ label: "SEA restore" });
   opening = true;
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${savedId}"]`).click();
   await expect.poll(projectId).toBe(savedId);
   release();
   const projectMenu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });

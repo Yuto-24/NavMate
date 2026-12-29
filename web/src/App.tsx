@@ -2077,8 +2077,8 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
   };
   const liveOpenChanges = useRef(hasOpenChanges);
   liveOpenChanges.current = hasOpenChanges;
-  const handleLoad = async () => {
-    if (!selectedProjectId || busy || loadingProjectRef.current) return;
+  const handleLoad = async (id: string) => {
+    if (!id || busy || loadingProjectRef.current) return;
     if (!application.checkpointLoads && hasRouteChanges() && !window.confirm("作成中の変更を破棄しますか？")) return;
     loadingProjectRef.current = true;
     setLoadingProject(true);
@@ -2087,7 +2087,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
         // Drain already-started work, but do not save raw inputs before confirmation.
         await Promise.all([waitForDraftAutosaves(), navLogRecalculationRef.current, destinationPatternRecalculationRef.current]);
         if (!application.checkpointLoads && !await flushDraftAutosave(false)) throw new Error(DRAFT_AUTOSAVE_FAILURE);
-        return application.loadProject(selectedProjectId, {
+        return application.loadProject(id, {
           confirmDiscard: (target, storedChanges, storedDraft) => {
             const current = canonicalProjectRef.current;
             const same = current?.id === target.id;
@@ -2124,11 +2124,12 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
           : "保存済みプロジェクトと直前の計算結果を開きました。入力が変更されているため再計算してください。"
         : "保存済みプロジェクトを開きました。NAV LOGを計算してください。",
     );
+    return true;
   };
 
-  const handleDelete = async () => {
-    if (!selectedProjectId) return;
-    const selected = state?.savedProjects.find((project) => project.id === selectedProjectId);
+  const handleDelete = async (id: string) => {
+    if (!id || busy || loadingProjectRef.current) return;
+    const selected = state?.savedProjects.find((project) => project.id === id);
     const selectedName =
       selected?.kind === "LATEST" ? "自動保存" : (selected?.name ?? "選択中の経路");
     if (!window.confirm(`保存済みプロジェクト「${selectedName}」を削除しますか？`)) {
@@ -2136,7 +2137,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
     }
     cancelPendingRecalculation();
     invalidateDestinationPatternRequests();
-    const deletingCurrentProject = selectedProjectId === state?.project?.id;
+    const deletingCurrentProject = id === state?.project?.id;
     const deleted = await runTask(
       async () => {
         if (deletingCurrentProject) {
@@ -2145,13 +2146,14 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
           const draftSaved = await flushDraftAutosave(false);
           if (!draftSaved) throw new Error(DRAFT_AUTOSAVE_FAILURE);
         }
-        return application.deleteProject(selectedProjectId);
+        return application.deleteProject(id);
       },
       { errorKey: "delete", success: "保存済みプロジェクトを削除しました。", fallbackError: "削除できませんでした。" },
     );
     if (deleted) {
-      setSelectedProjectId("");
+      if (deletingCurrentProject) setSelectedProjectId("");
       applyState(deleted, { syncCalculationInputs: true });
+      return true;
     }
   };
 
@@ -2426,7 +2428,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
         revision={state.project?.revision ?? null}
         savedProjects={state.savedProjects}
         savedProjectsStatus={savedProjectsStatus}
-        selectedProjectId={selectedProjectId}
+        currentProjectId={state.project?.id}
         busy={busy}
         informationUnread={informationUnread}
         knownIssuesUnread={knownIssuesUnread}
@@ -2434,7 +2436,6 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
           setInformationOpen(true);
         }}
         onProjectNameChange={setProjectName}
-        onSelectedProjectIdChange={setSelectedProjectId}
         onLoad={handleLoad}
         onDelete={handleDelete}
         onSave={handleSave}

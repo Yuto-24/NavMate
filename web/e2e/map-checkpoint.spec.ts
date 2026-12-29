@@ -187,7 +187,7 @@ test("green theme keeps readable controls, keyboard selection and aviation color
     await expect(primary).toBeEnabled();
     await page.mouse.move(0, 0);
     await expect(primary).toHaveCSS("background-color", "rgb(194, 65, 12)");
-    const savedProjects = header.getByLabel("保存済み", { exact: true });
+    const savedProjects = header.locator(".project-panel");
     for (const element of [header, primary, selected, savedProjects]) {
       const colors = await element.evaluate(el => {
         const style = getComputedStyle(el);

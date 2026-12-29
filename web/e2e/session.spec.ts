@@ -675,8 +675,7 @@ test("#172 saves a draft name without changing the route or calculation", { tag:
   await page.reload();
   await enterImportWorkflow(page);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(before.project.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${before.project.id}"]`).click();
   await expect(page.locator(".nav-log-table").first()).toContainText("訓練地点");
   const menu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
   if (await menu.getAttribute("aria-expanded") === "true") await menu.click();
@@ -788,13 +787,10 @@ for (const draftKind of ["map", "import", "unmatched import", "multiple unmatche
       await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeDisabled();
     }
     await openProjectMenu(page);
-    const savedProjects = page.getByLabel("保存済み", { exact: true });
-    const savedOption = savedProjects.locator(`option[value="${savedId}"]`);
+    const savedOption = page.locator(`[data-project-open="${savedId}"] .saved-project-name`);
     await expect(savedOption).toHaveText("Saved route");
-    await savedProjects.selectOption(savedId);
-    await openProjectMenu(page);
     await expectConfirmation(page, "保存済みプロジェクト「Saved route」を削除しますか？", async () => {
-      await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+      await page.locator(`[data-project-delete="${savedId}"]`).click();
       await expect(savedOption).toHaveCount(0);
     });
     await expect(page.getByRole("dialog", { name: "経路選択", exact: true })).toHaveCount(0);

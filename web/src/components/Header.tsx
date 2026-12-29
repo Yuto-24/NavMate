@@ -1,12 +1,13 @@
-import { IconButton, Input, Select } from "./ui";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Button, IconButton, Input, SegmentedControl } from "./ui";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LegacyAccountControl } from "./LegacyAccountControl";
 import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Share2, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, Plus, Save, Share2, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
+import { validFlightDate } from "../forms";
 import type { SavedProject } from "../types";
 
 const noSubscribe = () => () => {};
@@ -16,6 +17,93 @@ const projectListMessages = {
   waiting: { label: "同期待ち", message: "保存済みプロジェクトを同期できませんでした。自動で再試行します。" },
   unavailable: { label: "読込エラー", message: projectListReadError },
 };
+
+const projectOrders = [
+  { value: "name", label: "名称" },
+  { value: "date", label: "計画日" },
+  { value: "updated", label: "更新日時" },
+] as const;
+type ProjectOrder = typeof projectOrders[number]["value"];
+
+const updatedFormat = new Intl.DateTimeFormat("ja-JP", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function plannedDate(project: SavedProject) {
+  return project.flightDate && validFlightDate(project.flightDate) ? project.flightDate : null;
+}
+
+function projectDateLabel(project: SavedProject, order: ProjectOrder) {
+  if (order !== "updated") return `計画日 ${plannedDate(project) ?? "—"}`;
+  const time = Date.parse(project.updatedAt);
+  return `更新 ${Number.isFinite(time) ? updatedFormat.format(time) : "—"}`;
+}
+
+function projectLabel(project: SavedProject) {
+  return project.kind === "LATEST" ? "自動保存" : project.name;
+}
+
+function orderValue(project: SavedProject, order: ProjectOrder) {
+  if (order === "name") return projectLabel(project)?.trim() || null;
+  if (order === "date") return plannedDate(project);
+  const time = Date.parse(project.updatedAt);
+  if (!Number.isFinite(time)) return null;
+  const utcSecond = new Date(time).toISOString().slice(0, 19);
+  const fraction = project.updatedAt.match(/\.(\d+)/)?.[1] ?? "";
+  return utcSecond + fraction.padEnd(6, "0");
+}
+
+function orderedProjectGroups(projects: SavedProject[], order: ProjectOrder, ascending: boolean) {
+  const rows = projects.map(project => {
+    const from = project.departureAirportId?.trim().toUpperCase();
+    const to = project.destinationAirportId?.trim().toUpperCase();
+    const group = from && to ? [from, to].sort().join(" ↔ ") : null;
+    return { project, group, value: orderValue(project, order) };
+  });
+  rows.sort((a, b) => {
+    if (order === "name" && a.group !== b.group) {
+      if (a.group === null || b.group === null) return a.group === null ? 1 : -1;
+      return a.group < b.group ? -1 : 1;
+    }
+    if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null);
+    return (ascending ? 1 : -1) * a.value.localeCompare(b.value, "ja");
+  });
+  if (order !== "name") return [[null, rows] as const];
+
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const pair = row.group ?? "空港未設定";
+    const members = groups.get(pair);
+    if (members) members.push(row);
+    else groups.set(pair, [row]);
+  }
+  return [...groups];
+}
+
+function SavedProjectGroup({ pair, count, expanded, onToggle, children }: {
+  pair: string | null;
+  count: number;
+  expanded: boolean;
+  onToggle: (pair: string) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  if (pair === null) return <>{children}</>;
+  return <li className="saved-project-group">
+    <h3>
+      <Button variant="plain" className="saved-project-toggle" aria-expanded={expanded} aria-controls={id}
+        onClick={event => {
+          event.currentTarget.focus({ preventScroll: true });
+          onToggle(pair);
+        }}>
+        <ChevronDown size={16} aria-hidden="true" />
+        <span className="saved-project-pair">{pair}</span>
+        <span className="saved-project-count">{count}件</span>
+      </Button>
+    </h3>
+    <ul id={id} hidden={!expanded}>{children}</ul>
+  </li>;
+}
 
 interface HeaderProps {
   savedProjectsStatus?: keyof typeof projectListMessages;
@@ -28,7 +116,7 @@ interface HeaderProps {
   projectName: string;
   revision: number | null;
   savedProjects: SavedProject[];
-  selectedProjectId: string;
+  currentProjectId?: string;
   busy: boolean;
   informationUnread: boolean;
   knownIssuesUnread: boolean;
@@ -40,9 +128,8 @@ interface HeaderProps {
   resetsWind?: boolean;
   canCalculate?: boolean;
   onProjectNameChange: (value: string) => void;
-  onSelectedProjectIdChange: (value: string) => void;
-  onLoad: () => void;
-  onDelete: () => void;
+  onLoad: (id: string) => Promise<boolean | undefined>;
+  onDelete: (id: string) => Promise<boolean | undefined>;
   onSave: (name: string) => void;
   onNew: () => void;
 }
@@ -86,13 +173,12 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     projectName = "",
     revision = null,
     savedProjects = [],
-    selectedProjectId,
+    currentProjectId,
     busy = loading,
     informationUnread,
     knownIssuesUnread,
     onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport, onProjectShare,
     onProjectNameChange,
-    onSelectedProjectIdChange,
     onLoad,
     onDelete,
     onSave,
@@ -105,6 +191,17 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   const personal = useSyncExternalStore(auth?.subscribe ?? noSubscribe, () => !!auth?.getState().account);
 
   const [panel, setPanel] = useState<"project" | "more" | null>(null);
+  const [order, setOrder] = useState<ProjectOrder>("name");
+  const [ascending, setAscending] = useState(false);
+  const [collapsedPairs, setCollapsedPairs] = useState<Set<string>>(() => new Set());
+  const togglePair = (pair: string) => setCollapsedPairs(current => {
+    const next = new Set(current);
+    if (next.has(pair)) next.delete(pair);
+    else next.add(pair);
+    return next;
+  });
+  const Direction = ascending ? ArrowUp : ArrowDown;
+  const displayedGroups = useMemo(() => orderedProjectGroups(savedProjects, order, ascending), [savedProjects, order, ascending]);
   const pointerInPanel = useRef(false);
   const projectControl = useRef<HTMLDivElement>(null);
   const moreControl = useRef<HTMLDivElement>(null);
@@ -114,27 +211,40 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     (panel === "project" ? projectButton : moreButton).current?.focus();
     setPanel(null);
   };
+  const deleteProject = async (id: string, button: HTMLButtonElement) => {
+    if (busy) return;
+    button.focus({ preventScroll: true });
+    const row = button.closest("li")!;
+    const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+    const group = row.closest(".saved-project-group");
+    const next = neighbor?.querySelector<HTMLButtonElement>("[data-project-open]")
+      ?? (group?.nextElementSibling ?? group?.previousElementSibling)?.querySelector<HTMLButtonElement>(".saved-project-toggle");
+    if (!await onDelete?.(id)) return;
+    const lostFocus = !button.isConnected && document.activeElement === document.body;
+    if (document.activeElement === button || (lostFocus && projectButton.current?.ariaExpanded === "true")) {
+      const target = next?.isConnected ? next : projectButton.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  };
   useEffect(() => {
     if (!panel) return;
-    let pendingLoad: number | undefined;
+    let pendingPointer: number | undefined;
     let releaseTimer: number | undefined;
     const dismiss = (event: PointerEvent) => {
       const control = panel === "project" ? projectControl : moreControl;
       window.clearTimeout(releaseTimer);
-      pendingLoad = panel === "project" && event.target instanceof Element &&
-        event.target.closest("[data-project-open]") ? event.pointerId : undefined;
+      pendingPointer = panel === "project" ? event.pointerId : undefined;
       pointerInPanel.current = event.target instanceof Node && !!control.current?.contains(event.target);
       if (!pointerInPanel.current) setPanel(null);
     };
     const clearPointer = () => {
       window.clearTimeout(releaseTimer);
-      pendingLoad = undefined;
+      pendingPointer = undefined;
       pointerInPanel.current = false;
     };
-    // A touch can release the select's focus between pointerup and click.
-    // Preserve the load button through that handoff without firing on pointerup.
     const releasePointer = (event: PointerEvent) => {
-      if (event.pointerId !== pendingLoad) return clearPointer();
+      if (event.pointerId !== pendingPointer) return clearPointer();
       releaseTimer = window.setTimeout(clearPointer, 1000);
     };
     document.addEventListener("pointerdown", dismiss);
@@ -180,25 +290,47 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
             onChange={(event) => onProjectNameChange?.(event.target.value)} />
           {revision !== null && <span className="header-revision">rev.{revision}</span>}
           <div className="saved-project-control">
-            <label htmlFor="saved-project">保存済み</label>
             {status && <span className="saved-projects-status" id="saved-projects-status" role="status">{status.message}</span>}
-            <Select density="header" id="saved-project" value={selectedProjectId ?? ""} disabled={busy || (!!status && !savedProjects.length)}
-              onChange={(event) => onSelectedProjectIdChange?.(event.target.value)}>
-              <option value="">選択</option>
-              {savedProjects.map((project) => (
-                <option key={project.id} value={project.id}>{project.kind === "LATEST" ? "自動保存" : project.name}</option>
-              ))}
-            </Select>
-            <IconButton size="header" className="header-icon-button" data-project-open="" onClick={onLoad}
-              disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを開く" title="保存済みプロジェクトを開く">
-              <FolderOpen aria-hidden="true" size={18} />
-            </IconButton>
-            <IconButton size="header" className="header-icon-button" onClick={onDelete}
-              disabled={!selectedProjectId || busy} aria-label="保存済みプロジェクトを削除" title="保存済みプロジェクトを削除">
-              <Trash2 aria-hidden="true" size={18} />
-            </IconButton>
+            {savedProjects.length > 0 ? <>
+              <div className="saved-project-heading">
+                <SegmentedControl label="並び替え項目" name="project-order" options={projectOrders}
+                  value={order} onChange={setOrder} />
+                <Button className="project-direction" onClick={() => setAscending(value => !value)}
+                  aria-label={ascending ? "並び順：昇順（押すと降順に切り替え）" : "並び順：降順（押すと昇順に切り替え）"}>
+                  <Direction size={16} aria-hidden="true" />{ascending ? "昇順" : "降順"}
+                </Button>
+              </div>
+              <ul className="saved-project-list" aria-label="保存済みプロジェクト一覧">
+                {displayedGroups.map(([pair, rows]) => (
+                  <SavedProjectGroup key={pair} pair={pair} count={rows.length}
+                    expanded={pair === null || !collapsedPairs.has(pair)} onToggle={togglePair}>
+                    {rows.map(({ project }) => {
+                      const name = projectLabel(project)?.trim() || "名称未設定";
+                      const dateLabel = projectDateLabel(project, order);
+                      return <li key={project.id}>
+                        <Button variant="plain" data-project-open={project.id}
+                          aria-current={currentProjectId === project.id || undefined} aria-disabled={busy}
+                          aria-label={`${name}を開く（${dateLabel}）`}
+                          onClick={async event => {
+                            if (busy) return;
+                            const button = event.currentTarget;
+                            button.focus({ preventScroll: true });
+                            if (await onLoad?.(project.id) && button.matches(":focus")) closePanel();
+                          }}>
+                          <span className="saved-project-name">{name}</span>
+                          <span className="saved-project-date">{dateLabel}</span>
+                        </Button>
+                        <IconButton size="header" data-project-delete={project.id} aria-label={`${name}（${dateLabel}）を削除`}
+                          aria-disabled={busy} onClick={event => deleteProject(project.id, event.currentTarget)}>
+                          <Trash2 aria-hidden="true" size={18} />
+                        </IconButton>
+                      </li>;
+                    })}
+                  </SavedProjectGroup>
+                ))}
+              </ul>
+            </> : !status && <span>保存済みのプロジェクトはまだありません。</span>}
           </div>
-
         </div>
       </div>
       <div className="header-actions" inert={loading} aria-hidden={loading || undefined}>

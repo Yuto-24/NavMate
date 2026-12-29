@@ -29,13 +29,12 @@ async function create(page: Page, name: string) {
   await projectName.fill(name);
   await expect(projectName).toHaveValue(name);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.locator("#saved-project option").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: name })).toHaveCount(1);
 }
 async function open(page: Page, name: string) {
-  await expect(page.locator("#saved-project option").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: name })).toHaveCount(1);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption({ label: name });
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await page.locator(".saved-project-name").and(page.getByText(name, { exact: true })).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
 }
 async function isolateConflictEditsFromSea(page: Page) {
@@ -96,19 +95,19 @@ test("real SDK: fresh device Last Calculation, offline edit, blocking conflict b
     await ipad.getByRole("button", { name: "両方残す", exact: true }).click();
     await expect(ipad.getByRole("dialog")).not.toBeVisible();
     await expect.poll(async () => (await state(ipad)).conflicts.length).toBe(0);
-    await expect.poll(() => ipad.locator("#saved-project option").count()).toBe(3);
+    await expect.poll(() => ipad.locator(".saved-project-name").count()).toBe(2);
     await expect(ipad.getByLabel("FUEL gal", { exact: true })).toHaveValue("78");
     await expect(ipad.locator(".nav-log-table")).not.toBeVisible(); // edited fingerprint is stale
     ipad.once("dialog", dialog => dialog.accept());
     await openProjectMenu(ipad);
-    await ipad.getByRole("button", { name: "保存済みプロジェクトを削除" }).click();
+    await ipad.locator("li:has([data-project-open][aria-current]) > [data-project-delete]").click();
     await expect(ipad.getByRole("button", { name: "元に戻す", exact: true })).toBeVisible();
     await ipad.getByRole("button", { name: "元に戻す", exact: true }).click();
-    await expect.poll(() => ipad.locator("#saved-project option").count()).toBe(3);
+    await expect.poll(() => ipad.locator(".saved-project-name").count()).toBe(2);
     await ipad.evaluate(() => (window as any).authTest.signOut());
-    await expect.poll(() => ipad.locator("#saved-project option").count()).toBe(1);
+    await expect.poll(() => ipad.locator(".saved-project-name").count()).toBe(0);
     await start(ipad, `other-${subject}`);
-    await expect.poll(() => ipad.locator("#saved-project option").count()).toBe(1);
+    await expect.poll(() => ipad.locator(".saved-project-name").count()).toBe(0);
   } finally { await other.close(); }
 });
 
@@ -179,9 +178,9 @@ test("account deletion drains Remote and Local, closes an offline device, and re
       return rows.some((row: any) => row.id === id && !row.sync.dirty);
     }, otherRecord.id)).toBe(true);
     await openProjectMenu(otherPage);
-    const otherOption = otherPage.locator("#saved-project option").filter({ hasText: "Other route" });
-    await expect(otherOption).toHaveCount(1);
-    await expect(otherOption).toHaveAttribute("value", otherRecord.id);
+    const otherProject = otherPage.locator("[data-project-open]").filter({ hasText: "Other route" });
+    await expect(otherProject).toHaveCount(1);
+    await expect(otherProject).toHaveAttribute("data-project-open", otherRecord.id);
     await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
     await page.getByRole("button", { name: "アカウントを削除", exact: true }).click();
     await blockLocalDeletion(page, oldId);
@@ -190,11 +189,11 @@ test("account deletion drains Remote and Local, closes an offline device, and re
     await expect.poll(() => page.evaluate(() => (window as any).authTest.state().deletionPending)).toBe(true);
     await expect(page.getByRole("alert").filter({ hasText: "削除が途中" })).toBeVisible();
     expect(await page.evaluate(subject => localStorage.getItem(`autonavlog.account.current.${subject}`), subject)).toBe(`retired:${oldId}`);
-    await expect(stalePage.locator("#saved-project option").filter({ hasText: "Old route" })).toHaveCount(1);
+    await expect(stalePage.locator(".saved-project-name").filter({ hasText: "Old route" })).toHaveCount(1);
     await staleContext.setOffline(false);
     await expect(stalePage.getByRole("alert").filter({ hasText: "削除が途中" })).toBeVisible();
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest.state().account)).toBeNull();
-    await expect(stalePage.locator("#saved-project option").filter({ hasText: "Old route" })).toHaveCount(0);
+    await expect(stalePage.locator(".saved-project-name").filter({ hasText: "Old route" })).toHaveCount(0);
     expect(await stalePage.evaluate(subject => localStorage.getItem(`autonavlog.account.current.${subject}`)?.startsWith("retired:"), subject)).toBe(true);
     await stalePage.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
     await expect(stalePage.getByRole("button", { name: "削除を再試行", exact: true })).toBeVisible();
@@ -212,8 +211,8 @@ test("account deletion drains Remote and Local, closes an offline device, and re
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest.state().notice)).toBe("このNavMateアカウントは削除されました。");
     await expect.poll(async () => stalePage.evaluate(oldId => indexedDB.databases().then(rows => rows.some(row => row.name === `autonavlog.projects.${oldId}`)), oldId)).toBe(false);
     expect(await page.evaluate(oldId => indexedDB.databases().then(rows => rows.some(row => row.name === `autonavlog.projects.${oldId}`)), oldId)).toBe(false);
-    await expect(otherOption).toHaveCount(1);
-    await expect(otherOption).toHaveAttribute("value", otherRecord.id);
+    await expect(otherProject).toHaveCount(1);
+    await expect(otherProject).toHaveAttribute("data-project-open", otherRecord.id);
     const rejectRegistration = /documents:commit\?/;
     await context.route(rejectRegistration, async route => {
       const writes = route.request().postDataJSON()?.writes ?? [];
@@ -229,7 +228,7 @@ test("account deletion drains Remote and Local, closes an offline device, and re
     await expect.poll(() => page.evaluate(() => (window as any).authTest.state().account?.account_id)).not.toBeNull();
     const newId = await page.evaluate(() => (window as any).authTest.state().account.account_id);
     expect(newId).not.toBe(oldId);
-    await expect(page.locator("#saved-project option").filter({ hasText: "Old route" })).toHaveCount(0);
+    await expect(page.locator(".saved-project-name").filter({ hasText: "Old route" })).toHaveCount(0);
     await create(page, "New route");
     await expect.poll(async () => page.evaluate(async () => {
       const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
@@ -241,7 +240,7 @@ test("account deletion drains Remote and Local, closes an offline device, and re
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest?.currentUser())).toBeNull();
     await stalePage.evaluate(subject => (window as any).authTest.register(subject), subject);
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest.state().account?.account_id)).toBe(newId);
-    await expect(stalePage.locator("#saved-project option").filter({ hasText: "New route" })).toHaveCount(1);
+    await expect(stalePage.locator(".saved-project-name").filter({ hasText: "New route" })).toHaveCount(1);
     await stalePage.reload();
     await expect.poll(() => stalePage.evaluate(() => (window as any).authTest?.state().account?.account_id)).toBe(newId);
   } finally { await staleContext.close(); await otherContext.close(); }
@@ -265,7 +264,7 @@ test("offline account deletion is rejected without a Local-only deletion queue",
   expect(await page.evaluate(() => (window as any).authTest.deleteAccount().catch((error: Error) => error.message)))
     .toContain("オンライン接続と再認証");
   expect(await page.evaluate(() => (window as any).authTest.state().account?.account_id)).toBe(oldId);
-  await expect(page.locator("#saved-project option").filter({ hasText: "Keep route" })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: "Keep route" })).toHaveCount(1);
   expect(await page.evaluate(oldId => indexedDB.databases().then(rows => rows.some(row => row.name === `autonavlog.projects.${oldId}`)), oldId)).toBe(true);
   await context.setOffline(false);
   await expect(page.getByRole("button", { name: "NavMateアカウントを削除する", exact: true })).toBeEnabled();
@@ -308,8 +307,8 @@ test("anonymous Latest collision is durable and blocks editing until named save"
   await modal.getByLabel("プロジェクト名", { exact: true }).fill("Imported work");
   await modal.getByRole("button", { name: "名前を付けて保存", exact: true }).click();
   await expect(modal).not.toBeVisible();
-  await expect(page.locator("#saved-project option").filter({ hasText: "Imported work" })).toHaveCount(1);
-  await expect(page.locator("#saved-project option").filter({ hasText: "自動保存" })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: "Imported work" })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: "自動保存" })).toHaveCount(1);
 });
 
 test("New rejects a delayed sync-resolution continuation in the retained runtime", async ({ browser, page, context }) => {
@@ -364,7 +363,7 @@ test("New rejects a delayed sync-resolution continuation in the retained runtime
     expect(blank.project).toBeNull();
     expect(blank.outcome).toBeNull();
     await expect(second.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-    await expect(second.locator("#saved-project option")).toHaveCount(3);
+    await expect(second.locator(".saved-project-name")).toHaveCount(2);
   } finally { await other.close(); }
 });
 
@@ -443,7 +442,7 @@ for (const failure of ["none", "logout", "purge", "successor-deleting"] as const
     } else {
       await expect.poll(() => stalePage.evaluate(() => (window as any).authTest.state().account?.account_id)).toBe(newId);
     }
-    await expect(stalePage.locator("#saved-project option").filter({ hasText: "Retired route" })).toHaveCount(0);
+    await expect(stalePage.locator(".saved-project-name").filter({ hasText: "Retired route" })).toHaveCount(0);
   } finally { await staleContext.close(); }
 });
 
@@ -460,7 +459,7 @@ test("#181 expired deletion preflight retains Remote and Local data without sche
   service.failure = "";
   await page.evaluate(subject => (window as any).authTest.register(subject), subject);
   await expect.poll(() => page.evaluate(() => (window as any).authTest.state().account?.account_id)).toBe(oldId);
-  await expect(page.locator("#saved-project option").filter({ hasText: "Keep expired route" })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: "Keep expired route" })).toHaveCount(1);
 });
 
 
