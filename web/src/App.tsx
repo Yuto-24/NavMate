@@ -1133,6 +1133,9 @@ function App({ application, platform, FileInput, initialReturn, onNewWork }: App
       flight_date: defaults.flightDate, departure_time_jst: defaults.departureTimeJst,
       weather_mode: defaults.weatherMode, ftd_weather: defaults.weatherMode === "FTD" ? ftdWeatherSettings(defaults) : null,
       total_usable_fuel_gal: Number(defaults.totalUsableFuelGal), run_up_included: defaults.runUpIncluded,
+      air_conditioning_enabled: defaults.airConditioningEnabled,
+      nose_fairing_enabled: defaults.noseFairingEnabled,
+      eoc_one_minute: defaults.eocOneMinute,
       default_variation_deg_east: 0,
     }), "経路を確定しました。飛行計画を入力してください。", { syncCalculationInputs: true, preserveRouteViewport: true });
     if (confirmed?.project) { setMapRouteDraft([]); setEditingRouteProjectId(null); focusPlanning(); }
