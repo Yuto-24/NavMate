@@ -50,6 +50,17 @@ class FirebaseTokenVerifier:
             issuer=f"https://securetoken.google.com/{self.project}",
             options={"require": ["exp", "iat", "sub", "auth_time"]},
         )
+        subject = self.google_subject(claims)
+        # Also check that the persisted Firebase account/token is still valid.
+        result = request_json(
+            "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="
+            + quote(self.api_key, safe=""),
+            {"idToken": token},
+        )
+        return self.checked_identity(claims, subject, result)
+
+    @staticmethod
+    def google_subject(claims: dict[str, Any]) -> str:
         firebase = claims.get("firebase", {})
         subjects = firebase.get("identities", {}).get("google.com", [])
         if firebase.get("sign_in_provider") != "google.com" or len(subjects) != 1:
@@ -57,12 +68,11 @@ class FirebaseTokenVerifier:
         subject = subjects[0]
         if not isinstance(subject, str) or not subject or "/" in subject:
             raise ValueError("Invalid Google subject")
-        # Also check that the persisted Firebase account/token is still valid.
-        result = request_json(
-            "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="
-            + quote(self.api_key, safe=""),
-            {"idToken": token},
-        )
+        return subject
+
+    @staticmethod
+    def checked_identity(claims: dict[str, Any], subject: str,
+                         result: dict[str, Any]) -> GoogleIdentity:
         users = result.get("users", [])
         if len(users) != 1 or users[0].get("localId") != claims["sub"] or users[0].get("disabled"):
             raise ValueError("Firebase account unavailable")

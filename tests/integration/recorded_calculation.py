@@ -1,4 +1,5 @@
 """Build a current, synthetic Saved envelope from a frozen outcome without running the solver."""
+import json
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -26,7 +27,7 @@ def recorded_calculation(mode, readiness):
     return sample
 
 
-def main(mode):
+def main(mode, shared=False):
     app = LocalApplication(ROOT / "data")
     try:
         source = "ftd" if mode == "ftd-with-terrain" else mode
@@ -44,14 +45,20 @@ def main(mode):
                     },
                 )
                 apply_sea(sample.project, update, cruise_results=sections)
-        print(migrate_record({
+        record = migrate_record({
             "schemaVersion": 2, "id": sample.project.id, "token": uuid4(),
             "checkpoint": sample.project, "draft": sample.project, "lastCalculation": sample,
             "updatedAt": sample.project.updated_at,
-        }).model_dump_json())
+        })
+        if shared:
+            from autonavlog.web.project_share import snapshot
+
+            print(json.dumps(snapshot(record, app.session.readiness_service)))
+        else:
+            print(record.model_dump_json())
     finally:
         app.close()
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2:] == ["--share"])

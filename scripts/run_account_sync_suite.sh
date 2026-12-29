@@ -15,6 +15,9 @@ case "${1:-}" in
   contracts)
     case "$#:${2:-}" in 1:|2:storage|2:ci) ;; *) exit 2 ;; esac
     npm --prefix web run test:firestore
+    if [ -n "${FIRESTORE_EMULATOR_HOST:-}" ]; then
+      SHARE_TEST_EMULATOR="$FIRESTORE_EMULATOR_HOST" PYTHONPATH=src:. python -m pytest -q tests/unit/test_project_share.py
+    fi
     if [ "${2:-}" = ci ]; then
       npm --prefix web run test:storage-upgrade -- --grep-invert 'schema4-transition[.]spec[.]ts'
     else

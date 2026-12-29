@@ -5,7 +5,7 @@ import { AccountControl } from "./AccountControl";
 import type { AuthProvider } from "../auth";
 import type { PlatformCapabilities } from "../platform";
 import { localMode, devSharedMode } from "../executionMode";
-import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { AlertCircle, Calculator, ChevronDown, FileDown, FileUp, Share2, Info, MoreHorizontal, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { projectListReadError } from "../projectStorageDiagnostics";
 import type { SavedProject } from "../types";
 
@@ -33,6 +33,7 @@ interface HeaderProps {
   informationUnread: boolean;
   knownIssuesUnread: boolean;
   onProjectImport?: (file: File) => void;
+  onProjectShare?: (mode: "issue" | "list") => void;
   onProjectExport?: () => void;
   onInformation: () => void;
   onRecalculate?: () => void;
@@ -53,6 +54,30 @@ export function StartupLayout({ children, savedProjectsStatus }: { children: Rea
   </div>;
 }
 
+export function AppHeader({ children, onNew, busy, onKeyDown, homeLink }: {
+  children: ReactNode;
+  onNew?: () => void;
+  busy?: boolean;
+  onKeyDown?: React.KeyboardEventHandler<HTMLElement>;
+  homeLink?: boolean;
+}) {
+  const brand = <>
+    <img src={`${import.meta.env.BASE_URL}navmate-192.png`} width="32" height="32" alt={!onNew ? "NavMate" : ""} />
+    <span className="brand-name" aria-hidden="true">NavMate</span>
+  </>;
+
+  return (
+    <header className="app-header" onKeyDown={onKeyDown}>
+      {homeLink ? <a className="brand-block" href="/" aria-label="トップへ戻る" style={{ color: "inherit", textDecoration: "none" }}>{brand}</a> :
+        !onNew ? <div className="brand-block">{brand}</div> :
+        <button className="brand-block" type="button" aria-label="NavMate" onClick={onNew} disabled={busy}>
+          {brand}
+        </button>}
+      {children}
+    </header>
+  );
+}
+
 export function Header(props: HeaderProps | { loading: true; savedProjectsStatus?: keyof typeof projectListMessages }) {
   const loading = "loading" in props;
   const {
@@ -65,7 +90,7 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     busy = loading,
     informationUnread,
     knownIssuesUnread,
-    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport,
+    onInformation, onRecalculate, resetsWind, canCalculate, onProjectImport, onProjectExport, onProjectShare,
     onProjectNameChange,
     onSelectedProjectIdChange,
     onLoad,
@@ -132,19 +157,10 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     setPanel(null);
     onNew?.();
   };
-  const brand = <>
-    <img src={`${import.meta.env.BASE_URL}navmate-192.png`} width="32" height="32" alt={loading ? "NavMate" : ""} />
-    <span className="brand-name" aria-hidden="true">NavMate</span>
-  </>;
-
   return (
-    <header className="app-header" onKeyDown={event => {
+    <AppHeader busy={busy} onNew={loading ? undefined : startNewWork} onKeyDown={event => {
       if (event.key === "Escape" && panel) { event.preventDefault(); closePanel(); }
     }}>
-      {loading ? <div className="brand-block">{brand}</div> :
-        <button className="brand-block" type="button" aria-label="NavMate" onClick={startNewWork} disabled={busy}>
-          {brand}
-        </button>}
       {loading && status && <span className="visually-hidden" role="status">{status.message}</span>}
       <div className="header-project" inert={loading} aria-hidden={loading || undefined} ref={projectControl} onBlur={event => {
         // Safari may blur an input to no focus target before an internal button's click.
@@ -220,6 +236,16 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               </button>
               {resetsWind && <small id="menu-wind-reset">再計算すると手入力の風は自動に戻ります</small>}
             </div>}
+            {onProjectShare && <>
+              {revision !== null && <button className="more-item exchange-item" type="button" disabled={busy}
+                onClick={() => { closePanel(); onProjectShare("issue"); }}>
+                <Share2 aria-hidden="true" size={18} /><span>共有リンクを作成</span>
+              </button>}
+              <button className="more-item exchange-item" type="button" disabled={busy}
+                onClick={() => { closePanel(); onProjectShare("list"); }}>
+                <Share2 aria-hidden="true" size={18} /><span>共有中のリンク</span>
+              </button>
+            </>}
             {onProjectExport && <button className="more-item exchange-item" type="button" disabled={busy}
               onClick={() => { closePanel(); onProjectExport(); }}>
               <FileDown aria-hidden="true" size={18} /><span>Projectをエクスポート</span>
@@ -243,6 +269,6 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
           </div>
         </div>
       </div>
-    </header>
+    </AppHeader>
   );
 }

@@ -4,7 +4,7 @@ import { useMap } from "react-leaflet";
 
 const directions = [[0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]] as const;
 
-function placeLabels(map: LeafletMap) {
+function placeLabels(map: LeafletMap, compact: boolean) {
   const container = map.getContainer();
   const frame = container.getBoundingClientRect();
   const labels: { element: HTMLElement; x: number; y: number }[] = [];
@@ -20,7 +20,9 @@ function placeLabels(map: LeafletMap) {
       labels.push({ element, x: point.x + frame.left, y: point.y + frame.top });
     }
   });
-  if (!window.matchMedia("(max-width: 700px)").matches) return;
+  const arrange = compact || window.matchMedia("(max-width: 700px)").matches;
+  container.classList.toggle("arrange-labels", arrange);
+  if (!arrange) return;
 
   const obstacles = Array.from(container.closest(".map-frame")!.querySelectorAll(
     ".map-toolbar, .map-route-edit, .leaflet-control",
@@ -64,16 +66,26 @@ function placeLabels(map: LeafletMap) {
   }
 }
 
-export function RouteLabelLayout() {
+export function RouteLabelLayout({ compact = false }: { compact?: boolean }) {
   const map = useMap();
   useEffect(() => {
     let frame = 0;
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => placeLabels(map));
-    };
     const observer = new MutationObserver(schedule);
-    observer.observe(map.getPanes().tooltipPane, { childList: true, characterData: true, subtree: true });
+    function observe() {
+      observer.observe(map.getPanes().tooltipPane, {
+        childList: true, characterData: true, subtree: true,
+        ...(compact && { attributeFilter: ["style"] }),
+      });
+    }
+    function schedule() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        observer.disconnect();
+        placeLabels(map, compact);
+        observe();
+      });
+    }
+    observe();
     map.on("moveend resize", schedule);
     schedule();
     return () => {
@@ -81,6 +93,6 @@ export function RouteLabelLayout() {
       map.off("moveend resize", schedule);
       cancelAnimationFrame(frame);
     };
-  }, [map]);
+  }, [map, compact]);
   return null;
 }

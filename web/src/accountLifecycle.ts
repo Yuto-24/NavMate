@@ -1,6 +1,7 @@
 import { getApp } from "firebase/app";
 import { getAuth, type User } from "firebase/auth";
 import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, query, runTransaction, writeBatch } from "firebase/firestore";
+import { manageShare, shareEnabled } from "./projectShare";
 import { googleAccount } from "./firebaseAuthProvider";
 import { SESSION_KEY } from "./applicationSession";
 import { LOCAL_DATABASE, LOCAL_DATABASE_VERSION } from "./localProjectRepository";
@@ -173,7 +174,9 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   const ref = recordRef(user);
   const snapshot = await getDocFromServer(ref).catch(() => { throw onlineRequired(); });
   const value = snapshot.data() as AccountRecord | undefined;
-  if (!value || value.accountId !== expectedId || value.state === "DELETED") throw new Error("現在のアカウントを確認できません。再ログインしてください。");
+  if (!value || value.accountId !== expectedId || (value.state !== "ACTIVE" && value.state !== "DELETING")) {
+    throw new Error("現在のアカウントを確認できません。再ログインしてください。");
+  }
   if (value.state === "ACTIVE") await runTransaction(ref.firestore, async transaction => {
     const current = (await transaction.get(ref)).data() as AccountRecord;
     if (current.accountId !== expectedId || current.state !== "ACTIVE") throw new Error("アカウントの状態が変わりました。再試行してください。");
@@ -183,6 +186,13 @@ export async function deleteCurrentAccount(user: User, expectedId: string, onDel
   // this generation from the deleting device's offline cache.
   localStorage.setItem(localKey(user), retired(expectedId));
   onDeleting();
+  if (shareEnabled) {
+    try {
+      await manageShare(expectedId, { action: "purge" });
+    } catch {
+      // DELETING already revokes this generation's links. The expiry sweep reclaims any remaining data.
+    }
+  }
   const db = getFirestore(getApp());
   const subject = subjectOf(user);
   const projects = expectedId.startsWith("account_v2_")

@@ -425,7 +425,7 @@ export class LocalApplication implements AutoNavLogApplication {
       return text;
     });
   }
-  importProject(text: string) {
+  importProject(text: string, share?: { check: () => Promise<void> }) {
     return this.serial(async () => {
       this.assertResolved();
       const { projects, invalid } = await this.request<{ projects: Project[]; invalid: number }>("prepareProjectImport", { text });
@@ -439,13 +439,15 @@ export class LocalApplication implements AutoNavLogApplication {
         const { checkpoint } = await atProjectStage("local-read", () => this.repository.read(row.id, false));
         if (!checkpoint) continue;
         names.add(checkpoint.name);
-        seen.add(await fingerprint(checkpoint));
+        if (!share) seen.add(await fingerprint(checkpoint));
       }
       const additions: LocalProjectRecord[] = [];
       for (const project of projects) {
-        const key = await fingerprint(project);
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (!share) {
+          const key = await fingerprint(project);
+          if (seen.has(key)) continue;
+          seen.add(key);
+        }
         const base = project.name;
         for (let index = 2; names.has(project.name); index++) {
           const suffix = ` (${index})`;
@@ -459,8 +461,14 @@ export class LocalApplication implements AutoNavLogApplication {
         });
       }
       const added = additions.length;
-      if (added) await atProjectStage("save", () => this.repository.addImported(additions, listing.savedVersions));
-      return { ...await this.present(state), added, duplicate: projects.length - added, invalid };
+      if (added) {
+        await share?.check();
+        this.assertActive();
+        await atProjectStage("save", () => this.repository.addImported(additions, listing.savedVersions));
+      }
+      const first = additions[0];
+      const start = share && first ? { ...savedRecovery(first), durableToken: first.token } : undefined;
+      return { ...await this.present(state), added, duplicate: projects.length - added, invalid, start };
     });
   }
   saveProject(name: string) {
