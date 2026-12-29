@@ -56,13 +56,15 @@ function orderedProjectGroups(projects: SavedProject[], order: ProjectOrder, asc
     return { project, group, route, value: orderValue(project, order) };
   });
   rows.sort((a, b) => {
-    if (a.group !== b.group) {
+    if (order === "name" && a.group !== b.group) {
       if (a.group === null || b.group === null) return a.group === null ? 1 : -1;
       return a.group < b.group ? -1 : 1;
     }
     if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null);
     return (ascending ? 1 : -1) * a.value.localeCompare(b.value, "ja");
   });
+  if (order !== "name") return [[null, rows] as const];
+
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
     const pair = row.group ?? "空港未設定";
@@ -73,15 +75,21 @@ function orderedProjectGroups(projects: SavedProject[], order: ProjectOrder, asc
   return [...groups];
 }
 
-function SavedProjectGroup({ pair, count, children }: { pair: string; count: number; children: ReactNode }) {
-  const [expanded, setExpanded] = useState(true);
+function SavedProjectGroup({ pair, count, expanded, onToggle, children }: {
+  pair: string | null;
+  count: number;
+  expanded: boolean;
+  onToggle: (pair: string) => void;
+  children: ReactNode;
+}) {
   const id = useId();
+  if (pair === null) return <>{children}</>;
   return <li className="saved-project-group">
     <h3>
       <Button variant="plain" className="saved-project-toggle" aria-expanded={expanded} aria-controls={id}
         onClick={event => {
           event.currentTarget.focus({ preventScroll: true });
-          setExpanded(value => !value);
+          onToggle(pair);
         }}>
         <ChevronDown size={16} aria-hidden="true" />
         <span className="saved-project-pair">{pair}</span>
@@ -180,6 +188,13 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
   const [panel, setPanel] = useState<"project" | "more" | null>(null);
   const [order, setOrder] = useState<ProjectOrder>("updated");
   const [ascending, setAscending] = useState(false);
+  const [collapsedPairs, setCollapsedPairs] = useState<Set<string>>(() => new Set());
+  const togglePair = (pair: string) => setCollapsedPairs(current => {
+    const next = new Set(current);
+    if (next.has(pair)) next.delete(pair);
+    else next.add(pair);
+    return next;
+  });
   const Direction = ascending ? ArrowUp : ArrowDown;
   const displayedGroups = useMemo(() => orderedProjectGroups(savedProjects, order, ascending), [savedProjects, order, ascending]);
   const pointerInPanel = useRef(false);
@@ -196,9 +211,9 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
     button.focus({ preventScroll: true });
     const row = button.closest("li")!;
     const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-    const group = row.closest(".saved-project-group")!;
+    const group = row.closest(".saved-project-group");
     const next = neighbor?.querySelector<HTMLButtonElement>("[data-project-open]")
-      ?? (group.nextElementSibling ?? group.previousElementSibling)?.querySelector<HTMLButtonElement>(".saved-project-toggle");
+      ?? (group?.nextElementSibling ?? group?.previousElementSibling)?.querySelector<HTMLButtonElement>(".saved-project-toggle");
     if (!await onDelete?.(id)) return;
     const lostFocus = !button.isConnected && document.activeElement === document.body;
     if (document.activeElement === button || (lostFocus && projectButton.current?.ariaExpanded === "true")) {
@@ -282,7 +297,8 @@ export function Header(props: HeaderProps | { loading: true; savedProjectsStatus
               </div>
               <ul className="saved-project-list" aria-label="保存済みプロジェクト一覧">
                 {displayedGroups.map(([pair, rows]) => (
-                  <SavedProjectGroup key={pair} pair={pair} count={rows.length}>
+                  <SavedProjectGroup key={pair} pair={pair} count={rows.length}
+                    expanded={pair === null || !collapsedPairs.has(pair)} onToggle={togglePair}>
                     {rows.map(({ project, route }) => {
                       const name = projectLabel(project)?.trim() || "名称未設定";
                       const date = plannedDate(project) ?? "—";

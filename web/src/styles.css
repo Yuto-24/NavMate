@@ -185,7 +185,7 @@ button.brand-block { padding: 0; border: 0; background: transparent; color: inhe
   overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain;
 }
 .saved-project-group > ul { list-style: none; margin: 0; padding: 0; }
-.saved-project-group li {
+.saved-project-list li:not(.saved-project-group) {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--slate-200);
 }
 .saved-project-group h3 { margin: 0; }

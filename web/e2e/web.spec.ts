@@ -663,15 +663,15 @@ test.beforeEach(async ({ page, request }) => {
   await installGsiAirspaceRoute(page);
 });
 
-test("#774 legacy list keeps missing values last and preserves ties within each airport pair", async ({ page }) => {
-  const ids = Array.from({ length: 5 }, () => crypto.randomUUID());
+test("#774 legacy list keeps missing values last and preserves ties across dates and within name groups", async ({ page }) => {
+  const ids = Array.from({ length: 6 }, () => crypto.randomUUID());
   await page.route("**/api/application-session", async route => {
     const response = await route.fetch();
     const payload = await response.json();
     const common = { kind: "SAVED", status: "DRAFT", revision: 1 };
     const updatedAt = "2026-12-01T00:00:00Z";
     payload.state.savedProjects = [
-      { ...common, id: crypto.randomUUID(), name: "Loop", updatedAt, departureAirportId: "RJFS", destinationAirportId: "RJFS" },
+      { ...common, id: ids[5], name: "Loop", updatedAt, departureAirportId: "RJFS", destinationAirportId: "RJFS" },
       { ...common, id: ids[0], name: "A", updatedAt },
       { ...common, id: ids[1], name: "B", flightDate: "2026-06-20", updatedAt: "2026-11-01T00:00:00Z", departureAirportId: "RJFM" },
       { ...common, id: ids[2], name: "A", flightDate: "2026-02-30", updatedAt, destinationAirportId: "RJFS" },
@@ -685,26 +685,26 @@ test("#774 legacy list keeps missing values last and preserves ties within each 
   await openProjectMenu(page);
   const direction = page.getByRole("button", { name: /^並び順/ });
   const expectOrder = async (indices: number[]) => {
-    await expect(page.locator(".saved-project-pair")).toHaveText(["RJFS ↔ RJFS", "空港未設定"]);
     const rows = await page.locator("[data-project-open]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-project-open")));
-    expect(rows.slice(1)).toEqual(indices.map(i => ids[i]));
+    expect(rows).toEqual(indices.map(i => ids[i]));
   };
-  await expectOrder([0, 2, 1, 3, 4]);
+  await expectOrder([5, 0, 2, 1, 3, 4]);
   await expect(page.locator(".saved-project-route")).toHaveText([
     "RJFS → RJFS", "未設定", "未設定 → RJFS", "RJFM → 未設定", "未設定", "未設定",
   ]);
   await expect(page.getByText("更新 —", { exact: true })).toHaveCount(2);
   await direction.click();
-  await expectOrder([1, 0, 2, 3, 4]);
+  await expectOrder([1, 5, 0, 2, 3, 4]);
   await page.getByRole("radio", { name: "計画日" }).check();
-  await expectOrder([3, 1, 4, 0, 2]);
+  await expectOrder([3, 1, 4, 5, 0, 2]);
   await expect(page.getByText("計画日 —", { exact: true })).toHaveCount(3);
   await direction.click();
-  await expectOrder([1, 4, 3, 0, 2]);
+  await expectOrder([1, 4, 3, 5, 0, 2]);
   await page.getByRole("radio", { name: "名称" }).check();
-  await expectOrder([3, 1, 0, 2, 4]);
+  await expect(page.locator(".saved-project-pair")).toHaveText(["RJFS ↔ RJFS", "空港未設定"]);
+  await expectOrder([5, 3, 1, 0, 2, 4]);
   await direction.click();
-  await expectOrder([0, 2, 1, 3, 4]);
+  await expectOrder([5, 0, 2, 1, 3, 4]);
 });
 
 test("#529 Legacy reload preserves the explicit save as the New comparison baseline", async ({ page }) => {

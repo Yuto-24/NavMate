@@ -534,6 +534,7 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   delete rows[2].updatedAt;
   const loop = calculatedRecord("visual-cp");
   loop.draft.name = loop.checkpoint.name = rows[0].checkpoint.name;
+  loop.updatedAt = loop.draft.updated_at = loop.checkpoint.updated_at = "2026-12-03T00:00:00Z";
   loop.lastCalculation = null;
   await put(page, [...rows, loop]);
   await page.reload();
@@ -543,14 +544,22 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   const headings = page.locator(".saved-project-pair");
   const names = page.locator(".saved-project-name");
   const loopRow = page.locator(`[data-project-open="${loop.id}"]`);
-  await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+  await expect(headings).toHaveCount(0);
   await expect(loopRow.locator(".saved-project-route")).toHaveText("RJFM → RJFM");
   await expect(page.locator(`[data-project-open="${rows[1].id}"] .saved-project-route`)).toHaveText("RJFS → RJFM");
   const before = await records(page);
-  await expect(names).toHaveText([loop.checkpoint.name, ...rows.map(row => row.checkpoint.name)]);
+  const ids = [...rows, loop].map(row => row.id);
+  const expectOrder = async (indices: number[]) => {
+    const actual = await page.locator("[data-project-open]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-project-open")));
+    expect(actual).toEqual(indices.map(i => ids[i]));
+  };
+  await expectOrder([0, 1, 4, 2, 3]);
   await expect(page.locator(`[data-project-open="${rows[0].id}"] .saved-project-dates`)).toContainText("計画日 2026-06-20");
   const direction = page.getByRole("button", { name: /^並び順/ });
   const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
+  const byName = page.getByRole("radio", { name: "名称" });
+  await byName.check();
+  await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
   const loopToggle = list.getByRole("button", { name: "RJFM ↔ RJFM 1件" });
   const pairToggle = list.getByRole("button", { name: "RJFM ↔ RJFS 4件" });
   await expect(loopToggle).toHaveAttribute("aria-expanded", "true");
@@ -564,19 +573,23 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await list.evaluate(element => { element.scrollTop = 50; });
   await expect(list).toHaveJSProperty("scrollTop", 50);
   for (const [axis, ascending, indices] of [
-    ["最終更新日時", true, [3, 2, 1, 0]], ["計画日", true, [2, 0, 1, 3]],
-    ["計画日", false, [3, 0, 1, 2]], ["名称", false, [3, 2, 0, 1]],
-    ["名称", true, [1, 0, 2, 3]], ["最終更新日時", false, [0, 1, 2, 3]],
+    ["最終更新日時", true, [3, 2, 4, 1, 0]], ["計画日", true, [2, 0, 1, 3, 4]],
+    ["計画日", false, [4, 3, 0, 1, 2]], ["名称", false, [4, 3, 2, 0, 1]],
+    ["名称", true, [4, 1, 0, 2, 3]], ["最終更新日時", false, [0, 1, 4, 2, 3]],
   ] as const) {
     await page.getByRole("radio", { name: axis }).check();
     const label = ascending ? "昇順" : "降順";
     if (await direction.textContent() !== label) await direction.press("Space");
     await expect(direction).toHaveText(label);
-    await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
-    await expect(names).toHaveText([loop.checkpoint.name, ...indices.map(i => rows[i].checkpoint.name)]);
-    await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(loopRow).toBeHidden();
-    await expect(names.nth(1)).toBeVisible();
+    await expectOrder(indices);
+    if (axis === "名称") {
+      await expect(headings).toHaveText(["RJFM ↔ RJFM", "RJFM ↔ RJFS"]);
+      await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(loopRow).toBeHidden();
+    } else {
+      await expect(headings).toHaveCount(0);
+      await expect(list.locator("[data-project-open]:visible")).toHaveCount(5);
+    }
     await expect(list).toHaveJSProperty("scrollTop", 50);
     expect(await direction.boundingBox()).toEqual(controls);
   }
@@ -587,9 +600,6 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(page.getByRole("button", { name: "プロジェクトメニュー" })).toBeFocused();
   await openProjectMenu(page);
   await expect(target).toHaveAttribute("aria-current", "true");
-  await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
-  await loopToggle.press("Space");
-  await expect(loopToggle).toBeFocused();
   await expect(loopRow).toBeVisible();
   const remove = page.locator(`[data-project-delete="${rows[0].id}"]`);
   page.once("dialog", dialog => dialog.dismiss());
@@ -603,6 +613,11 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(page.locator(`[data-project-open="${rows[1].id}"]`)).toBeFocused();
   await expect(loopRow).toHaveCount(1);
   await expect(remove).toHaveCount(0);
+  await byName.check();
+  await expect(loopToggle).toHaveAttribute("aria-expanded", "false");
+  await loopToggle.press("Space");
+  await expect(loopToggle).toBeFocused();
+  await expect(loopRow).toBeVisible();
   const remaining = list.getByRole("button", { name: "RJFM ↔ RJFS 3件" });
   await remaining.click();
   await expect(target).toBeHidden();
@@ -618,6 +633,8 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await expect(target).toBeHidden();
   await page.reload();
   await openProjectMenu(page);
+  await expect(headings).toHaveCount(0);
+  await byName.check();
   await expect(remaining).toHaveAttribute("aria-expanded", "true");
   await expect(target).toBeVisible();
 });
