@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from autonavlog.domain.enums import AdoptedSource, FlightPhase
 from autonavlog.domain.project import JST
 from autonavlog.local import LocalApplication
 from autonavlog.local_persistence import migrate_record
@@ -88,6 +89,12 @@ def test_fetch_shared_plan_returns_view_plan_and_navlog(calculated):
     ))
     assert public["calculation"]["selected_forecast_run_id"] == "ftd-fixed-v1"
     assert public["calculation"]["display_rows"]
+    assert public["version"] == 1
+    assert set(public["calculation"]) == {
+        "display_rows", "summary", "fuel_plan", "selected_forecast_model",
+        "selected_forecast_run_id", "policy_version", "performance_table_version",
+        "descent_minutes",
+    }
     recipient = import_project(json.dumps(public["project"]))
     assert record.draft.pilot_name == "PRIVATE PILOT"
     assert record.draft.ship_identifier == "PRIVATE SHIP"
@@ -96,6 +103,21 @@ def test_fetch_shared_plan_returns_view_plan_and_navlog(calculated):
     assert recipient.id != record.id and recipient.revision == 0
     assert recipient.selected_forecast_run_id is None
     assert recipient.route_nodes == record.draft.route_nodes
+
+
+@pytest.mark.parametrize(("descent", "visual", "expected"), [
+    (0, 0, 0), (15, 14.999, 0), (15, 15, 1), (30, 30, 1),
+    (60, 30, 2), (None, 30, None), (60, None, None),
+])
+def test_share_descent_minutes(calculated, descent, visual, expected):
+    record, readiness = calculated
+    sections = record.lastCalculation.outcome.sections
+    times = {s.phase: s.zone_ete_seconds for s in sections}
+    times[FlightPhase.DESCENT].automatic_value = descent
+    arrival = times[FlightPhase.VISUAL_ARRIVAL]
+    arrival.adopted_source = AdoptedSource.MANUAL
+    arrival.manual_override = visual
+    assert snapshot(record, readiness)["calculation"]["descent_minutes"] == expected
 
 
 def test_issue_share_url_rejects_while_recalculation_or_sync_is_pending(calculated):
@@ -297,6 +319,7 @@ def test_delete_share_url_revokes_link_immediately(calculated, generation):
     assert db.get(f"projectSharePayloads/{revoked}") is None
     now += 1
     before = read(limited).json()
+    assert before["calculation"]["descent_minutes"] == 7
     independent = import_project(json.dumps(before["project"]))
     record.draft.name = "edited"
     save(record)

@@ -118,11 +118,20 @@ test("matches synthetic share published Fuel Plan display values with normal Fue
   for (const sample of ["visual-cp", "inbound", "ftd", "msm", "msm-latest"]) {
     const outcome = recordedFuelPlan(sample);
     const { fuel_plan, display_rows } = outcome;
-    expect(snapshotFuelFields({ fuel_plan, display_rows }), sample).toEqual({
-      ...buildFuelPlanDisplay(outcome),
+    const normal = buildFuelPlanDisplay(outcome);
+    const legacy = { fuel_plan, display_rows };
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: normal.descentMinutes }), sample).toEqual(normal);
+    expect(snapshotFuelFields(legacy), sample).toEqual({
+      ...normal,
       descentMinutes: null,
       minRequiredMinutes: null,
       totalMinutes: null,
+    });
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: null })).toEqual(snapshotFuelFields(legacy));
+    expect(snapshotFuelFields({ ...legacy, descent_minutes: 0 })).toMatchObject({
+      descentMinutes: 0,
+      minRequiredMinutes: normal.minRequiredMinutes! - normal.descentMinutes!,
+      totalMinutes: normal.totalMinutes! - normal.descentMinutes!,
     });
   }
 });

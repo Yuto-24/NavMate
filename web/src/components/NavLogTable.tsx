@@ -16,6 +16,7 @@ import { roundHalfUp } from "../displayRounding";
 import { exportNavLogPng } from "../navLogPng";
 import { routeNodeName } from "../routePointDisplay";
 import type { PlatformFile } from "../platform";
+import type { PublicShare } from "../projectShare";
 import { buildFuelPlanDisplay, snapshotFuelFields, type FuelPlanDisplay } from "../fuelPlanDisplay";
 import type {
   NavLogEditDrafts,
@@ -645,8 +646,7 @@ export function NavLogTotals({ summary }: Pick<CalculationOutcome, "summary">) {
   );
 }
 
-type LogSnapshot = Pick<CalculationOutcome, "display_rows" | "summary" | "fuel_plan" |
-  "selected_forecast_model" | "selected_forecast_run_id">;
+type LogSnapshot = PublicShare["calculation"];
 
 function NavLogSummary({ outcome, destinationWind }: {
   outcome: LogSnapshot;

@@ -1,4 +1,5 @@
 import { roundHalfUp } from "./displayRounding";
+import type { PublicShare } from "./projectShare";
 import type {
   AdoptedValue,
   CalculationOutcome,
@@ -88,7 +89,9 @@ function sumKnown(values: Array<number | null>): number | null {
 
 type PhaseDisplay = { fuelTenths: number | null; minutes: number | null };
 
-export function snapshotFuelFields({ fuel_plan, display_rows }: Pick<CalculationOutcome, "fuel_plan" | "display_rows">) {
+export function snapshotFuelFields({
+  fuel_plan, display_rows, descent_minutes,
+}: Pick<PublicShare["calculation"], "fuel_plan" | "display_rows" | "descent_minutes">) {
   const zones = display_rows.filter(row => row.row_type === "CALCULATION_ZONE");
   function phase(name: "CLIMB" | "CRUISE", exact: number | null): PhaseDisplay {
     const rows = zones.filter(row => row.phase === name);
@@ -113,10 +116,9 @@ export function snapshotFuelFields({ fuel_plan, display_rows }: Pick<Calculation
   })) : null;
   const descent = route === null || climb.fuelTenths === null || cruise.fuelTenths === null
     ? null : route - climb.fuelTenths - cruise.fuelTenths;
-  // The displayed ETE subtotals are already rounded and cannot supply exact descent time.
   return fuelPlanDisplay(fuel_plan, climb, cruise, {
     fuelTenths: fuel_plan.descent_gal !== null && descent !== null && descent >= 0 ? descent : null,
-    minutes: null,
+    minutes: descent_minutes ?? null,
   });
 }
 

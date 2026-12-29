@@ -373,10 +373,12 @@ if (process.env.VITE_PROJECT_SHARE_EMULATOR === "1") {
         normal.additionalGal, normal.reserveGal, normal.minRequiredGal, normal.extraGal, normal.totalGal,
       ].map(value => value!.toFixed(1) + "G"));
       await expect(fuelTable.locator(".fuel-bof small")).toHaveText(normal.bofGal!.toFixed(1) + " G");
-      await expect(fuelTable.locator(".fuel-time")).toHaveText([
-        normal.taxiRunupMinutes, normal.climbMinutes, normal.cruiseMinutes, null, normal.tglMinutes,
-        normal.additionalMinutes, normal.reserveMinutes, null, normal.extraMinutes, null,
-      ].map(value => value === null ? "" : Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0")));
+      const times = fuelTable.locator(".fuel-time");
+      const expectedTimes = [
+        normal.taxiRunupMinutes, normal.climbMinutes, normal.cruiseMinutes, normal.descentMinutes, normal.tglMinutes,
+        normal.additionalMinutes, normal.reserveMinutes, normal.minRequiredMinutes, normal.extraMinutes, normal.totalMinutes,
+      ].map(value => value === null ? "" : Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0"));
+      await expect(times).toHaveText(expectedTimes);
       await expect(page.locator(".fuel-shortage")).toHaveCount(0);
       await expect(page.locator(".planning-route-line")).toBeAttached();
       await expect(page.locator(".timeline-stop")).toHaveCount(route_nodes.length);
@@ -398,6 +400,12 @@ if (process.env.VITE_PROJECT_SHARE_EMULATOR === "1") {
       }
       await expect(page.locator("input:enabled, textarea, select:enabled, .nav-log-sea-column, .nav-log-vor-column, .notam-panel, .leaflet-tile")).toHaveCount(0);
       await expect(page.locator("button")).toHaveText(["コピーして編集"]);
+      if (sample === "visual-cp") {
+        delete snapshot.calculation.descent_minutes;
+        await page.goto("/#share=" + "z".repeat(43));
+        await expect(times).toHaveText(expectedTimes.map((text, i) => [3, 7, 9].includes(i) ? "" : text));
+        await expect(page.locator("button")).toHaveText(["コピーして編集"]);
+      }
       expect(unexpected).toEqual([]);
     });
   }

@@ -15,9 +15,11 @@ from uuid import UUID
 
 from autonavlog.application.navlog_display import refresh_thirty_degree_cut
 from autonavlog.application.readiness_service import ReadinessService
-from autonavlog.domain.enums import IssueSeverity
+from autonavlog.domain.calculation import CalculationOutcome
+from autonavlog.domain.enums import AdoptedSource, FlightPhase, IssueSeverity
 from autonavlog.domain.project import JST
 from autonavlog.local_persistence import LocalProjectRecord, migrate_record
+from autonavlog.nav.rounding import round_half_up
 from autonavlog.project_exchange import export_project
 from autonavlog.web.migration_remote import GoogleIdentity, decode_fields, encode_fields
 from autonavlog.web.sync_payload import decode_payload, encode_payload
@@ -36,6 +38,22 @@ def expiry_time(now: int, expiry: Expiry) -> int | None:
     if expiry is not None and (type(expiry) is not int or expiry <= now):
         raise ValueError("SHARE_EXPIRY")
     return expiry
+
+
+def _descent_minutes(outcome: CalculationOutcome) -> int | None:
+    if not outcome.sections:
+        return None
+    seconds = 0.0
+    for section in outcome.sections:
+        if section.phase not in (FlightPhase.DESCENT, FlightPhase.VISUAL_ARRIVAL):
+            continue
+        ete = section.zone_ete_seconds
+        value = (ete.manual_override if ete.adopted_source == AdoptedSource.MANUAL
+                 else ete.automatic_value)
+        if value is None:
+            return None
+        seconds += value
+    return int(round_half_up(seconds / 60, 1))
 
 
 def snapshot(record: LocalProjectRecord, readiness: ReadinessService) -> Document:
@@ -62,7 +80,7 @@ def snapshot(record: LocalProjectRecord, readiness: ReadinessService) -> Documen
         "calculation": outcome.model_dump(mode="json", include={
             "display_rows", "summary", "fuel_plan", "selected_forecast_model",
             "selected_forecast_run_id", "policy_version", "performance_table_version",
-        }),
+        }) | {"descent_minutes": _descent_minutes(outcome)},
     }
 
 

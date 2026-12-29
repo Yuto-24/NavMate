@@ -16,7 +16,7 @@ export type PublicShare = {
   project: { format: "navmate.project"; version: 1; inputs: FlightPlanInputs &
     Pick<Project, "name" | "route_nodes" | "visual_references" | "sections"> };
   calculation: Pick<CalculationOutcome, "display_rows" | "selected_forecast_model" |
-    "selected_forecast_run_id" | "summary" | "fuel_plan">;
+    "selected_forecast_run_id" | "summary" | "fuel_plan"> & { descent_minutes?: number | null };
 };
 
 const validKey = /^[A-Za-z0-9_-]{43}$/;
