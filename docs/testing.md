@@ -790,7 +790,8 @@ WebKit 内部エラーの根本原因は未確定のため、再発時は trace 
 ### Browser worker count
 
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
-Local回帰、`NAV LOG scroll`、`browser acceptance`、`focused UX`、`clipboard` は2ワーカーで実行し、各ファイル内の順序を保つ。
+Local 回帰は 2 ワーカーで実行し、ファイル内のテストケースも並行実行を許可する。
+`NAV LOG scroll`、`browser acceptance`、`focused UX`、`clipboard` は 2 ワーカーで実行しつつ、各ファイル内の実行順序を維持する。
 `NAV LOG scroll` と `focused UX` は週次の `browser-regression` で実行し、`acceptance` はTAF確認へ進む。
 AuthとChromium同期は各3ランナーで1ワーカーずつ動かし、`--fully-parallel` でケース単位に分割する。
 WebKit同期の代表ケース、`Firestore Rules`、`storage-upgrade`、移行は各1ワーカーとし、エミュレータ・ランダムなsubject・ブラウザコンテキストを分離する。
@@ -900,8 +901,8 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 
 ### Independent CI shards
 
-`main` とリリースブランチへの `push` および手動実行では、Local回帰を `--shard=N/5` と2ワーカーで実行する。
-`@sea-detail` と `@map-detail` を除外し、新規テストもファイル単位で自動収集する。
+`main` やリリースブランチへの push および手動実行の Local 回帰は、2 ワーカー・`--fully-parallel --shard=N/5` でファイル内のケース単位に分配して実行する。
+`@sea-detail` と `@map-detail` を除外したうえで新規テストも自動収集する。
 terrain・Staticの保存注意・manifest不一致・再読込の確認は `shard 1` のみで実施し、PRのLocal検証は従来のsmoke実行を維持する。
 認証スイートは対象時に `test:auth` のgrep条件を保ったまま3分割し、同期コンポーネント検証は `shard 1` のみで行う。
 通知確認は `test:notification`、未公開変更の確認は `test:unreleased` として、`push` と手動実行のときだけ専用ランナーで実行する。
@@ -920,10 +921,14 @@ VOR Tracking Mode のラベル操作と配置は390 px・1440 pxを `map-detail`
 main 系の新アプリ公開では同一 SHA の `test.yml` の main push と最新 attempt の必須成功を照合します。保守リリースは既存の信頼済み push 条件を使います。
 `browser-regression` の結果は `ci-required` や source CI の公開判定には含めません。
 
-Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shard=N/3` で3分割し、WebKit側は `@webkit-sync` を1ランナーで実行する。
-`contracts` ジョブでは `Firestore Rules`、`storage-upgrade`、Firestore移行の証跡検査を順に実施する。
-移行テストは `migration-chromium` と `migration-ipad-webkit` に分離し、それぞれのジョブでのみHTTPハーネスを起動する。
-公開時の証跡チェックでは同一attemptにおけるこれら3ジョブと対応ステップの成功を必須とする。
+Chromium 同期を `--fully-parallel --workers=1 --shard=N/3`、WebKit 同期を `@webkit-sync` の 1 ランナーで実行する。
+CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`migration-ipad-webkit`、`webkit` の 4 ジョブへ分配して実行する。
+`contracts` では同一の Firestore エミュレータ上で Firestore Rules、Project 共有の `pytest`、`storage-upgrade`（Chromium 全件および `schema4-transition.spec.ts` を除く WebKit）を実行し、後続の別エミュレータで Firestore 移行証跡の試験を行う。
+`migration-chromium` は Chromium の migration 全件、`migration-ipad-webkit` は `@migration-errors` を除く iPad WebKit の migration を担当する。
+テスト用の Legacy HTTP ハーネスを起動するのは `migration-chromium` と `migration-ipad-webkit` の 2 ジョブに限る。
+`webkit` では同一の Firestore エミュレータ上で、Playwright の Desktop Safari 設定による同期検証に続けて、iPad WebKit migration の `@migration-errors` 2 件と `storage-upgrade` の WebKit 側 `schema4-transition.spec.ts` 7 件を順次実行する。
+ここで実行する `@migration-errors` 2 件は初回状態取得と有効化のエラーを対象とし、各試験が API 応答を制御する。
+公開証跡としては、これら 4 ジョブとそれぞれの実行ステップが同一 attempt 内で漏れなく成功していることを必須とする。
 移行テストで Pyodide を事前最適化するときは、Local と Legacy の Vite キャッシュを分ける。
 [PR #731 の移行テスト](https://github.com/Yuto-24/NavMate/actions/runs/51907658152)では、後から起動した Legacy が Local のキャッシュを置き換え、`pyodide.js` が `504 Outdated Optimize Dep` となり、メニューの表示待ちがタイムアウトした。
 ローカルで `scripts/run_account_sync_suite.sh` に `contracts` のみを渡した場合は従来どおり3セットを一括実行する。
@@ -931,9 +936,19 @@ Account SyncではChromium同期を `--fully-parallel`、`--workers=1`、`--shar
 そのため `@dev-account-switch` と残りのテストを別々のAuth・Firestoreエミュレータへ分け、各1ワーカーで動かす。
 `web` ジョブ側でPlaywrightの実際の収集結果を照合して分割前後の不足や重複を拒否しつつ、既存の集約条件を維持する。
 
+shard 配分と重み付けは、`storage-upgrade` と Local 回帰の偏りを平準化するために設定している。
+2026-12-29 JST 時点の計測では、[PR #783（認証 E2E 修正）](https://github.com/Yuto-24/NavMate/actions/runs/52339079124) の `storage-upgrade` 42 件が 6.5 分、うち `schema4` 14 件が各ケース開始時刻差から約 165 秒だった。
+[main #771（ETD 時刻入力）](https://github.com/Yuto-24/NavMate/actions/runs/52444111392) では Local の `persistence.spec.ts` が 9.1 分だった。
+Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、Local を `26:20:14:18:26`、Chromium 同期を `3:4:4` としている。
+テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と経過時間も再確認する。
+
 `pytest` は独立した4つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
 `Ruff`、`mypy`、`release`、`data`、`schema`、配布物ビルドの共通検査は `shard 1` のみが担当し、引数なしのローカル実行では全件を検証する。
 Docker内はNode 22だが、`release-sources` と `release-build` ではPR契約とNode 24環境での配布物を別途検証する。
+
+GitHub Actions の Python 3.12 Docker による pytest 4分割ジョブのみ `COVERAGE_CORE=sysmon` を指定し、`coverage.py`（[公式設定](https://coverage.readthedocs.io/en/latest/config.html#run-core)）の行計測を軽量化している。
+Python 3.12 の `sysmon` は分岐計測に非対応である。
+計測方式を変更する際は、同一ケースで `coverage json` の `executed_lines`・`missing_lines`・`excluded_lines` をファイル単位で比較して一致を確認する。
 
 分割時は実測秒の長いものから割当合計秒が最小のランナーへ順に割り当て、通常はファイル単位で実行順を維持する。
 `tests/unit/test_rjfm_inbound_guidance.py` だけは独立ケースを `pytest` のnode IDごとに配分し、未計測の新規ファイルも中央値を用いて全件を対象に含める。

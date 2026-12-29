@@ -2,15 +2,22 @@ import { calculatedRecord } from "./helpers/calculatedProject";
 import { openAccountCalculation } from "./helpers/accountCalculation";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow } from "./helpers/importWorkflow";
-import { test, expect } from "@playwright/test";
+import { test, expect, type BrowserContext } from "@playwright/test";
 import { backend, signInSyncAccount, waitForSyncAccount } from "./helpers/sync-auth";
 
 const path = "/e2e/auth-harness/index.html?sync&migration";
+
+async function openAnonymousDevice(context: BrowserContext) {
+  await backend(context);
+  await context.route("**/api/navmate-migration/**", route => route.continue());
+  const fresh = await context.newPage();
+  await fresh.goto(path);
+  await enterImportWorkflow(fresh);
+  return fresh;
+}
+
 test("first login migrates 200 Legacy Projects through Firestore and fresh device restores calculation", async ({ page, context, browser, request }) => {
   const subject = `migration-${crypto.randomUUID()}`;
-  const seed = await request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}&count=200`);
-  expect(seed.ok()).toBeTruthy();
-  const { projectId } = await seed.json();
   await backend(context);
   // Preserve the real migration API; only Google identity exchanges are synthetic.
   await context.route("**/api/navmate-migration/**", route => route.continue());
@@ -21,7 +28,12 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
     if (++steps === 1) await wait;
     await route.continue();
   });
-  await page.goto(path);
+  const [seed] = await Promise.all([
+    request.post(`http://127.0.0.1:8186/fixture/seed?subject=${subject}&count=200`),
+    page.goto(path),
+  ]);
+  expect(seed.ok()).toBeTruthy();
+  const { projectId } = await seed.json();
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
   await page.evaluate(subject => (window as any).authTest.signIn(subject), subject);
@@ -32,36 +44,36 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).authTest.contexts.length)).toBe(1);
   release();
-  await enterImportWorkflow(page);
-  await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
-  await expect(page.locator(".saved-project-name")).toHaveCount(200);
-  expect(steps).toBe(9);
   const second = await browser.newContext();
   try {
-    await backend(second);
-    await second.route("**/api/navmate-migration/**", route => route.continue());
-    const fresh = await second.newPage();
-    await fresh.goto(path);
-    await enterImportWorkflow(fresh);
+    const [fresh] = await Promise.all([openAnonymousDevice(second), enterImportWorkflow(page)]);
+    await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
+    await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
+    await expect(page.locator(".saved-project-name")).toHaveCount(200);
+    expect(steps).toBe(9);
     await expect(fresh.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
     await fresh.evaluate(subject => (window as any).authTest.signIn(subject), subject);
     await expect(fresh.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
     await openProjectMenu(fresh);
     await fresh.locator(`[data-project-open="${projectId}"]`).click();
     await expect(fresh.locator(".nav-log-table")).toBeVisible();
-    const records = await fresh.evaluate(async () => {
+    const restored = await fresh.evaluate(async projectId => {
       const id = (window as any).authTest.state().account.account_id;
-      return new Promise<any[]>(resolve => {
+      const records = await new Promise<any[]>((resolve, reject) => {
         const open = indexedDB.open(`autonavlog.projects.${id}`);
+        open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const read = open.result.transaction("projects").objectStore("projects").getAll();
+          read.onerror = () => { open.result.close(); reject(read.error); };
           read.onsuccess = () => { open.result.close(); resolve(read.result); };
         };
       });
-    });
-    expect(records.find(row => row.id === projectId)?.lastCalculation).toBeTruthy();
-    expect(JSON.stringify(records)).not.toContain("web_owner_id");
+      return {
+        hasCalculation: Boolean(records.find(row => row.id === projectId)?.lastCalculation),
+        containsOwner: JSON.stringify(records).includes("web_owner_id"),
+      };
+    }, projectId);
+    expect(restored).toEqual({ hasCalculation: true, containsOwner: false });
   } finally { await second.close(); }
 });
 
@@ -128,7 +140,7 @@ test("Legacy offline on first login allows account work and recovery preserves s
   expect(operations).toContain("step");
 });
 
-test("initial status distinguishes identity errors from timeout and offline transport", async ({ page, context }) => {
+test("initial status distinguishes identity errors from timeout and offline transport", { tag: "@migration-errors" }, async ({ page, context }) => {
   await backend(context);
   const subject = `migration-${crypto.randomUUID()}`;
   let mode: "identity" | "timeout" | "offline" = "identity";
@@ -158,7 +170,7 @@ test("initial status distinguishes identity errors from timeout and offline tran
     .filter(key => key.startsWith("autonavlog.migration.")))).toEqual([]);
 });
 
-test("activation failure never creates account Application; retry progresses automatically", async ({ page, context }) => {
+test("activation failure never creates account Application; retry progresses automatically", { tag: "@migration-errors" }, async ({ page, context }) => {
   await backend(context);
   let fail = true, steps = 0;
   await context.route("**/api/navmate-migration/**", async route => {
@@ -238,7 +250,6 @@ test("large Legacy record reaches a fresh browser with full calculation through 
   await page.goto(path);
   await enterImportWorkflow(page);
   await page.evaluate(subject => (window as any).authTest.signIn(subject), subject);
-  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
   const read = async (target: import("@playwright/test").Page) => target.evaluate(async projectId => {
     const id = (window as any).authTest.state().account.account_id;
     return new Promise<any>((resolve, reject) => {
@@ -251,16 +262,16 @@ test("large Legacy record reaches a fresh browser with full calculation through 
       };
     });
   }, projectId);
-  const original = await read(page);
-  expect(original.draft.metadata.retained_test_data).toBe("完全な記録 🌤️".repeat(100_000));
-  expect(original.lastCalculation).toBeTruthy();
-  expect(Buffer.byteLength(JSON.stringify(original))).toBeGreaterThan(1_048_576);
   const second = await browser.newContext();
   try {
-    await backend(second);
-    await second.route("**/api/navmate-migration/**", route => route.continue());
-    const fresh = await second.newPage();
-    await fresh.goto(path); await enterImportWorkflow(fresh);
+    const [fresh] = await Promise.all([
+      openAnonymousDevice(second),
+      expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1),
+    ]);
+    const original = await read(page);
+    expect(original.draft.metadata.retained_test_data).toBe("完全な記録 🌤️".repeat(100_000));
+    expect(original.lastCalculation).toBeTruthy();
+    expect(Buffer.byteLength(JSON.stringify(original))).toBeGreaterThan(1_048_576);
     await fresh.evaluate(subject => (window as any).authTest.signIn(subject), subject);
     await expect(fresh.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
     const restored = await read(fresh);

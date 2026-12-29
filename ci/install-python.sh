@@ -5,7 +5,7 @@ set -eu
 case "$1" in
   runtime) set -- . ;;
   test) set -- ".[test]" ;;
-  sync) set -- ".[test]" "setuptools>=69" wheel ;;
+  sync) set -- --no-compile ".[test]" "setuptools>=69" wheel ;;
   *) exit 2 ;;
 esac
 

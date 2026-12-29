@@ -27,6 +27,7 @@ def test_backend_ci_runs_only_python_312() -> None:
     command = (
         "docker run --rm "
         "--env CI_PYTEST_SHARD=${{ matrix.shard }}/4 "
+        "--env COVERAGE_CORE=sysmon "
         "--env COVERAGE_FILE=/ci-results/.coverage "
         "--env CI_PYTEST_MANIFEST=/ci-results/collection.json "
         "--mount type=bind,source=${{ runner.temp }},target=/ci-results "

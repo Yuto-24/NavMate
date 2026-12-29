@@ -8,11 +8,27 @@ import { enterImportWorkflow } from "./importWorkflow";
 
 type Sample = "ftd-with-terrain" | "ftd" | "msm" | "msm-latest" | "visual-cp" | "inbound";
 
-export function calculatedRecord(mode: Sample = "ftd", format: "record" | "share" = "record") {
+function runCalculation(...args: string[]) {
   const script = fileURLToPath(new URL("../../../tests/integration/recorded_calculation.py", import.meta.url));
   const venv = fileURLToPath(new URL("../../../.venv/bin/python", import.meta.url));
   const python = process.env.AUTONAVLOG_REFERENCE_PYTHON ?? (existsSync(venv) ? venv : "python3");
-  return JSON.parse(execFileSync(python, [script, mode, ...(format === "share" ? ["--share"] : [])], { encoding: "utf8" }));
+  return execFileSync(python, [script, ...args], { encoding: "utf8" });
+}
+
+export function calculatedRecord(mode: Sample = "ftd", format: "record" | "share" = "record") {
+  return JSON.parse(runCalculation(mode, ...(format === "share" ? ["--share"] : [])));
+}
+
+const storageRecords: ReturnType<typeof calculatedRecord>[] = [];
+
+export function storageFtdRecord() {
+  if (!storageRecords.length) {
+    const modes = ["ftd", "ftd", "ftd", "ftd"];
+    const lines = runCalculation("--batch", ...modes).trimEnd().split("\n");
+    expect(lines).toHaveLength(modes.length);
+    storageRecords.push(...lines.map(line => JSON.parse(line)));
+  }
+  return storageRecords.pop();
 }
 
 export async function openCalculatedProject(page: Page, record = calculatedRecord(), path = "/", database = artifactDatabase) {

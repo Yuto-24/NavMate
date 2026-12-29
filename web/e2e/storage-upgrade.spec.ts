@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { calculatedRecord } from "./helpers/calculatedProject";
+import { calculatedRecord, storageFtdRecord } from "./helpers/calculatedProject";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -22,7 +22,7 @@ const call = (page: Page, operation: string, ...args: any[]): Promise<any> =>
 
 test("same-profile old tab cannot delete new Latest; reload and fresh SDK device retain Saved, Latest and calculation", async ({ page: old, context, browser }) => {
   const account = "upgrade-" + randomUUID(), subject = "upgrade-" + randomUUID();
-  const saved = calculatedRecord(), initial = oldShape(saved);
+  const saved = storageFtdRecord(), initial = oldShape(saved);
   await start(old, { old: true, account, subject });
   await call(old, "write", initial, null); await call(old, "flush");
   const loaded = await call(old, "read", initial.id);
@@ -55,7 +55,7 @@ test("same-profile old tab cannot delete new Latest; reload and fresh SDK device
 
 for (const sameProfile of [true, false]) test(`delayed old outbox cannot overwrite new data (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {
   const account = "inflight-" + randomUUID(), subject = "inflight-" + randomUUID();
-  const record = calculatedRecord(), initial = oldShape(record);
+  const record = storageFtdRecord(), initial = oldShape(record);
   await start(old, { old: true, account, subject, device: "old-device" });
   expect(await call(old, "seed", initial)).toEqual([]);
   const edit = { ...initial, token: randomUUID(), draft: { ...initial.draft, pilot_name: "old pending edit" } };
@@ -78,7 +78,7 @@ for (const sameProfile of [true, false]) test(`delayed old outbox cannot overwri
 });
 
 test("upgrade waits for an old write transaction and preserves its committed record", async ({ page: old, context }) => {
-  await start(old, { old: true }); const record = oldShape(calculatedRecord()); await call(old, "write", record, null);
+  await start(old, { old: true }); const record = oldShape(storageFtdRecord()); await call(old, "write", record, null);
   await call(old, "hold", false);
   const next = await context.newPage(); await start(next, {}); await call(next, "startUpgrade");
   await expect.poll(() => old.evaluate(() => (window as any).upgrade.status.versionchange)).toBe(true);
@@ -92,7 +92,7 @@ test("upgrade waits for an old write transaction and preserves its committed rec
 });
 
 test("blocked upgrade fails without changing original rows and can retry after the old connection closes", async ({ page: old, context }) => {
-  await start(old, { old: true }); const record = oldShape(calculatedRecord()); await call(old, "write", record, null);
+  await start(old, { old: true }); const record = oldShape(storageFtdRecord()); await call(old, "write", record, null);
   const before = await call(old, "snapshot"); await call(old, "hold", true);
   const next = await context.newPage(); await start(next, {});
   expect(await call(next, "attempt", "list", [])).toBe("LOCAL_STORAGE_FAILED");
@@ -103,7 +103,7 @@ test("blocked upgrade fails without changing original rows and can retry after t
 
 for (const sameProfile of [true, false]) test(`old SDK commit already read before new save is rejected (${sameProfile ? "shared" : "different"} profile)`, async ({ page: old, context, browser }) => {
   const account = "rpc-" + randomUUID(), subject = "rpc-" + randomUUID();
-  const record = calculatedRecord(), initial = oldShape(record);
+  const record = storageFtdRecord(), initial = oldShape(record);
   await start(old, { old: true, account, subject, device: "old-device" });
   expect(await call(old, "seed", initial)).toEqual([]);
   const edit = { ...initial, token: randomUUID(), draft: { ...initial.draft, pilot_name: "started old RPC" } };
@@ -140,7 +140,7 @@ for (const sameProfile of [true, false]) test(`old SDK commit already read befor
 
 test("compressed Project and Last Calculation survive fresh browser, editing and an old tab's pending write", async ({ page: old, browser }) => {
   const account = "compression-" + randomUUID(), subject = "compression-" + randomUUID();
-  const initial = oldShape(calculatedRecord());
+  const initial = oldShape(storageFtdRecord());
   const fresh = await browser.newContext(), next = await fresh.newPage();
   let expectedRecord;
   try {
