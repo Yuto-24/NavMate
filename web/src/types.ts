@@ -480,6 +480,7 @@ export interface NavLogSummary {
 }
 
 export interface CalculationOutcome {
+  project_id: string;
   issues: { code: string; message: string; section_id?: string | null; segment_sequence?: number | null; metadata: Record<string, unknown> }[];
   selected_forecast_model: "MSM" | "GSM" | null;
   forecast_provenance: Record<string, unknown>;
