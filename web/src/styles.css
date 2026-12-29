@@ -1262,6 +1262,7 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 .nav-log-footer { display: flex; flex-wrap: wrap; align-items: stretch; gap: 16px 32px; margin-top: 14px; }
 .fuel-plan-section { flex: 0 1 var(--fuel-plan-width); min-width: 0; }
+.fuel-plan-action { display: flex; justify-content: flex-end; margin-top: var(--section-gap); }
 .nav-log-footer-details { display: flex; flex-direction: column; flex: 1 1 360px; gap: 16px; min-width: 0; }
 .nav-log-footer-details > p { margin: 0; }
 .forecast-advisory { color: inherit; }

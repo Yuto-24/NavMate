@@ -297,7 +297,7 @@ function noticeText(outcome: CalculationOutcome, code: string) {
   return outcome.issues.find(issue => issue.code === code)?.message.replace(/^Caution\s+/, "");
 }
 
-function FuelPlanTable({ display, shortage }: { display: Partial<FuelPlanDisplay>; shortage?: string }) {
+function FuelPlanTable({ display, shortage, wbAction }: { wbAction?: ReactNode; display: Partial<FuelPlanDisplay>; shortage?: string }) {
   const bofRows = [
     ["CLIMB", display.climbMinutes, display.climbGal],
     ["CRUISE", display.cruiseMinutes, display.cruiseGal],
@@ -356,6 +356,7 @@ function FuelPlanTable({ display, shortage }: { display: Partial<FuelPlanDisplay
           </tr>
         </tbody>
       </table>
+      {wbAction && <div className="fuel-plan-action">{wbAction}</div>}
     </section>
   );
 }
@@ -696,7 +697,7 @@ export function ReadOnlyNavLog({ outcome, endpointName }: {
 export function NavLogTable({
   sea, seaDisabled = true, seaPending = new Set<string>(), seaMessage, onSeaAcquire, peakSelection,
   roundingMode = true, roundingDisabled = true, onRoundingChange,
-  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, wxResult,
+  radReciprocal = true, onRadReciprocalChange, exportDisabled = true, onReturn, savePng, onExportMessage, kmlExport, wbAction, wxResult,
   airports, endpointName, vorSelection, vorColumns: optionalColumns, setVorColumns,
   outcome,
   destinationWind,
@@ -724,6 +725,7 @@ export function NavLogTable({
   savePng?: (file: PlatformFile) => Promise<void>;
   onExportMessage?: (message: string, kind: "success" | "error") => void;
   kmlExport?: ReactNode;
+  wbAction?: ReactNode;
   wxResult?: (intervals: SeaPlan["intervals"]) => ReactNode;
   roundingDisabled?: boolean;
   onRoundingChange?: (enabled: boolean) => void;
@@ -990,7 +992,7 @@ export function NavLogTable({
             </p>)}
           </aside>
         )}
-        <FuelPlanTable display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
+        <FuelPlanTable wbAction={wbAction} display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
         {wxResult?.(visibleSea?.intervals ?? [])}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
