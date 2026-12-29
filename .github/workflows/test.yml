@@ -521,9 +521,19 @@ jobs:
           tar -xzf jre.tar.gz --strip-components=1
           ln -s "$jre/bin/java" /usr/local/bin/java
           java -version
-      - run: sh ci/install-python.sh sync
+      - run: |
+          sh ci/install-python.sh sync &
+          python_pid=$!
+          npm --prefix web ci &
+          web_pid=$!
+          npx --yes --package=firebase-tools@15.10.1 -c 'command -v firebase' &
+          firebase_pid=$!
+          status=0
+          for pid in "$python_pid" "$web_pid" "$firebase_pid"; do
+            wait "$pid" || status=$?
+          done
+          exit "$status"
       - run: python -m pip list --format=freeze
-      - run: npm --prefix web ci
       - uses: actions/cache@v4
         with:
           path: web/node_modules/.cache/test-pyodide
