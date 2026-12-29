@@ -134,6 +134,58 @@ def test_summary_monitoring_denials_with_verified_spark(monkeypatch, capsys, ext
         )
 
 
+def status_body(message, **fields):
+    return json.dumps({"error": {"code": 403, "status": "PERMISSION_DENIED",
+                                 "message": message, **fields}}).encode()
+
+
+def test_summary_monitoring_message_exact_matches(monkeypatch, capsys):
+    out, rows = denied_summary(monkeypatch, capsys, [
+        status_body("Billing check failed for project " + ENV["VITE_FIREBASE_PROJECT_ID"]),
+        status_body("Request had insufficient authentication scopes.", details=[]),
+        status_body("Billing account disabled"),
+    ], spark=True)
+    assert "Firebase 課金 無効（Spark）" in out
+    labels = ("課金関連", "課金関連", "スコープ不足", "課金関連")
+    for row, label in zip(rows[:4], labels, strict=True):
+        assert row.endswith(f"| UNKNOWN | UNKNOWN | UNKNOWN (HTTP_403 / {label}) |")
+
+
+def test_summary_monitoring_message_never_overrides_details(monkeypatch, capsys):
+    def body(reason):
+        error = json.loads(denial_body(reason))["error"]
+        error["message"] = "Billing account disabled"
+        return json.dumps({"error": error}).encode()
+
+    _, rows = denied_summary(monkeypatch, capsys, [
+        body("SERVICE_DISABLED"),
+        body("SECRET"),
+        status_body("Billing account disabled", details={}),
+    ], spark=True)
+    assert all(row.endswith("UNKNOWN (HTTP_403 / サービス無効) |") for row in rows[:2])
+    assert all(row.endswith("UNKNOWN (HTTP_403) |") for row in rows[2:4])
+
+
+@pytest.mark.parametrize("message", [
+    "Billing account disabled\n::warning::SECRET",
+    " Billing account disabled",
+    "billing account disabled",
+    "Billing check failed for project other-project",
+    "Billing check failed for project firebase-project-extra",
+    "Request had insufficient authentication scopes",
+    "Request had insufficient authentication scopes.\x00",
+    "Billing account disabl\u0435d",
+    {"message": "Billing account disabled"},
+    ["Billing account disabled"],
+    None,
+], ids=[f"near-miss-{i}" for i in range(11)])
+def test_summary_monitoring_message_rejects_near_matches(monkeypatch, capsys, message):
+    out, rows = denied_summary(monkeypatch, capsys, [status_body(message)] * 3, spark=True)
+    assert all(row.endswith("UNKNOWN (HTTP_403 / アクセス拒否) |") for row in rows[:4])
+    if isinstance(message, str):
+        assert message not in out
+
+
 def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
     from scripts.static_ops import collection_gate as gate
 
@@ -188,6 +240,7 @@ def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
         "SERVICE_DISABLED", "SECRET", "PRIVATE", "googleapis.com", project,
         "987654321", "owner/repo", "a" * 32, "::warning::", "<script>", "ErrorInfo",
         "PERMISSION_DENIED", "metadata", "principal",
+        "Billing account", "Billing check", "insufficient authentication", "other-project",
     ))
     return out, rows
 
@@ -195,7 +248,8 @@ def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
 @pytest.mark.parametrize("body", [
     b'{"error":{"code":403,"status":"PERMISSION_DENIED"}}',
     denial_body("CONSUMER_INVALID"),
-], ids=["status", "consumer"])
+    status_body("Billing account disabled"),
+], ids=["status", "consumer", "message"])
 def test_monitoring_labels_do_not_apply_to_billing(body):
     def fail(*args, **kwargs):
         raise HTTPError("https://secret.test", 403, "SECRET", {}, io.BytesIO(body))
@@ -206,16 +260,35 @@ def test_monitoring_labels_do_not_apply_to_billing(body):
     assert str(caught.value) == caught.value.summary_code == "http_403"
 
 
+@pytest.mark.parametrize(("endpoint", "code"), [
+    ("metricDescriptors", "google_billing"),
+    ("timeSeries/extra", "google_denied"),
+])
+def test_monitoring_message_requires_exact_endpoint(endpoint, code, capsys):
+    def fail(*args, **kwargs):
+        body = status_body("Billing check failed for project firebase-project")
+        raise HTTPError("https://secret.test", 403, "SECRET", {}, io.BytesIO(body))
+
+    c = p.Client(ENV, opener=SimpleNamespace(open=fail), google_diagnostics=True)
+    with pytest.raises(p.ProbeError) as caught:
+        c.get("monitoring", f"/v3/projects/firebase-project/{endpoint}")
+    assert str(caught.value) == "http_403"
+    assert caught.value.summary_code == code
+    assert capsys.readouterr() == ("", "")
+
+
 @pytest.mark.parametrize("case", [
     "invalid", "foreign", "wrong_type", "wrong_status", "duplicate", "conflicting",
     "missing", "object", "oversized", "timeout", "expired", "deep",
     "no_status", "no_code", "bad_status", "null_details", "foreign_consumer", "long_reason",
+    "duplicate_message", "oversized_message",
 ])
 def test_untrusted_google_denial_stays_unknown(case, capsys):
     from scripts.static_ops import quota_summary
 
     payload = json.loads(denial_body("SERVICE_DISABLED"))
     error = payload["error"]
+    error["message"] = "Billing account disabled"
     info = error["details"][-1]
     if case == "foreign":
         info["domain"] = "googleapis.com.evil.test"
@@ -247,6 +320,12 @@ def test_untrusted_google_denial_stays_unknown(case, capsys):
         raw = b"SECRET\xff"
     if case == "duplicate":
         raw = raw.replace(b'"reason":', b'"reason":"SECRET","reason":')
+    if case == "duplicate_message":
+        raw = status_body("Billing account disabled").replace(
+            b'"message":', b'"message":"SECRET","message":'
+        )
+    if case == "oversized_message":
+        raw = status_body("Billing account disabled") + b" " * p.MAX_DENIAL_BYTES
     if case == "oversized":
         raw += b" " * p.MAX_DENIAL_BYTES
     if case == "deep":
@@ -270,7 +349,7 @@ def test_untrusted_google_denial_stays_unknown(case, capsys):
     c = p.Client(ENV, opener=SimpleNamespace(open=fail), google_diagnostics=True,
                  clock=lambda: now[0])
     with pytest.raises(p.ProbeError) as caught:
-        c.get("monitoring", "/timeSeries")
+        c.get("monitoring", "/v3/projects/firebase-project/timeSeries")
     assert str(caught.value) == "http_403"
     assert quota_summary.reason(caught.value.summary_code) == "HTTP_403"
     assert capsys.readouterr() == ("", "")

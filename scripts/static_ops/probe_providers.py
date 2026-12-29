@@ -129,7 +129,19 @@ GOOGLE_DENIALS = {
 MAX_DENIAL_BYTES = 16 * 1024
 
 
-def google_denial(response, clock, deadline, *, monitoring):
+def monitoring_message_code(path, message):
+    target = re.fullmatch(
+        r"/v3/projects/([a-z][a-z0-9-]{4,28}[a-z0-9])/(?:timeSeries|metricDescriptors)", path,
+    )
+    if target:
+        if message in ("Billing account disabled", f"Billing check failed for project {target[1]}"):
+            return "google_billing"
+        if message == "Request had insufficient authentication scopes.":
+            return "google_scope"
+    return "google_denied"
+
+
+def google_denial(response, clock, deadline, *, monitoring_path):
     unknown = "http_403"
     try:
         with response:
@@ -147,11 +159,11 @@ def google_denial(response, clock, deadline, *, monitoring):
                 or error.get("status", "PERMISSION_DENIED") != "PERMISSION_DENIED"
                 or not isinstance(details, list)):
             return unknown
-        if monitoring and not details and error.get("status") == "PERMISSION_DENIED":
-            return "google_denied"
+        if monitoring_path and not details and error.get("status") == "PERMISSION_DENIED":
+            return monitoring_message_code(monitoring_path, error.get("message"))
         info, = (item for item in details
                  if item["@type"] == "type.googleapis.com/google.rpc.ErrorInfo")
-        if (monitoring and info["domain"] == "googleapis.com"
+        if (monitoring_path and info["domain"] == "googleapis.com"
                 and info["reason"] in ("CONSUMER_INVALID", "CONSUMER_SUSPENDED")):
             return "google_consumer"
         return GOOGLE_DENIALS.get((info["domain"], info["reason"]), unknown)
@@ -282,7 +294,8 @@ class Client:
             if (self.google_diagnostics and error.code == 403
                     and service in {"firebase", "billing", "firestore", "monitoring"}):
                 category = google_denial(
-                    error, self.clock, deadline, monitoring=service == "monitoring",
+                    error, self.clock, deadline,
+                    monitoring_path=path if service == "monitoring" else None,
                 )
                 raise ProbeError("http_403", summary_code=category) from None
             raise ProbeError(f"http_{error.code}") from None
