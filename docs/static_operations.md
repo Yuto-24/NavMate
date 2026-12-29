@@ -1305,12 +1305,19 @@ Firestore measurements being `UNKNOWN`.
   domain and reason to a fixed category (service disabled, insufficient permissions,
   billing or insufficient scope). The JSON error code must be the integer 403.
   The optional `status` field must be `PERMISSION_DENIED` when present.
-  Two additional categories apply only to existing Cloud Monitoring responses
-  for Firestore daily and storage metrics. Explicit `PERMISSION_DENIED` with
-  an omitted or empty `details` array maps to `アクセス拒否` without implying
-  missing IAM permissions. A single `google.rpc.ErrorInfo` with domain
+  For Cloud Monitoring responses to Firestore daily and storage queries,
+  a single `google.rpc.ErrorInfo` with domain
   `googleapis.com` and reason `CONSUMER_INVALID` or `CONSUMER_SUSPENDED`
   maps to `利用側プロジェクト関連`.
+  Only for these queries, explicit `PERMISSION_DENIED` with an omitted or
+  empty `details` array allows an exact match on the entire `error.message`.
+  Two documented [billing errors](https://docs.cloud.google.com/monitoring/api/troubleshooting)
+  map to `課金関連`. They cover disabled billing and a billing check failure
+  matching the exact requested project ID. One documented Google API 403 for
+  [insufficient scopes](https://docs.cloud.google.com/tpu/docs/troubleshooting/trouble-tf)
+  maps to `スコープ不足` (unconfirmed on these endpoints).
+  Other messages keep `アクセス拒否` without implying missing IAM permissions.
+  Nonempty `details` never use the message fallback.
   Ambiguous, malformed, oversized (over 16 KiB)
   or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
   identifiers and credentials stay hidden.
