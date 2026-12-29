@@ -93,8 +93,7 @@ for (const width of [1100, 1440]) {
       await page.getByRole("button", { name: "新規", exact: true }).click();
       await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
       await openProjectMenu(page);
-      await page.getByLabel("保存済み", { exact: true }).selectOption(before.project.id);
-      await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+      await page.locator(`[data-project-open="${before.project.id}"]`).click();
     } else {
       await page.reload();
       await enterImportWorkflow(page);

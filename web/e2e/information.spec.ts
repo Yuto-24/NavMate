@@ -251,12 +251,12 @@ test("compact header still saves, loads, deletes and starts a new project", asyn
   await page.goto("/");
   await createEditCalculateAndSave(page);
   await page.setViewportSize({ width: 390, height: 900 });
-  const selector = page.locator("#saved-project");
-  const id = await selector.inputValue();
-  expect(id).not.toBe("");
+  const selector = page.locator("[data-project-open][aria-current]");
+  const id = await selector.getAttribute("data-project-open");
+  expect(id).toBeTruthy();
   const loaded = page.waitForResponse((response) => response.url().endsWith("/api/projects/load") && response.ok());
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await selector.click();
   await loaded;
   await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("storage fallback");
   await openProjectMenu(page);
@@ -267,9 +267,9 @@ test("compact header still saves, loads, deletes and starts a new project", asyn
   page.once("dialog", (dialog) => void dialog.accept());
   const deleted = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().includes("/api/projects/") && response.ok());
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await page.locator("li:has([data-project-open][aria-current]) > [data-project-delete]").click();
   await deleted;
-  await expect(selector.locator(`option[value="${id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-project-open="${id}"] .saved-project-name`)).toHaveCount(0);
   page.once("dialog", (dialog) => void dialog.accept());
   await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "新規", exact: true }).click()]);
   await expect(page.getByRole("button", { name: "Google Earth からペースト" })).toBeVisible();

@@ -224,8 +224,7 @@ for (const width of [390, 1100, 1440]) {
       await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
       await expect(normal).toBeChecked();
       await openProjectMenu(page);
-      await page.getByLabel("保存済み", { exact: true }).selectOption(state.project.id);
-      await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+      await page.locator(`[data-project-open="${state.project.id}"]`).click();
       await expect(page.locator(".nav-log-table")).toHaveCount(0);
       await page.getByRole("button", { name: /NAV LOGを(?:作る|再計算)$/ }).click();
       await expect(mode).toBeChecked();

@@ -19,7 +19,7 @@ export async function openCalculatedProject(page: Page, record = calculatedRecor
   await page.goto(path);
   await enterImportWorkflow(page);
   await openProjectMenu(page);
-  await expect(page.getByLabel("保存済み", { exact: true })).toBeVisible();
+  await expect(page.locator(".saved-project-control")).toBeVisible();
   await page.evaluate(({ name, record }) => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open(name);
     open.onerror = () => reject(open.error);
@@ -33,8 +33,7 @@ export async function openCalculatedProject(page: Page, record = calculatedRecor
   await page.goto(path);
   await enterImportWorkflow(page);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(record.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${record.id}"]`).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   const menu = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
   if (await menu.getAttribute("aria-expanded") === "true") await menu.click();

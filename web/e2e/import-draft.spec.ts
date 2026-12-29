@@ -373,9 +373,7 @@ test("#176 #361 #293 selected names survive Draft edits, reload, confirmation an
   const project = (await snapshot(page)).working.project;
   await page.reload();
   await openProjectMenu(page);
-  await expect(page.getByLabel("保存済み", { exact: true })).toBeVisible();
-  await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(project.id);
+  await expect(page.locator(".saved-project-control")).toBeVisible();
   // Make restoration observable instead of matching the still-open Project.
   await projectName.fill("Unsaved rename");
   await Promise.all([
@@ -383,7 +381,7 @@ test("#176 #361 #293 selected names survive Draft edits, reload, confirmation an
       expect(dialog.message()).toBe("作成中の変更を破棄しますか？");
       await dialog.accept();
     }),
-    page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click(),
+    page.locator(`[data-project-open="${project.id}"]`).click(),
   ]);
   await expect(page.getByRole("status").filter({ hasText: "保存済みプロジェクトを開きました。" })).toBeVisible();
   await expect.poll(names).toEqual(["RJFM", "RENAMED", "RJFK"]);

@@ -34,8 +34,8 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
   release();
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await expect(page.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
-  await expect(page.locator("#saved-project option")).toHaveCount(201);
+  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
+  await expect(page.locator(".saved-project-name")).toHaveCount(200);
   expect(steps).toBe(9);
   const second = await browser.newContext();
   try {
@@ -46,10 +46,9 @@ test("first login migrates 200 Legacy Projects through Firestore and fresh devic
     await enterImportWorkflow(fresh);
     await expect(fresh.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
     await fresh.evaluate(subject => (window as any).authTest.signIn(subject), subject);
-    await expect(fresh.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+    await expect(fresh.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
     await openProjectMenu(fresh);
-    await fresh.locator("#saved-project").selectOption(projectId);
-    await fresh.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await fresh.locator(`[data-project-open="${projectId}"]`).click();
     await expect(fresh.locator(".nav-log-table")).toBeVisible();
     const records = await fresh.evaluate(async () => {
       const id = (window as any).authTest.state().account.account_id;
@@ -92,9 +91,9 @@ test("Legacy offline on first login allows account work and recovery preserves s
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill("Offline project");
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  const saved = page.locator("#saved-project option").filter({ hasText: "Offline project" });
+  const saved = page.locator("[data-project-open]").filter({ hasText: "Offline project" });
   await expect(saved).toHaveCount(1);
-  const id = await saved.getAttribute("value");
+  const id = await saved.getAttribute("data-project-open");
   const readSaved = () => page.evaluate(async id => {
     const rows = await (window as any).authTest.contexts.at(-1).repository.rows();
     const row = rows.find((r: any) => r.id === id);
@@ -110,8 +109,7 @@ test("Legacy offline on first login allows account work and recovery preserves s
   await waitForSyncAccount(page, subject);
   await expect(saved).toHaveCount(1);
   await openProjectMenu(page);
-  await page.locator("#saved-project").selectOption(id!);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${id}"]`).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
   expect(await marker()).toBeNull();
   const other = `migration-${crypto.randomUUID()}`;
@@ -123,7 +121,7 @@ test("Legacy offline on first login allows account work and recovery preserves s
   outage = false;
   await page.evaluate(s => (window as any).authTest.signIn(s), subject);
   await waitForSyncAccount(page, subject);
-  await expect(page.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
   await expect(saved).toHaveCount(1);
   expect(await readSaved()).toEqual(original);
   expect(await marker()).toBe("1");
@@ -206,10 +204,9 @@ test("Legacy account UI locks then redirects during activation", async ({ page, 
   await page.goto("http://127.0.0.1:5180/");
   await enterImportWorkflow(page);
   await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
-  await expect(page.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
   await openProjectMenu(page);
-  await page.locator("#saved-project").selectOption(projectId);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${projectId}"]`).click();
   await expect(page.getByLabel("DATE", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^アカウント(?:（|$)/ }).click();
   await expect(page.getByRole("dialog", { name: /^アカウント(?:（|$)/ })).toBeVisible();
@@ -241,7 +238,7 @@ test("large Legacy record reaches a fresh browser with full calculation through 
   await page.goto(path);
   await enterImportWorkflow(page);
   await page.evaluate(subject => (window as any).authTest.signIn(subject), subject);
-  await expect(page.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
   const read = async (target: import("@playwright/test").Page) => target.evaluate(async projectId => {
     const id = (window as any).authTest.state().account.account_id;
     return new Promise<any>((resolve, reject) => {
@@ -265,7 +262,7 @@ test("large Legacy record reaches a fresh browser with full calculation through 
     const fresh = await second.newPage();
     await fresh.goto(path); await enterImportWorkflow(fresh);
     await fresh.evaluate(subject => (window as any).authTest.signIn(subject), subject);
-    await expect(fresh.locator(`#saved-project option[value="${projectId}"]`)).toHaveCount(1);
+    await expect(fresh.locator(`[data-project-open="${projectId}"] .saved-project-name`)).toHaveCount(1);
     const restored = await read(fresh);
     expect(restored.draft).toEqual(original.draft);
     expect(restored.checkpoint).toEqual(original.checkpoint);

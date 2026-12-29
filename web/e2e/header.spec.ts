@@ -55,7 +55,7 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
   await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
   await openProjectMenu(page);
   await expect(page.getByLabel("プロジェクト", { exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true })).toBeDisabled();
+  await expect(page.locator("[data-project-open], [data-project-delete]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "プロジェクトメニュー", exact: true })).toBeFocused();
 
@@ -68,14 +68,12 @@ test("#218 single-row sticky header preserves workflow, long names and keyboard/
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
 
   await openProjectMenu(page);
-  const selectedId = await page.getByLabel("保存済み", { exact: true }).inputValue();
+  const current = page.locator("[data-project-open][aria-current]");
   const revision = await page.locator(".header-revision").textContent();
-  await page.getByLabel("保存済み", { exact: true }).selectOption("");
+  await page.getByRole("radio", { name: "名称" }).check();
   await expect.poll(() => readNavLogWithoutSea(page)).toEqual(result);
   await expect(page.locator(".header-revision")).toHaveText(revision!);
-  await expect(page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true })).toBeDisabled();
-  await page.getByLabel("保存済み", { exact: true }).selectOption(selectedId);
-  await expect(page.locator(".header-revision")).toHaveText(revision!);
+  await expect(current.locator(".saved-project-name")).toHaveText(longName);
   await page.keyboard.press("Escape");
 
   for (const width of [320, 390, 1100, 1239, 1240, 1241, 1440]) {
@@ -167,9 +165,9 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
   await openProjectMenu(page);
-  const selector = page.getByLabel("保存済み", { exact: true });
-  const id = await selector.inputValue();
-  await selector.selectOption(id);
+  const selector = page.locator("[data-project-open][aria-current]");
+  const id = await selector.getAttribute("data-project-open");
+  const remove = page.locator(`[data-project-delete="${id}"]`);
   await name.fill("Unsaved name");
   const confirmations: string[] = [];
   page.on("dialog", async dialog => {
@@ -178,23 +176,23 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   });
   // Linux WebKit can focus clicked buttons. Reproduce Safari's null-relatedTarget
   // transition using a real DOM blur between mousedown and click.
-  for (const label of ["保存済みプロジェクトを開く", "保存済みプロジェクトを削除"]) {
-    await page.getByRole("button", { name: label, exact: true }).evaluate(button => {
+  for (const action of [selector, remove]) {
+    await action.evaluate(button => {
       button.addEventListener("mousedown", () => document.getElementById("project-name")!.blur(), { once: true });
     });
   }
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click({ timeout: 5000 });
+  await selector.click({ timeout: 5000 });
   await expect(name).toHaveValue("Panel pointer route");
   expect(confirmations).toHaveLength(1);
   await openProjectMenu(page);
   await name.focus();
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click({ timeout: 5000 });
-  await expect(selector.locator(`option[value="${id}"]`)).toHaveCount(0);
+  await remove.click({ timeout: 5000 });
+  await expect(page.locator(`[data-project-open="${id}"] .saved-project-name`)).toHaveCount(0);
   expect(confirmations).toHaveLength(2);
 
   const project = page.getByRole("button", { name: "プロジェクトメニュー", exact: true });
   await openProjectMenu(page);
-  await selector.focus();
+  await project.focus();
   await page.keyboard.press("Tab");
   await expect(project).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#header-project-panel input[type=file]")).toHaveCount(0);
@@ -204,7 +202,7 @@ test("#218 panel pointer actions survive input blur and keyboard departure still
   await page.getByRole("button", { name: /^お知らせ/ }).click({ timeout: 5000 });
   await expect(page.getByRole("dialog", { name: "お知らせ", exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(page.locator(".map-source-details summary")).toBeFocused();
+  await expect(page.locator(".map-source-details > summary")).toBeFocused();
   await page.keyboard.press("Escape");
   await more.press("Enter");
   await page.keyboard.press("Tab");

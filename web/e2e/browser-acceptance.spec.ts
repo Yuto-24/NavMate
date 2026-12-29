@@ -58,8 +58,8 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await page.getByLabel("プロジェクト", { exact: true }).fill("Browser acceptance");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "プロジェクトを保存しました" })).toBeVisible();
-  const savedId = await page.getByLabel("保存済み", { exact: true }).inputValue();
-  expect(savedId).not.toBe("");
+  const savedId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
+  expect(savedId).toBeTruthy();
   await page.reload();
   // Reload initializes Pyodide again; use the initial startup budget before checking recovery.
   await enterImportWorkflow(page);
@@ -80,9 +80,8 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   await other.goto("/");
   await enterImportWorkflow(other);
   await openProjectMenu(other);
-  await expect(other.getByLabel("保存済み", { exact: true }).locator(`option[value="${savedId}"]`)).toHaveCount(1);
-  await other.getByLabel("保存済み", { exact: true }).selectOption(savedId);
-  await other.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await expect(other.locator(`[data-project-open="${savedId}"] .saved-project-name`)).toHaveCount(1);
+  await other.locator(`[data-project-open="${savedId}"]`).click();
   await expect.poll(() => readNavLogWithoutSea(other)).toEqual(initialResult);
   await other.close();
   await page.bringToFront();
@@ -91,8 +90,7 @@ test("Static Local workflow saves and restores a calculated Project across lifec
   // Navigating the original tab away tears down its working session. Restore
   // the durable Project explicitly, rather than asserting auto-recovery.
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(savedId);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${savedId}"]`).click();
   await expect.poll(() => readNavLogWithoutSea(page)).toEqual(initialResult);
   expect(legacyRequests).toEqual([]);
 });

@@ -76,8 +76,7 @@ async function save(page: Page, name: string) {
 }
 async function load(page: Page, id: string) {
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${id}"]`).click();
   await expect.poll(async () => (await working(page)).project?.id).toBe(id);
 }
 function blockApi(context: BrowserContext) {
@@ -257,7 +256,7 @@ test("browser process restart loads named checkpoint and retains Last Calculatio
     await page.addInitScript(trackCalculationRequests);
     await start(page);
     expect((await working(page)).project).toBeNull();
-    await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+    await expect(page.locator(".saved-project-name")).toHaveCount(1);
     page.once("dialog", dialog => dialog.accept());
     await load(page, saved.id);
     await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -299,7 +298,7 @@ test("Latest replacement, promotion, opening another Project and explicit delete
   await expect(page.getByLabel("気象モード")).toHaveValue("FTD");
   expect((await records(page)).map(row => row.id)).toEqual([first.id]);
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await page.locator("li:has([data-project-open][aria-current]) > [data-project-delete]").click();
   await expect.poll(async () => (await records(page)).length).toBe(0);
   await expect.poll(async () => (await working(page)).project).toBeNull();
 });
@@ -535,23 +534,47 @@ test("#774 sorts saved projects across all six sort orders locally", { tag: "@lo
   await page.reload();
   await enterImportWorkflow(page);
   await openProjectMenu(page);
-  const saved = page.getByLabel("保存済み", { exact: true });
-  const order = page.getByLabel("保存済みプロジェクトの並び順");
+  await page.setViewportSize({ width: 320, height: 440 });
+  const names = page.locator(".saved-project-name");
   const before = await records(page);
-  await expect(saved.locator("option")).toHaveText(["選択", ...rows.map(row => row.checkpoint.name)]);
-  await saved.selectOption(rows[2].id);
-  for (const [label, indices] of [
-    ["最終更新日時（古い順）", [3, 2, 1, 0]], ["計画日（古い順）", [2, 0, 1, 3]],
-    ["計画日（新しい順）", [3, 0, 1, 2]], ["名称（昇順）", [1, 0, 2, 3]],
-    ["名称（降順）", [3, 2, 0, 1]], ["最終更新日時（新しい順）", [0, 1, 2, 3]],
+  await expect(names).toHaveText(rows.map(row => row.checkpoint.name));
+  await expect(page.locator(".saved-project-dates").first()).toContainText("計画日 2026-06-20");
+  const direction = page.getByRole("button", { name: /^並び順/ });
+  const list = page.getByRole("list", { name: "保存済みプロジェクト一覧" });
+  const controls = await direction.boundingBox();
+  await list.evaluate(element => { element.scrollTop = 50; });
+  await expect(list).toHaveJSProperty("scrollTop", 50);
+  for (const [axis, ascending, indices] of [
+    ["最終更新日時", true, [3, 2, 1, 0]], ["計画日", true, [2, 0, 1, 3]],
+    ["計画日", false, [3, 0, 1, 2]], ["名称", false, [3, 2, 0, 1]],
+    ["名称", true, [1, 0, 2, 3]], ["最終更新日時", false, [0, 1, 2, 3]],
   ] as const) {
-    await order.selectOption({ label });
-    await expect(saved.locator("option")).toHaveText(["選択", ...indices.map(i => rows[i].checkpoint.name)]);
-    await expect(saved).toHaveValue(rows[2].id);
+    await page.getByRole("radio", { name: axis }).check();
+    const label = ascending ? "昇順" : "降順";
+    if (await direction.textContent() !== label) await direction.press("Space");
+    await expect(direction).toHaveText(label);
+    await expect(names).toHaveText(indices.map(i => rows[i].checkpoint.name));
+    await expect(names.first()).toBeVisible();
+    await expect(list).toHaveJSProperty("scrollTop", 50);
+    expect(await direction.boundingBox()).toEqual(controls);
   }
   expect(await records(page)).toEqual(before);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  const target = page.locator(`[data-project-open="${rows[2].id}"]`);
+  await target.press("Enter");
   await expect(page.getByLabel("DATE", { exact: true })).toHaveValue("2026-04-10");
+  await expect(page.getByRole("button", { name: "プロジェクトメニュー" })).toBeFocused();
+  await openProjectMenu(page);
+  await expect(target).toHaveAttribute("aria-current", "true");
+  const remove = page.locator(`[data-project-delete="${rows[0].id}"]`);
+  page.once("dialog", dialog => dialog.dismiss());
+  await remove.press("Enter");
+  await expect(remove).toBeFocused();
+  await expect(names).toHaveCount(4);
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(names).toHaveCount(3);
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("[data-project-open]").first()).toBeFocused();
 });
 
 test("migration and corruption are isolated per Project, originals survive failed migration writes", { tag: "@local-manual" }, async ({ page }) => {
@@ -575,8 +598,7 @@ test("migration and corruption are isolated per Project, originals survive faile
     IDBObjectStore.prototype.put = function () { throw new DOMException("quota", "QuotaExceededError"); };
   });
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(old.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+  await page.locator(`[data-project-open="${old.id}"]`).click();
   await expect(page.getByRole("alert").filter({ hasText: "端末への保存に失敗" })).toBeVisible();
   expect((await records(page)).find(row => row.id === old.id)).toEqual(old);
   expect((await working(page)).project).toBeNull();
@@ -604,7 +626,7 @@ test("Forecast snapshot loads with its pinned Run and provenance without calcula
   await put(page, [record]);
   await page.goto("/");
   await enterImportWorkflow(page);
-  await expect(page.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(page.locator(".saved-project-name")).toHaveCount(1);
   expect(await page.evaluate(() => caches.keys())).toEqual([]);
   await load(page, record.id);
   await expect(page.locator(".nav-log-table")).toBeVisible();
@@ -623,13 +645,12 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   const other = await context.newPage();
   await start(other);
   expect((await working(other)).project).toBeNull();
-  await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(other.locator(".saved-project-name")).toHaveCount(1);
   await page.getByLabel("FUEL gal", { exact: true }).fill("74");
   await expect.poll(async () => (await records(page))[0].draft.total_usable_fuel_gal).toBe(74);
   other.on("dialog", dialog => dialog.accept());
   await openProjectMenu(other);
-  await other.getByLabel("保存済み", { exact: true }).selectOption(saved.id);
-  await other.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await other.locator(`[data-project-delete="${saved.id}"]`).click();
   await expect(other.getByRole("alert")).toContainText("別のタブでプロジェクトが更新または削除されています。編集内容を確認してから開き直してください。");
   const edited = (await records(page))[0];
   expect(edited.draft.total_usable_fuel_gal).toBe(74);
@@ -637,10 +658,9 @@ test("a stale selector cannot delete a Project updated by another tab", { tag: "
   expect(edited.lastCalculation).toEqual(saved.lastCalculation);
   await page.close();
   await other.reload();
-  await expect(other.getByLabel("保存済み", { exact: true }).locator("option")).toHaveCount(2);
+  await expect(other.locator(".saved-project-name")).toHaveCount(1);
   await openProjectMenu(other);
-  await other.getByLabel("保存済み", { exact: true }).selectOption(saved.id);
-  await other.getByRole("button", { name: "保存済みプロジェクトを削除", exact: true }).click();
+  await other.locator(`[data-project-delete="${saved.id}"]`).click();
   await expect.poll(async () => (await records(other)).length).toBe(0);
 });
 
@@ -733,7 +753,7 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
 
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  const open = page.locator("[data-project-open][aria-current]");
   await openProjectMenu(page);
   await open.click();
   await expect(open).toBeEnabled();
@@ -759,7 +779,6 @@ test("#529 new and load compare live edits with the checkpoint after automatic t
   expect(dialogs).toHaveLength(1);
   expect((await records(page))[0].draft.total_usable_fuel_gal).toBe(Number(original));
   await page.evaluate(() => (window as any).projectEdits.restore());
-  await page.getByRole("button", { name: "プロジェクトメニュー", exact: true }).click();
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(page.getByRole("button", { name: "経路を確定", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "新規", exact: true }).click();
@@ -780,25 +799,22 @@ touchTest("#529 switching saved projects prompts only for the edits that the swi
   let accept = false;
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
-  const saved = page.getByLabel("保存済み", { exact: true });
+  const open = page.locator(`[data-project-open="${first.id}"]`);
+  const saved = page.getByRole("radio", { name: "最終更新日時" });
   await openProjectMenu(page);
-  await saved.selectOption(second.id);
   expect((await working(page)).project.id).toBe(first.id);
 
-  // #699: simulate the select losing focus between touch release and click.
   await saved.focus();
   await expect(saved).toBeFocused();
   await saved.evaluate(select => {
     document.addEventListener("pointerup", () => select.blur(), { once: true });
   });
-  await open.tap();
+  await page.locator(`[data-project-open="${second.id}"]`).tap();
   await expect.poll(async () => (await working(page)).project.id).toBe(second.id);
   expect(dialogs).toHaveLength(0);
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await fuel.fill("");
   await openProjectMenu(page);
-  await saved.selectOption(first.id);
   await open.click();
   await expect(open).toBeEnabled();
   await expect(fuel).toHaveValue("");
@@ -806,6 +822,7 @@ touchTest("#529 switching saved projects prompts only for the edits that the swi
   expect((await working(page)).project.id).toBe(second.id);
   await fuel.fill("74");
   await expect.poll(async () => (await records(page)).find(row => row.id === second.id)?.draft.total_usable_fuel_gal).toBe(74);
+  await openProjectMenu(page);
   await open.click();
   await expect(open).toBeEnabled();
   expect(dialogs).toHaveLength(2);
@@ -821,7 +838,7 @@ test("#358 checkpoint load confirms only discarded edits and survives reload, pe
   await save(page, "Checkpoint route");
   const saved = (await records(page))[0];
   const fuel = page.getByLabel("FUEL gal", { exact: true });
-  const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+  const open = page.locator("[data-project-open][aria-current]");
   let accept = false;
   const dialogs: string[] = [];
   page.on("dialog", async dialog => { dialogs.push(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); });
@@ -903,7 +920,7 @@ for (const operation of ["updateProject", "updateAndRecalculate"] as const) {
     if (operation === "updateAndRecalculate") await field.press("Enter");
     await expect.poll(() => page.evaluate(() => (window as any).projectEdits.pending.size)).toBeGreaterThan(0);
     page.once("dialog", dialog => dialog.accept());
-    const open = page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true });
+    const open = page.locator("[data-project-open][aria-current]");
     await openProjectMenu(page);
     await open.click();
     await expect(open).toBeDisabled();
@@ -947,7 +964,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
   }, { old, key: sessionKey });
   await page.reload();
   await expect(field).toHaveValue(automaticName);
-  await expect(page.getByLabel("保存済み", { exact: true }).locator(`option[value="${old.id}"]`)).toHaveText(automaticName);
+  await expect(page.locator(`[data-project-open="${old.id}"] .saved-project-name`)).toHaveText(automaticName);
   expect(await records(page)).toEqual([old]); // lazy read does not rewrite durable data
   await load(page, old.id);
   await expect(field).toHaveValue(automaticName);
@@ -990,7 +1007,7 @@ test("#280 #465 saved CUT seconds and legacy Last Calculation reopen without rec
   expect(values.some((value: string) => /^\d+$/.test(value))).toBe(true);
   await page.reload();
   await openProjectMenu(page);
-  await expect(page.getByLabel("保存済み", { exact: true })).toBeVisible();
+  await expect(page.locator(".saved-project-control")).toBeVisible();
   await page.workers()[0]!.evaluate(() => {
     self.addEventListener("message", event => {
       if (event.data?.argumentList?.[0]?.value === "calculate") throw Error("Unexpected calculation on load");

@@ -75,7 +75,7 @@ async function saveRoute(page: Page, name: string) {
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill(name);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.locator("#saved-project option").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: name })).toHaveCount(1);
 }
 async function accountRecords(page: Page) {
   return page.evaluate(async () => {
@@ -91,7 +91,7 @@ async function accountRecords(page: Page) {
     });
   });
 }
-const savedNames = (page: Page) => page.locator("#saved-project option").allTextContents();
+const savedNames = (page: Page) => page.locator(".saved-project-name").allTextContents();
 
 for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load", true], ["refresh", false], ["unrelated", false]] as const) {
   test(phase === "unrelated" ? "New orders pending sync: keeps current tab when resolving conflict for another route" :
@@ -99,17 +99,17 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
     await backend(context); await start(page);
     page.on("dialog", dialog => dialog.accept());
     await saveRoute(page, "Original");
-    const originalId = await page.locator("#saved-project").inputValue();
+    const originalId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
     await page.getByRole("button", { name: "新規", exact: true }).click();
     await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
     await enterImportWorkflow(page);
     await saveRoute(page, "Resolved");
-    const resolvedId = await page.locator("#saved-project").inputValue();
+    const resolvedId = await page.locator("[data-project-open][aria-current]").getAttribute("data-project-open");
     await openProjectMenu(page);
-    await page.locator("#saved-project").selectOption(originalId);
-    await page.getByRole("button", { name: "保存済みプロジェクトを開く", exact: true }).click();
+    await page.locator(`[data-project-open="${originalId}"]`).click();
     await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("Original");
 
+    await openProjectMenu(page);
     // Keep the real Local Application, Worker and durable Projects. Pause only the
     // synchronization boundary, without requiring a remote account or emulator.
     await page.evaluate(({ phase, originalId, resolvedId, resetFails }) => {
@@ -162,7 +162,6 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
       };
     }, { phase, originalId, resolvedId, resetFails });
     // A real UI edit renders the newly attached test synchronization control.
-    await openProjectMenu(page);
     await page.getByLabel("プロジェクト", { exact: true }).fill("Original draft");
     await page.getByRole("button", { name: "両方残す", exact: true }).click();
     if (phase === "unrelated") {
@@ -200,19 +199,21 @@ for (const [phase, resetFails] of [["resolve", true], ["refresh", true], ["load"
     if (resetFails) await expect(page.getByRole("alert").filter({ hasText: "Injected New failure" })).toBeVisible();
     const expectedId = !resetFails ? null : phase === "load" ? resolvedId : originalId;
     await expect.poll(() => page.evaluate(async () => (await (window as any).syncNewRace.read()).project?.id ?? null)).toBe(expectedId);
-    await expect(page.locator("#saved-project")).toHaveValue(expectedId ?? "");
+    const current = page.locator("[data-project-open][aria-current]");
+    if (expectedId) await expect(current).toHaveAttribute("data-project-open", expectedId);
+    else await expect(current).toHaveCount(0);
     if (resetFails) await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue(phase === "load" ? "Resolved" : "Original draft");
     expect(await page.evaluate(() => (window as any).syncNewRace.loadCalls)).toBe(phase === "load" ? 1 : 0);
-    await expect(page.locator("#saved-project option")).toHaveCount(3);
+    await expect(page.locator(".saved-project-name")).toHaveCount(2);
     if (phase === "load") {
       await page.screenshot({ path: info.outputPath("sync-load-new-failure.png"), fullPage: false });
       await page.reload();
       await expect(page.getByLabel("プロジェクト", { exact: true })).toHaveValue("Resolved");
-      await expect(page.locator("#saved-project")).toHaveValue(resolvedId);
+      await expect(current).toHaveAttribute("data-project-open", resolvedId);
       await page.getByRole("button", { name: "新規", exact: true }).click();
       await expect(page.getByRole("heading", { name: "経路作成", exact: true })).toBeVisible();
       expect((await page.evaluate(() => (window as any).authTest.contexts.at(-1).refreshProjects())).project).toBeNull();
-      await expect(page.locator("#saved-project option")).toHaveCount(3);
+      await expect(page.locator(".saved-project-name")).toHaveCount(2);
     }
   });
 }
@@ -287,14 +288,12 @@ test("anonymous workflow, account switch, logout, reauthentication and cross-tab
   await signIn(page, "A");
   expect(await savedNames(page)).toContain("Account A route");
   await expect(page.getByLabel("プロジェクト", { exact: true })).toBeDisabled();
-  await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption({ label: "Account A route" });
   page.once("dialog", async dialog => {
     expect(dialog.message()).toBe("作成中の変更を破棄しますか？");
     await dialog.accept();
   });
   await openProjectMenu(page);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await page.getByText("Account A route", { exact: true }).and(page.locator(".saved-project-name")).click();
   await expect(page.getByLabel("FUEL gal", { exact: true })).toHaveValue("90");
   const loaded = (await accountRecords(page))[0];
   expect(loaded.draft).toEqual(loaded.checkpoint);

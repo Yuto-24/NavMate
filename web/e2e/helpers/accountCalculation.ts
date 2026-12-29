@@ -12,7 +12,6 @@ export async function openAccountCalculation(page: Page, record = calculatedReco
   await page.reload();
   if (subject) await waitForSyncAccount(page, subject);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption(record.id);
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await page.locator(`[data-project-open="${record.id}"]`).click();
   await expect(page.locator(".nav-log-table")).toBeVisible();
 }

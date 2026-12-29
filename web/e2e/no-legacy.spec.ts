@@ -83,10 +83,9 @@ async function synced(page: Page, name: string, fuel = 90) {
     r.draft.name === name && r.draft.total_usable_fuel_gal === fuel && !r.sync.dirty)).toBe(true);
 }
 async function open(page: Page, name: string, calculation = true) {
-  await expect(page.locator("#saved-project option").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: name })).toHaveCount(1);
   await openProjectMenu(page);
-  await page.getByLabel("保存済み", { exact: true }).selectOption({ label: name });
-  await page.getByRole("button", { name: "保存済みプロジェクトを開く" }).click();
+  await page.locator(".saved-project-name").and(page.getByText(name, { exact: true })).click();
   if (calculation) await expect(page.locator(".nav-log-table")).toBeVisible();
 }
 async function closeWorkingInputs(page: Page, subject: string) {
@@ -128,7 +127,7 @@ async function create(page: Page, name: string) {
   await openProjectMenu(page);
   await page.getByLabel("プロジェクト", { exact: true }).fill(name);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.locator("#saved-project option").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.locator(".saved-project-name").filter({ hasText: name })).toHaveCount(1);
 }
 
 test("no Legacy: reload, fresh-device restoration, two-way sync, offline save and account boundary", async ({ page, context, browser, legacyEvidence }) => {
@@ -197,7 +196,7 @@ test("no Legacy: reload, fresh-device restoration, two-way sync, offline save an
       await fresh.evaluate(() => (window as any).authTest.signOut());
       await login(fresh, `other-${subject}`);
       expect((await rows(fresh)).some((r: any) => r.id === first.id)).toBe(false);
-      await expect(fresh.locator("#saved-project option").filter({ hasText: "Existing saved route" })).toHaveCount(0);
+      await expect(fresh.locator(".saved-project-name").filter({ hasText: "Existing saved route" })).toHaveCount(0);
       await create(fresh, "Other account route");
       await synced(fresh, "Other account route");
       expect((await rows(page)).some((r: any) => r.draft.name === "Other account route")).toBe(false);
@@ -237,7 +236,7 @@ test("no Legacy Local: synthetic authentication, same-context reload and offline
   await page.evaluate(() => (window as any).authTest.signOut());
   await page.evaluate(() => (window as any).authTest.signIn("other-local-no-legacy"));
   await waitForSyncAccount(page, "other-local-no-legacy"); await enterImportWorkflow(page);
-  await expect(page.locator("#saved-project option").filter({ hasText: "Local saved route" })).toHaveCount(0);
+  await expect(page.locator(".saved-project-name").filter({ hasText: "Local saved route" })).toHaveCount(0);
 });
 
 test("no Legacy artifact: omitted configuration, anonymous boot and saved calculation reload", async ({ page, context, legacyEvidence }) => {
