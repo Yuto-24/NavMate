@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Eraser, RefreshCw, RotateCcw, X } from "lucide-react";
-import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { Button, Dialog, IconButton, Input, Section, Select } from "./ui";
 import { buildWbInput, ends, loadWbMasters, windDirectionReference, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import type { Project, WebState } from "../types";
 import type { KyushuForecast } from "../kyushuRunway";
+import { airportRunwayDesignators } from "../airportRunways";
 import type { WbRepository } from "../weightBalance";
 import "./WbConditionsDialog.css";
 
@@ -16,7 +16,6 @@ type Props = {
   kyushuForecast?: KyushuForecast;
   onClose: () => void;
 };
-const rjfmRunways = Object.keys(rjfmReference.runway.ends).sort();
 const seatNames = { frontLeft: "前左席", frontRight: "前右席", rearLeft: "後左席", rearRight: "後右席" };
 const sources = { manual: "手動", missing: "未取得", inapplicable: "適用外",
   taf: "TAF", "kyushu-wx": "予報", navlog: "NAV LOG", master: "マスター", ftd: "FTD" };
@@ -162,17 +161,19 @@ export function WbConditionsDialog({ state, current, fobGal, repository, kyushuF
         </div>
       </Section>
       <Section title="出発・到着条件">
-        <datalist id="wb-rjfm-runways">
-          {rjfmRunways.map(runway => <option key={runway} value={runway} />)}
-        </datalist>
         <div className="wb-grid">
           {ends.map(end => {
             const weather = input[end];
             const label = end === "departure" ? "出発" : "到着";
+            const runways = airportRunwayDesignators(weather.icao);
+            const runwaysId = "wb-" + end + "-runways";
             return <div className="wb-weather" key={end}>
+              {runways.length > 0 && <datalist id={runwaysId}>
+                {runways.map(runway => <option key={runway} value={runway} />)}
+              </datalist>}
               <strong>{label}（{weather.icao ?? "未設定"}）</strong>
               {field(`${end}.runway`, "RWY", weather.runway, label + " ",
-                weather.icao === rjfmReference.airport.icao ? "wb-rjfm-runways" : undefined, weather.weatherForecast?.targetJst)}
+                runways.length ? runwaysId : undefined, weather.weatherForecast?.targetJst)}
               {field(`${end}.oatC`, "OAT (℃)", weather.oatC, label + " ")}
               {field(`${end}.windFromDeg`, "風向 (°)", weather.windFromDeg, label + " ", undefined, weather.weatherForecast?.targetJst)}
               {field(`${end}.windKt`, "風速 (kt)", weather.windKt, label + " ", undefined, weather.weatherForecast?.targetJst)}

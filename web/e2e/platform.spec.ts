@@ -691,7 +691,16 @@ test("#381 opens W&B output from the NAV LOG export row without duplicate entrie
     await oat.fill("2.5");
     await oat.blur();
     await expect(oat).toHaveValue("3");
-    await expect(runway).toHaveAttribute("list", "wb-rjfm-runways");
+    await expect(runway).toHaveAttribute("list", "wb-departure-runways");
+    await expect(dialog.locator("#wb-departure-runways option")).toHaveCount(2);
+    expect(await dialog.locator("#wb-departure-runways option").evaluateAll(options => options.map(o => (o as HTMLOptionElement).value))).toEqual(["09", "27"]);
+    const arrivalRunway = dialog.getByLabel("到着 RWY", { exact: true });
+    await expect(arrivalRunway).toHaveAttribute("list", "wb-arrival-runways");
+    expect(await dialog.locator("#wb-arrival-runways option").evaluateAll(options => options.map(o => (o as HTMLOptionElement).value))).toEqual(["11", "29"]);
+    await arrivalRunway.fill("29");
+    await expect(arrivalRunway).toHaveValue("29");
+    await dialog.getByRole("button", { name: "到着 RWYをクリア" }).click();
+    await expect(arrivalRunway).toHaveValue("");
     await runway.fill("27");
     await qnh.fill("29.85");
     await dialog.getByLabel("前左席 搭乗者区分").selectOption("manual");

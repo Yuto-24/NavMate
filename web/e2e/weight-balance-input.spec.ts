@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
+import { airportRunwayDesignators } from "../src/airportRunways";
+import catalog from "../../data/reference/airport-runways-20261224.json" with { type: "json" };
+import rjfmReference from "../../data/reference/rjfm/rjfm-reference.json" with { type: "json" };
 import type { Project, WebState } from "../src/types";
 import { buildWbInput, windDirectionReference, type WbEdits, type WbMasters } from "../src/weightBalanceInput";
 
@@ -153,6 +156,42 @@ function runwayFixture() {
   const resolve = (edits = selected, current = true) => buildWbInput(state, current, 90, masters(), edits, snapshot);
   return { state, row, arrival, ete, snapshot, resolve };
 }
+
+test("#381 supplies airport-specific runway options without a weather snapshot", () => {
+  expect(airportRunwayDesignators("RJFM")).toEqual(["09", "27"]);
+  expect(airportRunwayDesignators("RJFS")).toEqual(["11", "29"]);
+  expect(airportRunwayDesignators("RJFK")).toEqual(["16", "34"]);
+  expect(airportRunwayDesignators("RJFU")).toEqual(["14", "32"]);
+  expect(airportRunwayDesignators("RJFT")).toEqual(["07", "25"]);
+  expect(airportRunwayDesignators("RJFG")).toEqual(["13", "31"]);
+  expect(airportRunwayDesignators("RJFO")).toEqual(["01", "19"]);
+  expect(airportRunwayDesignators("RJTT")).toEqual(["04", "05", "16L", "16R", "22", "23", "34L", "34R"]);
+  expect(airportRunwayDesignators("RJAA")).toEqual(["16L", "16R", "34L", "34R"]);
+  expect(airportRunwayDesignators("RJFF")).toEqual(["16L", "16R", "34L", "34R"]);
+  expect(airportRunwayDesignators("RJOC")).toEqual(["07", "25"]);
+  expect(airportRunwayDesignators("RJFM")).toEqual(Object.keys(rjfmReference.runway.ends).sort());
+  expect(airportRunwayDesignators("XXXX")).toEqual([]);
+  expect(airportRunwayDesignators(null)).toEqual([]);
+  expect(airportRunwayDesignators("constructor")).toEqual([]);
+});
+
+test("#381 runway candidates cover exactly the 81 current airport master codes", () => {
+  const master = readFileSync("../data/reference/default/airports.csv", "utf8").trim().split(/\r?\n/).slice(1);
+  const codes = master.map(row => row.split(",")[1]!).sort();
+  expect(codes).toHaveLength(81);
+  expect(Object.keys(catalog.airports).sort()).toEqual(codes);
+  for (const code of codes) {
+    const runways = airportRunwayDesignators(code);
+    expect(runways.length).toBeGreaterThan(0);
+    expect(new Set(runways).size).toBe(runways.length);
+    for (const runway of runways) {
+      expect(runway).toMatch(/^(0[1-9]|[12]\d|3[0-6])[LRC]?$/);
+      const reciprocal = String((Number(runway.slice(0, 2)) + 17) % 36 + 1).padStart(2, "0");
+      const suffix: Record<string, string> = { L: "R", R: "L", C: "C", "": "" };
+      expect(runways).toContain(reciprocal + suffix[runway.slice(2)]);
+    }
+  }
+});
 
 test("#381 auto-fills predicted departure and arrival RWY from fetched Kyushu WX when calculation is valid and MSM run matches", () => {
   const { state, resolve, snapshot, ete, arrival } = runwayFixture();
