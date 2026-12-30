@@ -174,7 +174,7 @@ class ActionsOperator(app.Operator):
 
 
 def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
-            *, phases: tuple[str, ...] = ("prepare", "publish")) -> None:
+            *, phases: tuple[str, ...] = ("prepare", "publish"), reviewed: str = "") -> str:
     """A new plan per attempt; reuse only its validated candidate, never a partial upload."""
     for mode in phases:
         journal = app.Journal(store / (mode + "-status.json"), mode, sha)
@@ -183,17 +183,18 @@ def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
         )
         try:
             if mode == "prepare":
-                app.prepare(operator, sha, current, store, journal)
+                plan = app.prepare(operator, sha, current, store, journal)
                 # This is a policy-authorized plan, not a human approval attestation.
-                journal.value["plan_sha256"] = app.digest((store / "plan.json").read_bytes())
+                reviewed = app.digest(app.json_bytes(plan))
+                journal.value["plan_sha256"] = reviewed
             else:
-                app.publish(operator, sha, current, store,
-                            app.digest((store / "plan.json").read_bytes()), journal,
+                app.publish(operator, sha, current, store, reviewed, journal,
                             restore_before_upload=True, reuse_prepared=True)
         except BaseException as error:
             journal.finish(False, interrupted=isinstance(error, (KeyboardInterrupt, SystemExit)))
             raise
         journal.finish(True)
+    return reviewed
 
 
 def main() -> int:
@@ -225,7 +226,7 @@ def main() -> int:
         if state["result"] != "PUBLISH":
             return 0
         execute(ActionsOperator(state["release"]), state["sha"], state["current_sha"], store,
-                phases=("publish",))
+                phases=("publish",), reviewed=os.environ.get("PREPARED_PLAN_SHA256", ""))
         return 0
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     selected = select_release(app.Operator(), event, os.environ["GITHUB_EVENT_NAME"])
@@ -243,7 +244,9 @@ def main() -> int:
     print(json.dumps(state))
     if result != "PUBLISH":
         return 0
-    execute(operator, sha, current, store, phases=("prepare",))
+    reviewed = execute(operator, sha, current, store, phases=("prepare",))
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+        print(f"plan_sha256={reviewed}", file=output)
     return 0
 
 

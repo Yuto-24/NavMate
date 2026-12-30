@@ -101,12 +101,20 @@ class SimulatedOperator(app.Operator):
             destination / "app", {"commit": sha, "dirty": False, "configuration": config}
         )
         # Make fresh and prepared inventory distinguishable without invalid hashes.
+        dist = destination / "app/web/dist-static"
+        path = dist / "weather/msm/catalog.json"
+        catalog = json.loads(path.read_text())
+        generated = datetime.fromisoformat(catalog["generated_at"])
+        catalog["expires_at"] = (generated + timedelta(hours=6)).isoformat()
+        catalog["assets"][0]["run"] = (
+            "20261031090000" if destination.name == "fresh" else "20261031060000")
+        app.write_json(path, catalog)
+        release = json.loads((dist / "release.json").read_text())
+        release["files"]["weather/msm/catalog.json"] = app.freshness.inventory(path.read_bytes())
         if destination.name == "fresh":
-            dist = destination / "app/web/dist-static"
             (dist / "index.html").write_text("fresh")
-            release = json.loads((dist / "release.json").read_text())
             release["files"]["index.html"] = {"bytes": 5, "sha256": app.digest(b"fresh")}
-            app.write_json(dist / "release.json", release)
+        app.write_json(dist / "release.json", release)
         gate.upload_context(
             destination / "app", destination / "upload", {"commit": sha, "configuration": config}
         )
@@ -158,9 +166,9 @@ class SimulatedOperator(app.Operator):
         self.event("enable" if enabled else "disable")
         self.workflow_state = "active" if enabled else "disabled_manually"
 
-    def prepared_weather_current(self, destination):
+    def newer_weather_run(self, destination):
         self.event("prepared-feed-preflight")
-        return self.weather_current
+        return None if self.weather_current else "20261031090000"
 
     def prepare_upload(self, destination, sha, snapshot):
         self.event("pre-upload")

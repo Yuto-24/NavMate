@@ -159,7 +159,9 @@ def test_uncertain_production_cannot_be_silently_retried(damage):
 def test_policy_reuses_exact_prepared_candidate_when_no_new_run(tmp_path):
     op = SimulatedOperator(tmp_path)
     auto.execute(op, NEW, OLD, tmp_path)
-    assert op.uploaded == tmp_path / "prepared"
+    assert op.uploaded != tmp_path / "prepared"
+    assert (op.uploaded / "upload/dist-static/release.json").read_bytes() == (
+        tmp_path / "prepared/upload/dist-static/release.json").read_bytes()
     assert "fresh-build" not in op.calls
     assert op.calls.index("prepare-build") < op.calls.index("pause")
     assert op.calls.index("pause") < op.calls.index("prepared-feed-preflight")
@@ -229,13 +231,14 @@ def test_no_automatic_resume_before_pause_or_after_upload_attempt(tmp_path, stag
 @pytest.mark.parametrize("reason", ["new-run", "deployment-advanced"])
 def test_changed_feed_rebuilds_and_uploads_the_new_candidate(tmp_path, reason):
     op = RecoveryOperator(tmp_path)
-    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
     if reason == "new-run":
         op.weather_current = False
     else:
         op.state["target"]["id"] = "updated-weather-deployment"
-    auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
-    assert op.uploaded == tmp_path / "fresh"
+    auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
+    assert op.uploaded != tmp_path / "fresh"
+    assert (op.uploaded / "upload/dist-static/index.html").read_text() == "fresh"
     assert op.calls.count("fresh-build") == 1
     assert ("prepared-feed-preflight" in op.calls) == (reason == "new-run")
 
@@ -253,7 +256,7 @@ def test_candidate_evidence_and_deadline_rechecked_before_upload(
 
     monkeypatch.setattr(app, "datetime", Clock)
     op = RecoveryOperator(tmp_path)
-    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
     op.weather_current = not fallback
     original = op.prepare_upload
     def modified(destination, sha, snapshot):
@@ -269,14 +272,14 @@ def test_candidate_evidence_and_deadline_rechecked_before_upload(
             path.write_bytes(path.read_bytes() + b" ")
         return result
     op.prepare_upload = modified
-    with pytest.raises(app.Blocked, match="changed|differs|stale"):
-        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+    with pytest.raises(app.Blocked, match="changed|differs|stale|verified build manifest"):
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
     assert "upload" not in op.calls
     assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
     assert op.workflow_state == "active"
 
 
-@pytest.mark.parametrize("status,expected", [("NO_NEW_RUN", True), ("NEW_RUN", False)])
+@pytest.mark.parametrize("status,expected", [("NO_NEW_RUN", None), ("NEW_RUN", "20261031090000")])
 def test_prepared_candidate_uses_existing_run_discovery(tmp_path, monkeypatch, status, expected):
     candidate = tmp_path / "upload/dist-static/weather/msm/catalog.json"
     candidate.parent.mkdir(parents=True)
@@ -284,9 +287,9 @@ def test_prepared_candidate_uses_existing_run_discovery(tmp_path, monkeypatch, s
     checks = []
     def preflight(raw, now):
         checks.append(raw)
-        return {"status": status}
+        return {"status": status, "upstream_run": "20261031090000"}
     monkeypatch.setattr(app, "preflight_catalog", preflight)
-    assert app.Operator(tmp_path).prepared_weather_current(tmp_path) is expected
+    assert app.Operator(tmp_path).newer_weather_run(tmp_path) == expected
     assert checks == [b"catalog"]
 
 
@@ -294,26 +297,151 @@ def test_prepared_candidate_cannot_be_reused_across_workflow_attempts(tmp_path, 
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     op = RecoveryOperator(tmp_path)
-    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     with pytest.raises(app.Blocked, match="another workflow attempt"):
-        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
     assert "pause" not in op.calls
     assert "upload" not in op.calls
 
 
 def test_asset_tampering_after_pause_is_not_a_rebuild_request(tmp_path):
     op = RecoveryOperator(tmp_path)
-    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
     def corrupt(destination):
         (destination / "upload/dist-static/index.html").write_text("tampered")
-        return True
-    op.prepared_weather_current = corrupt
+        return None
+    op.newer_weather_run = corrupt
     with pytest.raises(ValueError, match="inventory mismatch"):
-        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
     assert "fresh-build" not in op.calls
     assert "upload" not in op.calls
     assert op.workflow_state == "active"
+
+
+def replace_asset(dist, name, data):
+    (dist / name).write_bytes(data)
+    release = json.loads((dist / "release.json").read_bytes())
+    release["files"][name] = app.freshness.inventory(data)
+    app.write_json(dist / "release.json", release)
+    return release
+
+
+@pytest.mark.parametrize("damage", ["substitution", "missing", "malformed"])
+def test_publish_requires_independent_prepare_digest(tmp_path, damage):
+    op = RecoveryOperator(tmp_path)
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    if damage == "substitution":
+        dist = tmp_path / "prepared/upload/dist-static"
+        replace_asset(dist, "app.js", b"untested")
+        plan = json.loads((tmp_path / "plan.json").read_bytes())
+        plan["release_digest"] = app.digest((dist / "release.json").read_bytes())
+        app.write_json(tmp_path / "plan.json", plan)
+        app.gate.verify_context(dist.parent)
+    else:
+        reviewed = "" if damage == "missing" else "malformed"
+    with pytest.raises(app.Blocked, match="SHA-256"):
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
+    assert "pause" not in op.calls and "upload" not in op.calls
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("when", ["after-validation", "with-inventory", "during-upload"])
+def test_only_verified_static_bytes_reach_wrangler(tmp_path, monkeypatch, fallback, when):
+    op = RecoveryOperator(tmp_path)
+    op.weather_current = not fallback
+    build, prepare, upload = op.build, op.prepare_upload, op.upload
+    original = tmp_path / ("fresh" if fallback else "prepared") / "upload/dist-static"
+
+    def build_js(sha, snapshot, destination):
+        build(sha, snapshot, destination)
+        return replace_asset(destination / "upload/dist-static", "app.js", b"tested")
+
+    def prepare_js(*args):
+        env = prepare(*args)
+        if when == "after-validation":
+            (original / "app.js").write_bytes(b"changed")
+        if when == "with-inventory":
+            replace_asset(original, "app.js", b"changed")
+        return env
+
+    def wrangler(args, *, cwd, **kwargs):
+        assert args[1:4] == ["pages", "deploy", "dist-static"]
+        assert Path(kwargs["env"]["WRANGLER_CACHE_DIR"]) == cwd.parent / "wrangler-cache"
+        (original / "app.js").write_bytes(b"changed")
+        path = cwd / "dist-static/app.js"
+        assert path.read_bytes() == b"tested"
+        assert all(p.stat().st_mode & 0o222 == 0 for p in (cwd, path.parent, path))
+
+    def deploy(*args):
+        app.Operator.upload(op, *args)
+        upload(*args)
+
+    op.build, op.prepare_upload, op.upload = build_js, prepare_js, deploy
+    monkeypatch.setattr(app, "command", wrangler)
+    if when == "during-upload":
+        auto.execute(op, NEW, OLD, tmp_path)
+        assert op.calls.count("verify") == 2
+    else:
+        with pytest.raises((ValueError, app.Blocked), match="inventory mismatch|build manifest"):
+            auto.execute(op, NEW, OLD, tmp_path)
+        assert "upload" not in op.calls
+        assert op.workflow_state == "active"
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_msm_deadline_during_copy_blocks_upload_even_with_current_plan(
+    tmp_path, monkeypatch, reused,
+):
+    class Clock(app.datetime):
+        current = app.datetime.now(app.UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    op = RecoveryOperator(tmp_path)
+    build = op.build
+    copytree = app.shutil.copytree
+
+    def build_at_boundary(sha, snapshot, destination):
+        build(sha, snapshot, destination)
+        dist = destination / "upload/dist-static"
+        catalog = json.loads((dist / "weather/msm/catalog.json").read_bytes())
+        age = app.timedelta(hours=4) if reused else app.timedelta(minutes=30)
+        generated = Clock.current - age
+        catalog.update(generated_at=generated.isoformat(),
+                       expires_at=(generated + app.timedelta(hours=6)).isoformat())
+        raw = json.dumps(catalog).encode()
+        if reused:
+            app.write_json(destination / "feed-report.json",
+                           {"reused_catalog_sha256": app.digest(raw)})
+        return replace_asset(dist, "weather/msm/catalog.json", raw)
+
+    def copy(*args, **kwargs):
+        result = copytree(*args, **kwargs)
+        if args[0] == tmp_path / "prepared/upload":
+            Clock.current += app.timedelta(seconds=1)
+        return result
+
+    op.build = build_at_boundary
+    monkeypatch.setattr(app.shutil, "copytree", copy)
+    with pytest.raises(ValueError, match="freshness"):
+        auto.execute(op, NEW, OLD, tmp_path)
+    assert "upload" not in op.calls
+    assert op.workflow_state == "active"
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
+
+
+def test_regenerated_run_cannot_regress_after_discovery(tmp_path):
+    op = RecoveryOperator(tmp_path)
+    op.newer_weather_run = lambda destination: "20261031120000"
+    with pytest.raises(app.Blocked, match="older than"):
+        auto.execute(op, NEW, OLD, tmp_path)
+    assert "fresh-build" in op.calls and "upload" not in op.calls
+    assert op.workflow_state == "active"
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
 
 
 def test_pre_upload_recovery_refuses_to_overwrite_a_different_release(tmp_path):
@@ -385,6 +513,8 @@ def test_automation_workflow_contract():
     assert {name for name, job in jobs.items() if "group: static-production" in job} == {
         "publish", "migration-prepare", "migration-publish",
     }
+    assert "id: prepare\n" in jobs["publish"]
+    assert "PREPARED_PLAN_SHA256: ${{ steps.prepare.outputs.plan_sha256 }}" in jobs["publish"]
     for name in ("publish", "migration-prepare", "migration-publish"):
         assert lock in jobs[name]
 
@@ -478,10 +608,22 @@ def test_cli_phases_keep_selection_private_and_skip_duplicate_or_stale_events(
     monkeypatch.setattr(auto.app, "release", lambda *args:
                         {"version": version, "commit": current, "dirty": False})
     calls = []
-    monkeypatch.setattr(auto, "execute", lambda *args, phases: calls.extend(phases))
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    def execute(*args, phases, reviewed=""):
+        calls.extend(phases)
+        if phases == ("publish",):
+            assert reviewed == "a" * 64
+        return "a" * 64
+
+    monkeypatch.setattr(auto, "execute", execute)
     for phase in ("prepare", "publish"):
         monkeypatch.setattr(sys, "argv", ["release_automation.py", phase])
         assert auto.main() == 0
+        if phase == "prepare" and expected:
+            assert output.read_text() == "plan_sha256=" + "a" * 64 + "\n"
+            monkeypatch.setenv("PREPARED_PLAN_SHA256", output.read_text().strip().split("=")[1])
     assert calls == expected
     store = auto.release_store()
     assert store.stat().st_mode & 0o077 == 0
@@ -490,10 +632,10 @@ def test_cli_phases_keep_selection_private_and_skip_duplicate_or_stale_events(
 
 def test_phase_separation_retains_plan_drift_gate(tmp_path):
     op = SimulatedOperator(tmp_path)
-    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    reviewed = auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
     op.state["rules_digest"] = "changed-after-prepare"
     with pytest.raises(app.Blocked, match="changed"):
-        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
     assert "pause" not in op.calls and "upload" not in op.calls
 
 

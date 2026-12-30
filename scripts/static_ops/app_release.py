@@ -13,8 +13,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
@@ -43,7 +45,11 @@ from scripts.static_ops.operations import (  # noqa: E402
 )
 from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
-from scripts.static_ops.validate_feed import try_reuse, validate_feed  # noqa: E402
+from scripts.static_ops.validate_feed import (  # noqa: E402
+    try_reuse,
+    validate_feed,
+    validate_lifetime,
+)
 
 REPO = "Yuto-24/NavMate"
 WORKFLOW = "static-production.yml"
@@ -155,13 +161,16 @@ def command(
         raise Blocked("Command unavailable or timed out") from None
 
 
+def json_bytes(value: object) -> bytes:
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
 def write_json(path: Path, value: object) -> None:
     # Replace atomically; the release store must be private and outside the checkout.
     temporary = path.with_suffix(".tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
+    with temporary.open("wb") as stream:
         os.chmod(temporary, 0o600)
-        json.dump(value, stream, indent=2, sort_keys=True)
-        stream.write("\n")
+        stream.write(json_bytes(value))
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
@@ -1246,13 +1255,13 @@ class Operator:
         )
         return candidate
 
-    def prepared_weather_current(self, destination: Path) -> bool:
+    def newer_weather_run(self, destination: Path) -> str | None:
         # The same upstream discovery gate used by the original fresh build.
         # An incomplete/unavailable newer Run is not proof of a reusable feed.
         raw = (destination / "upload/dist-static/weather/msm/catalog.json").read_bytes()
         result = preflight_catalog(raw, datetime.now(UTC))
         require(result["status"] in ("NO_NEW_RUN", "NEW_RUN"), "Unexpected MSM discovery result")
-        return result["status"] == "NO_NEW_RUN"
+        return result["upstream_run"] if result["status"] == "NEW_RUN" else None
 
     def prepare_upload(self, destination: Path, sha: str, snapshot: dict) -> dict:
         self.validate_build(destination, sha, snapshot)
@@ -1441,6 +1450,31 @@ def require_prepared_evidence(store: Path, plan: dict) -> None:
     )
 
 
+def verified_upload(destination: Path, release_digest: str, report_digest: str,
+                    expected_run: str | None) -> Path:
+    isolated = Path(tempfile.mkdtemp(dir=destination.parent))
+    stage = isolated / "upload"
+    shutil.copytree(destination / "upload", stage, symlinks=True)
+    for path in stage.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Symlink in static artifact")
+        path.chmod(0o500 if path.is_dir() else 0o400)
+    stage.chmod(0o500)
+    gate.verify_context(stage)
+    dist = stage / "dist-static"
+    require(digest((dist / "release.json").read_bytes()) == release_digest,
+            "Publish copy does not match the verified build manifest.")
+    report = (destination / "feed-report.json").read_bytes()
+    require(digest(report) == report_digest, "Reviewed prepared evidence changed")
+    catalog = json.loads((dist / "weather/msm/catalog.json").read_bytes())
+    validate_lifetime(instant(catalog["generated_at"]), instant(catalog["expires_at"]),
+                      datetime.now(UTC), reused="reused_catalog_sha256" in json.loads(report))
+    if expected_run is not None:
+        require(max(asset["run"] for asset in catalog["assets"]) >= expected_run,
+                "Regenerated output is older than the detected complete weather run.")
+    return isolated
+
+
 def publish(
     operator: Operator, sha: str, current: str, store: Path, reviewed: str, journal: Journal,
     *, restore_before_upload: bool = False, reuse_prepared: bool = False,
@@ -1482,21 +1516,34 @@ def publish(
         journal.value["previous_deployment"] = paused["target"]["id"]
         journal.save()
         destination = store / "fresh"
+        release_digest = plan["release_digest"]
+        report_digest = plan["feed_report_digest"]
+        expected_run = None
         if reuse_prepared and plan["snapshot"]["target"] == paused["target"]:
             journal.stage("prepared-feed-preflight")
-            if operator.prepared_weather_current(store / "prepared"):
+            expected_run = operator.newer_weather_run(store / "prepared")
+            if expected_run is None:
                 destination = store / "prepared"
                 require_current_plan(plan)
                 require_prepared_evidence(store, plan)
         if destination.name == "fresh":
             journal.stage("fresh-build-test")
-            operator.build(sha, paused, destination)
+            candidate = operator.build(sha, paused, destination)
+            if reuse_prepared:
+                raw_release = (destination / "upload/dist-static/release.json").read_bytes()
+                require(json.loads(raw_release) == candidate,
+                        "Publish copy does not match the verified build manifest.")
+                release_digest = digest(raw_release)
+                report_digest = digest((destination / "feed-report.json").read_bytes())
         else:
             journal.stage("reuse-prepared")
         unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
         journal.stage("pre-upload")
         upload_env = operator.prepare_upload(destination, sha, paused)
         if reuse_prepared:
+            require_current_plan(plan)
+            destination = verified_upload(destination, release_digest, report_digest, expected_run)
+            upload_env["WRANGLER_CACHE_DIR"] = str(destination / "wrangler-cache")
             require_current_plan(plan)
             require(digest((store / "plan.json").read_bytes()) == reviewed,
                     "Plan differs from explicitly reviewed SHA-256")

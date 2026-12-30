@@ -395,6 +395,27 @@ def test_app_reuses_unchanged_feed_and_rechecks_actual_publication_time(delivere
     assert try_reuse(delivered, tmp_path, now) is None
 
 
+def test_identical_listing_does_not_establish_upstream_payload_identity(
+    full_source, tmp_path, monkeypatch,
+):
+    from scripts.static_ops import preflight_feed
+
+    feed = tmp_path / "feed"
+    updated = tmp_path / "updated"
+    prepare_msm_feed.produce(feed, tmp_path / "cache", START, 25, Bounds(), now=START,
+                             full_run=True)
+    monkeypatch.setattr("jma_gpv_weather.cache.acquire_files", lambda files, *a: (
+        [], {remote.url: "b" * 64 for remote in files}))
+    prepare_msm_feed.produce(updated, tmp_path / "updated-cache", START, 25, Bounds(),
+                             now=START, full_run=True)
+    before, after = consumer(feed).catalog, consumer(updated).catalog
+    assert before.listings == after.listings and before.assets != after.assets
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: after.listings)
+    raw = (feed / "catalog.json").read_bytes()
+    assert preflight_feed.preflight_catalog(raw, START)["status"] == "NO_NEW_RUN"
+    assert validator.try_reuse(feed, tmp_path, START) is not None
+
+
 def test_app_reuses_full_run_across_utc_midnight(full_source, tmp_path, monkeypatch):
     from scripts.static_ops import preflight_feed
     from scripts.static_ops.validate_feed import try_reuse

@@ -115,21 +115,36 @@ After the publishing job acquires the lease:
    version can publish. A queued older Release cannot roll production backward.
 2. Reuse `app_release.prepare`: pin application SHA, tooling SHA, configuration,
    Pages identity and exact Rules/indexes/Project schema contracts; compare live
-   Rules against source, build and test in isolation, and retain the plan digest.
+   Rules against source, build and test in isolation, and pass the finalized plan
+   SHA-256 via a GitHub Actions step output separate from the artifacts.
    After the container hands back only the writable inventory/hint paths, trusted
    tooling seals `freshness.json` into that inventory so MSM fallback keeps working.
 3. Refresh short-lived Rules read authentication, then reuse `app_release.publish`
-   with that policy-authorized digest. This does **not** claim a human reviewed or
-   approved the generated plan. Existing 30-minute plan freshness/drift gates apply.
+   with that policy-authorized digest. Verify it at the start of the publish step
+   in the same job and immediately before upload. This does **not** claim a human
+   reviewed or approved the generated plan. The 30-minute plan limit still applies.
 4. Pause feed automation and its workflow. Reuse the candidate built and tested
    during the same automated publication attempt only when the deployment is
    unchanged and no newer weather Run exists (#805). Rebuild and retest if the
    same-app deployment has advanced or a complete new weather Run is available.
+   The latest Run in the final catalog must be at least as new as the detected Run.
+   Upstream listing checks establish Run availability and forecast coverage.
+   Reuse skips source downloads, so it cannot detect a replacement of raw files
+   for the same initial time when the listing and deployment remain unchanged.
    Stop on unverifiable Run discovery, configuration drift, tampered evidence or
    an expired preparation plan. Manual and migration publications still rebuild.
-5. Retain the full candidate inventory, hashes, forecast coverage/freshness,
-   configuration, Rules and concurrency checks. Upload static bytes, then verify
-   canonical inventory, serving headers, HTML/manifest, feed and Pages identity.
+5. For both reuse and rebuild, check every file in an isolated read-only copy
+   against the verified build inventory. Use that copy for the Wrangler upload
+   and post-deployment verification. Keep the Wrangler cache directory outside
+   the read-only copy because Wrangler writes cache data after sending the
+   deployment request. Retain configuration, Rules and concurrency checks.
+   Check [MSM freshness](static_operations.md#アプリ配備時のmsm予報)
+   separately from plan expiration, including after copying. Newly generated
+   data must be within 30 minutes of generation. Reused data must have at least
+   two hours remaining. If remaining validity drops below two hours during upload,
+   post-deployment verification stops publication without automatic resumption.
+6. After upload, verify canonical inventory, serving headers, HTML/manifest,
+   feed and Pages identity.
    Only then update `STATIC_APPROVED_SHA`; verify again before restoring the
    previous scheduler state.
 
