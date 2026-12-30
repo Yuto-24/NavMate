@@ -64,7 +64,7 @@ export function check() {
   const workflow = readFileSync(resolve(web, '../.github/workflows/test.yml'), 'utf8');
   const block = workflow.split('  account-sync-tests:\n')[1]?.split('\n  account-sync:\n')[0];
   verifyMatrix(block, [
-    'suite: [chromium]', 'shard: [1, 2, 3, 4, 5]', 'include:',
+    'suite: [chromium]', 'shard: [1, 2, 3, 4]', 'include:',
     '- {suite: webkit, shard: 1}', '- {suite: contracts, shard: 1}',
     '- {suite: migration-chromium, shard: 1}', '- {suite: migration-ipad-webkit, shard: 1}',
     '- {suite: dev-shared, shard: 1}', '- {suite: dev-shared, shard: 2}',
@@ -75,8 +75,8 @@ export function check() {
   const webkit = collect('sync', '--project', 'webkit');
   assert.equal(webkit.length, 1, 'WebKit runs the representative sync flow');
   const parallel = (shard, count) => ['--fully-parallel', '--workers=1', `--shard=${shard}/${count}`];
-  const chromium = [1, 2, 3, 4, 5].map(shard =>
-    collectWeighted('1:2:3:2:3', 'sync', '--project', 'chromium', ...parallel(shard, 5)));
+  const chromium = [1, 2, 3, 4].map(shard =>
+    collectWeighted('2:3:3:3', 'sync', '--project', 'chromium', ...parallel(shard, 4)));
   verify(full, [...chromium, webkit]);
   const components = collect('sync-component');
   verify(components, [collect('sync-component', '--project', 'chromium')]);
@@ -136,7 +136,7 @@ export function check() {
   const local = shard => listLocal('test:local', [
     '--grep-invert', '@sea-detail|@map-detail',
     ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/11`] : []),
-  ], shard ? '13:13:11:10:6:9:8:10:5:10:10' : '');
+  ], shard ? '13:12:12:10:6:9:8:10:5:9:11' : '');
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
     if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;

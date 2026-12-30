@@ -434,7 +434,7 @@ jobs:
           fi
           if [ "${{ matrix.suite }}" = local ]; then
             local_status=0
-            PWTEST_SHARD_WEIGHTS=13:13:11:10:6:9:8:10:5:10:10 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/11 || local_status=$?
+            PWTEST_SHARD_WEIGHTS=13:12:12:10:6:9:8:10:5:9:11 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/11 || local_status=$?
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'
             fi
@@ -494,7 +494,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [chromium]
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
         include:
           - {suite: webkit, shard: 1}
           - {suite: contracts, shard: 1}
@@ -554,8 +554,8 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/5', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
-          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '1:2:3:2:3' || '' }}
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/4', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '2:3:3:3' || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.
           if [[ "$SUITE" == migration-* ]]; then
