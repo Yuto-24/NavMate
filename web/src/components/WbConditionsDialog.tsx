@@ -183,7 +183,7 @@ export function WbConditionsDialog({ state, current, fobGal, repository, kyushuF
     <footer className="wb-actions">
       <small>出力・引継ぎ機能は準備中です。変更は保存されません。</small>
       <Button variant="secondary" disabled>Excel出力</Button>
-      <Button variant="secondary" disabled>W&amp;Bへ引き継ぐ</Button>
+      <Button variant="secondary" disabled>W&amp;B</Button>
     </footer>
   </Dialog>;
 }

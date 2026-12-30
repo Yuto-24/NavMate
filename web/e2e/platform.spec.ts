@@ -662,7 +662,7 @@ test("#381 opens W&B output from the NAV LOG export row without duplicate entrie
     await fromExports.click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Excel出力" })).toBeDisabled();
-    await expect(dialog.getByRole("button", { name: "W&Bへ引き継ぐ" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "W&B", exact: true })).toBeDisabled();
     await expect(dialog).not.toContainText(/機体|手荷物|登録記号|マスター再取得|再計算/);
     await expect(dialog.locator(".wb-summary")).toContainText("90 gal");
     await expect(dialog.locator(".wb-summary")).not.toContainText("—");

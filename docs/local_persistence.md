@@ -29,7 +29,7 @@ Static Web（Local モード）におけるブラウザ内永続ストレージ�
 
 ### 表示と出力先ごとの条件
 
-`buildWbInput(state, current, fobGal, masters, edits, kyushuForecast?)` は 1 計画を 1 飛行として扱う。後続の #382・#750 は出力直前にも最新の計画と確認時と同じ取得済み予報を使い、条件を再検証する。両機能の接続までは「Excel出力」「W&Bへ引き継ぐ」を無効にする。
+`buildWbInput(state, current, fobGal, masters, edits, kyushuForecast?)` は 1 計画を 1 飛行として扱う。後続の #382・#750 は出力直前にも最新の計画と確認時と同じ取得済み予報を使い、条件を再検証する。両機能の接続までは「Excel出力」「W&B」を無効にする。
 
 | 用途 | 共通入力 v1 |
 | --- | --- |
