@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Eraser, RefreshCw, RotateCcw, X } from "lucide-react";
 import rjfmReference from "../../../data/reference/rjfm/rjfm-reference.json";
 import { Button, Dialog, IconButton, Input, Section, Select } from "./ui";
-import { buildWbInput, ends, loadWbMasters, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
+import { buildWbInput, ends, loadWbMasters, windDirectionReference, type WbEdits, type WbMasters, type WbValue } from "../weightBalanceInput";
 import type { Project, WebState } from "../types";
 import type { KyushuForecast } from "../kyushuRunway";
 import type { WbRepository } from "../weightBalance";
@@ -64,7 +64,8 @@ export function WbConditionsDialog({ state, current, fobGal, repository, kyushuF
     const placeholder = list ? "選択/手入力" : key.endsWith(".runway") || key.endsWith(".qnhInHg") ? "手入力" : undefined;
     const error = invalid.includes(key);
     const manual = value.source === "manual";
-    const status = sources[value.source];
+    const reference = key.endsWith(".windFromDeg") ? windDirectionReference(value.source) : undefined;
+    const status = sources[value.source] + (reference ? "・" + reference : "");
     const id = "wb-" + key;
     const oat = key.endsWith(".oatC");
     const automatic = typeof value.value === "number" && key.endsWith(".qnhInHg")
@@ -81,7 +82,8 @@ export function WbConditionsDialog({ state, current, fobGal, repository, kyushuF
           list={list}
           placeholder={cleared === key ? String(automatic) : placeholder}
           value={cleared === key ? "" : shown} aria-invalid={error}
-          aria-describedby={error ? id + "-error" : value.source === "kyushu-wx" ? id + "-source" : undefined}
+          aria-describedby={[reference || value.source === "kyushu-wx" ? id + "-source" : "",
+            error ? id + "-error" : ""].filter(Boolean).join(" ") || undefined}
           onFocus={() => setFocused(key)}
           onBlur={() => {
             setCleared(undefined);

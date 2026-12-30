@@ -270,13 +270,14 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
     for (let i = 1; i < buttons.length; i++) {
       if (withWb && width === 390 && i === 2) {
         expect(buttons[i]!.y).toBeGreaterThan(buttons[i - 1]!.y);
-        expect(buttons[i - 1]!.right).toBeCloseTo(boxes[3]!.x + boxes[3]!.width, 0);
+        expect(buttons[i - 1]!.right).toBeCloseTo(details.x + details.width, 0);
         continue;
       }
       expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
       expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
     }
     const last = buttons.at(-1)!;
+    expect(last.right).toBeCloseTo(details.x + details.width, 0);
     expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
     for (const button of buttons) expect(button.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
@@ -667,6 +668,29 @@ test("#381 opens W&B output from the NAV LOG export row without duplicate entrie
     await expect(dialog.locator(".wb-summary")).toContainText("90 gal");
     await expect(dialog.locator(".wb-summary")).not.toContainText("—");
     await expect(dialog.getByLabel("出発 風速 (kt)", { exact: true })).toHaveValue("15");
+    const windDirection = dialog.getByLabel("出発 風向 (°)", { exact: true });
+    const windSource = dialog.locator('[id="wb-departure.windFromDeg-source"]');
+    const automaticWind = await windDirection.inputValue();
+    await expect(windSource).toHaveText("FTD・真方位");
+    await windDirection.fill("270");
+    await expect(windSource).toHaveText("手動・磁方位");
+    await expect(windDirection).toHaveAttribute("aria-describedby", "wb-departure.windFromDeg-source");
+    await windDirection.fill("361");
+    await expect(windDirection).toHaveAttribute("aria-invalid", "true");
+    await expect(windDirection).toHaveAttribute("aria-describedby", "wb-departure.windFromDeg-source wb-departure.windFromDeg-error");
+    await dialog.getByRole("button", { name: "出発 風向 (°)を自動値に戻す" }).click();
+    await expect(windDirection).toHaveValue(automaticWind);
+    await expect(windSource).toHaveText("FTD・真方位");
+    const oat = dialog.getByLabel("出発 OAT (℃)", { exact: true });
+    await oat.fill("-2.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("-2");
+    await oat.fill("-0.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("0");
+    await oat.fill("2.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("3");
     await expect(runway).toHaveAttribute("list", "wb-rjfm-runways");
     await runway.fill("27");
     await qnh.fill("29.85");

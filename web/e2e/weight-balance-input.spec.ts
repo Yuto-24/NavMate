@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { buildFuelPlanDisplay } from "../src/fuelPlanDisplay";
 import type { Project, WebState } from "../src/types";
-import { buildWbInput, type WbEdits, type WbMasters } from "../src/weightBalanceInput";
+import { buildWbInput, windDirectionReference, type WbEdits, type WbMasters } from "../src/weightBalanceInput";
 
 function fixture() {
   const last = JSON.parse(readFileSync("e2e/fixtures/calculated-msm.json", "utf8"));
@@ -115,6 +115,29 @@ test("#381 reuses the last successful snapshot only for the matching project and
   }
 });
 
+test("#381 rounds whole-degree OAT ties toward the warmer temperature", () => {
+  for (const [temperature, expected] of [[-2.6, -3], [-2.5, -2], [-2.4, -2], [-0.51, -1], [-0.5, 0], [2.4, 2], [2.5, 3], [-0.0000001, 0], [0, 0]]) {
+    const state = fixture();
+    const row = state.outcome!.display_rows.find(item => item.row_type === "PHYSICAL_LEG_SUMMARY");
+    expect(row?.phase).toBe("CLIMB");
+    row!.toat.effective_value = temperature!;
+    syncCalculation(state);
+    const automatic = build(state).input.departure.oatC;
+    expect(automatic).toEqual({ value: expected, source: "navlog" });
+    const manual = build(state, { ...selected, "departure.oatC": temperature!.toFixed(7) }).input.departure.oatC;
+    expect(manual).toEqual({ value: expected, source: "manual" });
+    expect(Object.is(automatic.value, -0)).toBe(false);
+    expect(Object.is(manual.value, -0)).toBe(false);
+  }
+  for (const temperature of [NaN, Infinity, -Infinity]) {
+    const state = fixture();
+    const row = state.outcome!.display_rows.find(item => item.row_type === "PHYSICAL_LEG_SUMMARY");
+    row!.toat.effective_value = temperature;
+    syncCalculation(state);
+    expect(build(state).input.departure.oatC).toEqual({ value: null, source: "missing" });
+  }
+});
+
 function runwayFixture() {
   const state = fixture();
   state.project.planned_departure_time_jst = "2026-09-16T12:30:00+09:00";
@@ -153,6 +176,7 @@ test("#381 test_prefills_etd_and_eta_wind_from_verified_kyushu_wx_forecast_row",
   const { state, resolve, snapshot, ete, arrival } = runwayFixture();
   const auto = resolve().confirmed!;
   expect(auto.departure.windFromDeg).toEqual({ value: 270, source: "kyushu-wx" });
+  expect(windDirectionReference(auto.departure.windFromDeg.source)).toBe("磁方位");
   expect(auto.departure.windKt).toEqual({ value: 8, source: "kyushu-wx" });
   expect(auto.arrival.windFromDeg).toEqual({ value: 110, source: "kyushu-wx" });
   expect(auto.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
@@ -183,8 +207,16 @@ test("#381 test_preserves_manual_ftd_and_valid_arrival_taf_priority_over_kyushu_
     taf_valid_to_utc: "2026-09-16T05:00:00Z" } as WebState["destinationWind"];
   expect(resolve().confirmed!.arrival.windFromDeg).toEqual({ value: 80, source: "taf" });
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 3, source: "taf" });
+  expect(windDirectionReference(resolve().confirmed!.arrival.windFromDeg.source)).toBe("真方位");
+  const editedTaf = resolve({ ...selected, "arrival.windFromDeg": "90" });
+  expect(editedTaf.confirmed!.arrival.windFromDeg).toEqual({ value: 90, source: "manual" });
+  expect(windDirectionReference(editedTaf.confirmed!.arrival.windFromDeg.source)).toBe("磁方位");
+  expect(editedTaf.restorable.has("arrival.windFromDeg")).toBe(true);
+  expect(windDirectionReference(resolve().confirmed!.arrival.windFromDeg.source)).toBe("真方位");
   state.destinationWind!.variable_direction = true;
   expect(resolve().confirmed!.arrival.windFromDeg).toEqual({ value: null, source: "missing" });
+  expect(windDirectionReference(resolve().confirmed!.arrival.windFromDeg.source)).toBe("磁方位入力");
+  expect(windDirectionReference("inapplicable")).toBe("磁方位入力");
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 3, source: "taf" });
   state.destinationWind!.taf_valid_to_utc = eta;
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 4, source: "kyushu-wx" });
@@ -195,6 +227,7 @@ test("#381 test_preserves_manual_ftd_and_valid_arrival_taf_priority_over_kyushu_
   });
   syncCalculation(state);
   expect(resolve().confirmed!.departure.windFromDeg).toEqual({ value: 30, source: "ftd" });
+  expect(windDirectionReference(resolve().confirmed!.departure.windFromDeg.source)).toBe("真方位");
   expect(resolve().confirmed!.arrival.windKt).toEqual({ value: 5, source: "ftd" });
 });
 

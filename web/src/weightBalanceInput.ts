@@ -42,6 +42,11 @@ function validField(key: string, value: string) {
 
 function fuel(gal: number) { return { gal, lb: gal * 6 }; }
 
+// Whole-degree OAT: ties are rounded toward the warmer temperature (avoid negative zero).
+function integerOat(value: number) {
+  return Math.round(value) + 0;
+}
+
 function calculatedSnapshot(state: WebState, project: Project, current: boolean) {
   const { outcome, readiness, workingRecovery } = state;
   const last = workingRecovery?.last_calculation as {
@@ -96,6 +101,19 @@ function flightValues(snapshot: ReturnType<typeof calculatedSnapshot>) {
 
 type Source = "manual" | "master" | "navlog" | "taf" | "kyushu-wx" | "ftd" | "missing" | "inapplicable";
 export type WbValue<T> = { value: T | null; source: Source };
+
+// Wind fields preserve their source values: FTD enters the true-course wind solver.
+export function windDirectionReference(source: Source) {
+  switch (source) {
+    case "taf":
+    case "ftd": return "真方位";
+    case "kyushu-wx":
+    case "manual": return "磁方位";
+    case "missing":
+    case "inapplicable": return "磁方位入力";
+    default: return undefined;
+  }
+}
 
 export function buildWbInput(state: WebState & { project: Project }, current: boolean, fobGal: number | null,
   masters: WbMasters | null, edits: WbEdits, kyushuForecast?: KyushuForecast) {
@@ -165,8 +183,8 @@ export function buildWbInput(state: WebState & { project: Project }, current: bo
       icao: airport?.icao ?? null, elevationFt: airport?.elevationFtMsl ?? null,
       runway,
       weatherForecast: forecast?.runwayForecast ?? null,
-      oatC: field(`${end}.oatC`, typeof oat === "number" ? Math.round(oat) : null,
-        ftd ? "ftd" : "navlog", value => Math.round(Number(value))),
+      oatC: field(`${end}.oatC`, typeof oat === "number" && Number.isFinite(oat) ? integerOat(oat) : null,
+        ftd ? "ftd" : "navlog", value => integerOat(Number(value))),
       windFromDeg: number(`${end}.windFromDeg`, windFromDeg, source),
       windKt: number(`${end}.windKt`, windKt, source),
       qnhInHg: number(`${end}.qnhInHg`, null, ftd || flight?.model === "GSM" ? "inapplicable" : "missing"),
