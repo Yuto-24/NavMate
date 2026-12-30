@@ -241,7 +241,7 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
         assert f'elif [ "${{{{ matrix.suite }}}}" = {suite} ]; then' in block
     assert 'exit "$local_status"' in block
     assert (
-        "PWTEST_SHARD_WEIGHTS=13:12:12:10:6:9:8:10:5:10:10 "
+        "PWTEST_SHARD_WEIGHTS=13:13:11:10:6:9:8:10:5:10:10 "
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
         '--workers=2 --fully-parallel --shard=${{ matrix.shard }}/11 || local_status=$?'
     ) in block

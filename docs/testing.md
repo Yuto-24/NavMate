@@ -945,7 +945,7 @@ CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`mi
 shard 配分と重み付けは、`storage-upgrade` と Local 回帰の偏りを平準化するために設定している。
 2026-12-29 JST 時点の計測では、[PR #783（認証 E2E 修正）](https://github.com/Yuto-24/NavMate/actions/runs/52339079124) の `storage-upgrade` 42 件が 6.5 分、うち `schema4` 14 件が各ケース開始時刻差から約 165 秒だった。
 [main #771（ETD 時刻入力）](https://github.com/Yuto-24/NavMate/actions/runs/52444111392) では Local の `persistence.spec.ts` が 9.1 分だった。
-Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、後続処理を含む所要時間を基に Local を `13:12:12:10:6:9:8:10:5:10:10`、認証を `6:3:5`、Chromium 同期を `1:2:3:2:3` としている。
+Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、後続処理を含む所要時間を基に Local を `13:13:11:10:6:9:8:10:5:10:10`、認証を `6:3:5`、Chromium 同期を `1:2:3:2:3` としている。
 [Chromium 同期を4分割した計測](https://github.com/Yuto-24/NavMate/actions/runs/52720403613)では、端末間の競合とアカウント削除の2件が同じランナーで計約180秒かかった。この2件を別々のランナーに割り当て、各ランナーが専用の Firestore エミュレータを使う。
 テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と後続処理を含むジョブ全体の所要時間も再確認する。
 
