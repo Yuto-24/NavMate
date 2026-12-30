@@ -1073,7 +1073,25 @@ returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API.
 On 2026-12-29 JST, the owner approved enabling the Cloud Billing API with billing
 kept disabled, and the [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52543700289)
 confirmed the Spark plan. Firestore Monitoring requests continued returning
-HTTP 403, and the root cause remains unconfirmed.
+HTTP 403 because Monitoring API reads require an active billing consumer.
+On 2026-12-31 JST, the owner approved routing only Cloud Monitoring API usage
+to a dedicated, billing-enabled Google Cloud consumer project while keeping
+the monitored Firebase project on Spark.
+
+To configure this setup, enable the Cloud Monitoring API on the dedicated
+consumer project and grant `roles/serviceusage.serviceUsageConsumer` to the
+existing monitoring service account there. Retain its existing permissions on
+the monitored Firebase project. Set the dedicated project ID in the repository
+variable `STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT`, injected solely into the
+monitoring workflow.
+
+The consumer project setting is restricted to `timeSeries` and
+`metricDescriptors` requests for the monitored project. The same project,
+invalid IDs and other projects are rejected. The alternate consumer project
+is never used for non-Monitoring Firebase, Billing or Firestore API requests.
+Cloud Monitoring reads include the first million returned time series per
+billing account per month at no charge; see
+[Cloud Monitoring pricing](https://cloud.google.com/products/observability/pricing).
 On a billing HTTP error the monitor can still check usage for a verified single
 free-tier database. It excludes those observations from verified evidence.
 The plan, remaining quota and overall status cannot pass on this basis.

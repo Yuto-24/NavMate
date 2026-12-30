@@ -86,7 +86,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
             "CLOUDFLARE_ACCOUNT_ID", "VITE_FIREBASE_PROJECT_ID",
             "GITHUB_REPOSITORY", "GITHUB_REPOSITORY_OWNER",
             "STATIC_ACTIONS_READ_TOKEN", "STATIC_CLOUDFLARE_READ_TOKEN",
-            "STATIC_GOOGLE_ACCESS_TOKEN",
+            "STATIC_GOOGLE_ACCESS_TOKEN", "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT",
         )}
         client = native.api.Client(env, google_diagnostics=True)
         client.request_limit -= 1

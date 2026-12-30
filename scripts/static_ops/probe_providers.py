@@ -255,6 +255,21 @@ class Client:
             if path != f"/v1beta1/projects/{project}":
                 raise ProbeError("invalid_scope")
             headers["X-Goog-User-Project"] = project
+        if service == "monitoring" and self.env.get("STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT"):
+            # Only Monitoring's API usage is billed to the dedicated consumer.
+            # The resource path stays scoped to the monitored Spark project.
+            project = identifier(
+                self.env, "VITE_FIREBASE_PROJECT_ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+            )
+            consumer = identifier(
+                self.env, "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+            )
+            if consumer == project or path not in (
+                f"/v3/projects/{project}/metricDescriptors",
+                f"/v3/projects/{project}/timeSeries",
+            ):
+                raise ProbeError("invalid_scope")
+            headers["X-Goog-User-Project"] = consumer
         if service == "github":
             headers.update(Accept="application/vnd.github+json")
             headers["X-GitHub-Api-Version"] = "2026-03-10"
