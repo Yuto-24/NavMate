@@ -2,6 +2,37 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.12.0
+
+### 利用者向け
+
+#### 改善
+- 全国14区域の TCA 外周と周波数分界を、民間進入管制空域と見分けやすい青系の太い実線で表示するようにしました（AIP の図上近似を含み、高度別の内部線は対象外です）。
+- 巡航区間ごとの最高標高地点を地図に常時表示し、山形のマークや NAV LOG の SEA から標高・出典・確定した SEA を確認できるようにしました。
+- 保存済み Project の一覧を名称・計画日・更新日時の順で並び替えられるようにしました。初期表示の名称順では往復の空港ペアごとにまとめ、個別に開閉できます。
+- 計算済みの往路から復路を作成した際、出発時刻と残燃料を引き継げるようにしました。
+- 飛行計画の時刻ピッカー（ETD）で、分を選択したときや有効な時刻を直接入力したときに即時確定して時計を閉じるようにしました。
+
+### 開発者向け
+- 地図の空域表示に全国14区域の TCA 図上近似を追加（#504、後続の #781 で外周・周波数分界・配色を更新） ([#736](https://github.com/Yuto-24/NavMate/pull/736))
+- Project の閲覧専用 URL 共有の未公開試作基盤を追加（#320、通常配信では無効） ([#746](https://github.com/Yuto-24/NavMate/pull/746))
+- NAV LOG の SEA 数値から最高標高地点を地図表示 ([#759](https://github.com/Yuto-24/NavMate/pull/759))
+- MSM 配信の失敗工程と公開カタログの鮮度を Actions Summary に表示する ([#765](https://github.com/Yuto-24/NavMate/pull/765))
+- 飛行計画の時刻ピッカーで分選択・有効な直接入力時に即時確定して閉じるように改善 ([#771](https://github.com/Yuto-24/NavMate/pull/771))
+- 通知 E2E 2 件のロケータ競合と SEA 先行評価の保存失敗テストを修正 ([#775](https://github.com/Yuto-24/NavMate/pull/775))
+- Static Monitor の公開サマリーに NavMate の無料枠使用量と課金確認状態を追加 ([#776](https://github.com/Yuto-24/NavMate/pull/776))
+- 復路 Project 作成で計算済み往路から時刻・残燃料を引き継ぐ ([#777](https://github.com/Yuto-24/NavMate/pull/777))
+- 保存済み Project の並び替えを追加 ([#778](https://github.com/Yuto-24/NavMate/pull/778))
+- 全国14区域の TCA 外周・周波数分界を更新し、配色を変更（#504、高度分割は後続の #797 で対応予定） ([#781](https://github.com/Yuto-24/NavMate/pull/781))
+- 認証 E2E の準備中の再読み込みを省き、名前の入力後に同期競合を通知する ([#783](https://github.com/Yuto-24/NavMate/pull/783))
+- GitHub Actions の E2E 再配分と pytest 計測高速化（#784） ([#785](https://github.com/Yuto-24/NavMate/pull/785))
+- 無料枠監視の取得不能理由と照合済みの Firestore 日次件数を公開サマリーに表示する ([#786](https://github.com/Yuto-24/NavMate/pull/786))
+- NAV LOG 下部の3ボタンの順序と配置を E2E で検証するよう修正 ([#787](https://github.com/Yuto-24/NavMate/pull/787))
+- 無料枠監視の公開サマリーに Google の HTTP 403 の原因分類を表示する ([#788](https://github.com/Yuto-24/NavMate/pull/788))
+- Firestore 監視の HTTP 403 応答に2つの固定分類を追加 ([#793](https://github.com/Yuto-24/NavMate/pull/793))
+- Project の開き直しと地形の自動保存を待つよう E2E を修正（#798） ([#799](https://github.com/Yuto-24/NavMate/pull/799))
+- Cloud Monitoring の 403 を公式文例との完全一致で分類 ([#800](https://github.com/Yuto-24/NavMate/pull/800))
+
 ## 2.11.0
 
 ### 利用者向け
