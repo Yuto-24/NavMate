@@ -1069,7 +1069,11 @@ for testing.
 
 On 2026-12-28 JST the owner's CLI confirmed billing was disabled. The same lookup
 with the monitored project as the [quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project)
-returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API. The API remains disabled.
+returned HTTP 403 `SERVICE_DISABLED` for the Cloud Billing API.
+On 2026-12-29 JST, the owner approved enabling the Cloud Billing API with billing
+kept disabled, and the [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52543700289)
+confirmed the Spark plan. Firestore Monitoring requests continued returning
+HTTP 403, and the root cause remains unconfirmed.
 On a billing HTTP error the monitor can still check usage for a verified single
 free-tier database. It excludes those observations from verified evidence.
 The plan, remaining quota and overall status cannot pass on this basis.
@@ -1301,6 +1305,19 @@ Firestore measurements being `UNKNOWN`.
   domain and reason to a fixed category (service disabled, insufficient permissions,
   billing or insufficient scope). The JSON error code must be the integer 403.
   The optional `status` field must be `PERMISSION_DENIED` when present.
+  For Cloud Monitoring responses to Firestore daily and storage queries,
+  a single `google.rpc.ErrorInfo` with domain
+  `googleapis.com` and reason `CONSUMER_INVALID` or `CONSUMER_SUSPENDED`
+  maps to `利用側プロジェクト関連`.
+  Only for these queries, explicit `PERMISSION_DENIED` with an omitted or
+  empty `details` array allows an exact match on the entire `error.message`.
+  Two documented [billing errors](https://docs.cloud.google.com/monitoring/api/troubleshooting)
+  map to `課金関連`. They cover disabled billing and a billing check failure
+  matching the exact requested project ID. One documented Google API 403 for
+  [insufficient scopes](https://docs.cloud.google.com/tpu/docs/troubleshooting/trouble-tf)
+  maps to `スコープ不足` (unconfirmed on these endpoints).
+  Other messages keep `アクセス拒否` without implying missing IAM permissions.
+  Nonempty `details` never use the message fallback.
   Ambiguous, malformed, oversized (over 16 KiB)
   or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
   identifiers and credentials stay hidden.

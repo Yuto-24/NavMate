@@ -217,7 +217,7 @@ for (const width of [390, 1100, 1440]) {
     await start(page);
     const civil = page.locator(".aip-Civil_training_and_testing_areas");
     const pca = page.getByLabel("特別管制区（PCA）", { exact: true });
-    const tca = page.getByLabel("TCA（一部収録・図上近似）", { exact: true });
+    const tca = page.getByLabel("TCA", { exact: true });
     const sectors = page.locator(".tca-airspace");
     const summary = page.getByText("空域表示", { exact: true });
     const control = page.locator(".aip-layer-control");
@@ -244,7 +244,7 @@ for (const width of [390, 1100, 1440]) {
       expect(style.checkbox).toBe(17);
     }
     await expect(tca).toBeChecked();
-    await expect(sectors).toHaveCount(2);
+    await expect(sectors).toHaveCount(1);
     await expect(page.locator(".tca-airspace.leaflet-interactive")).toHaveCount(0);
     await tca.uncheck();
     await expect(sectors).toHaveCount(0);
@@ -280,7 +280,7 @@ for (const width of [390, 1100, 1440]) {
     await expect(tca).not.toBeChecked();
     await tca.check();
     await pca.uncheck();
-    await expect(sectors).toHaveCount(2);
+    await expect(sectors).toHaveCount(1);
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(0);
     await pca.check();
     await expect(page.locator(".rjfm-pca-boundary")).toHaveCount(1);
@@ -300,10 +300,17 @@ for (const width of [390, 1100, 1440]) {
           await expect(page.locator(`.aip-${id}`)).toHaveCount(0);
         });
       }
-      await expect(page.locator(".tca-edge")).toHaveAttribute("stroke-width", background === "imagery" ? "1.5" : "1.15");
+      await expect(page.locator(".tca-edge")).toHaveCount(0);
       await expect(page.locator(".tca-sector")).toHaveAttribute("stroke-width", background === "imagery" ? "3.25" : "2.8");
-      await expect(sectors.first()).not.toHaveAttribute("stroke-dasharray", "6 4");
-      await expect(tca).toHaveCSS("border-top-color", await sectors.first().evaluate(el => getComputedStyle(el).stroke));
+      await expect(sectors).toHaveCSS("stroke-dasharray", "none");
+      await expect(tca).toHaveCSS("border-top-color", await sectors.evaluate(el => getComputedStyle(el).stroke));
+      const tcaStroke = await sectors.evaluate(el => getComputedStyle(el).stroke);
+      const civilApproach = page.getByLabel("進入管制空域（民間）", { exact: true });
+      await civilApproach.check();
+      const civilStroke = await page.locator(".aip-Approach_control_area_CIVIL").first().evaluate(el => getComputedStyle(el).stroke);
+      expect(tcaStroke).not.toBe(civilStroke);
+      await expect(tca).not.toHaveCSS("border-top-color", civilStroke);
+      await civilApproach.uncheck();
       const boundary = page.locator(".rjfm-pca-boundary");
       await expect(boundary).toHaveAttribute("stroke-width", "1.5");
       await expect(boundary).toHaveCSS("filter", "none");

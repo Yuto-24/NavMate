@@ -100,6 +100,7 @@ GitHub Actions の実行一覧は最新の attempt の結果を表示します�
 - 保存・削除の確認で止まった場合は、trace の `dialog` イベントにある確認文と、保存操作直後の入力値を照合します。2026年12月10日（JST）の削除テストでは、名前欄に自動名と手入力名が連結され、期待と異なる確認文をテストが拒否していました。[削除ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/48349085307/job/148464909757)
 - 同じ run の宮崎帰路テストでは、復元時に旧規則 V3 の保存入力が V4 に正規化され、保存した計算結果が古いと正しく判定されました。現行結果を表示するテストの記録は、変更前の入力から現行の計算器で再計算して更新し、再読み込み後も案内が表示されることを確認します。[帰路テスト](https://github.com/Yuto-24/NavMate/actions/runs/48349085307/job/148464909904)
 - アカウントを切り替えると端末の計算環境も起動し直します。切替直後には元の画面がまだ見えるため、移行先の保存方式を起動時の待機時間内に確認します。[共有保存ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/48348587960/job/148462799512)
+- [#293 自動名移行の失敗](https://github.com/Yuto-24/NavMate/actions/runs/52596461677/job/162751305701)では、同じ Project を開き直す前から作業セッションの ID、画面の名前、NAV LOG が揃っていました。これらの値だけでは読み込み完了を判定できません。「開く」ボタンにフォーカスが残る操作では、読み込み成功時にメニューが閉じるのを待ってから次の操作に進みます。
 
 点検時の観測値（2026-11-17 02:38〜12-17 02:38 JST）では、`test.yml` で作成された 669 Run の初回結果が成功 339、失敗 121、キャンセル 209 でした。
 再実行で成功した 35 Run のうち 30 Run は初回が `failure`、5 Run は初回が `cancelled` で、後者のうち 2 Run では個別ジョブの失敗も起きていました。
@@ -349,7 +350,7 @@ Google Cloud Metrics Explorer の `api/response_sizes` は通信制御分を除�
 | #243 背景地図の切替、#418 NAV LOG のツールバーと固定列 | 背景切替で計算が走る、横スクロールで列や操作部に届かなくなる | 計算済みの固定データを使用。地図は切替前後の表示値と Worker の計算回数を比較し、配置は 390・1100・1440 px で確認する |
 | #350 有田、#418 VOR 列、#312 地図レイヤー、保存済み MSM Advisory | 固定高度を編集できてしまう、列を追加すると基準局選択が戻る、表示切替が保存内容を変える、警告が画面から消える | 経路確定または固定した Saved。降下は `test_issue_235_return_policy.py`、実データの帰路案内は `test_rjfm_inbound_web.py` |
 | #503 特別管制区（既存の `#312 #502 airspace pane` と `PCA overlay uses GSI altitude limits`） | 経路選択前にPCAが描画されない、OFFにしても図形が残る、再編集・再読み込みで設定が戻る、宮崎のツールチップで配信高度と運用判定値を取り違える | 那覇の区域名・面・下限SFC・上限10000FTは `test:application` の `gsi-airspace-unit.spec.ts` で同梱データを直接検査する。那覇固有のホバー操作は受入時に確認し、独立した必須E2Eには含めない |
-| TCA 空域表示（既存 #312 / #502 の airspace pane・layer preferences で検証） | 他空域と独立した `TCA（一部収録・図上近似）` の表示切替・地図操作非干渉、通常地図の「TCA（一部収録・図上近似）」について、全国14区域の外周太線（標準2.8px）・内部境界細線（1.15px）描画、従来の13区域81区画を重ねないこと、ならびに概略表示・出典・NOTAM／現運用未反映の表示を確認する。 再読込後の表示設定保持、切替時の計算済み結果および保存データの不変性、地図の出典内 Disclosure 表示の崩れ | AIP原本33件との照合に基づき、収録済み13区域81区画（全3,240組）の面積重複がないこと、東京PCAの端点と運用時間、那覇4区画の境界、中部・千歳・大阪・福岡・霞目の測地線、および仙台の未収録状態を検証する。 |
+| TCA #504 | 既存 #312/#502（PC・iPad相当）でTCA独立切替・再読込・保存計算維持・全画面・他空域および地図非干渉・出典・標準2.8px／衛星3.25px太実線のみを検証 | 単体で14区域170線の座標固定・端点・重複・除外・分界と別保有13区域81区画の根拠を検証 |
 | #314・#485・#526 SEA | 画面切替後に古い地形応答が新しい進捗を消す、巡航外の CP に SEA が表示される、保存失敗の通知が再取得後も残る | 計算済みの区間と固定した地形応答。行割当・地形評価は `test:application`。プロジェクト切替前後の地形要求を個別に保留・解放。2026-12-15 の利用者決定により、Local で発生しない旧 HTTP の SEA 応答順序の再現は廃止 |
 | #621 個別再取得（Chromium 同期コンポーネント） | 対象を押して失敗すると警告が消える、または成功時に別の行まで消える | 2件のうち安全な行だけで再取得し、失敗後の再操作と残る行を実 DOM で確認。既存の永続化テストでは、別件の警告を表示したまま正常な Project を開き、デスクトップで「NAV LOGを作る」ボタン全体が初期表示範囲に収まることを確認。版の照合・保護条件・競合は同期ユニットテストで確認 |
 | #782 認証 E2E（`New orders pending sync` 5件）での同期競合の解消と「新規」 | 「新規」の成否に応じた作業中のプロジェクト ID と表示・下書きが一致しない。別経路の競合を解消すると編集中の経路が切り替わる | 固定の FTD 計算結果を保存し、「新規」で古い画面が破棄されてから一覧を開く。名前の入力が反映された後に競合を通知する。下位テストだけでは実画面と保存先の一致を確認できない |
@@ -759,7 +760,7 @@ CIでは`MINIFLARE_ASSERT_BODIES_CONSUMED=true`で即時読取を検査する。
 `npm --prefix web run test:application`はBrowser network adapterのquota / timeout / size検査も含む。
 Python `tests/integration/test_local_calculation.py`はTAFの成否による航法値不変を確認する。
 
-Static Browser回帰は`VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local`で
+Static Browser回帰は`AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local`で
 buildし、静的配信後に`npm --prefix web run test:taf`を実行する（必要なら`AUTONAVLOG_LOCAL_URL`）。
 このsuiteはProxy通信をfixtureへ置換し、成功→quota→timeout→停止→reload→復旧と
 IndexedDB Project / Last Calculation保持を確認する。通常の`test:local`はTAF未設定buildで実行する。

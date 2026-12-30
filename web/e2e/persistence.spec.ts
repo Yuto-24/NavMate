@@ -1045,6 +1045,7 @@ test("#293 automatic name migration preserves checkpoint, calculation and sessio
   await expect(page.locator(`[data-project-open="${old.id}"] .saved-project-name`)).toHaveText(automaticName);
   expect(await records(page)).toEqual([old]); // lazy read does not rewrite durable data
   await load(page, old.id);
+  await expect(page.getByRole("button", { name: "プロジェクトメニュー", exact: true })).toHaveAttribute("aria-expanded", "false");
   await expect(field).toHaveValue(automaticName);
   await expect(page.locator(".nav-log-table")).toBeVisible();
   // Opening already-current work can be a no-op; an ordinary save commits
