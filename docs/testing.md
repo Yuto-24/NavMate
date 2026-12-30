@@ -459,7 +459,7 @@ Local E2E を追加する際は `playwright.local.config.ts` の `testMatch` 対
 
 | タグ | 実行対象・用途 |
 | --- | --- |
-| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で5分割して実行 |
+| `@local-main` | `main`・`release/1.x`・`release/2.x` への push・手動 CI で11分割して実行 |
 | `@local-smoke` | 上記のうち PR でも実行 |
 | `@sea-detail` | 週次・手動 `browser-regression` |
 | `@map-detail` | 週次・手動 `browser-regression` |
