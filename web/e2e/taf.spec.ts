@@ -1,3 +1,4 @@
+import { expectCalculatedSea } from "./helpers/fixtureSea";
 import { openProjectMenu } from "./helpers/header";
 import { enterImportWorkflow, confirmImportedDraft } from "./helpers/importWorkflow";
 import { expect, test, type Page } from "@playwright/test";
@@ -34,6 +35,9 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
       'local_application = LocalApplication(Path("/home/pyodide/data"), forecast_fixture=Path("/home/pyodide/data/msm-fixture"))',
     ) });
   });
+  await context.route("**/xyz/dem_png/**", route => route.fulfill({
+    contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
+  }));
   let mode = "available";
   let release!: () => void;
   const firstResponse = new Promise<void>(resolve => { release = resolve; });
@@ -115,6 +119,7 @@ test("Static Local TAF success, quota/timeout/outage and recovery preserve navig
     expect(persisted.checkpoint).toEqual(saved.checkpoint);
     expect(navigation(persisted.lastCalculation.outcome)).toEqual(navigation(initial.outcome));
   }
+  await expectCalculatedSea(page);
   const beforeReload = (await records(page))[0];
   await page.reload();
   await expect(page.locator(".nav-log-table")).toBeVisible();
