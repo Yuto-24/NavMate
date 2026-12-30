@@ -175,7 +175,7 @@ class ActionsOperator(app.Operator):
 
 def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
             *, phases: tuple[str, ...] = ("prepare", "publish")) -> None:
-    """A new plan per attempt; no cached build reuse or partial-upload recovery."""
+    """A new plan per attempt; reuse only its validated candidate, never a partial upload."""
     for mode in phases:
         journal = app.Journal(store / (mode + "-status.json"), mode, sha)
         journal.value["authorization"] = (
@@ -189,7 +189,7 @@ def execute(operator: ActionsOperator, sha: str, current: str, store: Path,
             else:
                 app.publish(operator, sha, current, store,
                             app.digest((store / "plan.json").read_bytes()), journal,
-                            restore_before_upload=True)
+                            restore_before_upload=True, reuse_prepared=True)
         except BaseException as error:
             journal.finish(False, interrupted=isinstance(error, (KeyboardInterrupt, SystemExit)))
             raise

@@ -77,6 +77,7 @@ class SimulatedOperator(app.Operator):
         self.uploaded = None
         self.busy = False
         self.snapshot_hook = None
+        self.weather_current = True
 
     def event(self, name):
         self.calls.append(name)
@@ -156,6 +157,10 @@ class SimulatedOperator(app.Operator):
     def set_workflow(self, enabled):
         self.event("enable" if enabled else "disable")
         self.workflow_state = "active" if enabled else "disabled_manually"
+
+    def prepared_weather_current(self, destination):
+        self.event("prepared-feed-preflight")
+        return self.weather_current
 
     def prepare_upload(self, destination, sha, snapshot):
         self.event("pre-upload")

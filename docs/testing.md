@@ -406,7 +406,7 @@ Google Cloud Metrics Explorer の `api/response_sizes` は通信制御分を除�
 | manifest不一致の拒否とreload復旧 | `test:static`の既存caseをLocal shard 1でも選択 | main・手動実行ではfixture buildの実Workerと保存値復元。配布時は同じcaseを実候補artifactに対して実行 |
 | 気象取得失敗の通知とNAV LOG / Last Calculation保持 | `local-weather.spec.ts` の初回失敗・編集再計算・cold/warm/eviction | main・手動実行では固定catalog / NPZと503を使う。外部MSMを取得せず、実Worker・ブラウザcache・保存結果を検証 |
 | migration / rescue、残存FastAPI runtime | Python・migration Browser・runtime suite | 移行・Rulesとruntimeは対象PR・main。移行本人識別、owner隔離、旧データ、起動・非root・Python 3.12を保持。旧画面の停止や救済期間終了を推測しない |
-| Static / Local Updaterの配布候補と運用 | 既存tooling / artifact tests、公開前後・Updater検査 | 配布時。fresh rebuild、実feed・設定・Rules、候補Static E2Eを保持。source CI再利用は[#460](https://github.com/Yuto-24/NavMate/issues/460)の担当 |
+| Static / Local Updaterの配布候補と運用 | 既存tooling / artifact tests、公開前後・Updater検査 | 配布時。通常自動公開は同一試行で作成・テスト済みの候補を条件付きで再利用し、手動・移行公開は再生成する。実feed・設定・Rules、候補Static E2Eを保持（[#805](https://github.com/Yuto-24/NavMate/issues/805)）。source CI再利用は[#460](https://github.com/Yuto-24/NavMate/issues/460)の担当 |
 
 ### 廃止・移管したアサーション
 

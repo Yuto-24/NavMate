@@ -156,11 +156,15 @@ def test_uncertain_production_cannot_be_silently_retried(damage):
         auto.disposition("1.23.0", NEW, live, OLD)
 
 
-def test_policy_uses_existing_plan_and_fresh_build_only(tmp_path):
+def test_policy_reuses_exact_prepared_candidate_when_no_new_run(tmp_path):
     op = SimulatedOperator(tmp_path)
     auto.execute(op, NEW, OLD, tmp_path)
-    assert op.uploaded == tmp_path / "fresh"
-    assert op.calls.index("prepare-build") < op.calls.index("pause") < op.calls.index("fresh-build")
+    assert op.uploaded == tmp_path / "prepared"
+    assert "fresh-build" not in op.calls
+    assert op.calls.index("prepare-build") < op.calls.index("pause")
+    assert op.calls.index("pause") < op.calls.index("prepared-feed-preflight")
+    status = json.loads((tmp_path / "publish-status.json").read_text())
+    assert "reuse-prepared" in [item["phase"] for item in status["timings"]]
     assert op.calls.index("verify") < op.calls.index("approve") < op.calls.index("resume")
     assert op.state["variables"]["STATIC_APPROVED_SHA"] == NEW
     assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
@@ -185,11 +189,13 @@ class RecoveryOperator(SimulatedOperator):
         return super().set_workflow(enabled)
 
 
-@pytest.mark.parametrize("stage", ["paused-snapshot", "fresh-build", "pre-upload",
-                                    "unconfirmed-disable", "lost-pause"])
+@pytest.mark.parametrize("stage", ["paused-snapshot", "prepared-feed-preflight", "fresh-build",
+                                    "pre-upload", "unconfirmed-disable", "lost-pause"])
 def test_pre_upload_failure_restores_scheduler_and_keeps_the_failure(tmp_path, stage):
     op = RecoveryOperator(tmp_path)
     op.fail = stage
+    if stage == "fresh-build":
+        op.weather_current = False
     with pytest.raises(app.Blocked):
         auto.execute(op, NEW, OLD, tmp_path)
     assert "upload" not in op.calls
@@ -218,6 +224,96 @@ def test_no_automatic_resume_before_pause_or_after_upload_attempt(tmp_path, stag
     assert "rollback" not in op.calls
     if stage in ("upload", "verify", "approve", "enable", "resume"):
         assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "false"
+
+
+@pytest.mark.parametrize("reason", ["new-run", "deployment-advanced"])
+def test_changed_feed_rebuilds_and_uploads_the_new_candidate(tmp_path, reason):
+    op = RecoveryOperator(tmp_path)
+    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    if reason == "new-run":
+        op.weather_current = False
+    else:
+        op.state["target"]["id"] = "updated-weather-deployment"
+    auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+    assert op.uploaded == tmp_path / "fresh"
+    assert op.calls.count("fresh-build") == 1
+    assert ("prepared-feed-preflight" in op.calls) == (reason == "new-run")
+
+
+@pytest.mark.parametrize("damage", ["release", "feed", "plan", "expired"])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_candidate_evidence_and_deadline_rechecked_before_upload(
+    tmp_path, monkeypatch, damage, fallback,
+):
+    class Clock(app.datetime):
+        offset = app.timedelta()
+        @classmethod
+        def now(cls, tz=None):
+            return super().now(tz) + cls.offset
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    op = RecoveryOperator(tmp_path)
+    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    op.weather_current = not fallback
+    original = op.prepare_upload
+    def modified(destination, sha, snapshot):
+        result = original(destination, sha, snapshot)
+        if damage == "expired":
+            Clock.offset = app.timedelta(minutes=31)
+        else:
+            path = {
+                "release": tmp_path / "prepared/upload/dist-static/release.json",
+                "feed": tmp_path / "prepared/feed-report.json",
+                "plan": tmp_path / "plan.json",
+            }[damage]
+            path.write_bytes(path.read_bytes() + b" ")
+        return result
+    op.prepare_upload = modified
+    with pytest.raises(app.Blocked, match="changed|differs|stale"):
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+    assert "upload" not in op.calls
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
+    assert op.workflow_state == "active"
+
+
+@pytest.mark.parametrize("status,expected", [("NO_NEW_RUN", True), ("NEW_RUN", False)])
+def test_prepared_candidate_uses_existing_run_discovery(tmp_path, monkeypatch, status, expected):
+    candidate = tmp_path / "upload/dist-static/weather/msm/catalog.json"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_bytes(b"catalog")
+    checks = []
+    def preflight(raw, now):
+        checks.append(raw)
+        return {"status": status}
+    monkeypatch.setattr(app, "preflight_catalog", preflight)
+    assert app.Operator(tmp_path).prepared_weather_current(tmp_path) is expected
+    assert checks == [b"catalog"]
+
+
+def test_prepared_candidate_cannot_be_reused_across_workflow_attempts(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_RUN_ID", "42")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    op = RecoveryOperator(tmp_path)
+    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    with pytest.raises(app.Blocked, match="another workflow attempt"):
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+    assert "pause" not in op.calls
+    assert "upload" not in op.calls
+
+
+def test_asset_tampering_after_pause_is_not_a_rebuild_request(tmp_path):
+    op = RecoveryOperator(tmp_path)
+    auto.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    def corrupt(destination):
+        (destination / "upload/dist-static/index.html").write_text("tampered")
+        return True
+    op.prepared_weather_current = corrupt
+    with pytest.raises(ValueError, match="inventory mismatch"):
+        auto.execute(op, NEW, OLD, tmp_path, phases=("publish",))
+    assert "fresh-build" not in op.calls
+    assert "upload" not in op.calls
+    assert op.workflow_state == "active"
 
 
 def test_pre_upload_recovery_refuses_to_overwrite_a_different_release(tmp_path):
@@ -662,6 +758,7 @@ def test_safety_gate_retries_only_transient_observations(tmp_path, monkeypatch, 
     operator = TemporaryInventoryFailure(tmp_path)
     if when == "before-restore":
         operator.fail = "fresh-build"
+        operator.weather_current = False
         with pytest.raises(app.Blocked, match="Simulated failure"):
             auto.execute(operator, NEW, OLD, tmp_path)
         assert operator.uploaded is None

@@ -41,6 +41,7 @@ from scripts.static_ops.operations import (  # noqa: E402
     restore,
     static_request,
 )
+from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
 from scripts.static_ops.validate_feed import try_reuse, validate_feed  # noqa: E402
 
@@ -1245,6 +1246,14 @@ class Operator:
         )
         return candidate
 
+    def prepared_weather_current(self, destination: Path) -> bool:
+        # The same upstream discovery gate used by the original fresh build.
+        # An incomplete/unavailable newer Run is not proof of a reusable feed.
+        raw = (destination / "upload/dist-static/weather/msm/catalog.json").read_bytes()
+        result = preflight_catalog(raw, datetime.now(UTC))
+        require(result["status"] in ("NO_NEW_RUN", "NEW_RUN"), "Unexpected MSM discovery result")
+        return result["status"] == "NO_NEW_RUN"
+
     def prepare_upload(self, destination: Path, sha: str, snapshot: dict) -> dict:
         self.validate_build(destination, sha, snapshot)
         # Locked trusted CLI installation; never candidate node_modules or Wrangler config.
@@ -1414,9 +1423,27 @@ def restore_scheduler(operator: Operator, snapshot: dict, journal: Journal) -> N
         journal.save()
 
 
+def require_current_plan(plan: dict) -> None:
+    now = datetime.now(UTC)
+    require(
+        now - timedelta(minutes=30) <= instant(plan["prepared_at"]) <= now,
+        "Prepare is stale or in the future; prepare again",
+    )
+
+
+def require_prepared_evidence(store: Path, plan: dict) -> None:
+    require(
+        digest((store / "prepared/upload/dist-static/release.json").read_bytes())
+        == plan["release_digest"]
+        and digest((store / "prepared/feed-report.json").read_bytes())
+        == plan["feed_report_digest"],
+        "Reviewed prepared evidence changed",
+    )
+
+
 def publish(
     operator: Operator, sha: str, current: str, store: Path, reviewed: str, journal: Journal,
-    *, restore_before_upload: bool = False,
+    *, restore_before_upload: bool = False, reuse_prepared: bool = False,
 ) -> None:
     require(re.fullmatch(r"[0-9a-f]{64}", reviewed), "Explicit reviewed plan SHA-256 required")
     raw = (store / "plan.json").read_bytes()
@@ -1426,25 +1453,17 @@ def publish(
         plan["schema_version"] == 1 and plan["sha"] == sha and plan["current_sha"] == current,
         "Requested SHA differs from reviewed plan",
     )
-    require(
-        datetime.now(UTC) - timedelta(minutes=30)
-        <= instant(plan["prepared_at"])
-        <= datetime.now(UTC),
-        "Prepare is stale or in the future; prepare again",
-    )
+    require_current_plan(plan)
+    if reuse_prepared:
+        require(plan["origin"] == release_review.identity(os.environ),
+                "Prepared candidate belongs to another workflow attempt")
     operator.journal = journal
     snapshot = operator.snapshot(sha, current)
     journal.value["rules_receipt"] = snapshot.get("rules_receipt")
     journal.value["schema_receipt"] = snapshot.get("schema_receipt")
     journal.save()
     unchanged(plan["snapshot"], snapshot)
-    require(
-        digest((store / "prepared/upload/dist-static/release.json").read_bytes())
-        == plan["release_digest"]
-        and digest((store / "prepared/feed-report.json").read_bytes())
-        == plan["feed_report_digest"],
-        "Reviewed prepared evidence changed",
-    )
+    require_prepared_evidence(store, plan)
     operator.validate_build(store / "prepared", sha, snapshot)
     try:
         journal.stage("pause")
@@ -1462,13 +1481,28 @@ def publish(
         unchanged(snapshot, paused, paused=True)
         journal.value["previous_deployment"] = paused["target"]["id"]
         journal.save()
-        journal.stage("fresh-build-test")
-        operator.build(sha, paused, store / "fresh")  # Never upload prepare's dist.
+        destination = store / "fresh"
+        if reuse_prepared and plan["snapshot"]["target"] == paused["target"]:
+            journal.stage("prepared-feed-preflight")
+            if operator.prepared_weather_current(store / "prepared"):
+                destination = store / "prepared"
+                require_current_plan(plan)
+                require_prepared_evidence(store, plan)
+        if destination.name == "fresh":
+            journal.stage("fresh-build-test")
+            operator.build(sha, paused, destination)
+        else:
+            journal.stage("reuse-prepared")
         unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
         journal.stage("pre-upload")
-        upload_env = operator.prepare_upload(store / "fresh", sha, paused)
+        upload_env = operator.prepare_upload(destination, sha, paused)
+        if reuse_prepared:
+            require_current_plan(plan)
+            require(digest((store / "plan.json").read_bytes()) == reviewed,
+                    "Plan differs from explicitly reviewed SHA-256")
+            require_prepared_evidence(store, plan)
         journal.stage("upload")
-        journal.mutation("production", lambda: operator.upload(store / "fresh", sha, upload_env))
+        journal.mutation("production", lambda: operator.upload(destination, sha, upload_env))
     except BaseException:
         changes = journal.value["changes"]
         if (restore_before_upload and changes["automation"] != "UNCHANGED"
@@ -1476,7 +1510,7 @@ def publish(
             restore_scheduler(operator, snapshot, journal)
         raise
     journal.stage("canonical-verification")
-    operator.verify(store / "fresh", sha, paused)
+    operator.verify(destination, sha, paused)
     # Check config/state again before changing the approved source or resuming.
     expected = {**paused["variables"]}
     require(operator.observe_control(operator.variables) == expected,
@@ -1496,7 +1530,7 @@ def publish(
         "Approved/configuration update mismatch",
     )
     with journal.measure("canonical-after-approval"):
-        operator.verify(store / "fresh", sha, paused)
+        operator.verify(destination, sha, paused)
     journal.mutation("workflow", lambda: operator.set_workflow(True))
     if snapshot["variables"]["STATIC_AUTOMATION_ENABLED"] == "true":
         journal.mutation(

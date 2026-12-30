@@ -96,7 +96,7 @@ toolingのSHAやPRの影響選択CIの成功では代用しません。必要な
 
 成功Runの小さなWeb検査inventoryだけを取得し、SHA・Run/attempt・GitHubのartifact digest・
 toolingと同じ検査定義を照合します。Node・npm・依存lock等が一致する検査だけ省略します。
-記録が取得不能・期限切れ・不一致なら従来の検査を実行し、fresh rebuildと候補E2Eは常に維持します。
+記録が取得不能・期限切れ・不一致なら従来の検査を実行します。候補に対する E2E 検証は引き続き保持します。
 承認済みの手動公開・復旧例外には、この新しい待機条件や省略を適用しません。
 詳細は[source CI再利用の判断記録](app_publication_audit.md#source-ci再利用issue-460)を参照してください。
 
@@ -121,10 +121,17 @@ After the publishing job acquires the lease:
 3. Refresh short-lived Rules read authentication, then reuse `app_release.publish`
    with that policy-authorized digest. This does **not** claim a human reviewed or
    approved the generated plan. Existing 30-minute plan freshness/drift gates apply.
-4. Pause feed automation and its workflow, rebuild fresh, validate inventory and
-   fresh forecast coverage, upload static bytes, and verify canonical inventory,
-   serving headers, HTML/manifest, feed and Pages identity. Only then update
-   `STATIC_APPROVED_SHA`; verify again before restoring the previous scheduler state.
+4. Pause feed automation and its workflow. Reuse the candidate built and tested
+   during the same automated publication attempt only when the deployment is
+   unchanged and no newer weather Run exists (#805). Rebuild and retest if the
+   same-app deployment has advanced or a complete new weather Run is available.
+   Stop on unverifiable Run discovery, configuration drift, tampered evidence or
+   an expired preparation plan. Manual and migration publications still rebuild.
+5. Retain the full candidate inventory, hashes, forecast coverage/freshness,
+   configuration, Rules and concurrency checks. Upload static bytes, then verify
+   canonical inventory, serving headers, HTML/manifest, feed and Pages identity.
+   Only then update `STATIC_APPROVED_SHA`; verify again before restoring the
+   previous scheduler state.
 
 The Actions operator allows pending work behind its own shared lease. The manual
 operator rejects every unfinished feed **and app** run, so it cannot overlap this
