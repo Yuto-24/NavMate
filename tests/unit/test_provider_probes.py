@@ -1037,3 +1037,42 @@ def test_summary_uses_only_runner_wif_and_cloudflare_read(monkeypatch):
     }
     assert any("/billing/history?" in url and auth == "Bearer SECRET-CF" for url, auth in calls)
     assert all("SECRET-RUNNER" not in auth or (url, auth) in github for url, auth in calls)
+
+
+
+def test_monitoring_consumer_project_is_scoped_to_monitoring_target_only():
+    requests = []
+    env = {**ENV, "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT": "billing-consumer"}
+    api = p.Client(env, opener=client(b"{}", requests).opener)
+    for endpoint in ("metricDescriptors", "timeSeries"):
+        api.get("monitoring", f"/v3/projects/firebase-project/{endpoint}")
+        assert requests[-1].get_header("X-goog-user-project") == "billing-consumer"
+        assert urlsplit(requests[-1].full_url).path == f"/v3/projects/firebase-project/{endpoint}"
+    api.get("firebase", "/v1beta1/projects/firebase-project")
+    assert requests[-1].get_header("X-goog-user-project") == "firebase-project"
+    api.get("billing", "/v1/projects/firebase-project/billingInfo")
+    assert requests[-1].get_header("X-goog-user-project") is None
+    api.get("firestore", "/v1/projects/firebase-project/databases")
+    assert requests[-1].get_header("X-goog-user-project") is None
+    with pytest.raises(p.ProbeError, match="invalid_scope"):
+        api.get("monitoring", "/v3/projects/unrelated-project/timeSeries")
+    with pytest.raises(p.ProbeError, match="invalid_scope"):
+        api.get("monitoring", "/v3/projects/firebase-project/alertPolicies")
+    assert len(requests) == 5
+
+
+@pytest.mark.parametrize("consumer", ["firebase-project", "invalid/project"])
+def test_monitoring_consumer_cannot_use_same_project_or_invalid_id(consumer):
+    calls = []
+    env = {**ENV, "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT": consumer}
+    api = p.Client(env, opener=client(b"{}", calls).opener)
+    with pytest.raises(p.ProbeError):
+        api.get("monitoring", "/v3/projects/firebase-project/timeSeries")
+    assert not calls
+
+
+def test_monitoring_without_consumer_project_keeps_existing_request():
+    requests = []
+    api = client(b"{}", requests)
+    api.get("monitoring", "/v3/projects/firebase-project/timeSeries")
+    assert requests[-1].get_header("X-goog-user-project") is None

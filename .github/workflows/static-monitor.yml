@@ -78,6 +78,7 @@ jobs:
           STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
           STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}
           STATIC_GOOGLE_ACCESS_TOKEN: ${{ steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token || '' }}
+          STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT: ${{ secrets.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT }}
         shell: bash
         run: |
           set -euo pipefail
