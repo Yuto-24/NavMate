@@ -91,9 +91,9 @@ test('App toast expires without losing failure details and repeated failures res
  await expect(toast).toHaveCount(0);
 });
 
-test('unrelated operation failures survive, successful import clears only import failure', async ({page}) => {
+test('import and source-link retries preserve unrelated operation failures', async ({page}) => {
  await page.clock.install();
- await page.goto('/e2e/notification-harness/index.html?fail-new=1');
+ await page.goto('/e2e/notification-harness/index.html?fail-new=1&fail-link=1');
  const invalid=page.getByRole('button',{name:'Test: invalid route'});
  await expect(invalid).toBeEnabled({timeout:120000});
  await invalid.click();
@@ -109,6 +109,15 @@ test('unrelated operation failures survive, successful import clears only import
  await expect(page.locator('.app-notification')).toContainText('経路候補を読み込みました');
  await page.clock.fastForward(5100);
  await page.getByRole('button',{name:/^その他/}).click();
+ await expect(page.locator('#operation-messages')).not.toContainText(importError);
+ await expect(page.locator('#operation-messages')).toContainText('Test: new work failed');
+ await page.getByRole("button",{name:/^お知らせ/}).click();
+ await page.getByText('地図の出典', { exact: true }).click();
+ const link=page.locator('.map-source-details').getByRole('link',{name:'OpenStreetMap contributors',exact:true});
+ await link.click();
+ await expect(page.locator('#operation-messages')).toContainText('Test: source link failed');
+ await link.click();
+ await expect(page.locator('#operation-messages')).not.toContainText('Test: source link failed');
  await expect(page.locator('#operation-messages')).not.toContainText(importError);
  await expect(page.locator('#operation-messages')).toContainText('Test: new work failed');
 });
@@ -166,21 +175,7 @@ test('cancelled load retains its earlier failure until a successful load', async
 });
 
 
-test('successful information source-link retry clears only the resolved failure', async ({page}) => {
- await page.goto('/e2e/notification-harness/index.html?fail-link=1&fail-new=1');
- await page.getByRole('button',{name:'Test: invalid route'}).waitFor();
- await page.getByRole('button',{name:'新規',exact:true}).click();
- await expect(page.locator('.app-notification')).toContainText('Test: new work failed');
- await page.getByRole('button',{name:/^その他/}).click();
- await page.getByRole("button",{name:/^お知らせ/}).click();
- await page.getByText('地図の出典', { exact: true }).click();
- const link=page.locator('.map-source-details').getByRole('link',{name:'OpenStreetMap contributors',exact:true});
- await link.click();
- await expect(page.locator('#operation-messages')).toContainText('Test: source link failed');
- await link.click();
- await expect(page.locator('#operation-messages')).not.toContainText('Test: source link failed');
- await expect(page.locator('#operation-messages')).toContainText('Test: new work failed');
-});
+
 
 
 for(const mode of ['denied','empty','kmz']) test(`unfinished ${mode} import preserves the previous failure`, async ({page}) => {

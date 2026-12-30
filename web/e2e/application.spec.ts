@@ -1,3 +1,4 @@
+import { advanceNotification, clearMatchingNotification, updateOperationError } from "../src/useNotificationState";
 import { IDBFactory } from "fake-indexeddb";
 import { AccountProjectRepository } from "../src/accountProjectRepository";
 import { IndexedDbProjectRepository } from "../src/localProjectRepository";
@@ -940,4 +941,29 @@ for (const signedIn of [false, true]) test(`#320 import_shared_plan_saves_inputs
       expect(pending[0].expectedVersion).toBeNull();
     }
   } finally { app.dispose(); }
+});
+
+test("operation errors are independently recoverable without restarting unrelated notifications", () => {
+  let errors: Record<string, string> = {};
+  const messages = ["import-validation", "new", "external-link", "sea-save"];
+  for (const key of messages) errors = updateOperationError(errors, key, key + " failed");
+  expect(updateOperationError(errors, "new", "new failed")).toBe(errors);
+  expect(updateOperationError(errors, "unknown", null)).toBe(errors);
+  let toast = advanceNotification({ text: null, revision: 0 }, errors["new"]!);
+  const unchanged = toast;
+  errors = updateOperationError(errors, "import-validation", null);
+  expect(errors).toEqual({ new: "new failed", "external-link": "external-link failed", "sea-save": "sea-save failed" });
+  toast = advanceNotification(toast, text => clearMatchingNotification(text, "import-validation failed"));
+  expect(toast).toBe(unchanged);
+  toast = advanceNotification(toast, errors["external-link"]!);
+  errors = updateOperationError(errors, "external-link", null);
+  toast = advanceNotification(toast, text => clearMatchingNotification(text, "external-link failed"));
+  expect(toast.text).toBeNull();
+  expect(errors).toEqual({ new: "new failed", "sea-save": "sea-save failed" });
+  toast = advanceNotification(toast, errors["new"]!);
+  const revision = toast.revision;
+  expect(advanceNotification(toast, errors["new"]!).revision).toBe(revision + 1);
+  errors = updateOperationError(errors, "sea-save", null);
+  expect(advanceNotification(toast, text => clearMatchingNotification(text, "sea-save failed"))).toBe(toast);
+  expect(errors).toEqual({ new: "new failed" });
 });

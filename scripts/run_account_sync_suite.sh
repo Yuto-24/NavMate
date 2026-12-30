@@ -23,7 +23,7 @@ case "${1:-}" in
       SHARE_TEST_EMULATOR="$FIRESTORE_EMULATOR_HOST" PYTHONPATH=src:. python -m pytest -q tests/unit/test_project_share.py
     fi
     if [ "${2:-}" = ci ]; then
-      npm --prefix web run test:storage-upgrade -- --grep-invert '^webkit .*schema4-transition[.]spec[.]ts'
+      npm --prefix web run test:storage-upgrade -- --workers=2 --grep-invert '^webkit .*schema4-transition[.]spec[.]ts'
     else
       npm --prefix web run test:storage-upgrade
     fi

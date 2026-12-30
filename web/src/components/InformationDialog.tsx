@@ -4,11 +4,8 @@ import { devSharedMode, localMode } from "../executionMode";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { KnownIssue, ReleaseBlock, ReleaseNote } from "../releaseNotes";
+import { InlineText, UnreleasedInformationPanel } from "./UnreleasedInformationPanel";
 
-function InlineText({ text }: { text: string }) {
-  return <>{text.split(/(`[^`]+`)/g).map((part, index) => part.startsWith("`") && part.endsWith("`")
-    ? <code key={index}>{part.slice(1, -1)}</code> : part)}</>;
-}
 
 function ReleaseBlocks({ blocks }: { blocks: ReleaseBlock[] }) {
   return <>{blocks.map((block, index) => block.kind === "paragraph" ? (
@@ -74,18 +71,7 @@ export function InformationDialog({ open, releases, knownIssues, onClose, onOpen
             document.getElementById(`information-tab-${next}`)?.focus();
           }}>{label}</Button>)}
       </div>}
-      {unreleased && activeTab === "unreleased" && <div role="tabpanel" id="information-panel-unreleased" aria-labelledby="information-tab-unreleased">
-        <dl className="information-build">
-          {unreleased.baseline && <><dt>基準リリース</dt><dd><a href={`https://github.com/Yuto-24/NavMate/releases/tag/v${unreleased.baseline.version}`} target="_blank" rel="noopener noreferrer">v{unreleased.baseline.version}</a></dd></>}
-          <dt>稼働中コミット</dt><dd><a href={`https://github.com/Yuto-24/NavMate/commit/${unreleased.head}`} target="_blank" rel="noopener noreferrer"><code>{unreleased.head}</code></a></dd>
-        </dl>
-        {unreleased.status === "unavailable" ? <p role="status">未リリースの変更を取得できませんでした。次回ビルド時に再取得します。</p>
-          : unreleased.entries.length === 0 ? <p>未リリースの変更はありません。</p>
-          : unreleased.entries.map(entry => <article key={entry.number} className="information-release">
-            <h3><a href={`https://github.com/Yuto-24/NavMate/pull/${entry.number}`} target="_blank" rel="noopener noreferrer">#{entry.number} {entry.title}</a></h3>
-            <p className="information-pending-notes"><InlineText text={entry.notes} /></p>
-          </article>)}
-      </div>}
+      {unreleased && activeTab === "unreleased" && <UnreleasedInformationPanel unreleased={unreleased} />}
       {(!unreleased || activeTab === "history") && <div {...(unreleased ? { role: "tabpanel", id: "information-panel-history", "aria-labelledby": "information-tab-history" } : {})}>
       {devSharedMode && <section aria-labelledby="shared-storage-heading">
         <h3 id="shared-storage-heading">保存と同期</h3>

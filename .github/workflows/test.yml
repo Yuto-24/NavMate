@@ -366,7 +366,7 @@ jobs:
           ${{ fromJSON(github.event_name == 'pull_request'
           && (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'
           && '[]' || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3}]')
-          || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5}]') }}
+          || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5},{"suite":"local","shard":6},{"suite":"local","shard":7},{"suite":"local","shard":8},{"suite":"local","shard":9},{"suite":"local","shard":10}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -403,19 +403,22 @@ jobs:
         env:
           AUTONAVLOG_TEST_FIXTURES: "1"
       - if: matrix.suite == 'auth' || matrix.suite == 'notification'
+        id: prepare_vite
         env:
           AUTONAVLOG_TEST_FIXTURES: "1"
         run: |
           npm --prefix web run prepare:local
           npm --prefix web run generate:release-notes
       - if: matrix.suite == 'auth'
-        run: npm --prefix web run test:auth -- --fully-parallel --workers=1 --shard=${{ matrix.shard }}/3
+        run: PWTEST_SHARD_WEIGHTS=6:3:5 npm --prefix web run test:auth -- --fully-parallel --workers=1 --shard=${{ matrix.shard }}/3
       - if: matrix.suite == 'auth' && matrix.shard == 1
         run: npm --prefix web run test:sync-component
       - if: matrix.suite == 'notification'
-        run: |
-          npm --prefix web run test:notification
-          npm --prefix web run test:unreleased
+        run: npm --prefix web run test:notification -- --fully-parallel --workers=2
+      - if: >-
+          !cancelled() && steps.prepare_vite.outcome == 'success' &&
+          github.event_name != 'pull_request' && matrix.suite == 'auth' && matrix.shard == 3
+        run: npm --prefix web run test:unreleased
       - name: Verify Local persistence and session/calculation regression without FastAPI
         if: matrix.suite != 'auth' && matrix.suite != 'notification'
         env:
@@ -431,12 +434,12 @@ jobs:
           fi
           case "${{ matrix.suite }}" in
             local) shard=${{ matrix.shard }} ;;
-            clipboard) shard=6 ;;
-            acceptance) shard=7 ;;
+            clipboard) shard=11 ;;
+            acceptance) shard=12 ;;
             *) exit 1 ;;
           esac
           local_status=0
-          PWTEST_SHARD_WEIGHTS=23:18:12:14:16:11:10 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard="$shard/7" || local_status=$?
+          PWTEST_SHARD_WEIGHTS=17:11:10:9:6:9:8:9:6:10:5:5 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard="$shard/12" || local_status=$?
           if [ "${{ matrix.suite }}" = local ]; then
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'

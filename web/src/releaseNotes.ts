@@ -125,3 +125,20 @@ export function canMigrateLegacyRelease(
   return legacyRelease !== null
     && data.compatibility.legacyReleaseInformationIds[legacyRelease] === data.information.id;
 }
+
+// View data independent of viewport, focus and the build provider.
+export function presentUnreleased(data: LocalUnreleasedNotes) {
+  const root = "https://github.com/Yuto-24/NavMate";
+  const unavailable = data.status === "unavailable";
+  return {
+    unavailable,
+    head: { label: data.head, url: `${root}/commit/${data.head}` },
+    baseline: data.baseline ? { label: `v${data.baseline.version}`, url: `${root}/releases/tag/v${data.baseline.version}` } : null,
+    message: unavailable ? "未リリースの変更を取得できませんでした。次回ビルド時に再取得します。"
+      : data.entries.length === 0 ? "未リリースの変更はありません。" : null,
+    entries: unavailable ? [] : data.entries.map(entry => ({
+      number: entry.number, label: `#${entry.number} ${entry.title}`,
+      url: `${root}/pull/${entry.number}`, notes: entry.notes,
+    })),
+  };
+}

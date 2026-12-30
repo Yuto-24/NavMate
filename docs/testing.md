@@ -791,11 +791,12 @@ WebKit 内部エラーの根本原因は未確定のため、再発時は trace 
 ### Browser worker count
 
 現行の分割と保証は[Independent CI shards](#independent-ci-shards)を参照する。
-Local 回帰は 2 ワーカーで実行し、ファイル内のテストケースも並行実行を許可する。
+フル回帰の Local と通知は 2 ワーカーで実行し、ファイル内のテストケースも並行実行を許可する。
 `NAV LOG scroll`、`browser acceptance`、`focused UX`、`clipboard` は 2 ワーカーで実行しつつ、各ファイル内の実行順序を維持する。
 `NAV LOG scroll` と `focused UX` は週次の `browser-regression` で実行し、`acceptance` はTAF確認へ進む。
 AuthとChromium同期は各3ランナーで1ワーカーずつ動かし、`--fully-parallel` でケース単位に分割する。
-WebKit同期の代表ケース、`Firestore Rules`、`storage-upgrade`、移行は各1ワーカーとし、エミュレータ・ランダムなsubject・ブラウザコンテキストを分離する。
+WebKit 同期の代表ケースは 1 件で、ワーカーの上限は 2。`contracts` の `storage-upgrade` はファイル内の順序を保って 2 ワーカーで実行する。
+WebKit の `schema4-transition.spec.ts`、`Firestore Rules`、移行は各 1 ワーカーで実行する。
 共有開発環境テストではサーバー起動前にリリースノートを生成する。
 
 同期と移行には、経路全体と巡航部分の地形評価済み記録を持つ固定の計算結果を使います。保存・競合解決・別端末からの読込は実際の SDK とストレージを通します。
@@ -903,14 +904,15 @@ Project保存、再読み込み後の復元までを確認します。認証・�
 
 ### Independent CI shards
 
-`main` やリリースブランチへの push と手動実行では、既存の Local 5 ジョブと `clipboard`・`acceptance` で Local 回帰を 7 分割する。
-各ジョブが同条件の Local ビルドを作成し、`--fully-parallel --workers=2 --shard=N/7` で実行する。
+`main` やリリースブランチへの push と手動実行では、Local 専用の 10 ジョブと `clipboard`・`acceptance` で Local 回帰を 12 分割する。
+各ジョブが同条件の Local ビルドを作成し、`--fully-parallel --workers=2 --shard=N/12` で実行する。
 `@sea-detail` と `@map-detail` は従来どおり除外し、新規ケースも自動収集する。
 shard 1 のみ terrain と Static の保存注意・manifest 不一致・再読込を実行する。
-shard 6 は Local 後に `clipboard`、shard 7 は Local 後に `acceptance` を実行し、さらに TAF 用に再ビルドして TAF を実行する。
-PR の smoke とフル回帰のジョブ構成（2026-12-30 時点で 36 ジョブ）は維持する。
+shard 11 は Local 後に `clipboard`、shard 12 は Local 後に `acceptance` を実行し、さらに TAF 用に再ビルドして TAF を実行する。
+フル回帰は 36 ジョブから 41 ジョブに増やし、PR の smoke の範囲は維持する。
 認証スイートは対象時に `test:auth` のgrep条件を保ったまま3分割し、同期コンポーネント検証は `shard 1` のみで行う。
-通知確認は `test:notification`、未公開変更の確認は `test:unreleased` として、`push` と手動実行のときだけ専用ランナーで実行する。
+`push` と手動実行のときだけ、通知確認（`test:notification`）は専用ランナー、未公開変更の確認（`test:unreleased`）は認証 shard 3 で実行する。
+Vite の準備が成功し、実行がキャンセルされていなければ、認証試験が失敗しても未公開情報を検証する。認証の失敗はジョブの結果に残る。
 Authと通知はViteで動かすためLocal準備とリリースノート生成だけを行い、他のランナーは各自でビルドする。
 
 [#578 リリース必須CIの分離](https://github.com/Yuto-24/NavMate/issues/578) の初回変更では、`focused-ux` と
@@ -943,7 +945,7 @@ CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`mi
 shard 配分と重み付けは、`storage-upgrade` と Local 回帰の偏りを平準化するために設定している。
 2026-12-29 JST 時点の計測では、[PR #783（認証 E2E 修正）](https://github.com/Yuto-24/NavMate/actions/runs/52339079124) の `storage-upgrade` 42 件が 6.5 分、うち `schema4` 14 件が各ケース開始時刻差から約 165 秒だった。
 [main #771（ETD 時刻入力）](https://github.com/Yuto-24/NavMate/actions/runs/52444111392) では Local の `persistence.spec.ts` が 9.1 分だった。
-Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、Local を `23:18:12:14:16:11:10`、Chromium 同期を `3:4:4` としている。
+Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、後続処理を含む所要時間を基に Local を `17:11:10:9:6:9:8:9:6:10:5:5`、認証を `6:3:5`、Chromium 同期を `3:4:4` としている。
 テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と後続処理を含むジョブ全体の所要時間も再確認する。
 
 `pytest` は独立した4つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
@@ -1221,3 +1223,17 @@ EFF20261029の注意点は[正規化・照合記録](reference/aip_map_geodata_2
 水平形状差もある。照合記録の原本内indexは0始まりで、緯度経度の一致比較許容値は1e-9度。
 比較許容値は出力geometryの丸めや航空上の境界誤差を意味しない。
 生成物は出典内位置と元属性を保持し、計算用KS4-3の境界・誤差モデルは置換しない。
+
+## E2Eの必要性の見直し（Issue #795）
+
+2026-12-29の[棚卸し](evidence/ci/784-e2e-20261229.csv)は659定義を、ブラウザ固有268、ブラウザ試験だが準備工程を代替可能42、下位層に移せる候補2、結合204、単体143に分類した。ブラウザ候補312のうち、42は試験の準備方法の見直しであり、ブラウザ操作そのものの削除根拠ではない。
+
+| 対象 | 変更 | 保持する保証 |
+| --- | --- | --- |
+| 通知の障害分離 | 状態遷移を単体試験へ、ブラウザ2ケースを1ケースに統合 | 実操作による取込失敗・新規作成失敗・地図の出典リンクを開く際の失敗と再試行の独立性 |
+| 未公開リリース情報 | 表示内容の状態を単体試験へ、画面幅×状態の12ケースを7ケースに縮小 | 3画面幅、取得済み・空・取得不可・本番の全状態、実リンクとキーボード操作 |
+| フルCIの未公開情報 | 通知ジョブから既存認証shard 3へ移動 | PRの既存smoke範囲、全CIの実行条件 |
+
+旧7分割時の Local shard 5 の16ケースは、新しい shard 7〜9 にすべて残す。実ブラウザのIndexedDB・再読込・複数タブ・Worker起動失敗と回復、ファイル選択・ダウンロード・クリップボード、地図設定とSEAの動作確認は下位試験のみでは代替できない。既存データを用意するだけの初回起動は、IndexedDB に直接データを入れる手順に置き換える。画面からの読込・再保存・失敗時の復元は実ブラウザで検証する。
+
+棚卸しの定義数とフル回帰の収集件数は別に数える。今回の変更で Playwright の収集はブラウザ試験が276件から270件、アプリケーション試験が383件から385件になる。分割を変えるときは実収集を照合し、全ジョブの成功と `ci-required` 完了までの時間を GitHub Actions で確認する。

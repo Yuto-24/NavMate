@@ -7,7 +7,7 @@ import { StartupRoute } from "./components/StartupRoute";
 import type { MapAirport } from "./components/MapRouteBuilder";
 import { StartupScreen } from "./components/StartupScreen";
 import { flushSync } from "react-dom";
-import { useNotificationState } from "./useNotificationState";
+import { clearMatchingNotification, updateOperationError, useNotificationState } from "./useNotificationState";
 import { localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
@@ -263,13 +263,8 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
   const [operationErrors, setOperationErrors] = useState<Record<string, string>>({});
   const operationErrorsRef = useRef(operationErrors);
   operationErrorsRef.current = operationErrors;
-  const recordOperationError = useCallback((key:string, message:string|null) => setOperationErrors(current => {
-    if (message === null) {
-      if (!(key in current)) return current;
-      const next={...current}; delete next[key]; return next;
-    }
-    return current[key] === message ? current : {...current,[key]:message};
-  }), []);
+  const recordOperationError = useCallback((key: string, message: string | null) =>
+    setOperationErrors(current => updateOperationError(current, key, message)), []);
   const [calculationNotice, setCalculationNotice] = useState<{ message: string } | null>(null);
   useEffect(() => {
     if (!calculationNotice) return;
@@ -495,7 +490,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
       if (!updated || !tafCurrent()) return;
       const resolvedError = operationErrorsRef.current["taf-save"];
       recordOperationError("taf-save", null);
-      setError(current => current === resolvedError ? null : current);
+      setError(current => clearMatchingNotification(current, resolvedError));
       if (updated === next) return; // Cached TAF was saved with the initial result.
       setState(current => current && tafCurrent() ? {
         ...current, destinationWind: updated.destinationWind, outcome: updated.outcome,
@@ -923,7 +918,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
   const clearSeaSaveError = () => {
     const resolvedError = operationErrorsRef.current["sea-save"];
     recordOperationError("sea-save", null);
-    setError(current => current === resolvedError ? null : current);
+    setError(current => clearMatchingNotification(current, resolvedError));
   };
 
   const seaAwaitingStart = Boolean(state?.project && state.sea && application.seaPlan && application.updateSea &&
@@ -1748,7 +1743,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
             applyState(next, { syncCalculationInputs: true });
             const resolvedError = operationErrorsRef.current["destination-pattern"];
             recordOperationError("destination-pattern", null);
-            setError(current => current === resolvedError ? null : current);
+            setError(current => clearMatchingNotification(current, resolvedError));
           } catch (reason) {
             if (requestEpoch !== lifecycle.current) return;
             applyCommittedFailure(reason);
@@ -1969,7 +1964,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
         && calculated.project?.metadata.ui_state?.arrival_plan?.selected_pattern_altitude_ft_msl === requestedPattern) {
         const resolvedError = operationErrorsRef.current["destination-pattern"];
         recordOperationError("destination-pattern", null);
-        setError(current => current === resolvedError ? null : current);
+        setError(current => clearMatchingNotification(current, resolvedError));
       }
       if (!calculationBlocked(calculated)) {
         setCalculationNotice({ message: "NAV LOGを更新しました" });
@@ -2555,7 +2550,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
               platform.openExternalUrl(url);
               const resolvedError = operationErrorsRef.current["external-link"];
               recordOperationError("external-link", null);
-              setError(current => current === resolvedError ? null : current);
+              setError(current => clearMatchingNotification(current, resolvedError));
             } catch (reason) {
               const message = reason instanceof Error ? reason.message : "外部リンクを開けません。";
               recordOperationError("external-link", message);
@@ -2753,7 +2748,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
             platform.openExternalUrl(url);
             const resolvedError = operationErrorsRef.current["external-link"];
             recordOperationError("external-link", null);
-            setError(current => current === resolvedError ? null : current);
+            setError(current => clearMatchingNotification(current, resolvedError));
           }
           catch (reason) { const message = reason instanceof Error ? reason.message : "外部リンクを開けません。"; recordOperationError("external-link", message); setError(message); }
         }}
