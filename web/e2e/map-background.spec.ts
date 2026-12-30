@@ -357,9 +357,9 @@ for (const width of [390, 1100, 1440]) {
 for (const hidden of [[], ["Civil_training_and_testing_areas", "Approach_control_area_MIL", "Take_off_flight_path_area", "FIR"]]) {
   test(`#312 #502 existing AIP preference ${JSON.stringify(hidden)} survives reload and Project switches`, { tag: "@local-main" }, async ({ page }) => {
     await mockTiles(page);
-    await start(page);
-    await page.evaluate(hidden => localStorage.setItem("autonavlog.aip-layers.v1", JSON.stringify(hidden)), hidden);
-    await start(page);
+    const seed = await page.addInitScript(hidden =>
+      localStorage.setItem("autonavlog.aip-layers.v1", JSON.stringify(hidden)), hidden);
+    try { await start(page); } finally { await seed.dispose(); }
     const assertSavedPreference = async () => {
       await page.getByText("空域表示", { exact: true }).click();
       for (const [id, label] of aipCategories) {

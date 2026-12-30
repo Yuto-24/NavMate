@@ -1,4 +1,4 @@
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openSeededProject } from "./helpers/calculatedProject";
 import { seaNeedsEvaluation, type SeaTerrain } from "../src/sea";
 import { expect } from "@playwright/test";
 import { resolve } from "node:path";
@@ -548,7 +548,7 @@ test(`#314 #496 ${partial ? "partial" : "complete"} DEM, automatic values and re
 
 test("#314 #485 #526 final visual CP intervals leave SEA blank outside cruise", { tag: "@local-main" }, async ({ page }) => {
   await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
-  await openCalculatedProject(page, calculatedRecord("visual-cp"));
+  await openSeededProject(page, calculatedRecord("visual-cp"));
   const rows = page.locator(".nav-log-table tr[data-sea-only]");
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole("button", { name: "地形を再取得" })).toBeEnabled({ timeout: 90_000 });

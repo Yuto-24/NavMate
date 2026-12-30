@@ -1,6 +1,6 @@
 import { seaNeedsEvaluation, type SeaTerrain } from "../src/sea";
 import { observeProjectEdits } from "./helpers/projectEdits";
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openCalculatedProject, openSeededProject } from "./helpers/calculatedProject";
 import { clickMapCoordinate } from "./helpers/mapCoordinate";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { readFileSync } from "node:fs";
@@ -55,8 +55,8 @@ async function confirmed(page: Page) {
   await page.getByLabel("5,000 ft風速 kt").fill("30");
   await expect(page.getByLabel("RJFM出発Legの計画高度", { exact: true })).toBeVisible();
 }
-async function calculated(page: Page) {
-  if (isLocal()) return openCalculatedProject(page);
+async function calculated(page: Page, openLocal = openCalculatedProject) {
+  if (isLocal()) return openLocal(page);
   await confirmed(page);
   for (const [name, altitude] of [["RJFM", "6500"], ["米ノ津", "7500"], ["玉名", "6500"]]) {
     await page.getByLabel(name + "出発Legの計画高度", { exact: true }).fill(altitude);
@@ -150,7 +150,7 @@ test("#564 #530 ready route confirms without showing startup progress", { tag: "
 
 test("#530 restoring a calculated session and starting another route keep both tabs independent", { tag: "@local-main" }, async ({ page, context }) => {
   test.skip(!isLocal(), "Local startup recovery");
-  await calculated(page);
+  await calculated(page, openSeededProject);
   const tas = page.locator(".nav-log-table").getByLabel(/手動TAS$/).first();
   const committedTas = await tas.inputValue();
   await tas.fill("999");
@@ -217,7 +217,7 @@ test("#355 startup reload replaces a failed Worker", { tag: "@local-main" }, asy
 });
 
 test("#351 stale recovery permits recalculation with historical blockers and an unapplied pattern altitude", { tag: "@local-main" }, async ({ page }) => {
-  if (isLocal()) await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  if (isLocal()) await openSeededProject(page, calculatedRecord("ftd-with-terrain"));
   else await calculated(page);
   const before = await snapshot(page);
   await page.evaluate(k => {
@@ -314,7 +314,7 @@ test("#540 reload restores committed planning values, import and route selection
 
 test("#540 unsaved draft is not offered for JSON export after a failed write", { tag: "@local-main" }, async ({ page }) => {
   test.skip(!isLocal(), "IndexedDB write failure");
-  await calculated(page);
+  await calculated(page, openSeededProject);
   const saved = (await snapshot(page)).working.project;
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -687,7 +687,7 @@ for (const width of [1100, 1440]) {
   test(`confirmed route draft reload, cancel and reconfirm at ${width}px`, { tag: "@local-main" }, async ({ page }) => {
     test.setTimeout(360_000);
     await page.setViewportSize({ width, height: 1100 });
-    await calculated(page);
+    await calculated(page, openSeededProject);
     await page.getByRole("button", { name: "経路を編集", exact: true }).click();
     const strip = page.getByRole("list", { name: "経路リスト" });
     await expect(strip).toBeVisible();
@@ -722,7 +722,7 @@ for (const width of [1100, 1440]) {
 test("confirmed route extension relocates arrival phases and preserves retained inputs", { tag: "@local-main" }, async ({ page }) => {
   test.setTimeout(360_000);
   await page.setViewportSize({ width: 1440, height: 1100 });
-  await calculated(page);
+  await calculated(page, openSeededProject);
   const before = (await snapshot(page)).working;
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   await expect(page.getByRole("list", { name: "経路リスト" })).toBeVisible();

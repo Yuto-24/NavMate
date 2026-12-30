@@ -65,7 +65,8 @@ def test_contracts_keep_rules_storage_and_both_migration_projects(command_runner
             ["contracts", "ci"],
             [
                 "firestore",
-                "storage-upgrade -- --grep-invert ^webkit .*schema4-transition[.]spec[.]ts",
+                "storage-upgrade -- --workers=2 --grep-invert "
+                "^webkit .*schema4-transition[.]spec[.]ts",
             ],
         ),
         (["migration-chromium", "ci"], ["migration -- --project=chromium"]),
@@ -128,13 +129,13 @@ def test_workflow_requires_every_isolated_runner_and_complete_selection():
     assert '"sh scripts/run_account_sync_suite.sh $SUITE $SHARD"' in block
     web = source.split("  web:\n")[1].split("  taf-proxy:\n")[0]
     assert "node web/scripts/check-account-sync-partition.mjs" in web
-    assert "shard: [1, 2, 3]" in block
-    assert "matrix.suite == 'chromium' && format('{0}/3', matrix.shard)" in block
+    assert "shard: [1, 2, 3, 4]" in block
+    assert "matrix.suite == 'chromium' && format('{0}/4', matrix.shard)" in block
     assert (
         "(matrix.suite == 'webkit' || matrix.suite == 'contracts' || "
         "startsWith(matrix.suite, 'migration-')) && 'ci' || ''" in block
     )
-    assert "PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}" in block
+    assert "PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '2:3:3:3' || '' }}" in block
     assert "- {suite: webkit, shard: 1}" in block
     for suite in ["contracts", "migration-chromium", "migration-ipad-webkit"]:
         assert block.count(f"- {{suite: {suite}, shard: 1}}") == 1
@@ -202,7 +203,7 @@ def test_browser_jobs_use_matching_preinstalled_image():
         assert "npm --prefix web ci" in block
 
 
-@pytest.mark.parametrize("shard", ["1/2", "2/2", "1/3", "2/3", "3/3"])
+@pytest.mark.parametrize("shard", ["1/2", "2/2", "1/3", "2/3", "3/3", "1/4", "2/4", "3/4", "4/4"])
 def test_sync_shards_keep_project_and_one_worker(command_runner, shard):
     project = "chromium"
     result, calls = command_runner([project, shard])
@@ -213,7 +214,7 @@ def test_sync_shards_keep_project_and_one_worker(command_runner, shard):
     ]
 
 
-@pytest.mark.parametrize("shard", ["", "0/3", "4/3", "3/2", "1/3; true"])
+@pytest.mark.parametrize("shard", ["", "0/3", "4/3", "5/4", "3/2", "1/3; true"])
 def test_invalid_sync_shard_never_runs_tests(command_runner, shard):
     result, calls = command_runner(["chromium", shard])
     assert result.returncode == 2
@@ -231,12 +232,16 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     assert "&& '[]' || '" + auth + "]')" in block
     assert "|| '" + auth + ',{"suite":"local","shard":2}' in block
     assert "--grep '@local-smoke'" in block
-    for shard in [2, 3, 4, 5]:
+    for shard in range(2, 12):
         assert f'{{"suite":"local","shard":{shard}}}' in block
+    assert 'if [ "${{ matrix.suite }}" = local ]; then' in block
+    for suite in ["clipboard", "acceptance"]:
+        assert f'elif [ "${{{{ matrix.suite }}}}" = {suite} ]; then' in block
+    assert 'exit "$local_status"' in block
     assert (
-        "PWTEST_SHARD_WEIGHTS=26:20:14:18:26 "
+        "PWTEST_SHARD_WEIGHTS=13:12:12:10:6:9:8:10:5:9:11 "
         "npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' "
-        "--workers=2 --fully-parallel --shard=${{ matrix.shard }}/5"
+        '--workers=2 --fully-parallel --shard=${{ matrix.shard }}/11 || local_status=$?'
     ) in block
     terrain_step = (
         "      - run: npm --prefix web run test:terrain\n"
@@ -246,12 +251,16 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     assert block.count("npm --prefix web run test:terrain\n") == 1
     guard = "if: matrix.suite != 'auth' && matrix.suite != 'notification'"
     assert "npm --prefix web run build:local\n        " + guard in block
-    assert "if: matrix.suite == 'auth' || matrix.suite == 'notification'" in block
+    assert (
+        "if: matrix.suite == 'auth' || matrix.suite == 'notification'\n"
+        "        id: prepare_vite"
+    ) in block
     assert "npm --prefix web run prepare:local\n" in block
     assert "npm --prefix web run generate:release-notes\n" in block
     assert (
         "if: matrix.suite == 'auth'\n"
-        "        run: npm --prefix web run test:auth -- --fully-parallel --workers=1 "
+        "        run: PWTEST_SHARD_WEIGHTS=6:3:5 npm --prefix web run test:auth -- "
+        "--fully-parallel --workers=1 "
         "--shard=${{ matrix.shard }}/3"
     ) in block
     assert (
@@ -260,9 +269,14 @@ def test_local_shards_keep_auxiliary_tests_once_and_auth_separate():
     ) in block
     assert (
         "if: matrix.suite == 'notification'\n"
-        "        run: |\n"
-        "          npm --prefix web run test:notification\n"
-        "          npm --prefix web run test:unreleased\n"
+        "        run: npm --prefix web run test:notification -- --fully-parallel --workers=2"
+    ) in block
+    assert (
+        "if: >-\n"
+        "          !cancelled() && steps.prepare_vite.outcome == 'success' &&\n"
+        "          github.event_name != 'pull_request' && matrix.suite == 'auth' && "
+        "matrix.shard == 3\n"
+        "        run: npm --prefix web run test:unreleased"
     ) in block
     for suite in ["auth", "sync-component", "notification", "unreleased"]:
         assert block.count(f"npm --prefix web run test:{suite}") == 1

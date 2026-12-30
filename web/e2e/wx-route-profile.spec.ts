@@ -1,4 +1,4 @@
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openSeededProject } from "./helpers/calculatedProject";
 import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -220,7 +220,7 @@ test("#55 fillMissing updates direct ground after a failed first sample", { tag:
       contentType: "image/png", path: resolve("e2e/fixtures/terrain/dem-signed.png"),
     });
   });
-  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await openSeededProject(page, calculatedRecord("ftd-with-terrain"));
   await expect.poll(() => attempts).toBe(2);
   await expect(page.locator(".wx-result .wx-profile-terrain-point")).toHaveCount(1, { timeout: 5000 });
 });
@@ -231,7 +231,7 @@ test("#55 restoring a changed route does not fetch the previous route's DEM", { 
     tiles.add(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 404 });
   });
-  await openCalculatedProject(page, calculatedRecord("ftd-with-terrain"));
+  await openSeededProject(page, calculatedRecord("ftd-with-terrain"));
   await page.getByRole("button", { name: "経路を編集", exact: true }).click();
   const list = page.getByRole("list", { name: "経路リスト" });
   await list.getByRole("button", { name: "米ノ津を削除" }).click();

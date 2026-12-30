@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { deferPlanningRender, installPlanningRenderDelay } from "./helpers/planningRender";
 import { artifactSessionKey } from "./helpers/localArtifact";
+import type { SeaTerrain } from "../src/sea";
 import { expectConfirmation } from "./helpers/confirmations";
 
 test.beforeEach(async ({ page }) => {
@@ -737,6 +738,8 @@ test("#658 nationwide airport icons support route creation and editing", { tag: 
 });
 
 test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopted pattern altitude", { tag: "@local-main" }, async ({ page }) => {
+  // Keep the synthetic recovery edit separate from background terrain commits.
+  await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
   await start(page);
   const kml = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>
     <LineString><coordinates>139.775333,35.552,0 143.05,42.72,0 143.22,42.733333,0</coordinates></LineString>
@@ -755,6 +758,12 @@ test("MAP to Planning and NAV LOG: #658 KML restricts VOR and preserves an adopt
   await expect(vrep).toHaveValue("2600");
   const fuel = page.getByLabel("FUEL gal", { exact: true });
   await expect(fuel).toHaveValue("90");
+  // RJTT–WP1 exceeds the 250 NM SEA interval limit. WP1–RJCB is evaluated and saved last.
+  await expect.poll(() => page.evaluate(key => {
+    const project = JSON.parse(sessionStorage.getItem(key)!).working.project;
+    const records = Object.values(project.metadata.sea?.records ?? {}) as { terrain: SeaTerrain }[];
+    return records.length === project.sections.length && records.some(record => record.terrain.evaluated);
+  }, artifactSessionKey)).toBe(true);
   await page.addInitScript(key => {
     const saved = JSON.parse(sessionStorage.getItem(key)!);
     const project = saved.working.project;

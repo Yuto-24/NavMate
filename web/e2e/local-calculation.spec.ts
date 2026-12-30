@@ -1,5 +1,5 @@
 import { guardStaticApi } from "./helpers/staticApi";
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openSeededProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { openProjectMenu } from "./helpers/header";
 import { test as artifactTest, artifactSessionKey } from "./helpers/localArtifact";
@@ -485,7 +485,7 @@ for (const width of [1100, 1440]) {
       await expect(page.getByRole("radio", { name: "1000 fpm", exact: true })).toBeChecked();
       const inbound = calculatedRecord("inbound");
       expect(inbound.lastCalculation.outcome.rjfm_inbound_guidance.status).toBe("AVAILABLE");
-      await openCalculatedProject(page, inbound);
+      await openSeededProject(page, inbound);
       const panel = page.getByRole("complementary", { name: "RJFM帰路の経路延長案内" });
       await expect(panel.locator(".rjfm-guidance-intro")).toHaveText(inbound.lastCalculation.outcome.rjfm_inbound_guidance.message);
     }
@@ -549,7 +549,7 @@ test("#414 OLE first-leg CRS remains 094 when VOR/DME columns select another sta
 
 
 test("#243 changing the background map preserves the calculated NAV LOG", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   const displayed = await readNavLogWithoutSea(page);
   const calculations = await page.evaluate(() => (window as any).localCalculationCount);
   await page.getByLabel("背景地図").selectOption("imagery");
@@ -558,7 +558,7 @@ test("#243 changing the background map preserves the calculated NAV LOG", { tag:
 });
 
 test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   const mode = page.getByRole("radio", { name: "四捨五入", exact: true });
   for (const width of [320, 390, 510, 1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -610,7 +610,7 @@ test("#418 NAV LOG toolbar and sticky columns fit the available width", { tag: "
 });
 
 test("#418 VOR columns keep assignments, release candidates, and display corrected station names", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   const fixedHeaders = page.locator(".nav-log-table thead th[data-png-text]");
   await expect(fixedHeaders).toHaveText([/MZE/, /SGE/]);
   await expect(fixedHeaders.locator("select, button")).toHaveCount(0);

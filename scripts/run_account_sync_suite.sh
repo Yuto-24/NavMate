@@ -11,7 +11,7 @@ case "${1:-}" in
     elif [ "$#" = 1 ]; then
       npm --prefix web run test:sync -- --project="$1" --workers=2
     else
-      case "$2" in 1/2|2/2|1/3|2/3|3/3) ;; *) echo "Invalid sync shard: $2" >&2; exit 2 ;; esac
+      case "$2" in 1/2|2/2|1/3|2/3|3/3|1/4|2/4|3/4|4/4) ;; *) echo "Invalid sync shard: $2" >&2; exit 2 ;; esac
       # One worker per isolated runner: tests never compete for its emulator or CPU.
       npm --prefix web run test:sync -- --project="$1" --fully-parallel --workers=1 --shard="$2"
     fi
@@ -23,7 +23,7 @@ case "${1:-}" in
       SHARE_TEST_EMULATOR="$FIRESTORE_EMULATOR_HOST" PYTHONPATH=src:. python -m pytest -q tests/unit/test_project_share.py
     fi
     if [ "${2:-}" = ci ]; then
-      npm --prefix web run test:storage-upgrade -- --grep-invert '^webkit .*schema4-transition[.]spec[.]ts'
+      npm --prefix web run test:storage-upgrade -- --workers=2 --grep-invert '^webkit .*schema4-transition[.]spec[.]ts'
     else
       npm --prefix web run test:storage-upgrade
     fi

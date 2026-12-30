@@ -1,5 +1,5 @@
 import { readNavLogWithoutSea } from "./helpers/navLogSnapshot";
-import { calculatedRecord, openCalculatedProject } from "./helpers/calculatedProject";
+import { calculatedRecord, openSeededProject } from "./helpers/calculatedProject";
 import { observeCalculationProgress } from "./helpers/calculationProgress";
 import { expectPlanningLayout } from "./helpers/planningLayout";
 import { openProjectMenu } from "./helpers/header";
@@ -121,7 +121,7 @@ test.beforeEach(async ({ page, context }) => {
 });
 
 test("#160 cancel a calculation, retain edits and discard the late Worker reply", { tag: "@local-main" }, async ({ page }) => {
-  await openCalculatedProject(page);
+  await openSeededProject(page);
   const previous = (await record(page)).lastCalculation;
   await page.evaluate(() => {
     (window as any).holdInputSave = true;
@@ -261,7 +261,7 @@ test("#516 edited NAV LOG retains the saved forecast result and its source after
   last.outcome.issues.push({ code: "FORECAST_BACKUP_USED", severity: "WARNING",
     message: "通常の気象配信を利用できなかったため、予備サーバーで取得・計算した結果を表示しています。次回の計算では通常配信を再度試行します。",
     acknowledgement_required: false, section_id: null, segment_sequence: null, metadata: provenance });
-  await openCalculatedProject(page, saved);
+  await openSeededProject(page, saved);
   const workingState = () => page.evaluate(() =>
     (window as any).weatherStates.findLast((reply: any) => reply.workingRecovery));
   const opened = await workingState();
@@ -289,7 +289,7 @@ test("#516 edited NAV LOG retains the saved forecast result and its source after
 
 for (const switchRounding of [false, true]) {
 test(`saved Run refreshes once when unchanged and stays fixed after input changes${switchRounding ? " after rounding change" : ""}`, { tag: ["@local-main", "@saved-run-refresh"] }, async ({ page }) => {
-  await openCalculatedProject(page, calculatedRecord("msm"));
+  await openSeededProject(page, calculatedRecord("msm"));
   if (switchRounding) {
     const mode = page.getByRole("radio", { name: "通常", exact: true });
     await mode.click();
@@ -439,7 +439,7 @@ test("saved MSM Advisory stays beside fuel and preserves workflow at 1100 and 14
       checked_at: "2026-09-16T06:00:00Z", run_steps_behind: 3 },
   };
   saved.lastCalculation.outcome.issues.push(issue);
-  await openCalculatedProject(page, saved);
+  await openSeededProject(page, saved);
   for (const width of [1100, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const advisory = page.locator(".forecast-advisory");
@@ -533,7 +533,7 @@ test("portable selection uses older MSM after affirmative newest HGT exclusion w
 test("portable source-value failure checks both MSM Runs and preserves saved NAV LOG without GSM", { tag: "@local-main" }, async ({ page, context }) => {
   // Count only NAV LOG acquisition. The WX profile requests its own assets.
   await page.addInitScript(() => { (window as any).disableWxProfile = true; });
-  await openCalculatedProject(page, calculatedRecord("msm-latest"));
+  await openSeededProject(page, calculatedRecord("msm-latest"));
   const previous = (await record(page)).lastCalculation;
   await policyFeed(context, "msm", policyFixture("msm-source-unavailable"));
   await page.evaluate(() => caches.delete("autonavlog.weather.msm.v1"));

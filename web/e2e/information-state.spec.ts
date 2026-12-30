@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { canMigrateLegacyRelease, createInformationState } from "../src/releaseNotes";
+import { canMigrateLegacyRelease, createInformationState, presentUnreleased } from "../src/releaseNotes";
 import type { InformationData } from "../src/releaseNotes";
 
 const baselineUpdateId =
@@ -80,4 +80,23 @@ test("legacy migration accepts only an exact controlled Information snapshot", (
     information: { ...controlledData.information, id: "information:sha256:changed" },
   })).toBe(false);
   expect(canMigrateLegacyRelease("1.9.5", controlledData)).toBe(false);
+});
+
+test("unreleased presentation distinguishes ready, empty and unavailable content independent of viewport", () => {
+  const head = "a".repeat(40);
+  const baseline = { version: "2.6.0", commit: "b".repeat(40) };
+  const notes = { number: 543, title: "ISSUE543_UNRELEASED_SENTINEL", notes: "このビルドに含まれる変更を確認できます。" };
+  const ready = presentUnreleased({ status: "ready", head, baseline, entries: [notes] });
+  expect(ready).toEqual({
+    unavailable: false,
+    head: { label: head, url: "https://github.com/Yuto-24/NavMate/commit/" + head },
+    baseline: { label: "v2.6.0", url: "https://github.com/Yuto-24/NavMate/releases/tag/v2.6.0" },
+    message: null,
+    entries: [{ number: 543, label: "#543 ISSUE543_UNRELEASED_SENTINEL", url: "https://github.com/Yuto-24/NavMate/pull/543", notes: notes.notes }],
+  });
+  const empty = presentUnreleased({ status: "ready", head, baseline, entries: [] });
+  expect(empty).toEqual({ ...ready, message: "未リリースの変更はありません。", entries: [] });
+  const unavailable = presentUnreleased({ status: "unavailable", head, entries: [notes] });
+  expect(unavailable).toEqual({ ...ready, unavailable: true, baseline: null,
+    message: "未リリースの変更を取得できませんでした。次回ビルド時に再取得します。", entries: [] });
 });
