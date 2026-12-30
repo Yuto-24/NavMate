@@ -791,3 +791,43 @@ test("#379 W&B settings: shared aircraft, instructor and baggage, private studen
     await expect(page.locator("#header-more-panel")).not.toContainText("W&B設定");
   } finally { await other.close(); }
 });
+
+test("#381 reloads occupant master data on demand without overwriting existing manual inputs", async ({ page, context }) => {
+  await backend(context);
+  await start(page, crypto.randomUUID());
+  await openAccountCalculation(page, calculatedRecord("ftd-with-terrain"));
+  const id = crypto.randomUUID();
+  await page.evaluate(async id => {
+    const repo = (window as any).authTest.contexts.at(-1).weightBalance();
+    await repo.save("student", { id, revision: 0, value: { name: "Student A", weightLb: 150 } });
+    await repo.save("student", { id: id + "-2", revision: 0, value: { name: "Student B", weightLb: 125 } });
+    await repo.save("instructor", { id, revision: 0, value: { name: "Instructor", weightLb: 170 } });
+  }, id);
+  await page.locator(".navlog-export-actions").getByRole("button", { name: "W&B出力" }).click();
+  const dialog = page.getByRole("dialog", { name: "W&B出力" });
+  const seat = dialog.getByLabel("前左席 搭乗者区分");
+  const weight = dialog.getByLabel("前左席 体重 (lb)", { exact: true });
+  const reload = dialog.getByRole("button", { name: "マスター再取得" });
+  await expect(reload).toBeEnabled();
+  await seat.selectOption("student:" + id);
+  await expect(weight).toHaveValue("150");
+  await weight.fill("140");
+  await page.evaluate(async id => {
+    const repo = (window as any).authTest.contexts.at(-1).weightBalance();
+    await repo.save("student", { id, revision: 1, value: { name: "Student A2", weightLb: 155 } });
+  }, id);
+  await reload.click();
+  await expect(dialog.getByLabel("前左席 氏名", { exact: true })).toHaveValue("Student A2");
+  await expect(weight).toHaveValue("140");
+  await dialog.getByRole("button", { name: "前左席 体重 (lb)を自動値に戻す" }).click();
+  await expect(weight).toHaveValue("155");
+  await seat.selectOption("student:" + id + "-2");
+  await expect(weight).toHaveValue("125");
+  await seat.selectOption("instructor:" + id);
+  await expect(weight).toHaveValue("170");
+  await seat.selectOption("");
+  await expect(weight).toBeHidden();
+  await dialog.getByRole("button", { name: "W&B出力を閉じる" }).click();
+  await page.locator(".navlog-export-actions").getByRole("button", { name: "W&B出力" }).click();
+  await expect(seat).toHaveValue("");
+});

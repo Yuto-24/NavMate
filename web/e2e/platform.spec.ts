@@ -216,7 +216,8 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
   const actions = content.locator(".navlog-export-actions");
   const actionButtons = actions.locator("button");
   const createReturn = actions.getByRole("button", { name: "復路を作成", exact: true });
-  for (const width of [390, 1100, 1440, 1600]) {
+  const withWb = isLocal() && process.env.VITE_DEV_SHARED_PROJECTS !== "1";
+  for (const width of [390, 820, 1100, 1440, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     const regions = await page.evaluate(() => [".input-rail", ".route-workspace", ".status-rail", ".nav-log-scroll", ".fuel-plan-section"].map(selector => {
       const rect = document.querySelector(selector)!.getBoundingClientRect();
@@ -246,15 +247,19 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i - 1]!.y + boxes[i - 1]!.height);
     }
     expect(boxes[3]!.y).toBeGreaterThanOrEqual(sea.y + sea.height + 16);
+    const fuelBottom = boxes[2]!.y + boxes[2]!.height;
     expect(boxes[3]!.y + boxes[3]!.height).toBeCloseTo(details.y + details.height, 0);
-    expect(profile.y).toBeCloseTo(boxes[2]!.y + boxes[2]!.height + 16, 0);
-    await expect(actionButtons).toHaveCount(3);
-    await expect(actionButtons.nth(0)).toHaveAccessibleName("復路を作成");
-    await expect(actionButtons.nth(1)).toHaveAccessibleName("PNG");
-    await expect(actionButtons.nth(2)).toHaveAccessibleName("Google Earth");
+    expect(profile.y).toBeCloseTo(fuelBottom + 16, 0);
+    await expect(content.locator(".nav-log-footer-details > .navlog-export-actions")).toHaveCount(1);
+    const labels = withWb ? ["W&B出力", "復路を作成", "PNG", "Google Earth"] : ["復路を作成", "PNG", "Google Earth"];
+    await expect(actionButtons).toHaveCount(labels.length);
+    for (const [index, label] of labels.entries()) await expect(actionButtons.nth(index)).toHaveAccessibleName(label);
+    if (withWb) {
+      await expect(actionButtons.first()).toHaveClass((await actionButtons.nth(2).getAttribute("class"))!);
+    }
     expect(await actions.evaluate(element => getComputedStyle(element).columnGap)).toBe("12px");
     expect(await actions.evaluate(element => element.closest(".nav-log-scroll"))).toBeNull();
-    if (width === 390) {
+    if (width <= 820) {
       expect(sea.y).toBeGreaterThanOrEqual(profile.y + profile.height + 16);
     } else {
       expect(sea.x).toBeGreaterThanOrEqual(boxes[2]!.x + boxes[2]!.width + 32);
@@ -263,12 +268,18 @@ test("download Project inputs and retain workflow order", { tag: "@local-main" }
       expect(boxes[3]!.y + boxes[3]!.height).toBeGreaterThanOrEqual(boxes[2]!.y + boxes[2]!.height);
     }
     for (let i = 1; i < buttons.length; i++) {
+      if (withWb && width === 390 && i === 2) {
+        expect(buttons[i]!.y).toBeGreaterThan(buttons[i - 1]!.y);
+        expect(buttons[i - 1]!.right).toBeCloseTo(details.x + details.width, 0);
+        continue;
+      }
       expect(buttons[i]!.y).toBe(buttons[i - 1]!.y);
       expect(buttons[i]!.x - buttons[i - 1]!.right).toBeCloseTo(12, 0);
     }
-    const googleEarth = buttons[2]!;
-    expect(googleEarth.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
-    expect(googleEarth.right).toBeLessThanOrEqual(width);
+    const last = buttons.at(-1)!;
+    expect(last.right).toBeCloseTo(details.x + details.width, 0);
+    expect(last.right).toBeCloseTo(boxes[0]!.x + boxes[0]!.width, 0);
+    for (const button of buttons) expect(button.right).toBeLessThanOrEqual(width);
     const scroll = content.locator(".nav-log-scroll");
     const { maxScroll, scrollLeft } = await scroll.evaluate(element => {
       const maxScroll = element.scrollWidth - element.clientWidth;
@@ -633,3 +644,83 @@ test("#520 Google Earth download keeps saved CP rulers after editing and reload"
   expect(tiles.length).toBeGreaterThan(0);
   expect(tiles.length).toBe(new Set(tiles).size);
 });
+
+test("#381 opens W&B output from the NAV LOG export row without duplicate entries",
+  { tag: "@local-main" }, async ({ page }) => {
+    test.skip(!isLocal() || process.env.VITE_DEV_SHARED_PROJECTS === "1");
+    await page.route("**/xyz/dem_png/**", route => route.fulfill({ status: 404, body: "fixture missing" }));
+    await openCalculatedProject(page);
+    const action = { name: "W&B出力", exact: true };
+    const dialog = page.getByRole("dialog", action);
+    const close = dialog.getByRole("button", { name: "W&B出力を閉じる" });
+    await expect(page.locator(".flight-plan-section")).toBeVisible();
+    await expect(page.locator(".flight-plan-section").getByRole("button", action)).toHaveCount(0);
+    await expect(page.locator(".fuel-plan-section").getByRole("button", action)).toHaveCount(0);
+    const fromExports = page.locator(".navlog-export-actions").getByRole("button", action);
+    const qnh = dialog.getByLabel("出発 QNH (inHg)", { exact: true });
+    const runway = dialog.getByLabel("出発 RWY", { exact: true });
+    const before = await snapshot(page);
+    await fromExports.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Excel出力" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "W&B", exact: true })).toBeDisabled();
+    await expect(dialog).not.toContainText(/機体|手荷物|登録記号|マスター再取得|再計算/);
+    await expect(dialog.locator(".wb-summary")).toContainText("90 gal");
+    await expect(dialog.locator(".wb-summary")).not.toContainText("—");
+    await expect(dialog.getByLabel("出発 風速 (kt)", { exact: true })).toHaveValue("15");
+    const windDirection = dialog.getByLabel("出発 風向 (°)", { exact: true });
+    const windSource = dialog.locator('[id="wb-departure.windFromDeg-source"]');
+    const automaticWind = await windDirection.inputValue();
+    await expect(windSource).toHaveText("FTD・真方位");
+    await windDirection.fill("270");
+    await expect(windSource).toHaveText("手動・磁方位");
+    await expect(windDirection).toHaveAttribute("aria-describedby", "wb-departure.windFromDeg-source");
+    await windDirection.fill("361");
+    await expect(windDirection).toHaveAttribute("aria-invalid", "true");
+    await expect(windDirection).toHaveAttribute("aria-describedby", "wb-departure.windFromDeg-source wb-departure.windFromDeg-error");
+    await dialog.getByRole("button", { name: "出発 風向 (°)を自動値に戻す" }).click();
+    await expect(windDirection).toHaveValue(automaticWind);
+    await expect(windSource).toHaveText("FTD・真方位");
+    const oat = dialog.getByLabel("出発 OAT (℃)", { exact: true });
+    await oat.fill("-2.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("-2");
+    await oat.fill("-0.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("0");
+    await oat.fill("2.5");
+    await oat.blur();
+    await expect(oat).toHaveValue("3");
+    await expect(runway).toHaveAttribute("list", "wb-departure-runways");
+    await expect(dialog.locator("#wb-departure-runways option")).toHaveCount(2);
+    expect(await dialog.locator("#wb-departure-runways option").evaluateAll(options => options.map(o => (o as HTMLOptionElement).value))).toEqual(["09", "27"]);
+    const arrivalRunway = dialog.getByLabel("到着 RWY", { exact: true });
+    await expect(arrivalRunway).toHaveAttribute("list", "wb-arrival-runways");
+    expect(await dialog.locator("#wb-arrival-runways option").evaluateAll(options => options.map(o => (o as HTMLOptionElement).value))).toEqual(["11", "29"]);
+    await arrivalRunway.fill("29");
+    await expect(arrivalRunway).toHaveValue("29");
+    await dialog.getByRole("button", { name: "到着 RWYをクリア" }).click();
+    await expect(arrivalRunway).toHaveValue("");
+    await runway.fill("27");
+    await qnh.fill("29.85");
+    await dialog.getByLabel("前左席 搭乗者区分").selectOption("manual");
+    await dialog.getByLabel("前左席 体重 (lb)", { exact: true }).fill("130");
+    await close.click();
+    await fromExports.click();
+    await expect(qnh).toHaveValue("");
+    await expect(runway).toHaveValue("");
+    await expect(dialog.getByLabel("前左席 搭乗者区分")).toHaveValue("");
+    await close.click();
+    const after = await snapshot(page);
+    expect(after.working.project.metadata.wb).toBeUndefined();
+    expect(after.working.last_calculation).toEqual(before.working.last_calculation);
+    expect(after.working.project.revision).toEqual(before.working.project.revision);
+    await page.getByLabel("ETD JST", { exact: true }).fill("11:30");
+    await fromExports.click();
+    await expect(dialog).toContainText("再計算");
+    await close.click();
+    await page.getByLabel("FUEL gal", { exact: true }).fill("84");
+    await fromExports.click();
+    await expect(dialog).toContainText("前回計算値");
+    await expect(dialog.locator(".wb-summary span").filter({ hasText: "現在FOB" })).toContainText("84 gal");
+  });

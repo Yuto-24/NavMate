@@ -8,7 +8,7 @@ import type { MapAirport } from "./components/MapRouteBuilder";
 import { StartupScreen } from "./components/StartupScreen";
 import { flushSync } from "react-dom";
 import { useNotificationState } from "./useNotificationState";
-import { localMode, localAccountScope } from "./executionMode";
+import { devSharedMode, localMode, localAccountScope } from "./executionMode";
 import type { ReferencePointSnapshot } from "./referencePoints";
 import { importCandidateToMapDraft } from "./importRouteDraft";
 import { canConfirmMapDraft, canRenameDraftPoint, validMapDraft, moveMapRoutePoint, nextWaypointName, routeDraftFromProject, type MapRoutePoint } from "./mapRouteDraft";
@@ -16,7 +16,7 @@ import { projectListReadError } from "./projectStorageDiagnostics";
 import { ProjectRecoveryList } from "./components/ProjectRecoveryList";
 import { AccountSyncControl } from "./components/AccountSyncControl";
 import { useCallback, useSyncExternalStore, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AlertCircle, CheckCircle2, ExternalLink, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ExternalLink, Scale, X } from "lucide-react";
 import { ApplicationError } from "./application";
 import { WorkChangeQueue } from "./workChangeQueue";
 import type { AutoNavLogApplication, CalculationProgress, UpdateProjectInput } from "./application";
@@ -65,6 +65,7 @@ import { SeaPeaks } from "./components/SeaPeak";
 import { acquireSea, seaNeedsEvaluation, type SeaPeak } from "./sea";
 import { SeaEvaluationCache } from "./seaCache";
 import { navLogVorSelection } from "./vorSelection";
+import { WbConditionsDialog } from "./components/WbConditionsDialog";
 import { NavLogTable } from "./components/NavLogTable";
 import { PasteDialog } from "./components/PasteDialog";
 import { RouteWorkspace } from "./components/RouteWorkspace";
@@ -243,6 +244,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
     message: string;
   }>({ kind: "idle", message: "" });
   const [shareOpen, setShareOpen] = useState<"issue" | "list">();
+  const [wbProjectId, setWbProjectId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation>(null);
@@ -2336,6 +2338,11 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
     state.readiness.calculationIsCurrent && calculationInputsAreLocallyCurrent;
   const navLogDisabled = busy || !calculationIsCurrent || hasNavLogEditErrors(navLogEditErrors)
     || ["pending", "saving", "error"].includes(navLogEditStatus.kind);
+  const canOpenWb = localMode && !buildingRoute && (!devSharedMode || !!application.auth?.getState().account);
+  const wbAction = canOpenWb && <Button variant="primary" size="large" aria-haspopup="dialog" disabled={busy || loadingProject}
+    onClick={() => setWbProjectId(state.project!.id)}>
+    W&amp;B出力 <Scale aria-hidden="true" size={20} />
+  </Button>;
   const returnInputs = !navLogDisabled && !buildingRoute && canCalculate && !loadingProject &&
     state.savedProjects.some(item => item.id === state.project?.id && item.kind === "SAVED")
     ? returnFlightInputs(state) : null;
@@ -2407,6 +2414,11 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
         token={showCalculatedRoutePoints && !busy && !hasNavLogEditErrors(navLogEditErrors)
           && !["pending", "saving", "error"].includes(navLogEditStatus.kind) ? state.workingRecovery?.durableToken : null}
         onClose={() => setShareOpen(undefined)} />}
+      {canOpenWb && state.project && wbProjectId === state.project.id &&
+        <WbConditionsDialog state={{ ...state, project: state.project }} repository={application.weightBalance}
+          fobGal={usableFuelGal(form)} kyushuForecast={application.kyushuForecast}
+          current={!navLogDisabled && !hasCalculationBlocker && !draftAutosaveVersion && !loadingProject}
+          onClose={() => setWbProjectId(null)} />}
       {exportOpen && <ProjectExportDialog projects={state?.savedProjects ?? []}
         onClose={() => setExportOpen(false)} onExport={handleProjectExport} />}
       <Header
@@ -2619,6 +2631,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
           aria-label="計算済みNAV LOG"
         >
           <NavLogTable
+            wbAction={wbAction}
             airports={state.airports}
             endpointName={endpointName}
             sea={calculationIsCurrent ? displaySea : null}
@@ -2654,7 +2667,7 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
             wxResult={intervals => <WxRouteProfile output={{ stale: profileStale, disabled: busy, intervals, seaPending,
               save: create => void runTask(async () => platform.files.save(await create()),
                 { errorKey: "export-png", success: "断面図をPNGで保存しました。" }) }} />}
-            kmlExport={<>
+            kmlExport={
               <Button variant="primary" size="large" disabled={busy || !state.verticalProfile}
                 aria-describedby={kmlNotice ? "kml-export-notice" : undefined}
                 onClick={() => void runTask(
@@ -2662,12 +2675,12 @@ function App({ start: entry, application, platform, FileInput, initialReturn, on
                     notamReport.filter(item => Date.parse(item.expires) > Date.now()))),
                   { errorKey: "export-kml", success: kmlCopy.saved },
                 )}>Google Earth <ExternalLink aria-hidden="true" size={20} /></Button>
-              {kmlNotice && <div className="kml-notices">
-                <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
-                  {kmlNotice}
-                </div>
-              </div>}
-            </>}
+            }
+            kmlNotice={kmlNotice && <div className="kml-notices">
+              <div id="kml-export-notice" className="message-bar message-warning kml-export-notice" role="status">
+                {kmlNotice}
+              </div>
+            </div>}
             roundingMode={state.roundingMode ?? true}
             roundingDisabled={busy || !calculationInputsAreLocallyCurrent || hasNavLogEditErrors(navLogEditErrors) || (!(state.roundingMode ?? true) && !canCalculate) || navLogEditStatus.kind === "saving"}
             onRoundingChange={(enabled) => void handleCalculate(enabled)}

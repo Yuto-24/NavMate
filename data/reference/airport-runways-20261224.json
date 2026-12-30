@@ -1,0 +1,1158 @@
+{
+  "source": "Japan AIP (S2002 AD2_Combine), AD 2.12 / AD 2.13",
+  "cycle": "2026-12-24",
+  "archive_sha256": "cd78ee9b415c4334e9277c22ef1a19c682e0df06407b622b99108ea41dfcd844",
+  "airports": {
+    "RJAA": {
+      "runways": [
+        "16L",
+        "16R",
+        "34L",
+        "34R"
+      ],
+      "source_pdf": "RJAA__20261126.pdf",
+      "ad2_12_pages": [
+        27,
+        28
+      ],
+      "ad2_13_pages": [
+        28
+      ]
+    },
+    "RJAF": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RJAF__20260611.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJAN": {
+      "runways": [
+        "11",
+        "29"
+      ],
+      "source_pdf": "RJAN__20261126.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJAZ": {
+      "runways": [
+        "11",
+        "29"
+      ],
+      "source_pdf": "RJAZ__20251002.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJBB": {
+      "runways": [
+        "06L",
+        "06R",
+        "24L",
+        "24R"
+      ],
+      "source_pdf": "RJBB__20260806.pdf",
+      "ad2_12_pages": [
+        11,
+        12
+      ],
+      "ad2_13_pages": [
+        12
+      ]
+    },
+    "RJBD": {
+      "runways": [
+        "15",
+        "33"
+      ],
+      "source_pdf": "RJBD__20261126.pdf",
+      "ad2_12_pages": [
+        5,
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJBE": {
+      "runways": [
+        "09",
+        "27"
+      ],
+      "source_pdf": "RJBE__20260806.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJCB": {
+      "runways": [
+        "17",
+        "35"
+      ],
+      "source_pdf": "RJCB__20261029.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJCC": {
+      "runways": [
+        "01L",
+        "01R",
+        "19L",
+        "19R"
+      ],
+      "source_pdf": "RJCC__20261224.pdf",
+      "ad2_12_pages": [
+        13,
+        14
+      ],
+      "ad2_13_pages": [
+        14
+      ]
+    },
+    "RJCH": {
+      "runways": [
+        "12",
+        "30"
+      ],
+      "source_pdf": "RJCH__20260806.pdf",
+      "ad2_12_pages": [
+        9,
+        10
+      ],
+      "ad2_13_pages": [
+        10
+      ]
+    },
+    "RJCK": {
+      "runways": [
+        "17",
+        "35"
+      ],
+      "source_pdf": "RJCK__20261224.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJCM": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RJCM__20261126.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJCN": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "RJCN__20260319.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJCW": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "RJCW__20261029.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJDB": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "RJDB__20260806.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJDC": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJDC__20261224.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJDK": {
+      "runways": [
+        "17",
+        "35"
+      ],
+      "source_pdf": "RJDK__20240808.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJDO": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RJDO__20240905.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJDT": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJDT__20250320.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJEB": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJEB__20260806.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJEC": {
+      "runways": [
+        "16",
+        "34"
+      ],
+      "source_pdf": "RJEC__20260319.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJEO": {
+      "runways": [
+        "13",
+        "31"
+      ],
+      "source_pdf": "RJEO__20260319.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJER": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJER__20260709.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJFC": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJFC__20261201.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJFE": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RJFE__20261126.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJFF": {
+      "runways": [
+        "16L",
+        "16R",
+        "34L",
+        "34R"
+      ],
+      "source_pdf": "RJFF__20261126.pdf",
+      "ad2_12_pages": [
+        17,
+        18
+      ],
+      "ad2_13_pages": [
+        18,
+        19
+      ]
+    },
+    "RJFG": {
+      "runways": [
+        "13",
+        "31"
+      ],
+      "source_pdf": "RJFG__20261201.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJFK": {
+      "runways": [
+        "16",
+        "34"
+      ],
+      "source_pdf": "RJFK__20261201.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJFM": {
+      "runways": [
+        "09",
+        "27"
+      ],
+      "source_pdf": "RJFM__20261126.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJFO": {
+      "runways": [
+        "01",
+        "19"
+      ],
+      "source_pdf": "RJFO__20261001.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJFR": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RJFR__20260401.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJFS": {
+      "runways": [
+        "11",
+        "29"
+      ],
+      "source_pdf": "RJFS__20260611.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJFT": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJFT__20261001.pdf",
+      "ad2_12_pages": [
+        5,
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJFU": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJFU__20261001.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJGG": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RJGG__20261029.pdf",
+      "ad2_12_pages": [
+        18
+      ],
+      "ad2_13_pages": [
+        18,
+        19
+      ]
+    },
+    "RJKA": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RJKA__20260401.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJKB": {
+      "runways": [
+        "04",
+        "22"
+      ],
+      "source_pdf": "RJKB__20261224.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJKI": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJKI__20261201.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJKN": {
+      "runways": [
+        "01",
+        "19"
+      ],
+      "source_pdf": "RJKN__20261201.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJNF": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RJNF__20250417.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJNO": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "RJNO__20241128.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJNS": {
+      "runways": [
+        "12",
+        "30"
+      ],
+      "source_pdf": "RJNS__20261126.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJNT": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "RJNT__20261224.pdf",
+      "ad2_12_pages": [
+        6,
+        7
+      ],
+      "ad2_13_pages": [
+        7
+      ]
+    },
+    "RJNW": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJNW__20251225.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJOA": {
+      "runways": [
+        "10",
+        "28"
+      ],
+      "source_pdf": "RJOA__20261224.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJOB": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJOB__20261001.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJOC": {
+      "runways": [
+        "07",
+        "25"
+      ],
+      "source_pdf": "RJOC__20251030.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ],
+      "note": "AD 2.12 lists 07 and 25 with TRUE BRG marked To be issued later. Designators separately confirmed against AD 2.13."
+    },
+    "RJOK": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJOK__20260806.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJOM": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RJOM__20261001.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJOO": {
+      "runways": [
+        "14L",
+        "14R",
+        "32L",
+        "32R"
+      ],
+      "source_pdf": "RJOO__20261126.pdf",
+      "ad2_12_pages": [
+        14,
+        15
+      ],
+      "ad2_13_pages": [
+        15
+      ]
+    },
+    "RJOR": {
+      "runways": [
+        "10",
+        "28"
+      ],
+      "source_pdf": "RJOR__20260319.pdf",
+      "ad2_12_pages": [
+        5,
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJOT": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "RJOT__20260806.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJOW": {
+      "runways": [
+        "11",
+        "29"
+      ],
+      "source_pdf": "RJOW__20261001.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RJSA": {
+      "runways": [
+        "06",
+        "24"
+      ],
+      "source_pdf": "RJSA__20260319.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJSC": {
+      "runways": [
+        "01",
+        "19"
+      ],
+      "source_pdf": "RJSC__20250612.pdf",
+      "ad2_12_pages": [
+        6,
+        7
+      ],
+      "ad2_13_pages": [
+        7
+      ]
+    },
+    "RJSD": {
+      "runways": [
+        "10",
+        "28"
+      ],
+      "source_pdf": "RJSD__20251030.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJSF": {
+      "runways": [
+        "01",
+        "19"
+      ],
+      "source_pdf": "RJSF__20260903.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJSI": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "RJSI__20261029.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJSK": {
+      "runways": [
+        "10",
+        "28"
+      ],
+      "source_pdf": "RJSK__20261029.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJSN": {
+      "runways": [
+        "04",
+        "10",
+        "22",
+        "28"
+      ],
+      "source_pdf": "RJSN__20260319.pdf",
+      "ad2_12_pages": [
+        7,
+        8
+      ],
+      "ad2_13_pages": [
+        8
+      ]
+    },
+    "RJSR": {
+      "runways": [
+        "11",
+        "29"
+      ],
+      "source_pdf": "RJSR__20261126.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6,
+        7
+      ]
+    },
+    "RJSS": {
+      "runways": [
+        "09",
+        "12",
+        "27",
+        "30"
+      ],
+      "source_pdf": "RJSS__20261224.pdf",
+      "ad2_12_pages": [
+        6,
+        7
+      ],
+      "ad2_13_pages": [
+        7
+      ]
+    },
+    "RJSY": {
+      "runways": [
+        "09",
+        "27"
+      ],
+      "source_pdf": "RJSY__20261224.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    },
+    "RJTH": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "RJTH__20251002.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJTO": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RJTO__20261001.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RJTQ": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "RJTQ__20260611.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RJTT": {
+      "runways": [
+        "04",
+        "05",
+        "16L",
+        "16R",
+        "22",
+        "23",
+        "34L",
+        "34R"
+      ],
+      "source_pdf": "RJTT__20261224.pdf",
+      "ad2_12_pages": [
+        21,
+        22,
+        23
+      ],
+      "ad2_13_pages": [
+        23,
+        24
+      ]
+    },
+    "ROAH": {
+      "runways": [
+        "18L",
+        "18R",
+        "36L",
+        "36R"
+      ],
+      "source_pdf": "ROAH__20261224.pdf",
+      "ad2_12_pages": [
+        18,
+        19
+      ],
+      "ad2_13_pages": [
+        19,
+        20
+      ]
+    },
+    "ROIG": {
+      "runways": [
+        "04",
+        "22"
+      ],
+      "source_pdf": "ROIG__20260903.pdf",
+      "ad2_12_pages": [
+        5,
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "ROKJ": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "ROKJ__20261224.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "ROKR": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "ROKR__20260611.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "ROMD": {
+      "runways": [
+        "02",
+        "20"
+      ],
+      "source_pdf": "ROMD__20261224.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "ROMY": {
+      "runways": [
+        "04",
+        "22"
+      ],
+      "source_pdf": "ROMY__20260903.pdf",
+      "ad2_12_pages": [
+        6
+      ],
+      "ad2_13_pages": [
+        6
+      ]
+    },
+    "RORA": {
+      "runways": [
+        "01",
+        "19"
+      ],
+      "source_pdf": "RORA__20260806.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RORE": {
+      "runways": [
+        "04",
+        "22"
+      ],
+      "source_pdf": "RORE__20241128.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RORH": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RORH__20250123.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RORK": {
+      "runways": [
+        "03",
+        "21"
+      ],
+      "source_pdf": "RORK__20261126.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RORS": {
+      "runways": [
+        "17",
+        "35"
+      ],
+      "source_pdf": "RORS__20260416.pdf",
+      "ad2_12_pages": [
+        4,
+        5
+      ],
+      "ad2_13_pages": [
+        5
+      ]
+    },
+    "RORT": {
+      "runways": [
+        "18",
+        "36"
+      ],
+      "source_pdf": "RORT__20260401.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "RORY": {
+      "runways": [
+        "14",
+        "32"
+      ],
+      "source_pdf": "RORY__20261201.pdf",
+      "ad2_12_pages": [
+        4
+      ],
+      "ad2_13_pages": [
+        4,
+        5
+      ]
+    },
+    "ROYN": {
+      "runways": [
+        "08",
+        "26"
+      ],
+      "source_pdf": "ROYN__20260401.pdf",
+      "ad2_12_pages": [
+        5
+      ],
+      "ad2_13_pages": [
+        5,
+        6
+      ]
+    }
+  }
+}
