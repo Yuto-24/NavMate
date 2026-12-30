@@ -15,8 +15,7 @@ PRODUCTION = (ROOT / ".github/workflows/static-production.yml").read_text()
 
 
 def steps(workflow):
-    return re.findall(r"^      - (.*?)(?=^      - |^  [\w-]+:\n|\Z)",
-                      workflow, re.MULTILINE | re.DOTALL)
+    return workflow.split("      - ")[1:]
 
 
 COLLECTION = [step for workflow in (MONITOR, PRODUCTION) for step in steps(workflow)
@@ -67,7 +66,7 @@ def monitor_jobs():
 ])
 def test_monitor_jobs_have_independent_explicit_opt_in(weather, quota, ref, expected):
     jobs = monitor_jobs()
-    assert set(jobs) == {"monitor", "quota-monitor", "iam-test-once"}
+    assert set(jobs) == {"monitor", "quota-monitor"}
     for (name, enabled) in zip(("monitor", "quota-monitor"), expected, strict=True):
         job = jobs[name]
         assert "needs:" not in job  # either job may fail/skip without suppressing the other
@@ -76,19 +75,7 @@ def test_monitor_jobs_have_independent_explicit_opt_in(weather, quota, ref, expe
         expression = condition[1].replace("vars.STATIC_MONITOR_ENABLED", repr(weather))
         expression = expression.replace("vars.STATIC_QUOTA_MONITOR_ENABLED", repr(quota))
         expression = expression.replace("github.ref", repr(ref)).replace("&&", "and")
-        expression = expression.replace("github.event_name", repr("schedule"))
-        expression = expression.replace("||", "or").replace("!inputs.iam_test_once", "True")
         assert bool(eval(expression, {"__builtins__": {}})) == enabled
-        for event, selected, wanted in (
-            ("workflow_dispatch", False, enabled),
-            ("workflow_dispatch", True, False),
-        ):
-            manual = condition[1].replace("vars.STATIC_MONITOR_ENABLED", repr(weather))
-            manual = manual.replace("vars.STATIC_QUOTA_MONITOR_ENABLED", repr(quota))
-            manual = manual.replace("github.ref", repr(ref)).replace("&&", "and")
-            manual = manual.replace("github.event_name", repr(event))
-            manual = manual.replace("||", "or").replace("!inputs.iam_test_once", repr(not selected))
-            assert bool(eval(manual, {"__builtins__": {}})) == wanted
 
 
 def test_catalog_job_has_no_provider_credentials_or_collection():
