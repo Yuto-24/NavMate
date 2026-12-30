@@ -16,6 +16,7 @@ COPY web ./web
 COPY src/autonavlog/nav/data/vor_stations.json ./src/autonavlog/nav/data/vor_stations.json
 COPY data/reference/vrep.json ./data/reference/vrep.json
 COPY data/reference/rjfm/rjfm-reference.json ./data/reference/rjfm/rjfm-reference.json
+COPY data/reference/airport-runways-20261224.json ./data/reference/airport-runways-20261224.json
 RUN npm --prefix web run build
 
 
