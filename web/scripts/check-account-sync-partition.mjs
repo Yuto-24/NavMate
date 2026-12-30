@@ -136,7 +136,7 @@ export function check() {
   const local = shard => listLocal('test:local', [
     '--grep-invert', '@sea-detail|@map-detail',
     ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/11`] : []),
-  ], shard ? '13:12:12:10:6:9:8:10:7:9:9' : '');
+  ], shard ? '13:12:12:10:6:9:8:10:5:9:11' : '');
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
     if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;

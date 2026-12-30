@@ -945,7 +945,7 @@ CI の移行・契約検証は既存の `contracts`、`migration-chromium`、`mi
 shard 配分と重み付けは、`storage-upgrade` と Local 回帰の偏りを平準化するために設定している。
 2026-12-29 JST 時点の計測では、[PR #783（認証 E2E 修正）](https://github.com/Yuto-24/NavMate/actions/runs/52339079124) の `storage-upgrade` 42 件が 6.5 分、うち `schema4` 14 件が各ケース開始時刻差から約 165 秒だった。
 [main #771（ETD 時刻入力）](https://github.com/Yuto-24/NavMate/actions/runs/52444111392) では Local の `persistence.spec.ts` が 9.1 分だった。
-Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、後続処理を含む所要時間を基に Local を `13:12:12:10:6:9:8:10:7:9:9`、認証を `6:3:5`、Chromium 同期を `2:3:3:3` としている。
+Playwright 1.62.1 の内部変数 `PWTEST_SHARD_WEIGHTS` は件数比を指定するもので、後続処理を含む所要時間を基に Local を `13:12:12:10:6:9:8:10:5:9:11`、認証を `6:3:5`、Chromium 同期を `2:3:3:3` としている。
 テストの入替や Playwright のバージョン更新時は `node web/scripts/check-account-sync-partition.mjs` で実収集の重複と漏れを検証し、各 shard の件数と後続処理を含むジョブ全体の所要時間も再確認する。
 
 `pytest` は独立した5つのDockerランナーへ分割し、Python 3.12環境・インストール済みパッケージ・sourceの `public` と生成した `static` を各自で検証する。
@@ -956,6 +956,7 @@ GitHub Actions の Python 3.12 Docker による pytest 5分割ジョブのみ `C
 Python 3.12 の `sysmon` は分岐計測に非対応である。
 計測方式を変更する際は、同一ケースで `coverage json` の `executed_lines`・`missing_lines`・`excluded_lines` をファイル単位で比較して一致を確認する。
 
+[5分割の初回計測](https://github.com/Yuto-24/NavMate/actions/runs/52717148688)では shard 1 の検査工程171秒のうち pytest が約151秒だった。全ランナーが shard 1 の共通検査分を20秒として同じ配分を計算する。
 分割時は実測秒の長いものから割当合計秒が最小のランナーへ順に割り当て、通常はファイル単位で実行順を維持する。
 `tests/unit/test_rjfm_inbound_guidance.py` だけは独立ケースを `pytest` のnode IDごとに配分し、未計測の新規ファイルも中央値を用いて全件を対象に含める。
 重み付けデータは非分割Docker全件実行のJUnit XMLから `python scripts/pytest_timing_weights.py report.xml > scripts/pytest_file_durations.json` で更新する。
@@ -1131,6 +1132,7 @@ Googleアカウント切替の試験は、SEA待機を含む一連の操作の�
 セルのスピナーは巡航対象だけなので、全経路の完了判定には使いません。
 `sessionStorage`の復元fixtureを書き換える場合も背景保存の完了を待ちます。
 未完了のスナップショットを差し替えると、その後の区間別保存と競合して復元が拒否されます。
+[帯広到着の KML 復元試験](https://github.com/Yuto-24/NavMate/actions/runs/52717148688/job/163153781665)では、計算ボタンを押した後に自動保存が失敗しました。原因は特定できていません。試験の準備では DEM を欠測に固定し、2区間の記録と到着区間の評価結果が保存されてから復元用データを変更します。出発区間は SEA の評価対象区間長の上限（250 NM）を超えるため、両区間の評価成功を待つと先へ進めません。
 
 先行評価と強制再取得を扱う #526 のテストでは、`updateSea` の完了直後に保存失敗を模擬しますが、地形評価（[通知ジョブ](https://github.com/Yuto-24/NavMate/actions/runs/52270460999/job/161647885725)）だけで 5 秒を超えることがあります。
 そのため、保存失敗を模擬した時点を Promise で待ち、再取得時の通知の検証はその後に開始します。

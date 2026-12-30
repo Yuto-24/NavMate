@@ -21,6 +21,12 @@ def test_partition_keeps_every_file_once_and_balances_measured_work():
     assert sorted(file for group in bins for file in group) == sorted(durations)
 
 
+def test_partition_accounts_for_shared_checks_on_first_shard():
+    durations = {"slow": 40, "medium": 25, "fast": 5}
+    bins = shard.partition(list(durations), durations, 2, shared_seconds=20)
+    assert bins == [["medium"], ["slow", "fast"]]
+
+
 def test_partition_includes_new_files_and_is_order_independent():
     files = ["old", "new", "another"]
     bins = shard.partition(files, {"old": 10}, 2)
