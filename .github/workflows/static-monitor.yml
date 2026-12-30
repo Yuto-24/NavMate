@@ -112,22 +112,24 @@ jobs:
       - name: Check the one-time slot before authentication
         id: slot
         run: python3 scripts/static_ops/iam_diagnostic_once.py --gate
-      - name: Authenticate the one-time IAM diagnostic
-        id: iam-once
-        if: steps.slot.outputs.allowed == 'true' && vars.STATIC_QUOTA_GOOGLE_PROVIDER != '' && vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT != ''
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+      - name: Check out the same pinned auth action for isolated execution
+        if: steps.slot.outputs.allowed == 'true'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          project_id: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
-          workload_identity_provider: ${{ vars.STATIC_QUOTA_GOOGLE_PROVIDER }}
-          service_account: ${{ vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_lifetime: 60s
-          access_token_scopes: https://www.googleapis.com/auth/iam.test
-          create_credentials_file: false
-          export_environment_variables: false
+          repository: google-github-actions/auth
+          ref: 7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+          path: iam-once-auth
+          persist-credentials: false
       - name: Report a fixed diagnostic result
-        if: ${{ !cancelled() && steps.slot.outcome == 'success' }}
+        if: steps.slot.outputs.allowed == 'true' && vars.STATIC_QUOTA_GOOGLE_PROVIDER != '' && vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT != ''
         env:
-          IAM_ONCE_PROJECT: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
-          IAM_ONCE_TOKEN: ${{ steps.iam-once.outcome == 'success' && steps.iam-once.outputs.access_token || '' }}
+          INPUT_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          INPUT_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.STATIC_QUOTA_GOOGLE_PROVIDER }}
+          INPUT_SERVICE_ACCOUNT: ${{ vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT }}
+          INPUT_UNIVERSE: googleapis.com
+          INPUT_TOKEN_FORMAT: access_token
+          INPUT_ACCESS_TOKEN_LIFETIME: 60s
+          INPUT_ACCESS_TOKEN_SCOPES: https://www.googleapis.com/auth/iam.test
+          INPUT_CREATE_CREDENTIALS_FILE: 'false'
+          INPUT_EXPORT_ENVIRONMENT_VARIABLES: 'false'
         run: python3 scripts/static_ops/iam_diagnostic_once.py --query

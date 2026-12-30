@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -76,20 +77,38 @@ def post_once(project, token, timeout, before_send):
         connection.close()
 
 
+def authenticate(env):
+    # The pinned action can include response bodies in setFailed(). Keep both
+    # streams private and read its multiline output only in memory on Ubuntu.
+    with os.fdopen(os.memfd_create("iam-once"), "rb") as output:
+        fd = output.fileno()
+        subprocess.run(
+            ["node", "iam-once-auth/dist/main/index.js"],
+            env={**env, "GITHUB_OUTPUT": f"/proc/self/fd/{fd}"},
+            pass_fds=(fd,), check=True, timeout=45,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        output.seek(0)
+        tokens = re.findall(rb"^access_token<<(\S+)\n(\S+)\n\1$", output.read(), re.MULTILINE)
+        return tokens[0][1].decode("ascii") if len(tokens) == 1 else ""
+
+
 def query(env, clock=time.time, post=post_once):
     attempted = False
     try:
         if not allowed(env, clock()):
             return attempted, "unknown"
-        project = env.get("IAM_ONCE_PROJECT", "")
-        token = env.get("IAM_ONCE_TOKEN", "")
-        if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project) or not token:
+        project = env.get("INPUT_PROJECT_ID", "")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
             return attempted, "unknown"
         root = Path(env["RUNNER_TEMP"])
         with (root / "navmate-281-iam-once.claim").open("xb") as marker:
             marker.write(b"claimed\n")
+        if not allowed(env, clock()):
+            return attempted, "unknown"
+        token = authenticate(env)
         now = clock()
-        if not allowed(env, now):
+        if not token or not allowed(env, now):
             return attempted, "unknown"
         expires = int(env["IAM_ONCE_SLOT"].split(":")[2])
 
@@ -113,9 +132,11 @@ def main():
             f.write("allowed=" + str(allowed(os.environ, time.time())).lower() + "\n")
     elif sys.argv[1:] == ["--query"]:
         attempted, result = query(os.environ)
+        line = ("IAM one-time diagnostic: attempted=" + ("yes" if attempted else "no")
+                + "; permission=" + result)
+        print(line)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            f.write("IAM one-time diagnostic: attempted=" + ("yes" if attempted else "no")
-                    + "; permission=" + result + "\n")
+            print(line, file=f)
     else:
         raise SystemExit(2)
 
