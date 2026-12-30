@@ -3,14 +3,19 @@ on:
   schedule:
     - cron: '53 * * * *'
   workflow_dispatch:
+    inputs:
+      iam_test_once:
+        type: boolean
+        default: false
+        required: false
 permissions:
   contents: read
 concurrency:
-  group: static-monitor
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.iam_test_once && 'static-monitor-iam-once' || 'static-monitor' }}
   cancel-in-progress: false
 jobs:
   monitor:
-    if: vars.STATIC_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    if: vars.STATIC_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.iam_test_once)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,7 +38,7 @@ jobs:
           fi
   quota-monitor:
     # Follow-up #281: enabling catalog monitoring does not opt into quota collection.
-    if: vars.STATIC_QUOTA_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    if: vars.STATIC_QUOTA_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.iam_test_once)
     permissions:
       contents: read
       actions: read
@@ -82,3 +87,47 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/static_ops/collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"
+
+  # Temporary #281 diagnostic. Unarmed unless an exact, short-lived slot is set.
+  iam-test-once:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.iam_test_once &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      vars.STATIC_QUOTA_MONITOR_ENABLED == 'true' && github.run_attempt == '1' &&
+      vars.STATIC_QUOTA_IAM_ONCE_SLOT != ''
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      IAM_ONCE_SLOT: ${{ vars.STATIC_QUOTA_IAM_ONCE_SLOT }}
+      IAM_ONCE_SELECTED: ${{ inputs.iam_test_once }}
+      IAM_ONCE_ENABLED: ${{ vars.STATIC_QUOTA_MONITOR_ENABLED }}
+      IAM_ONCE_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Check the one-time slot before authentication
+        id: slot
+        run: python3 scripts/static_ops/iam_diagnostic_once.py --gate
+      - name: Authenticate the one-time IAM diagnostic
+        id: iam-once
+        if: steps.slot.outputs.allowed == 'true' && vars.STATIC_QUOTA_GOOGLE_PROVIDER != '' && vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.STATIC_QUOTA_GOOGLE_PROVIDER }}
+          service_account: ${{ vars.STATIC_QUOTA_GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 60s
+          access_token_scopes: https://www.googleapis.com/auth/iam.test
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Report a fixed diagnostic result
+        if: ${{ !cancelled() && steps.slot.outcome == 'success' }}
+        env:
+          IAM_ONCE_PROJECT: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          IAM_ONCE_TOKEN: ${{ steps.iam-once.outcome == 'success' && steps.iam-once.outputs.access_token || '' }}
+        run: python3 scripts/static_ops/iam_diagnostic_once.py --query
