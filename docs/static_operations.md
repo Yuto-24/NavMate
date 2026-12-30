@@ -1081,9 +1081,9 @@ the monitored Firebase project on Spark.
 To configure this setup, enable the Cloud Monitoring API on the dedicated
 consumer project and grant `roles/serviceusage.serviceUsageConsumer` to the
 existing monitoring service account there. Retain its existing permissions on
-the monitored Firebase project. Set the dedicated project ID in the repository
-variable `STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT`, injected solely into the
-monitoring workflow.
+the monitored Firebase project. Set the dedicated project ID as the repository Actions secret
+`STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT`, injected solely into the
+monitoring collection step to mask the ID in public workflow logs.
 
 The consumer project setting is restricted to `timeSeries` and
 `metricDescriptors` requests for the monitored project. The same project,

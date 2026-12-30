@@ -38,6 +38,7 @@ def test_all_live_gates_collect_without_operator_report_or_reusable_output():
                 assert "STATIC_GITHUB_READ_TOKEN" not in step
                 assert "STATIC_ACTIONS_READ_TOKEN" not in step
                 assert "STATIC_GOOGLE_ACCESS_TOKEN" not in step
+                assert "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT" not in step
     for step in COLLECTION:
         assert "shell: bash" in step and "set -euo pipefail" in step
         assert 'collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"' in step
@@ -112,6 +113,12 @@ def test_only_quota_monitor_gets_short_lived_read_credentials():
     assert "steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID" in collect
     assert "&& steps.quota-cloudflare.outputs.account || ''" in collect
     assert "STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}" in collect
+    assert (
+        "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT: "
+        "${{ secrets.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT }}" in collect
+    )
+    assert "vars.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT" not in MONITOR
+    assert MONITOR.count("secrets.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT") == 1
     assert "!cancelled() && steps.checkout.outcome == 'success'" in collect
     assert (
         "steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token"
