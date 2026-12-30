@@ -1006,7 +1006,7 @@ export function NavLogTable({
           </aside>
         )}
         <FuelPlanTable display={buildFuelPlanDisplay(outcome)} shortage={noticeText(outcome, "INSUFFICIENT_FUEL")} />
-        {!wbAction && profile}
+        {profile}
         <div className="nav-log-footer-details">
           {visibleSea && onSeaAcquire && <SeaPanel plan={visibleSea}
             disabled={seaDisabled} pending={seaPending} onAcquire={onSeaAcquire} />}
@@ -1018,11 +1018,9 @@ export function NavLogTable({
               <p>{issue.message}</p>
             </aside>
           ))}
-          {!wbAction && actions}
+          {actions}
         </div>
-        {wbAction && profile}
       </div>
-      {wbAction && actions}
       {rjfmGuidance && <RjfmGuidancePanel guidance={rjfmGuidance} />}
     </section>
   );
