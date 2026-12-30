@@ -90,7 +90,7 @@ def test_workflow_preserves_aggregate_gates_and_all_browser_suites():
     assert "@local-main" in package
     assert '["local","acceptance","clipboard","notification"]' in workflow
     assert '"web/playwright.${{ matrix.suite }}.config.ts" --workers=2' in workflow
-    assert "python scripts/check_pytest_shards.py coverage-shards 4" in workflow
+    assert "python scripts/check_pytest_shards.py coverage-shards 5" in workflow
     assert "python -m coverage combine coverage-shards/*/.coverage" in workflow
 
 

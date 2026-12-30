@@ -169,7 +169,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -179,7 +179,7 @@ jobs:
       - name: Run tests with the capability workflow contract
         run: >-
           docker run --rm
-          --env CI_PYTEST_SHARD=${{ matrix.shard }}/4
+          --env CI_PYTEST_SHARD=${{ matrix.shard }}/5
           --env COVERAGE_CORE=sysmon
           --env COVERAGE_FILE=/ci-results/.coverage
           --env CI_PYTEST_MANIFEST=/ci-results/collection.json
@@ -220,7 +220,7 @@ jobs:
           path: coverage-shards
       - name: Verify complete collection and combine coverage
         run: |
-          python scripts/check_pytest_shards.py coverage-shards 4
+          python scripts/check_pytest_shards.py coverage-shards 5
           python -m coverage combine coverage-shards/*/.coverage
           python -m coverage report --rcfile=pyproject.toml
 
@@ -366,7 +366,7 @@ jobs:
           ${{ fromJSON(github.event_name == 'pull_request'
           && (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'
           && '[]' || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3}]')
-          || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5},{"suite":"local","shard":6},{"suite":"local","shard":7},{"suite":"local","shard":8},{"suite":"local","shard":9},{"suite":"local","shard":10}]') }}
+          || '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5},{"suite":"local","shard":6},{"suite":"local","shard":7},{"suite":"local","shard":8},{"suite":"local","shard":9},{"suite":"local","shard":10},{"suite":"local","shard":11}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -432,26 +432,22 @@ jobs:
             npm --prefix web run test:local:full -- --grep '@local-smoke'
             exit 0
           fi
-          case "${{ matrix.suite }}" in
-            local) shard=${{ matrix.shard }} ;;
-            clipboard) shard=11 ;;
-            acceptance) shard=12 ;;
-            *) exit 1 ;;
-          esac
-          local_status=0
-          PWTEST_SHARD_WEIGHTS=17:11:10:9:6:9:8:9:6:10:5:5 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard="$shard/12" || local_status=$?
           if [ "${{ matrix.suite }}" = local ]; then
+            local_status=0
+            PWTEST_SHARD_WEIGHTS=13:12:12:10:6:9:8:10:7:9:9 npm --prefix web run test:local -- --grep-invert '@sea-detail|@map-detail' --workers=2 --fully-parallel --shard=${{ matrix.shard }}/11 || local_status=$?
             if [ '${{ matrix.shard }}' = 1 ]; then
               AUTONAVLOG_LOCAL_URL=http://127.0.0.1:4174 npm --prefix web run test:static -- --grep '@local-static'
             fi
+            exit "$local_status"
           elif [ "${{ matrix.suite }}" = clipboard ]; then
             npm --prefix web exec -- playwright test --config "web/playwright.${{ matrix.suite }}.config.ts" --workers=2
-          else
+          elif [ "${{ matrix.suite }}" = acceptance ]; then
             npm --prefix web exec -- playwright test --config web/playwright.browser-acceptance.config.ts --workers=2
             AUTONAVLOG_TEST_FIXTURES=1 VITE_TAF_PROXY_URL=https://taf.example/taf npm --prefix web run build:local
             npm --prefix web run test:taf
+          else
+            exit 1
           fi
-          exit "$local_status"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -498,7 +494,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [chromium]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
         include:
           - {suite: webkit, shard: 1}
           - {suite: contracts, shard: 1}
@@ -558,8 +554,8 @@ jobs:
         if: matrix.suite != 'dev-shared'
         env:
           SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/3', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
-          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '3:4:4' || '' }}
+          SHARD: ${{ matrix.suite == 'chromium' && format('{0}/4', matrix.shard) || (matrix.suite == 'webkit' || matrix.suite == 'contracts' || startsWith(matrix.suite, 'migration-')) && 'ci' || '' }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.suite == 'chromium' && '2:3:3:3' || '' }}
         run: |
           # Only migration tests use the legacy HTTP fixture; sync uses Local + Firestore.
           if [[ "$SUITE" == migration-* ]]; then

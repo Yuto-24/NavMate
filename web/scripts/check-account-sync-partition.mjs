@@ -64,7 +64,7 @@ export function check() {
   const workflow = readFileSync(resolve(web, '../.github/workflows/test.yml'), 'utf8');
   const block = workflow.split('  account-sync-tests:\n')[1]?.split('\n  account-sync:\n')[0];
   verifyMatrix(block, [
-    'suite: [chromium]', 'shard: [1, 2, 3]', 'include:',
+    'suite: [chromium]', 'shard: [1, 2, 3, 4]', 'include:',
     '- {suite: webkit, shard: 1}', '- {suite: contracts, shard: 1}',
     '- {suite: migration-chromium, shard: 1}', '- {suite: migration-ipad-webkit, shard: 1}',
     '- {suite: dev-shared, shard: 1}', '- {suite: dev-shared, shard: 2}',
@@ -74,9 +74,9 @@ export function check() {
   const full = collect('sync');
   const webkit = collect('sync', '--project', 'webkit');
   assert.equal(webkit.length, 1, 'WebKit runs the representative sync flow');
-  const parallel = shard => ['--fully-parallel', '--workers=1', `--shard=${shard}/3`];
-  const chromium = [1, 2, 3].map(shard =>
-    collectWeighted('3:4:4', 'sync', '--project', 'chromium', ...parallel(shard)));
+  const parallel = (shard, count) => ['--fully-parallel', '--workers=1', `--shard=${shard}/${count}`];
+  const chromium = [1, 2, 3, 4].map(shard =>
+    collectWeighted('2:3:3:3', 'sync', '--project', 'chromium', ...parallel(shard, 4)));
   verify(full, [...chromium, webkit]);
   const components = collect('sync-component');
   verify(components, [collect('sync-component', '--project', 'chromium')]);
@@ -99,7 +99,7 @@ export function check() {
     "${{ fromJSON(github.event_name == 'pull_request'",
     "&& (needs.release-sources.result == 'success' && needs.release-sources.outputs.skip_local_auth == 'true'",
     "&& '[]' || '[{\"suite\":\"auth\",\"shard\":1},{\"suite\":\"auth\",\"shard\":2},{\"suite\":\"auth\",\"shard\":3}]')",
-    `|| '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5},{"suite":"local","shard":6},{"suite":"local","shard":7},{"suite":"local","shard":8},{"suite":"local","shard":9},{"suite":"local","shard":10}]') }}`,
+    `|| '[{"suite":"auth","shard":1},{"suite":"auth","shard":2},{"suite":"auth","shard":3},{"suite":"local","shard":2},{"suite":"local","shard":3},{"suite":"local","shard":4},{"suite":"local","shard":5},{"suite":"local","shard":6},{"suite":"local","shard":7},{"suite":"local","shard":8},{"suite":"local","shard":9},{"suite":"local","shard":10},{"suite":"local","shard":11}]') }}`,
   ]);
   const regression = readFileSync(resolve(web, '../.github/workflows/browser-regression.yml'), 'utf8');
   verifyMatrix(regression, ['suite: [focused-ux, sea-detail, navlog, map-detail]']);
@@ -118,7 +118,7 @@ export function check() {
   ], { cwd: web, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, PWTEST_SHARD_WEIGHTS: weights } }));
   const auth = args => identities(listLocal('test:auth', args, args ? '6:3:5' : ''));
-  verify(auth(), [1, 2, 3].map(shard => auth(parallel(shard))));
+  verify(auth(), [1, 2, 3].map(shard => auth(parallel(shard, 3))));
   const groups = localAssignments(listLocal('test:local:full'));
   const smoke = identities(listLocal('test:local:full', ['--grep', '@local-smoke']));
   verify(smoke, [groups['local-smoke']]);
@@ -135,15 +135,15 @@ export function check() {
   verify(identities(listLocal('test:static', ['--grep', '@local-static'])), [staticLocal]);
   const local = shard => listLocal('test:local', [
     '--grep-invert', '@sea-detail|@map-detail',
-    ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/12`] : []),
-  ], shard ? '17:11:10:9:6:9:8:9:6:10:5:5' : '');
+    ...(shard ? ['--workers=2', '--fully-parallel', `--shard=${shard}/11`] : []),
+  ], shard ? '13:12:12:10:6:9:8:10:7:9:9' : '');
   let savedRunRefresh = 0;
   const localFull = identities(local(), spec => {
     if (spec.tags.includes('saved-run-refresh')) savedRunRefresh++;
   });
   assert.equal(savedRunRefresh, 2);
   verify(localFull, [groups['local-main'], smoke]);
-  const localShards = Array.from({ length: 12 }, (_, i) => identities(local(i + 1)));
+  const localShards = Array.from({ length: 11 }, (_, i) => identities(local(i + 1)));
   verify(localFull, localShards);
   const seaDetail = identities(listLocal('test:local:full', ['--grep', '@sea-detail']));
   verify(seaDetail, [groups['sea-detail']]);

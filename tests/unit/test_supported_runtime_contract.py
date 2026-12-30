@@ -26,7 +26,7 @@ def test_backend_ci_runs_only_python_312() -> None:
     # YAML folds the read-only contract mount and image onto one command line.
     command = (
         "docker run --rm "
-        "--env CI_PYTEST_SHARD=${{ matrix.shard }}/4 "
+        "--env CI_PYTEST_SHARD=${{ matrix.shard }}/5 "
         "--env COVERAGE_CORE=sysmon "
         "--env COVERAGE_FILE=/ci-results/.coverage "
         "--env CI_PYTEST_MANIFEST=/ci-results/collection.json "
@@ -48,7 +48,7 @@ def test_backend_ci_runs_only_python_312() -> None:
     assert '"version": os.environ["EXPECTED_VERSION"]' in workflow
     assert "python-version: ${{ matrix." not in workflow
     assert "suite: [chromium]" in workflow
-    assert "shard: [1, 2, 3]" in workflow
+    assert "shard: [1, 2, 3, 4]" in workflow
     assert '["local","acceptance","clipboard","notification"]' in workflow
     assert '"3.10"' not in workflow
     assert '"3.11"' not in workflow
