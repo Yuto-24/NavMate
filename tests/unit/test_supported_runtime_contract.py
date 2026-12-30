@@ -48,7 +48,7 @@ def test_backend_ci_runs_only_python_312() -> None:
     assert '"version": os.environ["EXPECTED_VERSION"]' in workflow
     assert "python-version: ${{ matrix." not in workflow
     assert "suite: [chromium]" in workflow
-    assert "shard: [1, 2, 3, 4]" in workflow
+    assert "shard: [1, 2, 3, 4, 5]" in workflow
     assert '["local","acceptance","clipboard","notification"]' in workflow
     assert '"3.10"' not in workflow
     assert '"3.11"' not in workflow
