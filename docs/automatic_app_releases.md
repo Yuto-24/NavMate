@@ -135,9 +135,12 @@ After the publishing job acquires the lease:
    an expired preparation plan. Manual and migration publications still rebuild.
 5. For both reuse and rebuild, check every file in an isolated read-only copy
    against the verified build inventory. Use that copy for the Wrangler upload
-   and post-deployment verification. Keep the Wrangler cache directory outside
-   the read-only copy because Wrangler writes cache data after sending the
-   deployment request. Retain configuration, Rules and concurrency checks.
+   and post-deployment verification. Set only the upload working directory
+   itself to `0700` so Wrangler 4.132.0 can create `.wrangler/tmp` as a non-root
+   user. Keep `dist-static` and its subdirectories at `0500`, and `wrangler.json`
+   and all deployed files at `0400`. Keep the Wrangler cache outside the working
+   directory because Wrangler writes cache data after sending the deployment
+   request. Retain configuration, Rules and concurrency checks.
    Check [MSM freshness](static_operations.md#アプリ配備時のmsm予報)
    separately from plan expiration, including after copying. Newly generated
    data must be within 30 minutes of generation. Reused data must have at least

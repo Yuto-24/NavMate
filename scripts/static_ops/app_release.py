@@ -1459,7 +1459,7 @@ def verified_upload(destination: Path, release_digest: str, report_digest: str,
         if path.is_symlink():
             raise ValueError("Symlink in static artifact")
         path.chmod(0o500 if path.is_dir() else 0o400)
-    stage.chmod(0o500)
+    stage.chmod(0o700)
     gate.verify_context(stage)
     dist = stage / "dist-static"
     require(digest((dist / "release.json").read_bytes()) == release_digest,

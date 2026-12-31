@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -369,9 +370,21 @@ def test_only_verified_static_bytes_reach_wrangler(tmp_path, monkeypatch, fallba
         assert args[1:4] == ["pages", "deploy", "dist-static"]
         assert Path(kwargs["env"]["WRANGLER_CACHE_DIR"]) == cwd.parent / "wrangler-cache"
         (original / "app.js").write_bytes(b"changed")
-        path = cwd / "dist-static/app.js"
-        assert path.read_bytes() == b"tested"
-        assert all(p.stat().st_mode & 0o222 == 0 for p in (cwd, path.parent, path))
+        scratch = cwd / ".wrangler/tmp"
+        scratch.mkdir(parents=True)
+        (scratch / "routes.json").write_bytes(b"{}")
+        assert cwd.stat().st_mode & 0o777 == 0o700
+        assert (cwd / "wrangler.json").stat().st_mode & 0o777 == 0o400
+        dist = cwd / "dist-static"
+        for path in (dist, *dist.rglob("*")):
+            assert path.stat().st_mode & 0o777 == (0o500 if path.is_dir() else 0o400)
+        if os.geteuid() != 0:
+            with pytest.raises(PermissionError):
+                (dist / "app.js").write_bytes(b"changed")
+            with pytest.raises(PermissionError):
+                (dist / "extra.js").touch()
+        assert (dist / "app.js").read_bytes() == b"tested"
+        app.gate.check_static(dist)
 
     def deploy(*args):
         app.Operator.upload(op, *args)
