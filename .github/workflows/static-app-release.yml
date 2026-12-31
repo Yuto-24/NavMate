@@ -149,6 +149,7 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
       - name: Prepare only a newer compatible stable Release
+        id: prepare
         timeout-minutes: 50
         env:
           # Separate existing credential: GITHUB_TOKEN cannot write Actions variables.
@@ -167,12 +168,13 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/firebase.readonly
           create_credentials_file: false
           export_environment_variables: false
-      - name: Publish the policy-authorized plan with a fresh isolated build
+      - name: Verify plan and publish
         timeout-minutes: 50
         env:
           GH_TOKEN: ${{ secrets.STATIC_APP_RELEASE_GH_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_TOKEN }}
           STATIC_GOOGLE_ACCESS_TOKEN: ${{ steps.rules-publish.outputs.access_token }}
+          PREPARED_PLAN_SHA256: ${{ steps.prepare.outputs.plan_sha256 }}
         run: python3 scripts/static_ops/release_automation.py publish
       - name: Retain bounded common release observations
         id: review

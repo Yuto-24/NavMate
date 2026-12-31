@@ -59,6 +59,10 @@ def is_empty_rish_index(listing: str, directory_url: str) -> bool:
     return re.sub(r">\s+<", "><", listing.strip()) == re.sub(r">\s+<", "><", expected)
 
 
+class ReuseWindowClosed(ValueError):
+    pass
+
+
 def preflight(origin: str, now: datetime | None = None) -> dict:
     """Read canonical and upstream metadata; admit only a newer complete Run or a healthy no-op."""
     return preflight_catalog(fetch(
@@ -138,7 +142,7 @@ def preflight_catalog(raw: bytes, now: datetime | None = None) -> dict:
         ):
             raise NoCompatibleRunError("Published latest Run has incomplete catalog coverage")
         if remaining < 7200:
-            raise ValueError(
+            raise ReuseWindowClosed(
                 "No new Run and production freshness warning (less than two hours or expired)")
     return {"status": "NEW_RUN" if proceed else "NO_NEW_RUN", "proceed": proceed,
             "published_run": latest.strftime("%Y%m%d%H%M%S"),

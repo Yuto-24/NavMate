@@ -23,7 +23,7 @@ from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
 from autonavlog.weather.msm_regions import forecast_end  # noqa: E402
 from scripts.prepare_msm_feed import full_run_requirements  # noqa: E402
 from scripts.static_ops import msm_summary  # noqa: E402
-from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
+from scripts.static_ops.preflight_feed import ReuseWindowClosed, preflight_catalog  # noqa: E402
 
 
 def coverage_runs(catalog: WeatherCatalog) -> set[str]:
@@ -53,17 +53,24 @@ def try_reuse(output: Path, app: Path, now: datetime) -> dict | None:
         return None
 
 
+def validate_lifetime(generated: datetime, expires: datetime, now: datetime,
+                      *, reused: bool) -> None:
+    if (generated > now
+            or (not reused and generated < now - timedelta(minutes=30))
+            or expires - generated != timedelta(hours=6)):
+        raise ValueError("MSM catalog freshness/lifetime invalid")
+    if expires < now + timedelta(hours=2):
+        error = ReuseWindowClosed if reused else ValueError
+        raise error("MSM catalog freshness/lifetime invalid")
+
+
 def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: int = 24,
                   reused: bool = False) -> dict:
     raw = (output / "catalog.json").read_bytes()
     catalog = WeatherCatalog.model_validate_json(raw)
     if reused and report != {"reused_catalog_sha256": hashlib.sha256(raw).hexdigest()}:
         raise ValueError("MSM catalog does not match the delivered feed.")
-    if (catalog.generated_at > now
-            or (not reused and catalog.generated_at < now - timedelta(minutes=30))
-            or catalog.expires_at - catalog.generated_at != timedelta(hours=6)
-            or catalog.expires_at < now + timedelta(hours=2)):
-        raise ValueError("MSM catalog freshness/lifetime invalid")
+    validate_lifetime(catalog.generated_at, catalog.expires_at, now, reused=reused)
     start = now.replace(minute=0, second=0, microsecond=0)
     requirements = ForecastRequirements(
         tuple(start + timedelta(hours=i) for i in range(horizon_hours + 1)),

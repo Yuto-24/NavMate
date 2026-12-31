@@ -21,6 +21,8 @@ PHASES = frozenset(
         "paused-readback",
         "quiescence",
         "fresh-build-test",
+        "prepared-feed-preflight",
+        "reuse-prepared",
         "pre-upload",
         "upload",
         "canonical-verification",

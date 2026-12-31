@@ -38,6 +38,7 @@ Read [the workflow](README.md) before adding or applying lessons. For the full m
 - [起動性能と配布データの境界](../evidence/performance/startup-422-20261118.md): Issue #422。異なる時刻の単純比較を避け、前後を交互に測定。当時は未使用AIP原本の配布除外に合わせ、予備APIのデータ照合対象も揃えた。計算に必要な原本PDFは維持する。統合後はLast Calculationを持つProjectでも再測定。配布前のヘルパー読込は古いインストールと未生成のpackage metadataの両方に依存しないことを確認する。
 - [MSMの配信分離を見送る判断（2026-12-28）](../app_publication_audit.md#msmの配信分離を見送る判断2026-12-28)（現行の一体配信を維持する判断記録。過去の[MSM配信の隔離比較（2026-12-27）](../app_publication_audit.md#msm配信の隔離比較2026-12-27)も同文書に収録）
 - [App publication audit](../app_publication_audit.md): prepare/publish重複、排他、部分失敗、診断境界。#440で共通の期限表示・確認記録・工程計測を追加。2026-11-15の既存Runのstep計測ではArtifact uploadは2秒／4秒。build-onceは保留。
+- [自動公開の候補再利用（#805）](../automatic_app_releases.md#publication-and-failure-behavior)では、計画の SHA-256 の受け渡し、読み取り専用コピーの全件検査、計画と気象の期限、同一初期時刻の原本差し替えを検出できない条件を整理する。
 - [E2E 成功後の成果物検査](../app_publication_audit.md#e2e-成功後の成果物検査v291): v2.9.1 の公開障害を調査し、湿域データ入りの合成成果物を鮮度情報の追記後に検査すると、台帳のキー順だけで失敗することを再現。
 - [承認済みアプリとAIP検査の配布形式不一致](../app_publication_audit.md#2026-11-22-承認済みアプリとaip検査の配布形式不一致): 2026-11-22観測。旧アプリ自身のテスト成功だけでは、新toolingとの互換性を保証しない。確認済み旧SHAに限定したMSM更新と、新コミットのAIP欠落拒否を検証する。
 - [定期・自動補完公開での AIP 意味検査再利用](../static_operations.md#reusing-aip-verification-on-scheduled-publishes)（対象範囲、ビルド時刻固定、Actions 証跡突合と契約版運用）

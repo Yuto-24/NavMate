@@ -395,6 +395,27 @@ def test_app_reuses_unchanged_feed_and_rechecks_actual_publication_time(delivere
     assert try_reuse(delivered, tmp_path, now) is None
 
 
+def test_identical_listing_does_not_establish_upstream_payload_identity(
+    full_source, tmp_path, monkeypatch,
+):
+    from scripts.static_ops import preflight_feed
+
+    feed = tmp_path / "feed"
+    updated = tmp_path / "updated"
+    prepare_msm_feed.produce(feed, tmp_path / "cache", START, 25, Bounds(), now=START,
+                             full_run=True)
+    monkeypatch.setattr("jma_gpv_weather.cache.acquire_files", lambda files, *a: (
+        [], {remote.url: "b" * 64 for remote in files}))
+    prepare_msm_feed.produce(updated, tmp_path / "updated-cache", START, 25, Bounds(),
+                             now=START, full_run=True)
+    before, after = consumer(feed).catalog, consumer(updated).catalog
+    assert before.listings == after.listings and before.assets != after.assets
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: after.listings)
+    raw = (feed / "catalog.json").read_bytes()
+    assert preflight_feed.preflight_catalog(raw, START)["status"] == "NO_NEW_RUN"
+    assert validator.try_reuse(feed, tmp_path, START) is not None
+
+
 def test_app_reuses_full_run_across_utc_midnight(full_source, tmp_path, monkeypatch):
     from scripts.static_ops import preflight_feed
     from scripts.static_ops.validate_feed import try_reuse
@@ -512,3 +533,94 @@ def test_static_release_reuses_restored_feed_and_revalidates_upload(delivered, t
     Clock.current = START + timedelta(hours=4, seconds=1)
     with pytest.raises(ValueError, match="freshness"):
         operator.validate_build(destination, NEW, snapshot)
+
+
+@pytest.mark.parametrize("stage", ["exact", "publish", "discovery", "dependencies", "new-run"])
+def test_automatic_release_rebuilds_only_after_reuse_window(
+    tmp_path, full_source, monkeypatch, stage,
+):
+    import shutil
+
+    from scripts.static_ops import app_release as app
+    from scripts.static_ops import preflight_feed, release_automation
+    from tests.unit.test_release_automation import NEW, OLD, RecoveryOperator
+    from tests.unit.test_static_publication_gate import fixture_artifact
+
+    class Operator(RecoveryOperator):
+        build = app.Operator.build
+        validate_build = app.Operator.validate_build
+        prepare_upload = app.Operator.prepare_upload
+        newer_weather_run = app.Operator.newer_weather_run
+
+    delivered = tmp_path / "delivered"
+    prepare_msm_feed.produce(delivered, tmp_path / "cache", START, 25, Bounds(), now=START,
+                             full_run=True)
+    original = (delivered / "catalog.json").read_bytes()
+    listings = json.loads(original)["listings"]
+    boundary = START + timedelta(hours=4)
+    late = boundary + timedelta(seconds=1)
+    full_source.current = boundary
+    monkeypatch.setattr(app, "datetime", full_source)
+    monkeypatch.setattr(app.gate, "datetime", full_source)
+    monkeypatch.setattr(preflight_feed, "acquire_listings", lambda *a, **kw: listings)
+    op = Operator(app.ROOT)
+    builds = []
+    generations = []
+
+    def restore(origin, feed, now, **kwargs):
+        shutil.copytree(delivered, feed)
+        builds.append(feed.parent)
+
+    def command(args, **kwargs):
+        if args[1].endswith("prepare_msm_feed.py"):
+            assert "--full-run" in args and args[args.index("--hours") + 1] == "25"
+            generations.append(builds[-1])
+            return json.dumps(prepare_msm_feed.produce(
+                builds[-1] / "feed", builds[-1] / "cache", boundary, 25, Bounds(),
+                now=full_source.current, full_run=True))
+        if args[:2] == ["docker", "run"]:
+            config = app.public_configuration(op.state["variables"])
+            dist = fixture_artifact(builds[-1] / "app", {
+                "commit": NEW, "dirty": False, "configuration": config})
+            target = dist / "weather/msm"
+            shutil.copytree(builds[-1] / "feed", target, dirs_exist_ok=True)
+            release = json.loads((dist / "release.json").read_bytes())
+            for path in target.iterdir():
+                release["files"][str(path.relative_to(dist))] = app.freshness.inventory(
+                    path.read_bytes())
+            app.write_json(dist / "release.json", release)
+        if args[0] == "npm" and stage == "dependencies":
+            full_source.current = late
+        return ""
+
+    monkeypatch.setattr(app, "restore", restore)
+    monkeypatch.setattr(app, "command", command)
+    reviewed = release_automation.execute(op, NEW, OLD, tmp_path, phases=("prepare",))
+    if stage == "discovery":
+        def advance(operator, paused):
+            if paused:
+                full_source.current = late
+        op.snapshot_hook = advance
+    if stage in ("publish", "new-run"):
+        full_source.current = late
+    if stage == "new-run":
+        url = next(key for key, value in listings.items() if value)
+        listing = listings[url]
+        listings[url] += "\n" + "\n".join(
+            row.replace("2026103100", "2026103112")
+            for row in listing.splitlines() if "2026103100" in row)
+        monkeypatch.setattr(prepare_msm_feed, "urlopen", lambda address, **kw: io.BytesIO(
+            listings.get(address.rstrip("/"), "").encode()))
+    release_automation.execute(op, NEW, OLD, tmp_path, phases=("publish",), reviewed=reviewed)
+    assert generations == ([] if stage == "exact" else [tmp_path / "fresh"])
+    assert builds == [tmp_path / "prepared", *generations]
+    assert op.uploaded not in builds
+    dist = op.uploaded / "upload/dist-static"
+    app.gate.verify_context(dist.parent)
+    uploaded = consumer(dist / "weather/msm").catalog
+    assert uploaded.generated_at == (full_source.current if generations else START)
+    assert max(a.run for a in uploaded.assets) == (
+        "20261031120000" if stage == "new-run" else "20261031090000")
+    assert (delivered / "catalog.json").read_bytes() == original
+    assert op.calls.count("upload") == 1 and op.calls.count("verify") == 2
+    assert op.state["variables"]["STATIC_APPROVED_SHA"] == NEW
