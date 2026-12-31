@@ -89,17 +89,22 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
             "STATIC_GOOGLE_ACCESS_TOKEN", "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT",
         )}
         client = native.api.Client(env, google_diagnostics=True)
-        client.request_limit -= 1
+        client.request_limit -= 1  # The workflow masks the Cloudflare account first.
 
     def daily(client, project, now):
         return quota_details.firestore_quota(client, project, now, partial=partial)
 
+    invoice = False
+
+    def collect_invoice():
+        nonlocal invoice
+        invoice = quota_summary.invoice_record(client, env, now, diagnostics)
+
     fragments, checks = native.collect_fragments(
         env, now, client, partial=partial, diagnostics=diagnostics,
         daily_quota=None if publication else daily,
+        before_pages=collect_invoice if summary else None,
     )
-    if summary:
-        invoice = quota_summary.invoice_record(client, env, now, diagnostics)
     limits = verify_limits.audit(now, limits_client)
     plans = {}
     plan_observations = {}

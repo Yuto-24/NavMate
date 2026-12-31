@@ -7,6 +7,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -321,3 +322,75 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
         assert checks[name]["observation"] == "UNKNOWN"
     assert set(calls[:5]) == set(responses)
     assert calls[5:] == ([] if budget == "requests" else ["summary"])
+
+
+def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget(
+    monkeypatch, tmp_path, capsys,
+):
+    env = {
+        "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
+        "STATIC_CLOUDFLARE_READ_TOKEN": "SECRET",
+    }
+    billing = {
+        "id": "private-event", "invoice_id": "private-invoice",
+        "type": "invoice", "occurred_at": NOW.isoformat(),
+        "currency": "USD", "status": "paid",
+        "amount_to_pay": 10, "amount_remaining": 0,
+    }
+    responses = {
+        "subscriptions": page([subscription()]),
+        "graphql": {"data": {"viewer": {"accounts": [
+            {"workersInvocationsAdaptive": [{"sum": {"requests": 12345}}]},
+        ]}}},
+        "history": {"success": True, "result": [billing],
+                    "result_info": {"page": 1, "per_page": 50, "next_page": False}},
+        "projects": page([{"id": "project-1", "name": "project-1"}]),
+    }
+    calls = []
+    clients = []
+    responses["accounts"] = page([{"id": ACCOUNT}])
+    responses["accounts"]["result_info"]["per_page"] = 5
+
+    def open_request(request, **kwargs):
+        url = urlsplit(request.full_url)
+        path = url.path.rsplit("/", 1)[1]
+        calls.append(path)
+        if path == "deployments":
+            number = int(parse_qs(url.query)["page"][0])
+            records = [deployment(id=f"deployment-{number}-{i}") for i in range(cf.PAGE_SIZE)]
+            data = page(records, number, cf.PAGE_SIZE * cf.api.MAX_REQUESTS, cf.api.MAX_REQUESTS)
+        else:
+            data = responses[path]
+        response = io.BytesIO(json.dumps(data).encode())
+        response.status = 200
+        return response
+
+    real_client = cf.api.Client
+
+    def create_client(*args, **kwargs):
+        client = real_client(*args, opener=SimpleNamespace(open=open_request), **kwargs)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(cf.api, "Client", create_client)
+    output = tmp_path / "account-mask-output"
+    monkeypatch.setattr(gate.quota_summary, "os", SimpleNamespace(environ={
+        **env, "GITHUB_ACTIONS": "true", "GITHUB_OUTPUT": str(output),
+    }))
+    gate.quota_summary.mask_account()
+    capsys.readouterr()
+    assert output.read_text() == f"account={ACCOUNT}\n"
+    monkeypatch.setattr(
+        gate.verify_limits, "audit", lambda *args: {"status": "BLOCKED", "checks": []},
+    )
+    status, report = gate.evaluate(env, NOW, summary=True, clock=lambda: NOW)
+    assert status == "BLOCKED"
+    assert len(clients) == 2
+    assert clients[1].request_limit == cf.api.MAX_REQUESTS - 1
+    assert calls[:5] == ["accounts", "subscriptions", "graphql", "history", "projects"]
+    assert calls[5:] == ["deployments"] * (cf.api.MAX_REQUESTS - 5)
+    assert len(calls) == cf.api.MAX_REQUESTS
+    assert "Workers \u53d6\u5f97\u72b6\u614b OK" in report
+    assert "Pages \u53d6\u5f97\u72b6\u614b UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in report
+    assert "paid\uff09 \u8a18\u9332\u78ba\u8a8d" in report
+    assert "12345" not in report and "private-invoice" not in report
