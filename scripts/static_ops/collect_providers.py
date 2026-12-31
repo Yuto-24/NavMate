@@ -336,7 +336,9 @@ def github_storage_summary(client, repository, sku, now):
     }
 
 
-def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, diagnostics=None):
+def collect_fragments(
+    env, now, client=None, *, partial=None, daily_quota=None, diagnostics=None, before_pages=None,
+):
     """Return native fragments in memory for the collection gate, never for export."""
     client = client or api.Client(env, public_cache=True)
     fragments = {}
@@ -456,15 +458,20 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, 
 
     # Inventory is private supporting material, never a plan or quota metric.
     # Reuse the same request/time budget; no pagination can retry without bound.
-    for name, action in (
-        ("cloudflare_subscriptions_inventory", cloudflare.subscriptions_inventory),
-        ("cloudflare_pages_inventory", cloudflare.pages_inventory),
-    ):
+    def inventory(name, action):
         run(
             name,
-            lambda action=action: action(client, account()),
+            lambda: action(client, account()),
             success="inventory_validated_not_evidence",
         )
+
+    inventory("cloudflare_subscriptions_inventory", cloudflare.subscriptions_inventory)
+
+    # The collection gate keeps its existing inventory-first priority. For the
+    # public monitor, collect the bounded usage and billing checks first so
+    # retained deployment pagination cannot consume their shared request budget.
+    if before_pages is None:
+        inventory("cloudflare_pages_inventory", cloudflare.pages_inventory)
 
     for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
         run(
@@ -477,6 +484,10 @@ def collect_fragments(env, now, client=None, *, partial=None, daily_quota=None, 
         lambda: api.worker_invocations(client, account(), now),
         success="analytics_collected_not_quota_evidence",
     )
+
+    if before_pages is not None:
+        before_pages()
+        inventory("cloudflare_pages_inventory", cloudflare.pages_inventory)
 
     for check in checks:
         if check["check"] not in fragments:
