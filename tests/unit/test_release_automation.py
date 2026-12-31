@@ -389,9 +389,12 @@ def test_only_verified_static_bytes_reach_wrangler(tmp_path, monkeypatch, fallba
         assert op.workflow_state == "active"
 
 
-@pytest.mark.parametrize("reused", [False, True])
-def test_msm_deadline_during_copy_blocks_upload_even_with_current_plan(
-    tmp_path, monkeypatch, reused,
+@pytest.mark.parametrize("case", [
+    "reused", "generated", "build-failed", "tampered", "regressed", "plan-expired",
+    "fresh-expired", "fresh-tampered", "invalid-lifetime", "final-evidence",
+])
+def test_msm_deadline_during_copy_rebuilds_once_or_stops_before_upload(
+    tmp_path, monkeypatch, case,
 ):
     class Clock(app.datetime):
         current = app.datetime.now(app.UTC)
@@ -404,15 +407,23 @@ def test_msm_deadline_during_copy_blocks_upload_even_with_current_plan(
     op = RecoveryOperator(tmp_path)
     build = op.build
     copytree = app.shutil.copytree
+    if case == "build-failed":
+        op.fail = "fresh-build"
 
     def build_at_boundary(sha, snapshot, destination):
         build(sha, snapshot, destination)
         dist = destination / "upload/dist-static"
         catalog = json.loads((dist / "weather/msm/catalog.json").read_bytes())
+        reused = case != "generated" and destination.name == "prepared"
+        if destination.name == "fresh" and case == "regressed":
+            catalog["assets"][0]["run"] = "20261031030000"
         age = app.timedelta(hours=4) if reused else app.timedelta(minutes=30)
+        if destination.name == "fresh" and case == "plan-expired":
+            age = app.timedelta()
         generated = Clock.current - age
+        lifetime = app.timedelta(hours=5 if case == "invalid-lifetime" else 6)
         catalog.update(generated_at=generated.isoformat(),
-                       expires_at=(generated + app.timedelta(hours=6)).isoformat())
+                       expires_at=(generated + lifetime).isoformat())
         raw = json.dumps(catalog).encode()
         if reused:
             app.write_json(destination / "feed-report.json",
@@ -422,16 +433,50 @@ def test_msm_deadline_during_copy_blocks_upload_even_with_current_plan(
     def copy(*args, **kwargs):
         result = copytree(*args, **kwargs)
         if args[0] == tmp_path / "prepared/upload":
-            Clock.current += app.timedelta(seconds=1)
+            if case == "final-evidence":
+                evidence = app.require_prepared_evidence
+
+                def check(*args):
+                    evidence(*args)
+                    Clock.current += app.timedelta(seconds=1)
+                    monkeypatch.setattr(app, "require_prepared_evidence", evidence)
+
+                monkeypatch.setattr(app, "require_prepared_evidence", check)
+            else:
+                Clock.current += app.timedelta(seconds=1)
+            if case == "tampered":
+                (args[1] / "dist-static/index.html").write_text("tampered")
+        if args[0] == tmp_path / "fresh/upload":
+            if case == "plan-expired":
+                Clock.current += app.timedelta(minutes=30)
+            if case == "fresh-expired":
+                Clock.current += app.timedelta(seconds=1)
+            if case == "fresh-tampered":
+                replace_asset(args[1] / "dist-static", "index.html", b"changed")
         return result
 
     op.build = build_at_boundary
     monkeypatch.setattr(app.shutil, "copytree", copy)
-    with pytest.raises(ValueError, match="freshness"):
+    if case in ("reused", "final-evidence"):
         auto.execute(op, NEW, OLD, tmp_path)
-    assert "upload" not in op.calls
+        assert op.calls.count("fresh-build") == op.calls.count("upload") == 1
+        assert (op.uploaded / "upload/dist-static/index.html").read_bytes() == b"fresh"
+        assert op.state["variables"]["STATIC_APPROVED_SHA"] == NEW
+    else:
+        reason = {
+            "build-failed": "Simulated failure", "tampered": "inventory mismatch",
+            "fresh-tampered": "verified build manifest", "regressed": "older than",
+            "plan-expired": "stale",
+        }.get(case, "freshness")
+        with pytest.raises((ValueError, app.Blocked), match=reason):
+            auto.execute(op, NEW, OLD, tmp_path)
+        rebuild = case not in ("generated", "tampered", "invalid-lifetime")
+        assert op.calls.count("fresh-build") == int(rebuild)
+        assert "upload" not in op.calls and "approve" not in op.calls
+        assert op.state["target"]["commit"] == OLD
+        assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
     assert op.workflow_state == "active"
-    assert op.state["variables"]["STATIC_APPROVED_SHA"] == OLD
+    assert op.state["variables"]["STATIC_AUTOMATION_ENABLED"] == "true"
 
 
 def test_regenerated_run_cannot_regress_after_discovery(tmp_path):

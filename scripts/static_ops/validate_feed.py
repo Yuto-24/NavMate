@@ -23,7 +23,7 @@ from autonavlog.weather.msm_grid import REGIONS, validate_grid  # noqa: E402
 from autonavlog.weather.msm_regions import forecast_end  # noqa: E402
 from scripts.prepare_msm_feed import full_run_requirements  # noqa: E402
 from scripts.static_ops import msm_summary  # noqa: E402
-from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
+from scripts.static_ops.preflight_feed import ReuseWindowClosed, preflight_catalog  # noqa: E402
 
 
 def coverage_runs(catalog: WeatherCatalog) -> set[str]:
@@ -57,9 +57,11 @@ def validate_lifetime(generated: datetime, expires: datetime, now: datetime,
                       *, reused: bool) -> None:
     if (generated > now
             or (not reused and generated < now - timedelta(minutes=30))
-            or expires - generated != timedelta(hours=6)
-            or expires < now + timedelta(hours=2)):
+            or expires - generated != timedelta(hours=6)):
         raise ValueError("MSM catalog freshness/lifetime invalid")
+    if expires < now + timedelta(hours=2):
+        error = ReuseWindowClosed if reused else ValueError
+        raise error("MSM catalog freshness/lifetime invalid")
 
 
 def validate_feed(output: Path, report: dict, now: datetime, *, horizon_hours: int = 24,

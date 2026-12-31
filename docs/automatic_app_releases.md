@@ -141,8 +141,14 @@ After the publishing job acquires the lease:
    Check [MSM freshness](static_operations.md#アプリ配備時のmsm予報)
    separately from plan expiration, including after copying. Newly generated
    data must be within 30 minutes of generation. Reused data must have at least
-   two hours remaining. If remaining validity drops below two hours during upload,
-   post-deployment verification stops publication without automatic resumption.
+   two hours remaining. Exactly two hours is eligible if all other checks pass.
+   If a prepared candidate’s reused MSM data falls below that limit before any
+   upload attempt, fall back once to the existing regeneration, build and
+   verification flow (#805, approved 2026-12-31 14:42 JST). The regenerated
+   catalog must contain a Run at least as recent as the one checked upstream.
+   Stop if regeneration or verification fails. If remaining validity drops below
+   two hours during upload, post-deployment verification stops publication
+   without automatic resumption.
 6. After upload, verify canonical inventory, serving headers, HTML/manifest,
    feed and Pages identity.
    Only then update `STATIC_APPROVED_SHA`; verify again before restoring the

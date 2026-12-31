@@ -43,7 +43,7 @@ from scripts.static_ops.operations import (  # noqa: E402
     restore,
     static_request,
 )
-from scripts.static_ops.preflight_feed import preflight_catalog  # noqa: E402
+from scripts.static_ops.preflight_feed import ReuseWindowClosed, preflight_catalog  # noqa: E402
 from scripts.static_ops.refresh_feed import PUBLICATION_GENERATION_HOURS  # noqa: E402
 from scripts.static_ops.validate_feed import (  # noqa: E402
     try_reuse,
@@ -1451,7 +1451,7 @@ def require_prepared_evidence(store: Path, plan: dict) -> None:
 
 
 def verified_upload(destination: Path, release_digest: str, report_digest: str,
-                    expected_run: str | None) -> Path:
+                    expected_run: str | None) -> tuple[Path, dict, bool]:
     isolated = Path(tempfile.mkdtemp(dir=destination.parent))
     stage = isolated / "upload"
     shutil.copytree(destination / "upload", stage, symlinks=True)
@@ -1467,12 +1467,10 @@ def verified_upload(destination: Path, release_digest: str, report_digest: str,
     report = (destination / "feed-report.json").read_bytes()
     require(digest(report) == report_digest, "Reviewed prepared evidence changed")
     catalog = json.loads((dist / "weather/msm/catalog.json").read_bytes())
-    validate_lifetime(instant(catalog["generated_at"]), instant(catalog["expires_at"]),
-                      datetime.now(UTC), reused="reused_catalog_sha256" in json.loads(report))
     if expected_run is not None:
         require(max(asset["run"] for asset in catalog["assets"]) >= expected_run,
                 "Regenerated output is older than the detected complete weather run.")
-    return isolated
+    return isolated, catalog, "reused_catalog_sha256" in json.loads(report)
 
 
 def publish(
@@ -1498,7 +1496,14 @@ def publish(
     journal.save()
     unchanged(plan["snapshot"], snapshot)
     require_prepared_evidence(store, plan)
-    operator.validate_build(store / "prepared", sha, snapshot)
+    prepared = store / "prepared"
+    reuse_window_closed = False
+    try:
+        operator.validate_build(prepared, sha, snapshot)
+    except ReuseWindowClosed:
+        if not reuse_prepared:
+            raise
+        reuse_window_closed = True
     try:
         journal.stage("pause")
         journal.mutation(
@@ -1515,39 +1520,59 @@ def publish(
         unchanged(snapshot, paused, paused=True)
         journal.value["previous_deployment"] = paused["target"]["id"]
         journal.save()
-        destination = store / "fresh"
-        release_digest = plan["release_digest"]
-        report_digest = plan["feed_report_digest"]
         expected_run = None
-        if reuse_prepared and plan["snapshot"]["target"] == paused["target"]:
-            journal.stage("prepared-feed-preflight")
-            expected_run = operator.newer_weather_run(store / "prepared")
-            if expected_run is None:
-                destination = store / "prepared"
-                require_current_plan(plan)
-                require_prepared_evidence(store, plan)
-        if destination.name == "fresh":
-            journal.stage("fresh-build-test")
-            candidate = operator.build(sha, paused, destination)
-            if reuse_prepared:
+
+        def check_plan() -> None:
+            require(digest((store / "plan.json").read_bytes()) == reviewed,
+                    "Plan differs from explicitly reviewed SHA-256")
+            require_prepared_evidence(store, plan)
+            require_current_plan(plan)
+
+        def stage_upload(destination: Path, candidate: dict | None = None) -> tuple[Path, dict]:
+            release_digest = plan["release_digest"]
+            report_digest = plan["feed_report_digest"]
+            if reuse_prepared and destination != prepared:
                 raw_release = (destination / "upload/dist-static/release.json").read_bytes()
                 require(json.loads(raw_release) == candidate,
                         "Publish copy does not match the verified build manifest.")
                 release_digest = digest(raw_release)
                 report_digest = digest((destination / "feed-report.json").read_bytes())
-        else:
-            journal.stage("reuse-prepared")
-        unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
-        journal.stage("pre-upload")
-        upload_env = operator.prepare_upload(destination, sha, paused)
-        if reuse_prepared:
-            require_current_plan(plan)
-            destination = verified_upload(destination, release_digest, report_digest, expected_run)
-            upload_env["WRANGLER_CACHE_DIR"] = str(destination / "wrangler-cache")
-            require_current_plan(plan)
-            require(digest((store / "plan.json").read_bytes()) == reviewed,
-                    "Plan differs from explicitly reviewed SHA-256")
-            require_prepared_evidence(store, plan)
+            unchanged(paused, operator.snapshot(sha, current, paused=True), deployment=True)
+            journal.stage("pre-upload")
+            env = operator.prepare_upload(destination, sha, paused)
+            if reuse_prepared:
+                require_current_plan(plan)
+                destination, catalog, reused = verified_upload(
+                    destination, release_digest, report_digest, expected_run)
+                env["WRANGLER_CACHE_DIR"] = str(destination / "wrangler-cache")
+                check_plan()
+                validate_lifetime(instant(catalog["generated_at"]), instant(catalog["expires_at"]),
+                                  datetime.now(UTC), reused=reused)
+            return destination, env
+
+        ready = None
+        if reuse_prepared and plan["snapshot"]["target"] == paused["target"]:
+            journal.stage("prepared-feed-preflight")
+            try:
+                expected_run = operator.newer_weather_run(prepared)
+                if expected_run is None and not reuse_window_closed:
+                    check_plan()
+                    journal.stage("reuse-prepared")
+                    ready = stage_upload(prepared)
+            except ReuseWindowClosed:
+                reuse_window_closed = True
+            if reuse_window_closed:
+                check_plan()
+                gate.verify_context(prepared / "upload")
+                path = prepared / "upload/dist-static/weather/msm/catalog.json"
+                catalog = json.loads(path.read_bytes())
+                expected_run = expected_run or max(asset["run"] for asset in catalog["assets"])
+        if ready is None:
+            journal.stage("fresh-build-test")
+            fresh = store / "fresh"
+            candidate = operator.build(sha, paused, fresh)
+            ready = stage_upload(fresh, candidate)
+        destination, upload_env = ready
         journal.stage("upload")
         journal.mutation("production", lambda: operator.upload(destination, sha, upload_env))
     except BaseException:
