@@ -1272,9 +1272,10 @@ renew `observed_at` or `limits_checked_at`.
   [public summary](#cloudflare-observations-in-the-public-summary) reports
   separately how many starts it verified in retained records.
 - [Subscriptions](https://developers.cloudflare.com/api/resources/accounts/subresources/subscriptions/methods/get/)
-  documents response counts but no page-selection query parameters. Only an explicit,
-  nonempty, complete first page is accepted; larger lists fail with
-  `unsupported_subscription_pagination` without guessed follow-up queries. Consumed
+  documents optional response counts and now supports page selection. The existing
+  strict collector accepts only an explicit, nonempty, complete first page; larger
+  lists fail with `unsupported_subscription_pagination`. The monitoring request
+  count has not been increased. Consumed
   contract fields must be present and correctly typed, even where the provider schema
   marks them optional. Native price, period, state, scope and rate-plan fields are
   preserved privately, not interpreted as a Pages/Workers plan or billing control.
@@ -1335,6 +1336,10 @@ and states to the summary.
 無料枠監視の結果は GitHub Actions の Job Summary に出力します。取得可能な指標が公式無料枠の 80% を超えた場合は異常と判定し、終了コード 1 で終了します（80% ちょうどは正常です）。Firestore の読取・書込・削除・保存量は有効な値のみを判定対象とします。Cloudflare Pages は実消費が不明なまま確認済みビルド開始数の下限に基づき、Cloudflare Workers は正確な無料枠消費や適用プランが不明なままアカウント集計の参考値に基づき警報します。
 
 Firestore 削除の NO_DATA、送信量、Cloudflare の未請求総額、確定請求書の記録なしといった既知の欠測は 0 と扱わず、欠測単独では異常にしません。一方、Spark プランかつ課金無効を確認できない場合、既存の取得異常、公式上限の検証異常、正額請求や明示的な有料契約がある場合は異常として扱います。アカウントの請求額や契約名は公開しません。
+
+NavMate の無料枠監視および公開予定の Job Summary では、Cloudflare の契約情報を確認できない場合のうち、次の条件に限って固定理由付きの `UNKNOWN` とし、それだけで監視失敗にはしません。対象は、契約専用の API が HTTP 403 を返した場合、契約記録がない場合、公式仕様上省略可能な契約項目やページ情報が不足している場合、既存の1回の取得では契約一覧全体を確認できない場合、または未対応のプラン識別子により判定できない場合です。
+
+一方で、取得データの型不正・矛盾・重複、通信失敗、HTTP 429 や 5xx、無効な JSON、予算枯渇は引き続き異常として扱います。また、明示的な有料契約の観測や正額請求が確認された場合は、`UNKNOWN` が併存していても異常と判定します。既存の公式上限 80% 超判定、公開安全確認、認証・頻度・利用 API・課金は従来どおりです。なお、Job Summary を含む公開出力には、請求額・契約名・識別子を記載しません。
 
 The strict diagnostic and publication evidence contracts remain separate.
 
