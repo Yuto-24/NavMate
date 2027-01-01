@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.error import HTTPError
 from uuid import UUID
 
-from autonavlog.application.navlog_display import refresh_thirty_degree_cut
+from autonavlog.application.navlog_display import refresh_saved_navlog
 from autonavlog.application.readiness_service import ReadinessService
 from autonavlog.domain.calculation import CalculationOutcome
 from autonavlog.domain.enums import AdoptedSource, FlightPhase, IssueSeverity
@@ -73,7 +73,7 @@ def snapshot(record: LocalProjectRecord, readiness: ReadinessService) -> Documen
         not outcome.selected_forecast_model or not outcome.selected_forecast_run_id
     ):
         raise ValueError("SHARE_RECALCULATE")
-    refresh_thirty_degree_cut(outcome)
+    refresh_saved_navlog(outcome)
     return {
         "format": "navmate.share", "version": 1,
         "project": json.loads(export_project(inputs)),

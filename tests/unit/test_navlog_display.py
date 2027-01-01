@@ -139,6 +139,92 @@ def _automatic_value(value: float | None) -> AdoptedValue[float]:
     )
 
 
+@pytest.mark.parametrize("rounding_mode", [False, True])
+@pytest.mark.parametrize(
+    "tc, variation, mc, expected",
+    [
+        (22.6, 7.6, 30.2, ("022", "+8", "030")),
+        (258.6, 7.6, 266.2, ("258", "+8", "266")),
+        (287.2, 7.6, 294.8, ("287", "+8", "295")),
+        (292.2, 7.6, 299.8, ("292", "+8", "300")),
+        (0.6, -7.5, 353.1, ("001", "-8", "353")),
+        (7.4, -7.6, 359.8, ("008", "-8", "360")),
+        (359.4, 7.4, 6.8, ("360", "+7", "007")),
+        (352.6, 7.6, 0.2, ("352", "+8", "360")),
+        (8.4, -7.6, 0.8, ("009", "-8", "001")),
+        (22.6, None, 30.2, ("023", "未取得", "030")),
+        (22.6, 7.6, None, ("023", "+8", "未取得")),
+        (None, 7.6, 30.2, ("未取得", "+8", "030")),
+    ],
+)
+def test_navlog_course_display(airports, rounding_mode, tc, variation, mc, expected):
+    zone = _summary_zone().model_copy(update={
+        "phase": FlightPhase.CRUISE,
+        "true_course_deg": _automatic_value(tc),
+        "variation_deg_east": _automatic_value(variation),
+        "magnetic_course_deg": _automatic_value(mc),
+    })
+    rows = build_navlog_display_rows(
+        [NavLogPhysicalLeg((zone.section_id,), zone.phase, "FROM", "TO")],
+        [zone], airports.get("RJFM"), airports.get("RJFO"), None, None, None,
+        total_usable_fuel_gal=90.0, run_up_included=False, rounding_mode=rounding_mode,
+    )
+    parent, child = rows[:2]
+    assert (parent.tc.text, parent.variation.text, parent.mc.text) == expected
+    assert parent.tc.effective_value == child.tc.effective_value == tc
+    assert parent.variation.effective_value == variation
+    assert parent.mc.effective_value == mc
+    assert child.tc.state == DisplayCellState.INHERIT
+    if tc is None:
+        assert parent.tc.reason_code == "TRUE_COURSE_UNAVAILABLE"
+
+
+def test_tc_inheritance_requires_the_same_display_course(airports):
+    zone = _summary_zone().model_copy(update={
+        "true_course_deg": _automatic(22.6),
+        "variation_deg_east": _automatic(7.6),
+        "magnetic_course_deg": _automatic(30.2),
+    })
+    leg = NavLogPhysicalLeg(
+        (zone.section_id,), zone.phase, "FROM", "TO",
+        summary_true_course_deg=22.6, summary_variation_deg_east=8.2,
+        summary_magnetic_course_deg=30.8,
+    )
+    rows = build_navlog_display_rows(
+        [leg], [zone], airports.get("RJFM"), airports.get("RJFO"), None, None, None,
+        total_usable_fuel_gal=90.0, run_up_included=False,
+    )
+    parent, child = rows[:2]
+    assert parent.tc.effective_value == child.tc.effective_value == 22.6
+    assert (parent.tc.text, child.tc.text) == ("023", "022")
+
+
+def test_departure_direct_summary_and_child_use_their_own_display_courses(airports):
+    zone = _summary_zone().model_copy(update={
+        "true_course_deg": AdoptedValue[float](
+            manual_override=258.6, adopted_source=AdoptedSource.MANUAL,
+        ),
+        "variation_deg_east": _automatic(7.6),
+        "magnetic_course_deg": _automatic(266.2),
+    })
+    leg = NavLogPhysicalLeg(
+        (zone.section_id,), zone.phase, "FROM", "TO", show_child_courses=True,
+        summary_true_course_deg=22.6, summary_variation_deg_east=7.6,
+        summary_magnetic_course_deg=30.2,
+    )
+    rows = build_navlog_display_rows(
+        [leg], [zone], airports.get("RJFM"), airports.get("RJFO"), None, None, None,
+        total_usable_fuel_gal=90.0, run_up_included=False,
+    )
+    parent, child = rows[:2]
+    assert (parent.tc.text, parent.variation.text, parent.mc.text) == ("022", "+8", "030")
+    assert (child.tc.text, child.mc.text) == ("258", "266")
+    assert child.variation.state == DisplayCellState.INHERIT
+    assert parent.tc.effective_value == 22.6
+    assert child.tc.effective_value == 258.6
+    assert child.tc.manual and not parent.tc.manual
+
+
 @pytest.mark.parametrize("temperature", [15.0, -5.0, None], ids=["equal", "different", "missing"])
 def test_eoc_toat_boundary_resumes_inheritance_within_the_same_leg(airports, temperature):
     source = _summary_zone()

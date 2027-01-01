@@ -2964,7 +2964,7 @@ class CalculationService:
             try:
                 variation_decision = variation_for_leg(
                     geometry.start.latitude_deg, geometry.start.longitude_deg,
-                    planned_altitude, project.flight_date,
+                    planned_altitude, project.flight_date, geodesic=geometry.geodesic,
                 )
                 if departure_vor is not None and segment.source_index == 0:
                     origin_gap = geodesic_leg(
@@ -3689,7 +3689,7 @@ class CalculationService:
         )
         variation = variation_for_leg(
             grouped[0].start.latitude_deg, grouped[0].start.longitude_deg,
-            grouped[0].section.planned_altitude_ft_msl, flight_date,
+            grouped[0].section.planned_altitude_ft_msl, flight_date, geodesic=direct,
         ).degrees_east
         parent = NavLogPhysicalLeg(
             section_ids=tuple(geometry.section.id for geometry in grouped),
