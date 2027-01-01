@@ -452,3 +452,28 @@ def test_summary_monitor_daily_failure_is_not_known_delete_no_data(status):
     errors = gate.quota_summary.monitor_errors(**data)
     assert "Firestore 日次利用量の取得失敗" in errors
     assert "Firestore 削除の取得失敗" in errors
+
+
+@pytest.mark.parametrize("status", [
+    "http_403", "no_data", "subscription_metadata_unavailable",
+    "subscription_fields_unavailable", "unsupported_subscription_pagination",
+    "unsupported_rate_plan",
+])
+def test_summary_monitor_known_subscription_gap_is_not_failure(status):
+    data = summary_evidence()
+    del data["fragments"]["cloudflare_subscriptions_inventory"]
+    data["checks"][0]["status"] = status
+    assert not gate.quota_summary.monitor_errors(**data)
+    data["diagnostics"]["positive_subscription"] = True
+    assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 有料契約を確認"]
+
+
+@pytest.mark.parametrize("status", [
+    "http_429", "http_503", "transport_failed", "invalid_shape",
+    "invalid_page_metadata", "inconsistent_page_metadata", "request_budget_exhausted",
+])
+def test_summary_monitor_subscription_real_fault_still_fails(status):
+    data = summary_evidence()
+    del data["fragments"]["cloudflare_subscriptions_inventory"]
+    data["checks"][0]["status"] = status
+    assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 契約情報の取得失敗"]

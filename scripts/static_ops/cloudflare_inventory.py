@@ -221,10 +221,133 @@ def subscription(row):
     }
 
 
-def subscriptions_inventory(client, account):
-    """Accept only explicit single-page coverage; pagination inputs are undocumented."""
+SUBSCRIPTION_STATES = {
+    "Trial", "Provisioned", "Paid", "AwaitingPayment", "Cancelled", "Failed", "Expired",
+}
+SUBSCRIPTION_RATE_IDS = {
+    "free", "lite", "pro", "pro_plus", "business", "enterprise", "partners_free",
+    "partners_pro", "partners_business", "partners_enterprise",
+}
+
+
+def observe_subscription_metadata(response, diagnostics):
+    """Distinguish absent optional contract evidence from malformed responses."""
+    if (not isinstance(response, dict) or response.get("success") is not True
+            or not isinstance(response.get("result"), list)):
+        fail("invalid_inventory_response")
+    if "errors" in response and not isinstance(response["errors"], list):
+        fail("invalid_inventory_response")
+    if "messages" in response and not isinstance(response["messages"], list):
+        fail("invalid_inventory_response")
+    if response.get("errors") or response.get("error"):
+        fail("provider_error")
+    rows = response["result"]
+    missing_fields = False
+    unsupported_rate = False
+    ids = set()
+    for row in rows:
+        if not isinstance(row, dict) or not row:
+            fail("invalid_subscription_shape")
+        complete_keys = {
+            "id", "currency", "price", "current_period_start", "current_period_end",
+            "frequency", "state", "rate_plan",
+        }
+        missing_fields |= not complete_keys <= row.keys()
+        if "id" in row:
+            identity = text(row["id"], r"[^\x00-\x1f\x7f]{1,32}")
+            if identity in ids:
+                fail("duplicate_inventory_id")
+            ids.add(identity)
+        if "currency" in row:
+            text(row["currency"])
+        if "price" in row:
+            price = row["price"]
+            if (type(price) not in (int, float) or price < 0
+                    or (type(price) is float and not math.isfinite(price))):
+                fail("invalid_subscription_price")
+        start = timestamp(row["current_period_start"]) if "current_period_start" in row else None
+        end = timestamp(row["current_period_end"]) if "current_period_end" in row else None
+        if start is not None and end is not None and end <= start:
+            fail("invalid_inventory_timestamp")
+        if "frequency" in row and row["frequency"] not in (
+            "weekly", "monthly", "quarterly", "yearly",
+        ):
+            fail("invalid_subscription_shape")
+        if "state" in row and (not isinstance(row["state"], str)
+                               or row["state"] not in SUBSCRIPTION_STATES):
+            fail("invalid_subscription_shape")
+        if "rate_plan" in row:
+            rate = row["rate_plan"]
+            if not isinstance(rate, dict):
+                fail("invalid_subscription_shape")
+            missing_fields |= not {
+                "id", "currency", "scope", "public_name",
+                "externally_managed", "is_contract", "sets",
+            } <= rate.keys()
+            if "id" in rate:
+                unsupported_rate |= text(rate["id"]) not in SUBSCRIPTION_RATE_IDS
+            for key in ("currency", "scope", "public_name"):
+                if key in rate:
+                    text(rate[key])
+            for key in ("externally_managed", "is_contract"):
+                if key in rate and type(rate[key]) is not bool:
+                    fail("invalid_subscription_shape")
+            if "sets" in rate:
+                if not isinstance(rate["sets"], list):
+                    fail("invalid_subscription_shape")
+                for value in rate["sets"]:
+                    text(value)
+        if "price" in row and row["price"] > 0 and row.get("state") in {
+            "Provisioned", "Paid", "AwaitingPayment",
+        }:
+            diagnostics["positive_subscription"] = True
+
+    info = response.get("result_info")
+    if "result_info" in response and not isinstance(info, dict):
+        fail("invalid_page_metadata")
+    counts = {}
+    if info is not None:
+        counts = {key: integer(info[key]) for key in (
+            "page", "per_page", "count", "total_count", "total_pages",
+        ) if key in info}
+        if (counts.get("page", 1) != 1
+                or counts.get("per_page", max(1, len(rows))) < max(1, len(rows))
+                or counts.get("count", len(rows)) != len(rows)
+                or counts.get("total_count", len(rows)) < len(rows)
+                or counts.get("total_pages", 1) < int(bool(rows))):
+            fail("inconsistent_page_metadata")
+        if "total_count" in counts and "total_pages" in counts:
+            if (counts["total_pages"] > 1) != (counts["total_count"] > len(rows)):
+                fail("inconsistent_page_metadata")
+        if {"total_count", "per_page"} <= counts.keys():
+            if len(rows) != min(counts["total_count"], counts["per_page"]):
+                fail("inconsistent_page_metadata")
+        if {"total_count", "total_pages", "per_page"} <= counts.keys():
+            expected = (counts["total_count"] + counts["per_page"] - 1) // counts["per_page"]
+            if counts["total_pages"] not in ({0, 1} if expected == 0 else {expected}):
+                fail("inconsistent_page_metadata")
+        if not rows and (
+            counts.get("total_count", 0) > 0 or counts.get("total_pages", 1) > 1
+        ):
+            fail("incomplete_inventory")
+    if counts.get("total_count", len(rows)) > len(rows) or counts.get("total_pages", 1) > 1:
+        fail("unsupported_subscription_pagination")
+    if not {"page", "per_page", "count", "total_count"} <= counts.keys():
+        fail("subscription_metadata_unavailable")
+    if not rows:
+        fail("no_data")
+    if missing_fields:
+        fail("subscription_fields_unavailable")
+    if unsupported_rate:
+        fail("unsupported_rate_plan")
+
+
+def subscriptions_inventory(client, account, *, monitor_diagnostics=None):
+    """Accept only explicit single-page coverage without extra requests."""
     account = text(account, r"[a-f0-9]{32}")
     response = client.get("cloudflare", f"/client/v4/accounts/{account}/subscriptions")
+    if monitor_diagnostics is not None:
+        observe_subscription_metadata(response, monitor_diagnostics)
     rows, info, counts = envelope(response, 1)
     if counts["total_count"] != len(rows):
         fail("unsupported_subscription_pagination")

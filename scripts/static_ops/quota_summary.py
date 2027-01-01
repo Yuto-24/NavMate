@@ -12,6 +12,11 @@ except ImportError:
     import verify_limits
 
 UNKNOWN = "UNKNOWN"
+SUBSCRIPTION_UNKNOWN = frozenset({
+    "http_403", "no_data", "subscription_metadata_unavailable",
+    "subscription_fields_unavailable", "unsupported_subscription_pagination",
+    "unsupported_rate_plan",
+})
 GOOGLE_DENIAL_LABELS = {
     "google_denied": "アクセス拒否",
     "google_consumer": "利用側プロジェクト関連",
@@ -38,6 +43,10 @@ REASONS = frozenset({
     "invalid_build_history", "duplicate_inventory_id", "duplicate_project_name",
     "inventory_oversized", "request_deadline_exceeded",
     "not_collected", "period_changed", "not_verified", "stale_or_invalid",
+    "subscription_metadata_unavailable", "subscription_fields_unavailable",
+    "unsupported_subscription_pagination", "unsupported_rate_plan",
+    "invalid_subscription_shape", "invalid_subscription_price", "invalid_page_metadata",
+    "invalid_inventory_response", "invalid_inventory_timestamp", "invalid_inventory_field",
 })
 
 
@@ -169,15 +178,20 @@ def monitor_errors(started, finished, scopes, fragments, partial, checks, audit,
             add(label + "の取得失敗")
         elif value[0] * 5 > verify_limits.MONITOR_LIMITS[key] * 4:
             add(label + "が無料枠の80%超")
-    for key, label in (
-        ("cloudflare_subscriptions_inventory", "Cloudflare 契約情報"),
-        ("cloudflare_pages_inventory", "Cloudflare Pages"),
+    subscription_key = "cloudflare_subscriptions_inventory"
+    subscription_status = codes.get(subscription_key)
+    if (subscription_status not in SUBSCRIPTION_UNKNOWN
+            and (subscription_status != "inventory_validated_not_evidence"
+                 or subscription_key not in fragments)):
+        add("Cloudflare 契約情報の取得失敗")
+    if (codes.get("cloudflare_pages_inventory") != "inventory_validated_not_evidence"
+            or "cloudflare_pages_inventory" not in fragments):
+        add("Cloudflare Pagesの取得失敗")
+    subscriptions = fragments.get(subscription_key, {})
+    if diagnostics.get("positive_subscription") is True or any(
+        row["price"] > 0 and row["state"] in {"Provisioned", "Paid", "AwaitingPayment"}
+        for row in subscriptions.get("subscriptions", [])
     ):
-        if codes.get(key) != "inventory_validated_not_evidence" or key not in fragments:
-            add(label + "の取得失敗")
-    subscriptions = fragments.get("cloudflare_subscriptions_inventory", {})
-    if any(row["price"] > 0 and row["state"] in {"Provisioned", "Paid", "AwaitingPayment"}
-           for row in subscriptions.get("subscriptions", [])):
         add("Cloudflare 有料契約を確認")
     pages = fragments.get("pages_observed_builds", {})
     if (started.strftime("%Y-%m") != finished.strftime("%Y-%m")
@@ -341,6 +355,11 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
         "### 課金確認状態",
         "",
         f"- Firebase 課金 {billing}",
+        "- Cloudflare 契約情報 "
+        + ("取得済み（無料プランの適用はUNKNOWN）"
+           if current and codes.get("cloudflare_subscriptions_inventory")
+           == "inventory_validated_not_evidence"
+           else unknown(codes.get("cloudflare_subscriptions_inventory", "not_collected"))),
         f"- Cloudflare 当月請求書（UTC・paid） {'記録確認' if paid else unknown(invoice_code)}",
         "- Cloudflare 未請求分 UNKNOWN (NOT_COLLECTED)",
     ])

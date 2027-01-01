@@ -471,7 +471,13 @@ def collect_fragments(
             success="inventory_validated_not_evidence",
         )
 
-    inventory("cloudflare_subscriptions_inventory", cloudflare.subscriptions_inventory)
+    inventory(
+        "cloudflare_subscriptions_inventory",
+        lambda client, account: cloudflare.subscriptions_inventory(
+            client, account,
+            monitor_diagnostics=diagnostics if before_pages is not None else None,
+        ),
+    )
 
     # The collection gate keeps its existing inventory-first priority. For the
     # public monitor, collect the bounded usage and billing checks first so
