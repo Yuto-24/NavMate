@@ -274,7 +274,8 @@ def test_public_workers_reference_uses_single_scoped_query(monkeypatch, capsys, 
                         "end": "2027-01-01T18:04:05+00:00"}]
     assert f"Workers 呼び出し（アカウント全体・参考値） {display}" in out
     assert "Freeプランの適用 UNKNOWN" in out and "日次枠の消費数 UNKNOWN" in out
-    assert all(s not in out for s in ("SECRET", account, "%", "GitHub"))
+    assert all(s not in out for s in ("SECRET", account, "GitHub"))
+    assert ("参考値が無料枠の80%超" in out) == (value == 123456.75)
     if display != "UNKNOWN":
         assert "2027-01-01 00:00:00" in out and "観測時刻 2027-01-01 18:04:05 UTC" in out
         assert all(s in out for s in ("サンプリング", "キャッシュ", "拒否"))
@@ -348,3 +349,96 @@ def test_monitor_schema_cannot_authorize_publication():
             gate.operations.quota(
                 report, NOW, data["scopes"], publication=True, collected=collected,
             )
+
+
+def summary_evidence():
+    data = evidence()
+    project = data["scopes"]["firebase_project"]
+    account = "a" * 32
+    data["scopes"]["cloudflare_account"] = account
+    fragments = {name: metric for name, metric in data["metrics"].items()
+                 if name in {"firestore_reads", "firestore_writes", "firestore_storage_bytes"}}
+    fragments.update(
+        firebase_identity_and_spark={"project": project, "plan": "Spark",
+                                     "observed_at": NOW.isoformat()},
+        cloudflare_subscriptions_inventory={"subscriptions": []},
+        cloudflare_pages_inventory={"coverage": "retained_inventory_not_quota"},
+        pages_observed_builds={"month": NOW.strftime("%Y-%m"), "observed_starts": 0,
+                               "retained_scan_complete": True},
+        cloudflare_worker_invocations={
+            "scope": account, "start": NOW.replace(hour=0, minute=0, second=0,
+                                                   microsecond=0).isoformat(),
+            "queried_at": NOW.isoformat(), "requests": 0,
+        },
+    )
+    checks = [{"check": key, "status": status} for key, status in (
+        ("cloudflare_subscriptions_inventory", "inventory_validated_not_evidence"),
+        ("cloudflare_pages_inventory", "inventory_validated_not_evidence"),
+        ("cloudflare_worker_invocations", "analytics_collected_not_quota_evidence"),
+        ("firestore_deletes", "no_data"),
+    )]
+    return dict(started=NOW, finished=NOW, scopes=data["scopes"], fragments=fragments,
+                partial={}, checks=checks, audit=data["limits"], diagnostics={})
+
+
+@pytest.mark.parametrize("kind", ["firestore_reads", "firestore_writes",
+                                 "firestore_storage_bytes", "pages_builds", "workers_requests"])
+@pytest.mark.parametrize("over", [False, True])
+def test_summary_monitor_strictly_over_eighty(kind, over):
+    data = summary_evidence()
+    limit = gate.verify_limits.MONITOR_LIMITS[kind]
+    value = limit * 4 // 5 + int(over)
+    if kind == "pages_builds":
+        data["fragments"]["pages_observed_builds"]["observed_starts"] = value
+    elif kind == "workers_requests":
+        data["fragments"]["cloudflare_worker_invocations"]["requests"] = value
+    else:
+        data["fragments"][kind]["used"] = value
+    # The storage limit is not divisible by 5; floor is below 80%.
+    errors = gate.quota_summary.monitor_errors(**data)
+    assert bool(errors) is over
+    if over:
+        assert len(errors) == 1 and "80%超" in errors[0]
+
+
+@pytest.mark.parametrize("failure", ["read", "delete", "pages", "worker", "billing",
+                                    "invoice", "charge", "subscription", "limits"])
+def test_summary_monitor_rejects_observed_faults(failure):
+    data = summary_evidence()
+    if failure == "read":
+        del data["fragments"]["firestore_reads"]
+    elif failure == "delete":
+        data["checks"][-1]["status"] = "http_429"
+    elif failure == "pages":
+        data["checks"][1]["status"] = "http_429"
+    elif failure == "worker":
+        data["checks"][2]["status"] = "http_403"
+    elif failure == "billing":
+        del data["fragments"]["firebase_identity_and_spark"]
+    elif failure == "invoice":
+        data["diagnostics"]["invoice"] = None
+    elif failure == "charge":
+        data["diagnostics"]["positive_bill"] = True
+    elif failure == "subscription":
+        data["fragments"]["cloudflare_subscriptions_inventory"]["subscriptions"] = [
+            {"price": 1, "state": "Provisioned"},
+        ]
+    else:
+        data["audit"]["status"] = "BLOCKED"
+    assert gate.quota_summary.monitor_errors(**data)
+
+
+def test_summary_evaluation_ok_with_known_unknowns(monkeypatch):
+    data = summary_evidence()
+    monkeypatch.setattr(gate.native, "collect_fragments",
+                        lambda *a, **kw: (data["fragments"], data["checks"]))
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *a, **kw: data["audit"])
+    monkeypatch.setattr(gate, "assemble", lambda *a, **kw: pytest.fail("publication gate reused"))
+    env = {"CLOUDFLARE_ACCOUNT_ID": data["scopes"]["cloudflare_account"],
+           "VITE_FIREBASE_PROJECT_ID": data["scopes"]["firebase_project"]}
+    checks = data["checks"]
+    checks.append({"check": "firebase_identity_and_spark",
+                   "status": "fragment_collected_not_complete_report"})
+    status, out = gate.evaluate(env, NOW, client=object(), summary=True, clock=lambda: NOW)
+    assert status == "OK"
+    assert "UNKNOWN" in out and "総合判定 **OK**" in out

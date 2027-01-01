@@ -146,6 +146,15 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
     # Requests can cross a provider reset or freshness boundary. Validate at the
     # end of collection without relabeling earlier observations as fresh evidence.
     evaluated_at = (clock or (lambda: datetime.now(UTC)))()
+    if summary:
+        errors = quota_summary.monitor_errors(
+            now, evaluated_at, scopes, fragments, partial, checks, limits, diagnostics,
+        )
+        status = "BLOCKED" if errors else "OK"
+        return status, quota_summary.render(
+            status, now, evaluated_at, scopes, fragments, partial, checks, limits, invoice,
+            diagnostics, errors,
+        )
     try:
         if evaluated_at < now:
             raise ValueError("evaluation_clock_moved_backwards")
@@ -156,11 +165,6 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         status = "OK"
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         status = "BLOCKED"
-    if summary:
-        return status, quota_summary.render(
-            status, now, evaluated_at, scopes, fragments, partial, checks, limits, invoice,
-            diagnostics,
-        )
     return {
         "status": status,
         "quota_status": "OK" if status == "OK" else "UNKNOWN",

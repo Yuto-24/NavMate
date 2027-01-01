@@ -148,7 +148,7 @@ def artifacts(client, repository, now):
 
 
 
-def cloudflare_billing_history(client, account, now, *, monitor=False):
+def cloudflare_billing_history(client, account, now, *, monitor=False, diagnostics=None):
     """Account-wide billing events, not an estimate of current unbilled usage."""
     start = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     path = f"/client/v4/accounts/{account}/billing/history"
@@ -234,6 +234,8 @@ def cloudflare_billing_history(client, account, now, *, monitor=False):
                     fail("invalid_billing_event")
                 amounts.append(amount)
             if monitor:
+                if diagnostics is not None and any(amount > 0 for amount in amounts):
+                    diagnostics["positive_bill"] = True
                 paid_invoice |= kind == "invoice" and status == "paid" and amounts[1] == 0
                 continue
             if kind == "charge":
