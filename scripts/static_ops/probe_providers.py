@@ -23,6 +23,18 @@ from zoneinfo import ZoneInfo
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS = 40
+# Cloudflare's shared REST limit is 1,200 requests per 300-second window.
+# Reserve one ordinary 40-request monitor run for concurrent account use.
+PAGES_PROVIDER_WINDOW = 300
+PAGES_PROVIDER_REQUESTS = 1200
+PAGES_PROVIDER_RESERVE = MAX_REQUESTS
+PAGES_MONITOR_REQUESTS = PAGES_PROVIDER_REQUESTS - 1 - PAGES_PROVIDER_RESERVE
+PAGES_MIN_INTERVAL = PAGES_PROVIDER_WINDOW / PAGES_PROVIDER_REQUESTS
+# Without verified provider headers, use at most one quarter of the published rate.
+PAGES_UNVERIFIED_INTERVAL = 1.0
+# static-monitor has a 600-second job timeout. Its official-limit audit can
+# take 90 seconds; leave a further minute for checkout/auth and cleanup.
+PAGES_COLLECTION_WINDOW = 600 - 90 - 60
 HOSTS = {
     "cloudflare": "api.cloudflare.com",
     "cloudflare_billing": "api.cloudflare.com",
@@ -171,6 +183,94 @@ def google_denial(response, clock, deadline, *, monitoring_path):
         return unknown
 
 
+def _rate_fields(value, keys):
+    # Parse only documented numeric policy fields; never retain names outside
+    # process memory or serialize raw response headers.
+    if not isinstance(value, str) or not value or len(value) > 4096:
+        return {}
+    result = {}
+    for item in value.split(","):
+        parts = item.strip().split(";")
+        name = parts[0].strip()
+        if not re.fullmatch(r'"[A-Za-z0-9_.:-]{1,96}"', name) or name in result:
+            return {}
+        fields = {}
+        for part in parts[1:]:
+            match = re.fullmatch(r"\s*([a-z])\s*=\s*([0-9]{1,10})\s*", part)
+            if not match or match[1] in fields:
+                return {}
+            fields[match[1]] = int(match[2])
+        if set(fields) != set(keys):
+            return {}
+        result[name] = tuple(fields[k] for k in keys)
+    return result
+
+
+class PagesRateBudget:
+    """In-memory pacing for a single provider-limited Pages scan."""
+
+    def __init__(
+        self, clock, sleep, deadline, rates, policies, observed_at, last_start, invalid=False,
+    ):
+        self.clock = clock
+        self.sleep = sleep
+        self.deadline = deadline
+        self.rates = rates
+        self.policies = policies
+        self.observed_at = observed_at
+        self.last_start = last_start
+        self.invalid = invalid
+
+    def observe(self, headers):
+        getter = getattr(headers, "get", lambda *_: None)
+        raw_rates = getter("Ratelimit")
+        raw_policies = getter("Ratelimit-Policy")
+        rates = _rate_fields(raw_rates, ("r", "t"))
+        policies = _rate_fields(raw_policies, ("q", "w"))
+        if (raw_rates is not None and not rates) or (raw_policies is not None and not policies):
+            self.invalid = True
+        if rates:
+            self.rates = rates
+            self.observed_at = self.clock()
+        elif self.rates:
+            # Missing later headers cannot erase last known shared headroom.
+            self.rates = {name: (max(0, remaining - 1), reset)
+                          for name, (remaining, reset) in self.rates.items()}
+        if policies:
+            self.policies = policies
+
+    def before(self):
+        now = self.clock()
+        if self.invalid:
+            raise ProbeError("provider_rate_limit_unverified")
+        interval = PAGES_MIN_INTERVAL if self.rates else PAGES_UNVERIFIED_INTERVAL
+        for quota, window in self.policies.values():
+            if quota < 1 or window < 1:
+                raise ProbeError("provider_rate_limit_unverified")
+            interval = max(interval, window / quota)
+        for name, (remaining, reset) in self.rates.items():
+            quota, window = self.policies.get(name, (
+                PAGES_PROVIDER_REQUESTS, PAGES_PROVIDER_WINDOW,
+            ))
+            if quota < 1 or window < 1 or remaining > quota:
+                raise ProbeError("provider_rate_limit_unverified")
+            # Protect another ordinary monitor's room in the shared quota. For
+            # smaller provider-specific limits, reserve at least one, up to 10%.
+            reserve = min(PAGES_PROVIDER_RESERVE, max(1, quota // 10))
+            if remaining <= reserve:
+                raise ProbeError("provider_rate_limit_remaining")
+            seconds = max(0, self.observed_at + reset - now)
+            interval = max(interval, window / quota, seconds / (remaining - reserve))
+        delay = max(0, self.last_start + interval - now) if self.last_start is not None else 0
+        if now + delay >= self.deadline:
+            raise RequestDeadlineExceeded()
+        if delay:
+            self.sleep(delay)
+        if self.clock() >= self.deadline:
+            raise RequestDeadlineExceeded()
+        self.last_start = self.clock()
+
+
 class Client:
     def __init__(
         self, env, *, opener=None, clock=time.monotonic, sleep=time.sleep, public_cache=False,
@@ -182,15 +282,41 @@ class Client:
         self.opener = opener or build_opener(NoRedirect)
         self.clock = clock
         self.sleep = sleep
-        self.deadline = clock() + 180
+        self.started_at = clock()
+        self.deadline = self.started_at + 180
         self.requests = 0
         self.request_limit = MAX_REQUESTS
         self.inventory_planned = False
         self.next_request_at = None
+        self.pages_monitor = None
+        self.cloudflare_throttled = False
+        self.cloudflare_rates = {}
+        self.cloudflare_policies = {}
+        self.cloudflare_observed_at = self.clock()
+        self.cloudflare_last_start = None
+        self.cloudflare_rate_invalid = False
+
+    def begin_pages_monitor(self):
+        """Extend only the final read-only Pages scan; leave earlier probes unchanged."""
+        if self.inventory_planned or self.pages_monitor is not None:
+            raise ProbeError("invalid_inventory_budget")
+        if self.cloudflare_throttled:
+            raise ProbeError("http_429")
+        self.deadline = min(self.clock() + PAGES_PROVIDER_WINDOW,
+                            self.started_at + PAGES_COLLECTION_WINDOW)
+        # Earlier attempts, including non-Cloudflare calls, count conservatively.
+        # The separate account-masking call and a shared reserve are already deducted.
+        self.request_limit = PAGES_MONITOR_REQUESTS
+        self.pages_monitor = PagesRateBudget(
+            self.clock, self.sleep, self.deadline, self.cloudflare_rates,
+            self.cloudflare_policies, self.cloudflare_observed_at, self.cloudflare_last_start,
+            self.cloudflare_rate_invalid,
+        )
 
     def plan_inventory(self, remaining_requests):
         """Reserve one validated inventory's remaining pages and final project read."""
-        if (self.inventory_planned or type(remaining_requests) is not int
+        if (self.inventory_planned or self.pages_monitor is not None
+                or type(remaining_requests) is not int
                 or not 1 <= remaining_requests <= 2**63 - 1
                 or self.requests > self.request_limit or self.clock() >= self.deadline):
             raise ProbeError("invalid_inventory_budget")
@@ -226,6 +352,22 @@ class Client:
             or any(c in path for c in ("\\", "\n", "\r"))
         ):
             raise ProbeError("invalid_path")
+        if self.pages_monitor is not None:
+            if self.cloudflare_throttled:
+                raise ProbeError("http_429")
+            account = identifier(self.env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
+            prefix = f"/client/v4/accounts/{account}/pages/projects"
+            if (service != "cloudflare" or graphql is not None
+                    or not (path == prefix or re.fullmatch(
+                        re.escape(prefix) + r"/[a-z0-9][a-z0-9-]{0,255}/deployments", path))):
+                raise ProbeError("invalid_scope")
+            if (not isinstance(query, dict) or set(query) != {"page", "per_page"}
+                    or type(query["page"]) is not int or query["page"] < 1
+                    or query["per_page"] != (10 if path == prefix else 25)):
+                raise ProbeError("invalid_scope")
+            if self.requests >= self.request_limit:
+                raise ProbeError("request_budget_exhausted")
+            self.pages_monitor.before()
         self.requests += 1
         if self.requests > self.request_limit:
             raise ProbeError("request_budget_exhausted")
@@ -282,13 +424,35 @@ class Client:
                 raise ProbeError("mutation_rejected")
             body = json.dumps(graphql).encode()
             headers["Content-Type"] = "application/json"
+        cloudflare_rest = service == "cloudflare" and graphql is None
+        if cloudflare_rest:
+            self.cloudflare_last_start = self.clock()
         try:
             with self.opener.open(
                 Request(url, data=body, headers=headers),
                 timeout=min(15, deadline - self.clock()),
             ) as response:
+                if response.status == 429 and service == "cloudflare":
+                    self.cloudflare_throttled = True
+                    raise ProbeError("http_429")
                 if response.status != 200:
                     raise ProbeError("unexpected_http_status")
+                if cloudflare_rest:
+                    headers_received = getattr(response, "headers", {})
+                    if self.pages_monitor is not None:
+                        self.pages_monitor.observe(headers_received)
+                    else:
+                        # Record shared quota headers without delaying earlier probes.
+                        tracker = PagesRateBudget(
+                            self.clock, self.sleep, deadline, self.cloudflare_rates,
+                            self.cloudflare_policies, self.cloudflare_observed_at,
+                            self.cloudflare_last_start, self.cloudflare_rate_invalid,
+                        )
+                        tracker.observe(headers_received)
+                        self.cloudflare_rates = tracker.rates
+                        self.cloudflare_policies = tracker.policies
+                        self.cloudflare_observed_at = tracker.observed_at
+                        self.cloudflare_rate_invalid = tracker.invalid
                 raw = bytearray()
                 while True:
                     if self.clock() >= deadline:
@@ -305,6 +469,8 @@ class Client:
             if self.clock() >= deadline:
                 raise RequestDeadlineExceeded()
         except HTTPError as error:
+            if service == "cloudflare" and error.code == 429:
+                self.cloudflare_throttled = True
             # Never print the URL, reason, body or headers; these can contain secrets.
             if (self.google_diagnostics and error.code == 403
                     and service in {"firebase", "billing", "firestore", "monitoring"}):

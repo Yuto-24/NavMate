@@ -498,7 +498,7 @@ def collect_fragments(
         def observe_pages(client, account):
             # This public report uses the existing Pages listing, not a second query,
             # a persistent ledger, or evidence of quota-charged builds.
-            scan = pages_build_ledger.collect(client, account, now)
+            scan = pages_build_ledger.collect(client, account, now, provider_budget=True)
             fragments["pages_observed_builds"] = scan.public_summary()
             if not scan.retained_scan_complete:
                 fail(scan.status)

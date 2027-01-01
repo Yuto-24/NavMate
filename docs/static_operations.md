@@ -1380,8 +1380,14 @@ Firestore measurements being `UNKNOWN`.
   The runner [masks the ID](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#masking-a-value-in-a-log)
   before the collection step receives it. Multiple accounts, a denied lookup or a mismatch
   with the configured account leave Cloudflare `UNKNOWN` while other providers continue.
-  This lookup reserves one of the 40 provider requests. The remaining 39 share
-  the existing 180-second deadline and 8 MiB limit per response. The same token
+  アカウントIDをマスクする1回と、先行するサービス確認の39回・180秒の
+  上限は従来どおりです。最後のPages一覧取得だけに別の上限を適用します。
+  [Cloudflare公式REST APIの上限](https://developers.cloudflare.com/fundamentals/api/reference/limits/)
+  は1,200回/5分で、ほかの操作と共有されます。マスク1回と共有利用のための
+  40回を差し引き、先行分も含めた通信回数を最大1,159回とします。
+  Pages単独では最大300秒、先行処理の開始から最大450秒で終了し、
+  既存の10分ジョブ内に公式上限の照合90秒と準備・終了60秒を残します。
+  1応答8 MiB、1回15秒の上限は変更しません。既存のトークンで続けて
   checks [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
   for a current UTC-month `paid` invoice with no outstanding balance.
   `NO_PAID_INVOICE` means no matching record. Neither a paid invoice nor a
@@ -1413,15 +1419,23 @@ It adds no endpoint, retry, storage, permission or scheduled run.
   month change discards the figure. Deleted or unseen builds and retry accounting
   leave actual consumption of the monthly 500-build allowance `UNKNOWN`.
 
-After Workers and invoice checks the monitor reads
-[Pages projects and deployments](https://developers.cloudflare.com/pages/configuration/api/)
-in batches of 10 and 25 respectively. It requires a complete project list with
-unique names and IDs before following any project path. It reads one deployment
-page per project per round so a long history cannot monopolize the first reads.
-A bad row in the deployment list stops further pages for that project. The
-monitor still checks the rest of the page for valid starts and contradictory IDs.
-The 800-record threshold preserves the previous 40 × 20 request plan. Without it,
-801–1,000 deployments would fit in 40 pages at the new size and trigger more reads.
+Workersと請求書を確認した後、[Pagesのプロジェクト一覧とデプロイ一覧](https://developers.cloudflare.com/pages/configuration/api/)
+をそれぞれ10件・25件ずつ取得します。プロジェクト一覧をすべて取得し、
+名前とIDの一意性を確認してから各プロジェクトの履歴を読みます。
+現在Git連携されているプロジェクトを優先しますが、他のプロジェクトも
+対象から外さず、各プロジェクトを交互に必要なページだけ取得します。
+履歴の件数・ページ数が一致しない場合や不正な行がある場合は、
+そのプロジェクトの後続ページを取得せず、受領済みの行だけを検証します。
+公開監視では以前の800件・40ページによる早期停止を廃止し、必要な
+ページ数・通信上限・期限に従って取得します。
+
+Cloudflareの残り通信回数・更新までの秒数・制限の上限と期間に応じて、
+最低0.25秒の間隔で通信します。通常の制限では残り40回を確保し、
+小さい制限では40回を上限として10%（最低1回）を確保します。
+制限情報を取得できない場合は1秒間隔とし、後続のヘッダーが欠落しても
+前回確認した残数から消費分を差し引きます。不正な制限情報や共有利用
+のために確保した残数への到達、HTTP 429では停止し、再試行しません。
+APIの種類、認証、取得頻度、保存先、課金設定、公開判定は変更しません。
 
 The [project list](https://developers.cloudflare.com/api/pages/methods/list/)
 can also supply `latest_deployment` and `canonical_deployment`. A missing or
@@ -1450,12 +1464,15 @@ The [run after #834](https://github.com/Yuto-24/NavMate/actions/runs/53145355633
 exhausted the shared budget during deployment listing. Its summary cannot establish
 whether any project record carried a usable build start.
 
-| Diagnostic | Meaning |
+| 診断コード | 意味 |
 | --- | --- |
-| `INVENTORY_OVERSIZED` | A project list above 40 pages stops before deployment reads. A deployment list above 40 pages or 800 records contributes only its first page. |
-| `REQUEST_BUDGET_EXHAUSTED` | No shared request remains for the next page. |
-| `REQUEST_DEADLINE_EXCEEDED` | The shared time budget expired before or during a read. |
-| `RESPONSE_TOO_LARGE` | One response exceeded the byte limit. Its rows are discarded. |
+| `REQUEST_BUDGET_EXHAUSTED` | 合計通信上限に達したため停止。 |
+| `REQUEST_DEADLINE_EXCEEDED` | 取得時間の上限に達したため停止。 |
+| `PROVIDER_RATE_LIMIT_REMAINING` | 他の操作に残す通信回数に達したため停止。 |
+| `PROVIDER_RATE_LIMIT_UNVERIFIED` | 通信制限の情報が不正または矛盾しているため停止。 |
+| `HTTP_429` | Cloudflareが通信を拒否したため、再試行せず停止。 |
+| `RESPONSE_TOO_LARGE` | 1応答が8 MiBを超えたため、その応答を破棄。 |
+| `INVENTORY_OVERSIZED` | 公開監視以外で従来の40ページ・800件制限に達したため停止。 |
 
 ### Local quota inspection (#281)
 

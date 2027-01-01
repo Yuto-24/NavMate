@@ -325,12 +325,11 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
     assert calls == expected + (["graphql"] if budget == "time" else [])
 
 
-@pytest.mark.parametrize("total,projects,expected_deployment_reads,reason", [
-    (800, 1, 32, None), (801, 1, 1, "INVENTORY_OVERSIZED"), (1001, 1, 1, "INVENTORY_OVERSIZED"),
-    (800, 2, 35, "REQUEST_BUDGET_EXHAUSTED"),
+@pytest.mark.parametrize("total,projects,expected_deployment_reads", [
+    (800, 1, 32), (801, 1, 33), (1001, 1, 41), (800, 2, 64),
 ])
 def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget(
-    monkeypatch, tmp_path, capsys, total, projects, expected_deployment_reads, reason,
+    monkeypatch, tmp_path, capsys, total, projects, expected_deployment_reads,
 ):
     env = {
         "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
@@ -381,7 +380,7 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
                         "started_on": "2026-10-01T00:00:30Z",
                     }],
                 )
-                for i in range(25)
+                for i in range(min(25, total - (number - 1) * 25))
             ]
             data = page(records, number, total, (total + 24) // 25)
             data["result_info"]["per_page"] = 25
@@ -389,12 +388,22 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
             data = responses[path]
         response = io.BytesIO(json.dumps(data).encode())
         response.status = 200
+        response.headers = {
+            "Ratelimit": f'"default";r={1200-len(calls)};t=300',
+            "Ratelimit-Policy": '"default";q=1200;w=300',
+        }
         return response
 
     real_client = cf.api.Client
 
+    elapsed = [0.0]
+
+    def pause(duration):
+        elapsed[0] += duration
+
     def create_client(*args, **kwargs):
-        client = real_client(*args, opener=SimpleNamespace(open=open_request), **kwargs)
+        client = real_client(*args, opener=SimpleNamespace(open=open_request),
+                             clock=lambda: elapsed[0], sleep=pause, **kwargs)
         clients.append(client)
         return client
 
@@ -417,19 +426,15 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
     report, err = capsys.readouterr()
     assert exit_info.value.code == 1 and "BLOCKED" in report and not err
     assert len(clients) == 2
-    assert clients[1].request_limit == cf.api.MAX_REQUESTS - 1
+    assert clients[1].request_limit == cf.api.PAGES_MONITOR_REQUESTS
     assert clients[1].requests == len(calls) - 1
     assert not clients[1].inventory_planned
     assert calls[:5] == ["accounts", "subscriptions", "graphql", "history", "projects"]
     assert calls[5:] == ["deployments"] * expected_deployment_reads
-    assert len(calls) == 5 + expected_deployment_reads <= cf.api.MAX_REQUESTS
-    if reason:
-        assert f"今回の下限） {expected_deployment_reads * 25} 件 （一部取得・欠測あり" in report
-        assert f"Pages 取得状態 UNKNOWN ({reason})" in report
-        assert "DEPLOYMENT_INVENTORY" in report
-    else:
-        assert "今回の下限） 800 件 （保持履歴の取得完了" in report
-        assert "Pages 取得状態 OK" in report
+    assert len(calls) == 5 + expected_deployment_reads <= cf.api.PAGES_MONITOR_REQUESTS
+    assert f"今回の下限） {total * projects:,} 件 （保持履歴の取得完了" in report
+    assert "Pages 取得状態 OK" in report
+    assert elapsed[0] < cf.api.PAGES_PROVIDER_WINDOW
     assert "月間500回枠の消費数 UNKNOWN" in report
     assert "Workers \u53d6\u5f97\u72b6\u614b OK" in report
     assert "Workers 呼び出し（アカウント全体・参考値） 12,345 件" in report

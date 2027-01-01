@@ -25,6 +25,7 @@ INVALID = (native.api.ProbeError, KeyError, ValueError, TypeError, AttributeErro
 REASONS = frozenset({
     "http_400", "http_401", "http_402", "http_403", "http_404", "http_429",
     "http_500", "http_502", "http_503", "http_504", "request_budget_exhausted",
+    "provider_rate_limit_remaining", "provider_rate_limit_unverified",
     "missing_credential", "missing_or_invalid_scope", "transport_failed", "provider_error",
     "response_too_large", "partial_provider_error", "no_data", "invalid_firebase_identity",
     "invalid_shape_or_scope", "unsupported_database_scope", "invalid_free_database",

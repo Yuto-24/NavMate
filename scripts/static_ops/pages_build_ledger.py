@@ -189,7 +189,8 @@ def _page(client, path, per_page, cursor):
         cf.fail("inventory_changed_during_pagination")
     # The old 20-row plan stopped at page one above 800 deployments. A larger
     # first page must not authorize another request for those histories.
-    if pages > cf.api.MAX_REQUESTS or total > cf.PAGE_SIZE * cf.api.MAX_REQUESTS:
+    if (getattr(client, "pages_monitor", None) is None
+            and (pages > cf.api.MAX_REQUESTS or total > cf.PAGE_SIZE * cf.api.MAX_REQUESTS)):
         return rows, None, "inventory_oversized"
     if (pages != (total + per_page - 1) // per_page
             or len(rows) != min(per_page, total - (page - 1) * per_page)):
@@ -248,6 +249,11 @@ def _project_page(client, path, cursor, projects, observations):
         project = cf.project(row)
         if project["id"] in projects:
             cf.fail("duplicate_inventory_id")
+        if getattr(client, "pages_monitor", None) is not None:
+            source = row.get("source")
+            project["git_priority"] = (
+                isinstance(source, dict) and source.get("type") in ("github", "gitlab")
+            )
         projects[project["id"]] = project
         for field in ("latest_deployment", "canonical_deployment"):
             if row.get(field) is not None:
@@ -256,7 +262,7 @@ def _project_page(client, path, cursor, projects, observations):
     return following
 
 
-def collect(client, account: str, now: datetime) -> Scan:
+def collect(client, account: str, now: datetime, *, provider_budget=False) -> Scan:
     """Read each project's first page before spending the shared budget on history."""
     now = _utc(now)
     scope = _scope(account)
@@ -265,6 +271,9 @@ def collect(client, account: str, now: datetime) -> Scan:
     observations = _Observations(now)
     cursor = (1, None)
     try:
+        begin = getattr(client, "begin_pages_monitor", None)
+        if provider_budget and callable(begin):
+            begin()
         while cursor:
             cursor = _project_page(client, path, cursor, projects, observations)
         if len({project["name"] for project in projects.values()}) != len(projects):
@@ -274,7 +283,12 @@ def collect(client, account: str, now: datetime) -> Scan:
         return Scan(_month(now), scope, now.isoformat(), frozenset(), False, _failure(exc),
                     "project_inventory", False)
 
-    pending = deque((project, (1, None)) for project in projects.values())
+    prioritized = list(projects.values())
+    if getattr(client, "pages_monitor", None) is not None:
+        # Prefer current Git-linked projects, but never exclude other projects:
+        # source configuration alone is not proof of past month build history.
+        prioritized = sorted(prioritized, key=lambda project: not project["git_priority"])
+    pending = deque((project, (1, None)) for project in prioritized)
     failure = None
     while pending:
         project, cursor = pending.popleft()
@@ -284,7 +298,9 @@ def collect(client, account: str, now: datetime) -> Scan:
             )
         except INVALID as exc:
             code = _failure(exc)
-            if code in {"request_budget_exhausted", "request_deadline_exceeded"}:
+            if code in {"request_budget_exhausted", "request_deadline_exceeded",
+                        "provider_rate_limit_remaining", "provider_rate_limit_unverified",
+                        "http_429"}:
                 failure = code
                 break
             failure = failure or code
