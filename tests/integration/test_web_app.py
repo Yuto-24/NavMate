@@ -423,9 +423,12 @@ async def test_web_route_calculation_save_and_fail_closed_state(
             section["variation_deg_east"] for section in calculated_state["outcome"]["sections"]
         ]
         assert len({item["automatic_value"] for item in variations}) > 1
+        assert variations[0]["automatic_value"] == (
+            destination_state["altitudeGuidance"]["sections"][0]["variationDegEast"]
+        )
         assert all(item["adopted_source"] == "AUTOMATIC" for item in variations)
         assert all(
-            item["automatic_metadata"]["rule_version"] == "WMM2025_V1"
+            item["automatic_metadata"]["rule_version"] == "WMM2025_GEODESIC_MIDPOINT_V2"
             for item in variations
         )
         assert all(

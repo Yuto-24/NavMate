@@ -332,7 +332,7 @@ def test_failed_exact_destination_surface_query_clears_approximate_temperature(
     assert any(issue.code == "WEATHER_QUERY_FAILED" for issue in outcome.blockers)
 
 
-def test_variation_changes_by_physical_leg_departure_and_ignores_legacy_default(
+def test_variation_uses_physical_leg_midpoint_and_ignores_legacy_default(
     airports,
     performance_repository,
     project,
@@ -346,18 +346,33 @@ def test_variation_changes_by_physical_leg_departure_and_ignores_legacy_default(
     )
 
     assert not outcome.blockers
-    from autonavlog.nav.variation import variation_for_leg
+    from geographiclib.geodesic import Geodesic
 
+    from autonavlog.nav.wmm import declination
+
+    year = legacy.flight_date.year
+    days = (legacy.flight_date - legacy.flight_date.replace(month=1, day=1)).days
+    nodes = {node.id: node for node in legacy.route_nodes}
     for result in outcome.sections:
         leg = next(s for s in legacy.sections if s.id == result.section_id)
-        start = legacy.ordered_nodes()[leg.sequence]
-        expected = variation_for_leg(
-            start.latitude_deg, start.longitude_deg, leg.planned_altitude_ft_msl,
-            legacy.flight_date,
+        start, end = nodes[leg.from_node_id], nodes[leg.to_node_id]
+        line = Geodesic.WGS84.InverseLine(
+            start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg,
         )
-        assert result.variation_deg_east.adopted() == expected.degrees_east
+        midpoint = line.Position(line.s13 / 2)
+        expected = -declination(
+            midpoint["lat2"], midpoint["lon2"], leg.planned_altitude_ft_msl * 0.0003048,
+            year + days / 365,
+        )
+        assert result.variation_deg_east.adopted() == pytest.approx(expected, abs=1e-12)
         assert result.variation_deg_east.adopted_source == AdoptedSource.AUTOMATIC
-        assert result.variation_deg_east.automatic_metadata == expected.metadata
+        metadata = result.variation_deg_east.automatic_metadata
+        assert metadata["departure_latitude_deg"] == start.latitude_deg
+        assert metadata["departure_longitude_deg"] == start.longitude_deg
+        assert metadata["reference_latitude_deg"] == pytest.approx(midpoint["lat2"], abs=1e-12)
+        assert metadata["reference_longitude_deg"] == pytest.approx(midpoint["lon2"], abs=1e-12)
+        assert metadata["altitude_ft_msl"] == leg.planned_altitude_ft_msl
+        assert metadata["degrees_east"] == result.variation_deg_east.adopted()
 
 
 def test_saved_forecast_run_stays_pinned_until_explicitly_changed(
