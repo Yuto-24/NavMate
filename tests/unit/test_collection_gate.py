@@ -458,6 +458,7 @@ def test_summary_monitor_daily_failure_is_not_known_delete_no_data(status):
     "http_403", "no_data", "subscription_metadata_unavailable",
     "subscription_fields_unavailable", "unsupported_subscription_pagination",
     "unsupported_rate_plan", "subscription_frequency_unavailable",
+    "subscription_auxiliary_unavailable",
 ])
 def test_summary_monitor_known_subscription_gap_is_not_failure(status):
     data = summary_evidence()
@@ -485,3 +486,25 @@ def test_summary_monitor_subscription_real_fault_still_fails(status):
     assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 契約情報の取得失敗"]
     expected = "INVALID_RESPONSE" if status == "invalid_shape" else status.upper()
     assert gate.quota_summary.reason(status) == expected
+
+def test_summary_monitor_auxiliary_and_positive_unknown_is_redacted(monkeypatch):
+    data = summary_evidence()
+    del data["fragments"]["cloudflare_subscriptions_inventory"]
+    data["checks"][0]["status"] = "subscription_auxiliary_unavailable"
+    data["checks"].append({"check": "firebase_identity_and_spark",
+                           "status": "fragment_collected_not_complete_report"})
+    data["diagnostics"].update(
+        subscription_auxiliary_fields=["rate_plan.sets", "PRIVATE VALUE", "frequency"],
+        positive_subscription_state_unknown=True,
+    )
+    assert not gate.quota_summary.monitor_errors(**data)
+    args = data.copy()
+    args["status"] = "OK"
+    args["invoice"] = False
+    out = gate.quota_summary.render(**args)
+    assert "契約補助情報 UNKNOWN（frequency、rate_plan.sets）" in out
+    assert "契約の正の価格を確認、契約状態 UNKNOWN" in out
+    assert "PRIVATE VALUE" not in out
+    assert "SUBSCRIPTION_AUXILIARY_UNAVAILABLE" in out
+    args["diagnostics"]["positive_subscription"] = True
+    assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 有料契約を確認"]

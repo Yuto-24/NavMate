@@ -486,7 +486,7 @@ def test_oversized_inventory_never_observes_invalid_metadata():
     ("partial_page", "unsupported_subscription_pagination"),
     ("empty", "no_data"),
     ("malformed_metadata", "invalid_page_metadata"),
-    ("malformed_optional", "invalid_subscription_rate_plan_sets_type"),
+    ("malformed_optional", "subscription_auxiliary_unavailable"),
     ("contradictory", "inconsistent_page_metadata"),
     ("duplicate", "duplicate_inventory_id"),
 ])
@@ -594,13 +594,8 @@ def test_empty_subscription_object_remains_strictly_unverified():
 
 
 @pytest.mark.parametrize(("field", "value", "reason"), [
-    ("frequency", None, "invalid_subscription_frequency_type"),
     ("state", 5, "invalid_subscription_state_type"),
     ("state", "unrecognized", "invalid_subscription_state_enum"),
-    ("rate_plan", None, "invalid_subscription_rate_plan_type"),
-    ("externally_managed", None, "invalid_subscription_externally_managed_type"),
-    ("is_contract", 0, "invalid_subscription_is_contract_type"),
-    ("sets", None, "invalid_subscription_rate_plan_sets_type"),
 ])
 def test_monitor_subscription_shape_fault_has_fixed_field_reason(field, value, reason):
     row = subscription()
@@ -646,7 +641,6 @@ def test_monitor_unknown_frequency_does_not_hide_paid_same_row():
 @pytest.mark.parametrize(("field", "value", "reason"), [
     ("state", "unrecognized", "invalid_subscription_state_enum"),
     ("price", None, "invalid_subscription_price"),
-    ("rate_plan", None, "invalid_subscription_rate_plan_type"),
 ])
 def test_monitor_unknown_frequency_does_not_hide_other_error(field, value, reason):
     row = subscription()
@@ -674,3 +668,77 @@ def test_monitor_unknown_frequency_does_not_hide_malformed_later_row():
         cf.subscriptions_inventory(
             Client([page([unknown, invalid])]), ACCOUNT, monitor_diagnostics={},
         )
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("currency", None), ("frequency", None), ("frequency", []),
+    ("rate_plan", None), ("rate_plan.id", 7), ("rate_plan.currency", {}),
+    ("rate_plan.scope", False), ("rate_plan.public_name", None),
+    ("rate_plan.externally_managed", None), ("rate_plan.is_contract", 0),
+    ("rate_plan.sets", None), ("rate_plan.sets", [9]),
+])
+@pytest.mark.parametrize("paid", [False, True])
+def test_monitor_auxiliary_fault_does_not_hide_price_or_state(field, value, paid):
+    row = subscription()
+    if paid:
+        row["price"] = 5
+    if field.startswith("rate_plan."):
+        row["rate_plan"][field.split(".")[1]] = value
+    else:
+        row[field] = value
+    diagnostics = {}
+    connection = Client([page([row])])
+    with pytest.raises(cf.api.ProbeError, match="subscription_auxiliary_unavailable"):
+        cf.subscriptions_inventory(connection, ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics["subscription_auxiliary_fields"] == [field]
+    assert diagnostics.get("positive_subscription", False) is paid
+    assert len(connection.calls) == 1
+    with pytest.raises(cf.api.ProbeError):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT)
+
+
+@pytest.mark.parametrize("paid_first", [False, True])
+def test_monitor_auxiliary_fault_does_not_hide_other_paid_row(paid_first):
+    first = subscription()
+    first["id"] = "auxiliary-incomplete"
+    first["rate_plan"]["sets"] = None
+    second = subscription()
+    second["price"] = 3
+    rows = [second, first] if paid_first else [first, second]
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_auxiliary_unavailable"):
+        cf.subscriptions_inventory(Client([page(rows)]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"subscription_auxiliary_fields": ["rate_plan.sets"],
+                           "positive_subscription": True}
+
+
+def test_monitor_auxiliary_fault_does_not_hide_invalid_later_core_or_duplicate():
+    first = subscription()
+    first["id"] = "auxiliary-incomplete"
+    first["rate_plan"]["sets"] = None
+    row = subscription()
+    row["price"] = False
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_price"):
+        cf.subscriptions_inventory(Client([page([first, row])]), ACCOUNT, monitor_diagnostics={})
+    with pytest.raises(cf.api.ProbeError, match="duplicate_inventory_id"):
+        cf.subscriptions_inventory(Client([page([first, first])]), ACCOUNT, monitor_diagnostics={})
+
+
+@pytest.mark.parametrize("price", [True, -1, "5", float("nan")])
+def test_monitor_auxiliary_fault_does_not_relax_invalid_core_price(price):
+    row = subscription()
+    row["price"] = price
+    row["rate_plan"]["sets"] = None
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_price"):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT, monitor_diagnostics={})
+
+
+def test_monitor_positive_price_without_state_is_explicit_unknown():
+    row = subscription()
+    row["price"] = 2
+    del row["state"]
+    row["rate_plan"]["sets"] = None
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_fields_unavailable"):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"positive_subscription_state_unknown": True,
+                           "subscription_auxiliary_fields": ["rate_plan.sets"]}

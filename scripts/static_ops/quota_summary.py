@@ -16,6 +16,12 @@ SUBSCRIPTION_UNKNOWN = frozenset({
     "http_403", "no_data", "subscription_metadata_unavailable",
     "subscription_fields_unavailable", "unsupported_subscription_pagination",
     "unsupported_rate_plan", "subscription_frequency_unavailable",
+    "subscription_auxiliary_unavailable",
+})
+SUBSCRIPTION_AUX_FIELDS = frozenset({
+    "currency", "frequency", "rate_plan", "rate_plan.id", "rate_plan.currency",
+    "rate_plan.scope", "rate_plan.public_name", "rate_plan.externally_managed",
+    "rate_plan.is_contract", "rate_plan.sets",
 })
 GOOGLE_DENIAL_LABELS = {
     "google_denied": "アクセス拒否",
@@ -44,7 +50,7 @@ REASONS = frozenset({
     "inventory_oversized", "request_deadline_exceeded",
     "not_collected", "period_changed", "not_verified", "stale_or_invalid",
     "subscription_metadata_unavailable", "subscription_fields_unavailable",
-    "subscription_frequency_unavailable",
+    "subscription_frequency_unavailable", "subscription_auxiliary_unavailable",
     "unsupported_subscription_pagination", "unsupported_rate_plan",
     "invalid_subscription_shape", "invalid_subscription_price", "invalid_page_metadata",
     "invalid_subscription_record_type", "invalid_subscription_frequency_type",
@@ -369,6 +375,14 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
         f"- Cloudflare 当月請求書（UTC・paid） {'記録確認' if paid else unknown(invoice_code)}",
         "- Cloudflare 未請求分 UNKNOWN (NOT_COLLECTED)",
     ])
+    auxiliary = diagnostics.get("subscription_auxiliary_fields", [])
+    if current and isinstance(auxiliary, list):
+        fields = sorted({field for field in auxiliary
+                         if isinstance(field, str) and field in SUBSCRIPTION_AUX_FIELDS})
+        if fields:
+            lines.append("- Cloudflare 契約補助情報 UNKNOWN（" + "、".join(fields) + "）")
+    if current and diagnostics.get("positive_subscription_state_unknown") is True:
+        lines.append("- Cloudflare 契約の正の価格を確認、契約状態 UNKNOWN")
     if errors:
         lines.extend(["", "### 異常", "", *[f"- {label}" for label in errors]])
     return "\n".join(lines)
