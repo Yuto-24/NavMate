@@ -93,19 +93,36 @@ class Scan:
         }
 
 
-def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
+@dataclass(frozen=True)
+class _Evidence:
+    project_id: str
+    created: tuple[datetime, str]
+    environment: str
+    skipped: bool
+    trigger: str | None
+    started: tuple[datetime, str] | None
+
+
+def _classify(row: dict, project: dict, now: datetime) -> _Evidence:
     item = cf.deployment(row, project)
-    identity = _uuid(item["id"])
     created = native.storage_instant(row["created_on"])
     modified = native.storage_instant(row["modified_on"])
     if not created <= modified:
         cf.fail("invalid_build_history")
+
+    def evidence(trigger=None, started=None):
+        # Conflicting records cannot establish a complete zero, even for skipped builds.
+        return _Evidence(project["id"], created, item["environment"], item["is_skipped"],
+                         trigger, started)
+
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     if modified[0] < month_start:
-        return {"id": identity, "start": None}
+        return evidence()
     trigger = row.get("deployment_trigger", {}).get("type")
-    if trigger not in TRIGGERS and not item["is_skipped"]:
-        cf.fail("invalid_build_history")
+    if trigger not in TRIGGERS:
+        if not item["is_skipped"]:
+            cf.fail("invalid_build_history")
+        trigger = None
     stages = row.get("stages", [])
     if not isinstance(stages, list) or any(not isinstance(stage, dict) for stage in stages):
         cf.fail("invalid_build_history")
@@ -126,7 +143,7 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     if not builds:
         if (trigger == "ad_hoc" or item["is_skipped"]
                 or (latest and latest["name"] in PRE_BUILD)):
-            return {"id": identity, "start": None}
+            return evidence(trigger)
         cf.fail("invalid_build_history")
     instants = set()
     for stage in builds:
@@ -145,18 +162,13 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
         # Current/past representations disagree. There is no reliable attempt ID.
         cf.fail("invalid_build_history")
     if not instants:
-        return {"id": identity, "start": None}
+        return evidence(trigger)
     when = instants.pop()
     if (any(stage["status"] == "skipped" for stage in builds)
             or (latest and (latest["name"] in PRE_BUILD
                             or (latest["name"] == "build" and latest["status"] == "idle")))):
         cf.fail("invalid_build_history")
-    if when[0] < month_start:
-        return {"id": identity, "start": None}
-    # The retry API does not establish a new attempt identity for an unchanged
-    # deployment ID. A revised timestamp must not increment this lower bound.
-    key = _digest("navmate-pages-build-deployment-v2", account, identity)
-    return {"id": identity, "start": key}
+    return evidence(trigger, when)
 
 
 def _page(client, path, per_page, cursor):
@@ -192,23 +204,69 @@ def _failure(exc):
     return exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
 
 
+class _Observations:
+    """Keep account-wide evidence separate from normal listing pagination."""
+
+    def __init__(self, now: datetime):
+        self.now = now
+        self.seen: dict[str, _Evidence] = {}
+        self.listed: dict[str, str] = {}
+        self.ambiguous: set[str] = set()
+
+    def observe(self, row, project: dict, *, field: str | None = None) -> str | None:
+        identity = previous_project = None
+        try:
+            if (not isinstance(row, dict) or row.get("project_id") != project["id"]
+                    or row.get("project_name") != project["name"]):
+                cf.fail("invalid_deployment_scope")
+            identity = _uuid(row.get("id"))
+            if field is None:
+                previous_project = self.listed.get(identity)
+                self.listed[identity] = project["id"]
+            elif field == "canonical_deployment" and row.get("environment") != "production":
+                cf.fail("invalid_build_history")
+            evidence = _classify(row, project, self.now)
+            if self.seen.setdefault(identity, evidence) != evidence:
+                self.ambiguous.add(identity)
+        except INVALID as exc:
+            # Only a verified binding can invalidate other copies, in either order.
+            if identity is not None:
+                self.ambiguous.add(identity)
+            if previous_project is not None and previous_project != project["id"]:
+                return "duplicate_inventory_id"
+            return _failure(exc)
+        # Only repeats within the deployment list are pagination errors.
+        return "duplicate_inventory_id" if previous_project is not None else None
+
+
+def _project_page(client, path, cursor, projects, observations):
+    """Discard the raw project page before the next request. Evidence is provisional."""
+    rows, following, problem = _page(client, path, 10, cursor)
+    if problem:
+        cf.fail(problem)
+    for row in rows:
+        project = cf.project(row)
+        if project["id"] in projects:
+            cf.fail("duplicate_inventory_id")
+        projects[project["id"]] = project
+        for field in ("latest_deployment", "canonical_deployment"):
+            if row.get(field) is not None:
+                # Snapshot failures can disqualify a bound UUID, never stop a list.
+                observations.observe(row[field], project, field=field)
+    return following
+
+
 def collect(client, account: str, now: datetime) -> Scan:
     """Read each project's first page before spending the shared budget on history."""
     now = _utc(now)
     scope = _scope(account)
     path = f"/client/v4/accounts/{account}/pages/projects"
     projects = {}
+    observations = _Observations(now)
     cursor = (1, None)
     try:
         while cursor:
-            rows, cursor, problem = _page(client, path, 10, cursor)
-            if problem:
-                cf.fail(problem)
-            for row in rows:
-                project = cf.project(row)
-                if project["id"] in projects:
-                    cf.fail("duplicate_inventory_id")
-                projects[project["id"]] = project
+            cursor = _project_page(client, path, cursor, projects, observations)
         if len({project["name"] for project in projects.values()}) != len(projects):
             cf.fail("duplicate_project_name")
     except INVALID as exc:
@@ -217,9 +275,6 @@ def collect(client, account: str, now: datetime) -> Scan:
                     "project_inventory", False)
 
     pending = deque((project, (1, None)) for project in projects.values())
-    claimed_projects: dict[str, str] = {}
-    seen: dict[str, str | None] = {}
-    ambiguous: set[str] = set()
     failure = None
     while pending:
         project, cursor = pending.popleft()
@@ -235,38 +290,28 @@ def collect(client, account: str, now: datetime) -> Scan:
             failure = failure or code
             continue
         for row in rows:
-            identity = None
-            try:
-                # A conflicting project claim disqualifies even an otherwise malformed
-                # copy. Inspect the whole received page so a bad row cannot hide it.
-                if (row.get("project_id") == project["id"]
-                        and row.get("project_name") == project["name"]):
-                    identity = _uuid(row.get("id"))
-                    if claimed_projects.setdefault(identity, project["id"]) != project["id"]:
-                        ambiguous.add(identity)
-                        page_failure = page_failure or "duplicate_inventory_id"
-                item = _classify(row, project, account, now)
-                identity, key = item["id"], item["start"]
-                if identity in seen:
-                    page_failure = page_failure or "duplicate_inventory_id"
-                    if seen[identity] != key:
-                        ambiguous.add(identity)
-                seen[identity] = key
-            except INVALID as exc:
-                # An invalid history disqualifies every copy of this bound UUID.
-                if identity is not None:
-                    ambiguous.add(identity)
-                page_failure = page_failure or _failure(exc)
+            problem = observations.observe(row, project)
+            page_failure = page_failure or problem
         if page_failure:
             failure = failure or page_failure
         elif following:
             pending.append((project, following))
 
-    starts = frozenset(key for identity, key in seen.items()
-                       if key is not None and identity not in ambiguous)
-    return Scan(_month(now), scope, now.isoformat(), starts, failure is None,
+    if observations.ambiguous:
+        failure = failure or "invalid_build_history"
+    # A deployment observed only in a project may have disappeared from history.
+    if observations.seen.keys() - observations.listed.keys():
+        failure = failure or "incomplete_inventory"
+    month = _month(now)
+    starts = frozenset(
+        _digest("navmate-pages-build-deployment-v2", account, identity)
+        for identity, evidence in observations.seen.items()
+        if identity not in observations.ambiguous and evidence.started is not None
+        and _month(evidence.started[0]) == month
+    )
+    return Scan(month, scope, now.isoformat(), starts, failure is None,
                 failure or "retained_scan_complete", "deployment_inventory" if failure else None,
-                bool(seen))
+                bool(observations.seen))
 
 
 def merge(previous: dict | None, scan: Scan, finished: datetime) -> dict:

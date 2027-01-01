@@ -40,6 +40,36 @@ def client(rows):
     return Client()
 
 
+class ProjectInventory:
+    """Paginate synthetic responses independently of the monitor's choice of requests."""
+
+    def __init__(self, projects, deployments=None, budget=39):
+        self.projects = projects
+        self.deployments = deployments or {}
+        self.request_limit = budget
+        self.requests = 0
+        self.calls = []
+
+    def get(self, service, path, query):
+        assert service == "cloudflare" and self.requests < self.request_limit
+        self.requests += 1
+        prefix = f"/client/v4/accounts/{ACCOUNT}/pages/projects"
+        page, size = query["page"], query["per_page"]
+        if path == prefix:
+            records = self.projects
+            assert size == 10
+        else:
+            name = path.split("/")[-2]
+            assert path == f"{prefix}/{name}/deployments" and size == 25
+            records = self.deployments.get(name, [])
+        self.calls.append((path, page, size))
+        rows = records[(page - 1) * size:page * size]
+        return {"success": True, "result": rows, "result_info": {
+            "page": page, "per_page": size, "count": len(rows), "total_count": len(records),
+            "total_pages": (len(records) + size - 1) // size,
+        }}
+
+
 def test_actual_build_starts_excluding_direct_and_skipped():
     rows = [row(), row(environment="production", stages=[
         {"name": "build", "status": "active", "started_on": "2027-01-01T01:00:00Z"}]),
@@ -70,11 +100,13 @@ def test_incomplete_and_unverified_zero():
 def test_duplicate_and_conflict():
     valid = row()
     scan = ledger.collect(client([valid, valid]), ACCOUNT, NOW)
-    assert not scan.retained_scan_complete and len(scan.starts) == 1
+    assert scan.status == "duplicate_inventory_id" and not scan.retained_scan_complete
+    assert len(scan.starts) == 1
     duplicate = dict(valid, stages=[{"name": "build", "status": "success",
                                     "started_on": "2027-01-01T02:00:00Z"}])
     scan = ledger.collect(client([valid, duplicate]), ACCOUNT, NOW)
-    assert not scan.retained_scan_complete and len(scan.starts) == 1
+    assert scan.status == "duplicate_inventory_id" and not scan.retained_scan_complete
+    assert scan.public_summary()["observed_starts"] is None
 
 
 def test_utc_boundary_and_merge_across_deleted_and_retry():
@@ -319,6 +351,263 @@ def test_unbound_bad_row_cannot_invalidate_the_previous_uuid():
     result = ledger.collect(source, ACCOUNT, NOW)
     assert source.requests == 2 and not result.retained_scan_complete
     assert result.starts == ledger.collect(client([valid]), ACCOUNT, NOW).starts
+
+
+@pytest.mark.parametrize("field", ["latest_deployment", "canonical_deployment"])
+def test_project_deployment_can_prove_a_start_before_the_listing_budget_runs_out(field):
+    deployment = row(environment="production" if field == "canonical_deployment" else "preview")
+    source = ProjectInventory([{**PROJECT, field: deployment}], budget=1)
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 1 and scan.status == "request_budget_exhausted"
+    assert scan.has_observations and scan.failed_stage == "deployment_inventory"
+    assert scan.starts == ledger.collect(client([deployment]), ACCOUNT, NOW).starts
+    assert scan.public_summary()["observed_starts"] == 1
+    assert not scan.retained_scan_complete and scan.summary()["quota_status"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize("same", [True, False])
+@pytest.mark.parametrize("full", [True, False])
+def test_project_snapshots_and_normal_listing_deduplicate_by_bound_uuid(same, full):
+    canonical = row(environment="production")
+    latest = dict(canonical, id=canonical["id"].upper()) if same else row()
+    project = dict(PROJECT, canonical_deployment=canonical, latest_deployment=latest)
+    records = [canonical] if same else [canonical, latest]
+    source = ProjectInventory([project], {PROJECT["name"]: records}, budget=2 if full else 1)
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert scan.retained_scan_complete == full and source.requests == (2 if full else 1)
+    assert scan.public_summary()["observed_starts"] == len(records)
+    assert scan.starts == ledger.collect(client(records), ACCOUNT, NOW).starts
+
+
+def test_project_only_start_is_partial_even_if_the_list_is_empty():
+    deployment = row(stages=[], deployment_trigger={"type": "deploy_hook"}, latest_stage={
+        "name": "build", "status": "active", "started_on": "2026-12-31T19:00:00-05:00",
+    })
+    project = dict(PROJECT, latest_deployment=deployment)
+    scan = ledger.collect(ProjectInventory([project]), ACCOUNT, NOW)
+    assert not scan.retained_scan_complete and scan.status == "incomplete_inventory"
+    assert scan.public_summary()["observed_starts"] == 1
+
+
+def test_matching_snapshots_allow_equivalent_instants_and_build_progress():
+    valid = row(environment="production")
+    snapshot = dict(valid, created_on="2027-01-01T09:00:00+09:00",
+                    modified_on="2027-01-01T01:01:00Z", stages=[], latest_stage={
+                        "name": "build", "status": "active",
+                        "started_on": "2027-01-01T10:00:00.000000000+09:00",
+                    })
+    project = dict(PROJECT, latest_deployment=snapshot, canonical_deployment=valid)
+    scan = ledger.collect(ProjectInventory([project], {PROJECT["name"]: [valid]}), ACCOUNT, NOW)
+    assert scan.retained_scan_complete and scan.public_summary()["observed_starts"] == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"created_on": "2027-01-01T00:00:00.000000001Z"},
+    {"environment": "production"}, {"deployment_trigger": {"type": "ad_hoc"}},
+    {"is_skipped": False, "stages": [{"name": "build", "status": "idle", "started_on": None}]},
+])
+def test_conflicting_non_starts_cannot_prove_zero(change):
+    skipped = row(is_skipped=True, stages=[])
+    project = dict(PROJECT, latest_deployment=dict(skipped, **change))
+    source = ProjectInventory([project], {PROJECT["name"]: [skipped]})
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2 and scan.status == "invalid_build_history"
+    assert not scan.retained_scan_complete and scan.public_summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_previous_month_starts_must_agree_but_never_count(same):
+    stage = {"name": "build", "status": "success", "started_on": "2026-12-31T23:00:00Z"}
+    old = row(created_on="2026-12-31T22:00:00Z", stages=[stage])
+    snapshot = old if same else dict(old, stages=[dict(stage, started_on="2026-12-31T23:15:00Z")])
+    project = dict(PROJECT, latest_deployment=snapshot)
+    scan = ledger.collect(ProjectInventory([project], {PROJECT["name"]: [old]}), ACCOUNT, NOW)
+    assert scan.retained_scan_complete == same
+    assert scan.public_summary()["observed_starts"] == (0 if same else None)
+
+
+@pytest.mark.parametrize("fields", [{}, {"canonical_deployment": None, "latest_deployment": None}])
+def test_missing_project_snapshots_cannot_prove_zero_on_an_incomplete_scan(fields):
+    project = {**PROJECT, **fields}
+    scan = ledger.collect(ProjectInventory([project], budget=1), ACCOUNT, NOW)
+    assert not scan.has_observations and scan.public_summary()["observed_starts"] is None
+    complete = ledger.collect(ProjectInventory([project]), ACCOUNT, NOW)
+    assert complete.retained_scan_complete and complete.public_summary()["observed_starts"] == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"project_id": "wrong"}, {"project_name": "wrong"}, {"id": "broken"},
+    {"id": "00000000-0000-1000-8000-000000000000"}, {"is_skipped": "false"},
+    {"deployment_trigger": {}}, {"deployment_trigger": {"type": "ad_hoc"}},
+    {"is_skipped": True, "stages": []}, {"stages": []},
+    {"stages": [{"name": "build", "status": "idle", "started_on": None}]},
+    {"stages": [{"name": "build", "status": "success", "started_on": None}]},
+    {"stages": [], "latest_stage": {"name": "queued", "status": "active"}},
+    {"modified_on": "2027-01-01T00:30:00Z"}, {"modified_on": "2027-01-01T04:00:00"},
+    {"created_on": "2026-12-31T22:00:00Z", "stages": [
+        {"name": "build", "status": "success", "started_on": "2027-01-01T00:30:00+01:00"},
+    ]},
+    {"modified_on": "2027-01-03T00:00:01Z", "stages": [
+        {"name": "build", "status": "active", "started_on": "2027-01-03T00:00:00.000000001Z"},
+    ]},
+])
+def test_project_snapshot_cannot_fabricate_a_start(change):
+    project = dict(PROJECT, latest_deployment=row(**change))
+    scan = ledger.collect(ProjectInventory([project], budget=1), ACCOUNT, NOW)
+    assert not scan.starts and scan.public_summary()["observed_starts"] is None
+
+
+def test_canonical_requires_production_and_a_bad_bound_copy_invalidates_the_normal_start():
+    valid = row()
+    project = dict(PROJECT, canonical_deployment=valid)
+    scan = ledger.collect(ProjectInventory([project], {PROJECT["name"]: [valid]}), ACCOUNT, NOW)
+    assert not scan.retained_scan_complete and not scan.starts
+    assert scan.public_summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("bad", ["PRIVATE", [], {}, {"id": "bad"}, {"project_id": "foreign"},
+                                  {"project_name": "foreign"}])
+def test_unbound_project_data_cannot_remove_unrelated_normal_evidence(bad):
+    valid = row()
+    nested = dict(valid, **bad) if isinstance(bad, dict) and bad else bad
+    project = dict(PROJECT, latest_deployment=nested)
+    source = ProjectInventory([project], {PROJECT["name"]: [valid]})
+    result = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2
+    assert result.starts == ledger.collect(client([valid]), ACCOUNT, NOW).starts
+
+
+@pytest.mark.parametrize("other_surface", ["canonical_deployment", "list"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("change", [
+    {"is_skipped": True}, {"deployment_trigger": {"type": "ad_hoc"}},
+    {"is_skipped": True, "stages": []}, {"stages": "PRIVATE"},
+    {"environment": "preview"}, {"deployment_trigger": {"type": "deploy_hook"}},
+    {"created_on": "2027-01-01T00:00:00.000000001Z"},
+    {"stages": [{"name": "build", "status": "success",
+                 "started_on": "2027-01-01T01:00:00.000000001Z"}]},
+    {"created_on": "2026-12-30T00:00:00Z", "modified_on": "2026-12-31T23:59:59Z",
+     "stages": [{"name": "build", "status": "success", "started_on": "2026-12-31T01:00:00Z"}]},
+])
+def test_conflicting_project_evidence_disqualifies_only_the_bound_id(
+    other_surface, reverse, change,
+):
+    valid = row(environment="production")
+    conflict = dict(valid, id=valid["id"].upper(), **change)
+    first, second = (conflict, valid) if reverse else (valid, conflict)
+    project = dict(PROJECT, latest_deployment=first)
+    unrelated = row()
+    records = [unrelated]
+    if other_surface == "list":
+        records.insert(0, second)
+    else:
+        project[other_surface] = second
+    source = ProjectInventory([project], {PROJECT["name"]: records})
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2 and not scan.retained_scan_complete
+    assert scan.starts == ledger.collect(client([unrelated]), ACCOUNT, NOW).starts
+    assert scan.public_summary()["observed_starts"] == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("surface", ["list", "canonical_deployment"])
+def test_same_uuid_claimed_by_different_projects_is_ambiguous(reverse, surface):
+    valid = row(environment="production")
+    other = {"id": "second-id", "name": "second"}
+    collision = dict(valid, project_id=other["id"], project_name=other["name"])
+    projects = [dict(PROJECT, latest_deployment=valid), other]
+    listings = {}
+    if surface == "list":
+        listings[other["name"]] = [collision]
+    else:
+        other[surface] = collision
+    source = ProjectInventory(projects[::-1] if reverse else projects, listings)
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 3 and not scan.retained_scan_complete
+    assert scan.public_summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("problem", ["missing_page", "duplicate_id", "duplicate_name"])
+def test_incomplete_or_ambiguous_project_inventory_discards_all_snapshots(problem):
+    projects = [dict(PROJECT, latest_deployment=row())]
+    projects.extend({"id": f"id-{i}", "name": f"project-{i}"} for i in range(10))
+    if problem == "duplicate_id":
+        projects[-1]["id"] = PROJECT["id"]
+    if problem == "duplicate_name":
+        projects[-1]["name"] = PROJECT["name"]
+    source = ProjectInventory(projects, budget=1 if problem == "missing_page" else 39)
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == (1 if problem == "missing_page" else 2)
+    assert not scan.has_observations and scan.failed_stage == "project_inventory"
+    assert scan.public_summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("kind", ["repeat", "bad_history", "other_project", "listed_duplicate"])
+def test_project_evidence_does_not_control_list_pagination(kind):
+    first, last = row(), row()
+    second = {"id": "another-id", "name": "another-project"}
+    records = [first] + [row(is_skipped=True, stages=[]) for _ in range(24)] + [last]
+    if kind == "listed_duplicate":
+        records[1] = first
+    listings = {PROJECT["name"]: records}
+    plain = ProjectInventory([PROJECT, second], listings)
+    ledger.collect(plain, ACCOUNT, NOW)
+
+    if kind == "other_project":
+        collision = dict(first, project_id=second["id"], project_name=second["name"])
+        projects = [PROJECT, dict(second, latest_deployment=collision)]
+    else:
+        snapshot = dict(first, is_skipped=True) if kind == "bad_history" else first
+        projects = [dict(PROJECT, latest_deployment=snapshot), second]
+    source = ProjectInventory(projects, listings)
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert source.calls == plain.calls
+    assert source.requests == (3 if kind == "listed_duplicate" else 4)
+    if kind == "listed_duplicate":
+        assert scan.status == "duplicate_inventory_id" and len(scan.starts) == 1
+    elif kind == "repeat":
+        assert scan.retained_scan_complete and len(scan.starts) == 2
+    else:
+        assert not scan.retained_scan_complete
+        assert scan.starts == ledger.collect(client([last]), ACCOUNT, NOW).starts
+
+
+def test_public_summary_uses_all_project_pages_without_disclosing_nested_fields(monkeypatch):
+    from scripts.static_ops import collection_gate as gate
+
+    class Monitor(ProjectInventory):
+        def get(self, service, path, query=None, *, graphql=None):
+            if "/pages/projects" not in path:
+                raise ledger.cf.api.ProbeError("no_data")
+            return super().get(service, path, query)
+
+    projects = [PROJECT] + [{"id": f"private-{i}", "name": f"private-{i}"} for i in range(10)]
+    snapshots = list(projects)
+    for index in (0, 10):
+        project = projects[index]
+        latest = row(project_id=project["id"], project_name=project["name"],
+                     build_config={"web_analytics_token": "SECRET"},
+                     source={"config": {"owner": "PRIVATE_OWNER"}},
+                     env_vars={"KEY": {"value": "PRIVATE_VALUE"}})
+        snapshots[index] = dict(project, latest_deployment=latest)
+    listings = {PROJECT["name"]: [row(is_skipped=True, stages=[])]}
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kw: {"checks": []})
+    calls = []
+    for rows, count in ((projects, "UNKNOWN"), (snapshots, "2 件")):
+        source = Monitor(rows, listings, budget=3)
+        status, report = gate.evaluate({"CLOUDFLARE_ACCOUNT_ID": ACCOUNT}, NOW, client=source,
+                                       summary=True, clock=lambda: NOW)
+        assert status == "BLOCKED" and source.requests == 3
+        calls.append(source.calls)
+        assert "REQUEST_BUDGET_EXHAUSTED" in report and "DEPLOYMENT_INVENTORY" in report
+        assert f"今回の下限） {count} （一部取得" in report
+        assert "月間500回枠の消費数 UNKNOWN" in report
+        assert all(value not in report for value in (
+            ACCOUNT, PROJECT["name"], PROJECT["id"], "private-", "SECRET", "PRIVATE",
+            "latest_deployment", "build_config", "env_vars", "source",
+            snapshots[0]["latest_deployment"]["id"], snapshots[-1]["latest_deployment"]["id"],
+        ))
+    assert calls[0] == calls[1]
 
 
 @pytest.mark.parametrize("change", [
