@@ -358,7 +358,19 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
         calls.append(path)
         if path == "deployments":
             number = int(parse_qs(url.query)["page"][0])
-            records = [deployment(id=f"deployment-{number}-{i}") for i in range(cf.PAGE_SIZE)]
+            from uuid import UUID
+
+            records = [
+                dict(
+                    deployment(id=str(UUID(int=(number * cf.PAGE_SIZE + i), version=4))),
+                    is_skipped=False, deployment_trigger={"type": "github:push"},
+                    stages=[{
+                        "name": "build", "status": "success",
+                        "started_on": "2026-10-01T00:00:30Z",
+                    }],
+                )
+                for i in range(cf.PAGE_SIZE)
+            ]
             data = page(records, number, cf.PAGE_SIZE * cf.api.MAX_REQUESTS, cf.api.MAX_REQUESTS)
         else:
             data = responses[path]
@@ -391,6 +403,8 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
     assert calls[:5] == ["accounts", "subscriptions", "graphql", "history", "projects"]
     assert calls[5:] == ["deployments"] * (cf.api.MAX_REQUESTS - 5)
     assert len(calls) == cf.api.MAX_REQUESTS
+    assert "今回の下限） 700 件 （一部取得・欠測あり" in report
+    assert "月間500回枠の消費数 UNKNOWN" in report
     assert "Workers \u53d6\u5f97\u72b6\u614b OK" in report
     assert "Pages \u53d6\u5f97\u72b6\u614b UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in report
     assert "paid\uff09 \u8a18\u9332\u78ba\u8a8d" in report
