@@ -134,3 +134,65 @@ def test_same_id_timestamp_correction_and_new_id():
     assert ledger.ledger_summary(updated)["observed_starts"] == 2
     with pytest.raises(ledger.cf.api.ProbeError):
         ledger.merge(dict(first, version=1), current, later)
+
+
+def test_public_summary_contains_only_the_approved_observation():
+    valid = row()
+    scan = ledger.collect(client([valid]), ACCOUNT, NOW)
+    assert scan.public_summary() == {
+        "month": "2027-01", "observed_starts": 1, "retained_scan_complete": True,
+    }
+    assert "scope" not in json.dumps(scan.public_summary())
+    assert valid["id"] not in json.dumps(scan.public_summary())
+
+
+@pytest.mark.parametrize(
+    "count,complete,finish,expected",
+    [
+        (2, True, NOW, "2 件 （保持履歴の取得完了"),
+        (1, False, NOW, "1 件 （一部取得・欠測あり"),
+        (0, True, NOW, "0 件 （保持履歴の取得完了"),
+        (0, False, NOW, "UNKNOWN （取得不能"),
+        (None, False, NOW, "UNKNOWN （取得不能"),
+        (True, True, NOW, "UNKNOWN （取得不能"),
+        (5, True, NOW + timedelta(days=2), "UNKNOWN （観測期限切れ"),
+    ],
+)
+def test_public_summary_distinguishes_lower_bound_and_unknown(count, complete, finish, expected):
+    from scripts.static_ops import quota_summary
+
+    scopes = {"firebase_project": "SECRET", "github_repository": "SECRET"}
+    fragments = {"pages_observed_builds": {
+        "month": "2027-01", "observed_starts": count, "retained_scan_complete": complete,
+        "raw_data": "PRIVATE_SECRET",
+    }}
+    checks = [{"check": name, "status": "no_data"} for name in (
+        "firebase_identity_and_spark", "github_cache_configuration",
+        "cloudflare_pages_inventory", "cloudflare_worker_invocations",
+    )]
+    report = quota_summary.render(
+        "BLOCKED", NOW, finish, scopes, fragments, {}, checks, {"checks": []}, False, {},
+    )
+    assert "今回の下限） " + expected in report
+    assert "月間500回枠の消費数 UNKNOWN" in report
+    assert "SECRET" not in report
+
+
+def test_public_summary_invalidates_count_across_utc_month():
+    from scripts.static_ops import quota_summary
+
+    start = datetime(2027, 1, 31, 23, 59, tzinfo=UTC)
+    finish = start + timedelta(minutes=2)
+    scopes = {"firebase_project": "SECRET", "github_repository": "SECRET"}
+    fragments = {"pages_observed_builds": {
+        "month": "2027-01", "observed_starts": 99, "retained_scan_complete": True,
+    }}
+    checks = [{"check": name, "status": "no_data"} for name in (
+        "firebase_identity_and_spark", "github_cache_configuration",
+        "cloudflare_pages_inventory", "cloudflare_worker_invocations",
+    )]
+    report = quota_summary.render(
+        "BLOCKED", start, finish, scopes, fragments, {}, checks, {"checks": []}, False, {},
+    )
+    assert "今回の下限） UNKNOWN （UTC月切替" in report
+    assert "99 件" not in report

@@ -1364,8 +1364,19 @@ Firestore measurements being `UNKNOWN`.
   budget, the monitor checks [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
   for a current UTC-month `paid` invoice record with no outstanding balance.
   Empty or incomplete history and unbilled usage remain `UNKNOWN`. The summary exposes
-  only the confirmation state and Pages and Workers fetch status. Account usage, amounts,
-  invoice details and identifiers stay private.
+  the invoice confirmation state and Pages and Workers fetch status. From 2027-01-01 JST,
+  the owner also permits the account-wide count of distinct deployments with a verified
+  build start in the current UTC month to appear in the public Actions Job Summary.
+  The count is a **lower bound from this run only**, not a monthly quota counter.
+  The same capped listing excludes Direct Upload, skipped and unstarted builds; it
+  counts a deployment ID at most once. Retried/deleted/unseen builds may be missing.
+  Partial results are explicitly labeled; no valid observation means UNKNOWN, and a
+  zero from a complete retained-history scan is not zero quota use. The actual 500-build
+  monthly allowance consumed remains UNKNOWN. A UTC month rollover discards the count.
+  No project/account/deployment identifiers, raw history, billing amounts or other
+  account usage are newly public. No extra credentials, second listing, new endpoints,
+  schedule or persistence are introduced; Workers and invoice checks retain priority
+  in the shared 40-request budget.
 
 ### Local quota inspection (#281)
 

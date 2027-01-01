@@ -15,9 +15,11 @@ from zoneinfo import ZoneInfo
 
 try:
     from . import cloudflare_inventory as cloudflare
+    from . import pages_build_ledger
     from . import probe_providers as api
 except ImportError:  # Direct script execution in the workflow checkout.
     import cloudflare_inventory as cloudflare
+    import pages_build_ledger
     import probe_providers as api
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -487,7 +489,17 @@ def collect_fragments(
 
     if before_pages is not None:
         before_pages()
-        inventory("cloudflare_pages_inventory", cloudflare.pages_inventory)
+
+        def observe_pages(client, account):
+            # This public report uses the existing Pages listing, not a second query,
+            # a persistent ledger, or evidence of quota-charged builds.
+            scan = pages_build_ledger.collect(client, account, now)
+            fragments["pages_observed_builds"] = scan.public_summary()
+            if not scan.retained_scan_complete:
+                fail(scan.status)
+            return {"coverage": "retained_inventory_not_quota"}
+
+        inventory("cloudflare_pages_inventory", observe_pages)
 
     for check in checks:
         if check["check"] not in fragments:

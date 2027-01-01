@@ -33,6 +33,7 @@ REASONS = frozenset({
     "missing_verified_cache", "cache_configuration_exceeds_free", "invocations_empty",
     "missing_page_metadata", "inconsistent_page_metadata", "incomplete_inventory",
     "inventory_changed_during_pagination", "invalid_billing_event", "no_paid_invoice",
+    "invalid_build_history", "duplicate_inventory_id", "duplicate_project_name",
     "not_collected", "period_changed", "not_verified", "stale_or_invalid",
 })
 
@@ -178,10 +179,29 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
             label = "Firestore DB確認" if stage == "database" else "Firebase プロジェクト確認"
             lines.extend(["", f"- {label} {unknown(identity_status)}"])
 
+    pages = fragments.get("pages_observed_builds")
+    pages_count = UNKNOWN
+    pages_note = "取得不能"
+    if not current:
+        pages_note = "観測期限切れ"
+    elif started.astimezone(UTC).strftime("%Y-%m") != finished.astimezone(UTC).strftime("%Y-%m"):
+        pages_note = "UTC月切替"
+    elif isinstance(pages, dict):
+        count = pages.get("observed_starts")
+        complete = pages.get("retained_scan_complete")
+        if (pages.get("month") == started.astimezone(UTC).strftime("%Y-%m")
+                and type(complete) is bool
+                and type(count) is int and count >= 0 and (count > 0 or complete)):
+            pages_count = f"{count:,} 件"
+            pages_note = "保持履歴の取得完了" if complete else "一部取得・欠測あり"
+
     lines.extend([
         "",
         f"- GitHub Actions キャッシュ設定上限（B） {configured}",
         f"- Cloudflare Pages 取得状態 {fetched('cloudflare_pages_inventory')}",
+        f"- Cloudflare Pages 当月のビルド開始確認数（UTC・今回の下限） {pages_count} "
+        f"（{pages_note}、同一デプロイは1件）",
+        "- Cloudflare Pages 月間500回枠の消費数 UNKNOWN（削除・未観測履歴や再試行の計上は未確認）",
         f"- Cloudflare Workers 取得状態 {fetched('cloudflare_worker_invocations')}",
         "",
         "### 課金確認状態",

@@ -76,6 +76,15 @@ class Scan:
             "quota_status": "UNKNOWN",
         }
 
+    def public_summary(self) -> dict:
+        """Only the authorized, per-run account-wide monthly observation."""
+        return {
+            "month": self.month,
+            "observed_starts": (len(self.starts)
+                                if self.starts or self.retained_scan_complete else None),
+            "retained_scan_complete": self.retained_scan_complete,
+        }
+
 
 def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     item = cf.deployment(row, project)
