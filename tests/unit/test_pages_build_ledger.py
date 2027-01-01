@@ -1,5 +1,7 @@
+import io
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -141,6 +143,7 @@ def test_public_summary_contains_only_the_approved_observation():
     scan = ledger.collect(client([valid]), ACCOUNT, NOW)
     assert scan.public_summary() == {
         "month": "2027-01", "observed_starts": 1, "retained_scan_complete": True,
+        "failed_stage": None, "has_observations": True,
     }
     assert "scope" not in json.dumps(scan.public_summary())
     assert valid["id"] not in json.dumps(scan.public_summary())
@@ -164,12 +167,20 @@ def test_public_summary_distinguishes_lower_bound_and_unknown(count, complete, f
     scopes = {"firebase_project": "SECRET", "github_repository": "SECRET"}
     fragments = {"pages_observed_builds": {
         "month": "2027-01", "observed_starts": count, "retained_scan_complete": complete,
+        "failed_stage": None if complete else "deployment_inventory",
+        "has_observations": bool(count),
         "raw_data": "PRIVATE_SECRET",
     }}
     checks = [{"check": name, "status": "no_data"} for name in (
         "firebase_identity_and_spark", "github_cache_configuration",
-        "cloudflare_pages_inventory", "cloudflare_worker_invocations",
+        "cloudflare_worker_invocations",
     )]
+    inventory = "cloudflare_pages_inventory"
+    if complete:
+        fragments[inventory] = {"coverage": "retained_inventory_not_quota"}
+    checks.append({"check": inventory, "status": (
+        "inventory_validated_not_evidence" if complete else "incomplete_inventory"
+    )})
     report = quota_summary.render(
         "BLOCKED", NOW, finish, scopes, fragments, {}, checks, {"checks": []}, False, {},
     )
@@ -183,14 +194,16 @@ def test_public_summary_invalidates_count_across_utc_month():
 
     start = datetime(2027, 1, 31, 23, 59, tzinfo=UTC)
     finish = start + timedelta(minutes=2)
-    scopes = {"firebase_project": "SECRET", "github_repository": "SECRET"}
+    scopes = {"firebase_project": "SECRET", "cloudflare_account": ACCOUNT}
     fragments = {"pages_observed_builds": {
         "month": "2027-01", "observed_starts": 99, "retained_scan_complete": True,
     }}
+    inventory = "cloudflare_pages_inventory"
+    fragments[inventory] = {"coverage": "retained_inventory_not_quota"}
     checks = [{"check": name, "status": "no_data"} for name in (
-        "firebase_identity_and_spark", "github_cache_configuration",
-        "cloudflare_pages_inventory", "cloudflare_worker_invocations",
+        "firebase_identity_and_spark", "cloudflare_worker_invocations",
     )]
+    checks.append({"check": inventory, "status": "inventory_validated_not_evidence"})
     report = quota_summary.render(
         "BLOCKED", start, finish, scopes, fragments, {}, checks, {"checks": []}, False, {},
     )
@@ -232,8 +245,9 @@ def test_account_wide_duplicate_uuid_is_conflicting(kind, other_start):
     result = ledger.collect(Client(), ACCOUNT, NOW)
     assert result.status == "duplicate_inventory_id"
     assert not result.retained_scan_complete
-    expected = 1 if other_start and kind != "malformed" else None
+    expected = 1 if other_start else None
     assert result.public_summary()["observed_starts"] == expected
+
 
 @pytest.mark.parametrize("include_start", [False, True])
 def test_large_retained_history_keeps_only_first_page_observation(include_start):
@@ -255,7 +269,7 @@ def test_large_retained_history_keeps_only_first_page_observation(include_start)
             if path.endswith("/projects"):
                 items, total, pages = [PROJECT], 1, 1
             else:
-                items, total, pages = rows, 820, 41
+                items, total, pages = rows, 1025, 41
             return {"success": True, "result": items, "result_info": {
                 "page": query["page"], "per_page": query["per_page"], "count": len(items),
                 "total_count": total, "total_pages": pages,
@@ -264,6 +278,130 @@ def test_large_retained_history_keeps_only_first_page_observation(include_start)
     source = Client()
     scan = ledger.collect(source, ACCOUNT, NOW)
     assert len(source.calls) == 2
-    assert scan.status == "request_budget_exhausted"
+    assert scan.status == "inventory_oversized"
     assert not scan.retained_scan_complete
     assert scan.public_summary()["observed_starts"] == (1 if include_start else None)
+
+
+def test_malformed_rows_do_not_hide_later_conflicts_or_starts_on_the_same_page():
+    original = row()
+    skipped = dict(original, stages=[], is_skipped=True)
+    valid = row()
+    source = client([original, row(stages="SECRET"), skipped, valid])
+    result = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2 and not result.retained_scan_complete
+    assert result.starts == ledger.collect(client([valid]), ACCOUNT, NOW).starts
+
+
+@pytest.mark.parametrize("change", [
+    {"deployment_trigger": {"type": "ad_hoc"}}, {"is_skipped": True},
+    {"latest_stage": {"name": "build", "status": "skipped", "started_on": None}},
+    {"latest_stage": {"name": "build", "status": "idle", "started_on": None}},
+    {"stages": [{"name": "build", "status": "idle", "started_on": "2027-01-01T01:00:00Z"}]},
+    {"modified_on": "2027-01-03T00:00:00.000000001Z", "stages": [
+        {"name": "build", "status": "success", "started_on": "2027-01-03T00:00:00.000000001Z"},
+    ]},
+])
+def test_contradictory_or_future_start_never_counts_as_an_observation(change):
+    result = ledger.collect(client([row(**change)]), ACCOUNT, NOW)
+    assert not result.retained_scan_complete
+    assert result.public_summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize(("failure", "observed"), [
+    ("request_deadline_exceeded", 1), ("response_too_large", 1),
+    ("inventory_changed_during_pagination", 1), ("duplicate_inventory_id", 1),
+    ("incomplete_inventory", 2),
+])
+def test_later_page_failure_keeps_only_verified_observations(failure, observed):
+    elapsed = 0
+    first = row()
+
+    def open_request(request, **kwargs):
+        nonlocal elapsed
+        if request.full_url.endswith("/projects?page=1&per_page=10"):
+            items, page, size, total, pages = [PROJECT], 1, 10, 1, 1
+        elif request.full_url.endswith("/deployments?page=1&per_page=25"):
+            items = [first] + [row(stages=[], is_skipped=True) for _ in range(24)]
+            page, size, total, pages = 1, 25, 27, 2
+        else:
+            assert request.full_url.endswith("/deployments?page=2&per_page=25")
+            page, size, total, pages = 2, 25, 27, 2
+            items = [row()]
+            if failure == "duplicate_inventory_id":
+                items = [dict(first, id=first["id"].upper()), row(stages=[], is_skipped=True)]
+            elif failure == "inventory_changed_during_pagination":
+                total = 26
+            elif failure == "request_deadline_exceeded":
+                elapsed = 180
+        raw = json.dumps({"success": True, "result": items, "result_info": {
+            "page": page, "per_page": size, "count": len(items),
+            "total_count": total, "total_pages": pages,
+        }}).encode()
+        if failure == "response_too_large" and page == 2:
+            raw += b" " * ledger.cf.api.MAX_BYTES
+        response = io.BytesIO(raw)
+        response.status = 200
+        return response
+
+    source = ledger.cf.api.Client(
+        {"STATIC_CLOUDFLARE_READ_TOKEN": "SECRET"}, opener=SimpleNamespace(open=open_request),
+        clock=lambda: elapsed,
+    )
+    result = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 3 and source.deadline == 180 and not source.inventory_planned
+    assert not result.retained_scan_complete and result.status == failure
+    assert result.public_summary()["observed_starts"] == observed
+
+
+@pytest.mark.parametrize("reason", [
+    "INVENTORY_OVERSIZED", "REQUEST_BUDGET_EXHAUSTED", "REQUEST_DEADLINE_EXCEEDED",
+    "RESPONSE_TOO_LARGE", "INVALID_RESPONSE",
+])
+@pytest.mark.parametrize("stage", ["PROJECT_INVENTORY", "DEPLOYMENT_INVENTORY"])
+def test_pages_diagnostics_distinguish_stage_and_stop_without_exposing_history(
+    monkeypatch, stage, reason,
+):
+    from scripts.static_ops import collection_gate as gate
+
+    class Client:
+        requests = 0
+        request_limit = 1 if stage == "PROJECT_INVENTORY" else 2
+
+        def get(self, service, path, query=None, *, graphql=None):
+            if "/pages/projects" not in path:
+                raise ledger.cf.api.ProbeError("no_data")
+            self.requests += 1
+            size = query["per_page"]
+            projects = path.endswith("/projects")
+            if projects and stage == "DEPLOYMENT_INVENTORY":
+                items, pages, total = [PROJECT], 1, 1
+            else:
+                if reason == "REQUEST_DEADLINE_EXCEEDED":
+                    raise ledger.cf.api.RequestDeadlineExceeded()
+                if reason == "RESPONSE_TOO_LARGE":
+                    raise ledger.cf.api.ProbeError("response_too_large")
+                if reason == "INVALID_RESPONSE":
+                    raise ledger.cf.api.ProbeError("SECRET\n::warning::")
+                items = ([{"name": f"private-{i}", "id": f"private-id-{i}"} for i in range(size)]
+                         if projects else [row(stages=[], is_skipped=True) for _ in range(size)])
+                pages = 41 if reason == "INVENTORY_OVERSIZED" else 2
+                total = size * pages
+            return {"success": True, "result": items, "result_info": {
+                "page": query["page"], "per_page": size, "count": len(items),
+                "total_count": total, "total_pages": pages,
+            }}
+
+    source = Client()
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kw: {"checks": []})
+    status, report = gate.evaluate({"CLOUDFLARE_ACCOUNT_ID": ACCOUNT}, NOW, client=source,
+                                   summary=True, clock=lambda: NOW)
+    assert status == "BLOCKED" and source.requests == source.request_limit
+    assert f"Pages 取得状態 UNKNOWN ({reason})" in report and stage in report
+    assert "今回の下限） UNKNOWN" in report and "月間500回枠の消費数 UNKNOWN" in report
+    observed = stage == "DEPLOYMENT_INVENTORY" and reason in {
+        "INVENTORY_OVERSIZED", "REQUEST_BUDGET_EXHAUSTED",
+    }
+    assert ("一部取得・開始未確認" in report) == observed
+    assert all(s not in report for s in ("SECRET", "::warning", "private-", ACCOUNT,
+                                         PROJECT["id"], PROJECT["name"], "保持履歴の取得完了"))

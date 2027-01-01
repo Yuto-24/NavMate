@@ -254,7 +254,8 @@ monitoring, optional-service availability or account-wide zero billing.
 Google authentication and Workers/Firestore/shared-allowance missing counters do not
 block a safe build-only run or unrelated static MSM renewal. The workflow records
 `optional_usage: UNKNOWN` and `account_billing: UNKNOWN`; it does not disable TAF/Sync.
-The strict schema-v2 monitor and its provider-period/freshness semantics remain intact.
+The [schema-v3 monitor](#monitoring-scope-from-2027-01-01-jst-281) checks provider
+periods and freshness independently of the legacy schema-v2 publication diagnostic.
 The collector's diagnostic `--publication` option is no longer a live upload gate.
 
 Before runner allocation, the `preflight` job requires the event's
@@ -1252,11 +1253,12 @@ generate traffic, or repeatedly query wider history to turn no-data into zero.
 `cloudflare_inventory.py` validates private supporting inventory before any future
 plan/quota mapping. The collector uses a shared budget of 40 requests and 180 seconds.
 Ordinary collection checks Cloudflare subscriptions, Pages and Workers after Firebase.
-The public summary prioritizes Workers and billing checks before Pages pagination. It uses only fixed account
-endpoints. No raw response, contract row, Cloudflare quantity, build configuration or
-environment variable is emitted in the summary. Successful checks say
-`inventory_validated_not_evidence`; they do not fill any schema-v2 plan/metric or
-renew `observed_at` / `limits_checked_at`.
+The [public summary](#public-quota-summary-281) checks Workers and billing before
+Pages pagination. It exposes only the two approved Cloudflare usage aggregates and
+fixed states. Raw responses, contract rows, build configuration and environment
+variables stay private. Successful inventory checks say
+`inventory_validated_not_evidence`. They supply no plan or quota metric and never
+renew `observed_at` or `limits_checked_at`.
 
 - [Pages projects](https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/list/)
   and [deployments](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/deployments/methods/list/)
@@ -1266,7 +1268,9 @@ renew `observed_at` / `limits_checked_at`.
   of unique records against the declared total. Optional metadata being absent is
   an incomplete-evidence failure. Deployment project bindings and native timestamps
   are checked. Preview and skipped deployments are retained without converting them
-  into build counts. Empty inventories stay unknown, including explicit total zero.
+  into build counts. Empty inventories cannot establish zero quota use. The
+  [public summary](#cloudflare-observations-in-the-public-summary) reports
+  separately how many starts it verified in retained records.
 - [Subscriptions](https://developers.cloudflare.com/api/resources/accounts/subresources/subscriptions/methods/get/)
   documents response counts but no page-selection query parameters. Only an explicit,
   nonempty, complete first page is accepted; larger lists fail with
@@ -1357,22 +1361,18 @@ Firestore measurements being `UNKNOWN`.
   Ambiguous, malformed, oversized (over 16 KiB)
   or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
   identifiers and credentials stay hidden.
-- `REQUEST_BUDGET_EXHAUSTED` can occur immediately when a Pages inventory
-  reports more than 40 pages. For the public deployment-start lower bound, validate
-  the already-returned first page before stopping; do not request a second page
-  from that oversized listing. A positive observed count remains partial evidence,
-  and no verified start remains UNKNOWN. Other inventory acceptance is unchanged.
-- `NO_PAID_INVOICE` means no matching record for the current UTC month.
 - `SUMMARY_ONLY` measurements never enter the gate. Utilization rates stay
   `UNKNOWN` without a confirmed plan.
-
 - Firestore shows the verified project's daily counts (Pacific time), storage and monthly
   outbound status. On a Google billing HTTP error, verified measurements remain available
   for display only. The plan and utilization rates remain `UNKNOWN`.
   On Firebase metadata or database listing HTTP errors, the summary can still show
   daily quota counts when the project, period, usage and matching limit series
   validate. Billing status remains visible if the database check fails. Disabled
-  billing alone cannot establish Spark or utilization rates.
+  billing alone cannot establish Spark or utilization rates. Missing delete
+  series stay `UNKNOWN (NO_DATA)` when the fallback query also returns no data.
+  The [#230 exception](#collecting-provider-evidence) covers outbound only.
+  It supplies no numeric estimate and cannot cover missing deletes or storage.
 - GitHub usage, configuration and billing are outside the monitoring scope.
   A failed monitored-provider limit check leaves usage visible.
 - Actions logs step environment variables. The existing Cloudflare read token must return
@@ -1380,23 +1380,59 @@ Firestore measurements being `UNKNOWN`.
   The runner [masks the ID](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#masking-a-value-in-a-log)
   before the collection step receives it. Multiple accounts, a denied lookup or a mismatch
   with the configured account leave Cloudflare `UNKNOWN` while other providers continue.
-  This lookup reserves one of the 40 provider requests. With the same token and remaining
-  budget, the monitor checks [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
-  for a current UTC-month `paid` invoice record with no outstanding balance.
-  Empty or incomplete history and unbilled usage remain `UNKNOWN`. The summary exposes
-  the invoice confirmation state and Pages and Workers fetch status. From 2027-01-01 JST,
-  the owner also permits the account-wide count of distinct deployments with a verified
-  build start in the current UTC month to appear in the public Actions Job Summary.
-  The count is a **lower bound from this run only**, not a monthly quota counter.
-  The same capped listing excludes Direct Upload, skipped and unstarted builds; it
-  counts a deployment ID at most once. Retried/deleted/unseen builds may be missing.
-  Partial results are explicitly labeled; no valid observation means UNKNOWN, and a
-  zero from a complete retained-history scan is not zero quota use. The actual 500-build
-  monthly allowance consumed remains UNKNOWN. A UTC month rollover discards the count.
-  No project/account/deployment identifiers, raw history, billing amounts or other
-  account usage are newly public. No extra credentials, second listing, new endpoints,
-  schedule or persistence are introduced; Workers and invoice checks retain priority
-  in the shared 40-request budget.
+  This lookup reserves one of the 40 provider requests. The remaining 39 share
+  the existing 180-second deadline and 8 MiB limit per response. The same token
+  checks [billing history](https://developers.cloudflare.com/api/accounts/billing/history/methods/list/)
+  for a current UTC-month `paid` invoice with no outstanding balance.
+  `NO_PAID_INVOICE` means no matching record. Neither a paid invoice nor a
+  partial product observation establishes the account total or unbilled usage.
+
+#### Cloudflare observations in the public summary
+
+For [#281](https://github.com/Yuto-24/NavMate/issues/281), the owner authorized
+two account-wide figures in this job only. Both are display-only. The monitor
+publishes no identifiers, project names, individual history or billing amounts.
+It adds no endpoint, retry, storage, permission or scheduled run.
+
+- **Workers.** The existing `workersInvocationsAdaptive` query returns
+  `sum.requests` from UTC midnight to the displayed observation time (the query
+  cutoff). The summary checks the selected account, both timestamps and a
+  finite number between zero and `2^63 - 1`. It preserves fractional estimates
+  and explicit zero. Missing or malformed results and UTC day changes yield
+  `UNKNOWN`.
+  [Adaptive sampling](https://developers.cloudflare.com/analytics/graphql-api/sampling/)
+  and uncertain [cached and rejected request coverage](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/)
+  prevent using this figure to measure the 100,000-request daily allowance.
+  The Free plan, billable count and utilization remain `UNKNOWN`.
+- **Pages.** The lower bound counts distinct deployments with a verified build
+  start this UTC month **in this run**. Direct Upload (`ad_hoc`), skipped and
+  unstarted builds do not count. Conflicting deployment identities are excluded
+  across projects. A partial scan shows a positive lower bound or `UNKNOWN`,
+  distinguishing validated rows without a confirmed start from no usable rows.
+  Only a complete scan of retained records can show zero observed starts. A UTC
+  month change discards the figure. Deleted or unseen builds and retry accounting
+  leave actual consumption of the monthly 500-build allowance `UNKNOWN`.
+
+After Workers and invoice checks the monitor reads
+[Pages projects and deployments](https://developers.cloudflare.com/pages/configuration/api/)
+in batches of 10 and 25 respectively. It requires a complete project list with
+unique names and IDs before following any project path. It reads one deployment
+page per project per round so a long history cannot monopolize the first reads.
+A bad deployment row stops further pages for that project. The monitor still
+checks the rest of the received page for valid starts and contradictory IDs.
+The 800-record threshold preserves the previous 40 × 20 request plan. Without it,
+801–1,000 deployments would fit in 40 pages at the new size and trigger more reads.
+
+The failure stage is `PROJECT_INVENTORY` or `DEPLOYMENT_INVENTORY`.
+The [earlier run](https://github.com/Yuto-24/NavMate/actions/runs/53130925245)
+used a single budget code and cannot identify which limit stopped the scan.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| `INVENTORY_OVERSIZED` | A project list above 40 pages stops before deployment reads. A deployment list above 40 pages or 800 records contributes only its first page. |
+| `REQUEST_BUDGET_EXHAUSTED` | No shared request remains for the next page. |
+| `REQUEST_DEADLINE_EXCEEDED` | The shared time budget expired before or during a read. |
+| `RESPONSE_TOO_LARGE` | One response exceeded the byte limit. Its rows are discarded. |
 
 ### Local quota inspection (#281)
 
@@ -1658,7 +1694,9 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   `startTime` is optional. When supplied, it must represent the same UTC instant as
   `endTime` to [nanosecond precision](https://protobuf.dev/reference/protobuf/google.protobuf/#timestamp).
   Equivalent timezone offsets and trailing fractional zeros are accepted.
-- The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
+- The Workers adapter supplies an account-wide invocation reference to the
+  [public summary](#cloudflare-observations-in-the-public-summary) and private
+  viewer. The diagnostic JSON contains only its status.
 - Legacy diagnostic only: the GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. Ordinary collection no longer invokes this adapter. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
 - Legacy diagnostic only: the GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. See [observed units](#github-personal-billing-verification-281). Complete billing coverage remains unverified.
 

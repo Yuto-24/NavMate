@@ -325,9 +325,12 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
     assert calls == expected + (["graphql"] if budget == "time" else [])
 
 
-@pytest.mark.parametrize("declared_pages,expected_deployment_reads", [(40, 35), (41, 1)])
+@pytest.mark.parametrize("total,projects,expected_deployment_reads,reason", [
+    (800, 1, 32, None), (801, 1, 1, "INVENTORY_OVERSIZED"), (1001, 1, 1, "INVENTORY_OVERSIZED"),
+    (800, 2, 35, "REQUEST_BUDGET_EXHAUSTED"),
+])
 def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget(
-    monkeypatch, tmp_path, capsys, declared_pages, expected_deployment_reads,
+    monkeypatch, tmp_path, capsys, total, projects, expected_deployment_reads, reason,
 ):
     env = {
         "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
@@ -346,7 +349,8 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
         ]}}},
         "history": {"success": True, "result": [billing],
                     "result_info": {"page": 1, "per_page": 50, "next_page": False}},
-        "projects": page([{"id": "project-1", "name": "project-1"}]),
+        "projects": page([{"id": f"project-{i}", "name": f"project-{i}"}
+                          for i in range(1, projects + 1)]),
     }
     calls = []
     clients = []
@@ -357,22 +361,30 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
         url = urlsplit(request.full_url)
         path = url.path.rsplit("/", 1)[1]
         calls.append(path)
+        if path == "projects":
+            assert parse_qs(url.query) == {"page": ["1"], "per_page": ["10"]}
         if path == "deployments":
-            number = int(parse_qs(url.query)["page"][0])
+            params = parse_qs(url.query)
+            number = int(params["page"][0])
+            index = calls.count("deployments") - 1
+            assert params == {"page": [str(1 + index // projects)], "per_page": ["25"]}
+            name = f"project-{1 + index % projects}"
+            assert url.path.endswith(f"/{name}/deployments")
             from uuid import UUID
 
             records = [
                 dict(
-                    deployment(id=str(UUID(int=(number * cf.PAGE_SIZE + i), version=4))),
+                    deployment(name, id=str(UUID(int=(index * 25 + i), version=4))),
                     is_skipped=False, deployment_trigger={"type": "github:push"},
                     stages=[{
                         "name": "build", "status": "success",
                         "started_on": "2026-10-01T00:00:30Z",
                     }],
                 )
-                for i in range(cf.PAGE_SIZE)
+                for i in range(25)
             ]
-            data = page(records, number, cf.PAGE_SIZE * declared_pages, declared_pages)
+            data = page(records, number, total, (total + 24) // 25)
+            data["result_info"]["per_page"] = 25
         else:
             data = responses[path]
         response = io.BytesIO(json.dumps(data).encode())
@@ -397,20 +409,35 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
     monkeypatch.setattr(
         gate.verify_limits, "audit", lambda *args, **kwargs: {"status": "BLOCKED", "checks": []},
     )
-    status, report = gate.evaluate(env, NOW, summary=True, clock=lambda: NOW)
-    assert status == "BLOCKED"
+    monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
+    monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: NOW))
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
+    with pytest.raises(SystemExit) as exit_info:
+        gate.main()
+    report, err = capsys.readouterr()
+    assert exit_info.value.code == 1 and "BLOCKED" in report and not err
     assert len(clients) == 2
     assert clients[1].request_limit == cf.api.MAX_REQUESTS - 1
+    assert clients[1].requests == len(calls) - 1
+    assert not clients[1].inventory_planned
     assert calls[:5] == ["accounts", "subscriptions", "graphql", "history", "projects"]
     assert calls[5:] == ["deployments"] * expected_deployment_reads
     assert len(calls) == 5 + expected_deployment_reads <= cf.api.MAX_REQUESTS
-    count = cf.PAGE_SIZE * expected_deployment_reads
-    assert f"今回の下限） {count:,} 件 （一部取得・欠測あり" in report
+    if reason:
+        assert f"今回の下限） {expected_deployment_reads * 25} 件 （一部取得・欠測あり" in report
+        assert f"Pages 取得状態 UNKNOWN ({reason})" in report
+        assert "DEPLOYMENT_INVENTORY" in report
+    else:
+        assert "今回の下限） 800 件 （保持履歴の取得完了" in report
+        assert "Pages 取得状態 OK" in report
     assert "月間500回枠の消費数 UNKNOWN" in report
     assert "Workers \u53d6\u5f97\u72b6\u614b OK" in report
-    assert "Pages \u53d6\u5f97\u72b6\u614b UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in report
+    assert "Workers 呼び出し（アカウント全体・参考値） 12,345 件" in report
     assert "paid\uff09 \u8a18\u9332\u78ba\u8a8d" in report
-    assert "12345" not in report and "private-invoice" not in report
+    assert all(key not in report for key in (
+        ACCOUNT, "SECRET", "project-", "private-invoice", "private-event", "USD",
+    ))
+
 
 def test_oversized_inventory_observation_is_opt_in_and_does_not_fetch_another_page():
     rows = [{"id": "a", "name": "a"}]
