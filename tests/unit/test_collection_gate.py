@@ -4,8 +4,9 @@ import copy
 import importlib.util
 import json
 import sys
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -239,6 +240,80 @@ def test_workers_private_analytics_never_satisfy_account_quota(monkeypatch, requ
     assert result["status"] == "BLOCKED" and result["quota_status"] == "UNKNOWN"
     assert "workers_quota_coverage" in result["unresolved_evidence"]
     assert "123456789" not in json.dumps(result) and "a" * 32 not in json.dumps(result)
+
+
+@pytest.mark.parametrize(("value", "display"), [
+    (0, "0 件"), (123456.75, "123,456.75 件"),
+    (None, "UNKNOWN"), (False, "UNKNOWN"), (-1, "UNKNOWN"), ("7", "UNKNOWN"),
+    (float("nan"), "UNKNOWN"), (float("inf"), "UNKNOWN"), (2**63, "UNKNOWN"),
+])
+def test_public_workers_reference_uses_single_scoped_query(monkeypatch, capsys, value, display):
+    account = "a" * 32
+    now = datetime(2027, 1, 2, 3, 4, 5, tzinfo=timezone(timedelta(hours=9)))
+    monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: now))
+    monkeypatch.setattr(gate, "os", SimpleNamespace(environ={"CLOUDFLARE_ACCOUNT_ID": account}))
+    monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kw: {"checks": []})
+    queries = []
+
+    def get(self, service, path, query=None, *, graphql=None):
+        assert service == "cloudflare"
+        if graphql is None:
+            raise gate.native.api.ProbeError("no_data")
+        assert path == "/client/v4/graphql"
+        queries.append(graphql["variables"])
+        rows = [] if value is None else [{"sum": {"requests": value}, "name": "SECRET"}]
+        return {"data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": rows}]}}}
+
+    monkeypatch.setattr(gate.native.api.Client, "get", get)
+    with pytest.raises(SystemExit) as exit_info:
+        gate.main()
+    out, err = capsys.readouterr()
+    assert exit_info.value.code == 1 and not err and "BLOCKED" in out
+    assert queries == [{"account": account, "start": "2027-01-01T00:00:00+00:00",
+                        "end": "2027-01-01T18:04:05+00:00"}]
+    assert f"Workers 呼び出し（アカウント全体・参考値） {display}" in out
+    assert "Freeプランの適用 UNKNOWN" in out and "日次枠の消費数 UNKNOWN" in out
+    assert all(s not in out for s in ("SECRET", account, "%", "GitHub"))
+    if display != "UNKNOWN":
+        assert "2027-01-01 00:00:00" in out and "観測時刻 2027-01-01 18:04:05 UTC" in out
+        assert all(s in out for s in ("サンプリング", "キャッシュ", "拒否"))
+    else:
+        assert "Workers 取得状態 UNKNOWN" in out
+        if value is None:
+            assert "INVOCATIONS_EMPTY" in out
+
+
+@pytest.mark.parametrize("invalid", [
+    "scope", "start", "queried_at", "backwards", "utc_reset", "stale", "bad_shape",
+])
+def test_workers_reference_rejects_mismatched_fragments_and_utc_rollover(monkeypatch, invalid):
+    started = datetime(2027, 1, 1, 23, 59, 59, tzinfo=UTC)
+    finished = started + timedelta(seconds={"backwards": -1, "utc_reset": 1,
+                                             "stale": 37 * 3600}.get(invalid, 0))
+    local = timezone(timedelta(hours=9))
+    account = "a" * 32
+    fragment = {"scope": account, "start": "2027-01-01T00:00:00+00:00",
+                "queried_at": started.isoformat(), "requests": 76543}
+    if invalid in fragment:
+        fragment[invalid] = "PRIVATE\n::warning::"
+    elif invalid == "bad_shape":
+        fragment = []
+    monkeypatch.setattr(gate.native.api, "worker_invocations", lambda *args: fragment)
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kw: {"checks": []})
+
+    def get(*args, **kwargs):
+        raise gate.native.api.ProbeError("no_data")
+
+    status, report = gate.evaluate(
+        {"CLOUDFLARE_ACCOUNT_ID": account}, started.astimezone(local),
+        client=SimpleNamespace(get=get), summary=True, clock=lambda: finished.astimezone(local),
+    )
+    assert status == "BLOCKED" and "Workers 取得状態 UNKNOWN" in report
+    assert "Workers 呼び出し（アカウント全体・参考値） UNKNOWN" in report
+    assert all(s not in report for s in ("76,543", "76543", "PRIVATE", "::warning", account))
+    if invalid == "utc_reset":
+        assert "PERIOD_CHANGED" in report
 
 
 def test_summary_unexpected_failure_never_prints_exception(monkeypatch, capsys):

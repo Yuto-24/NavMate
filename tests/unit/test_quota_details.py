@@ -502,7 +502,8 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
                                 clock=lambda: finish)
     assert status == "BLOCKED" and "BLOCKED" in out
     assert all(x not in out for x in ("private", "SECRET", "::warning", "other-repository",
-                                      "932781", "923.76", "usd", account))
+                                      "923.76", "usd", account))
+    assert ("932,781 件" in out) == (case not in {"expired", "reset"})
     assert capsys.readouterr() == ("", "")
     if case == "expired":
         assert "STALE_OR_INVALID" in out
@@ -528,6 +529,7 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
         assert "日次削除（PT・件） | 41,000 | 20,000 | 205.00%" in out
     else:
         assert "日次削除（PT・件） | UNKNOWN" in out
+        assert "UNKNOWN (NO_DATA)" in out
 
 
 @pytest.mark.parametrize("case", ["empty", "pending", "last_month", "incomplete", "invalid"])
@@ -654,7 +656,8 @@ def test_summary_daily_project_evidence_never_enters_gate(monkeypatch, capsys, c
     status, out = result
     assert status == "BLOCKED" and "BLOCKED" in out
     assert all(s not in out for s in (PROJECT, "foreign", "SECRET", "::warning", "a" * 32, "82%"))
-    assert "Pages 取得状態 UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in out
+    assert "Pages 取得状態 UNKNOWN (INVENTORY_OVERSIZED)" in out
+    assert "PROJECT_INVENTORY" in out and "今回の下限） UNKNOWN" in out
     assert "保存量（B） | UNKNOWN" in out
     assert ("41,000" in out) == (case in {"firebase", "database", "both"})
     if case in {"firebase", "database", "both"}:

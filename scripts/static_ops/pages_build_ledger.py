@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -11,9 +12,11 @@ from uuid import UUID
 try:
     from . import cloudflare_inventory as cf
     from . import collect_providers as native
+    from .pages_target import DEPLOYMENTS_PER_PAGE
 except ImportError:
     import cloudflare_inventory as cf
     import collect_providers as native
+    from pages_target import DEPLOYMENTS_PER_PAGE
 
 
 INVALID = (cf.api.ProbeError, KeyError, ValueError, TypeError, AttributeError,
@@ -64,6 +67,8 @@ class Scan:
     starts: frozenset[str]
     retained_scan_complete: bool
     status: str
+    failed_stage: str | None
+    has_observations: bool
 
     def summary(self) -> dict:
         # Private reporting only: never export scope, event keys or provider response.
@@ -83,6 +88,8 @@ class Scan:
             "observed_starts": (len(self.starts)
                                 if self.starts or self.retained_scan_complete else None),
             "retained_scan_complete": self.retained_scan_complete,
+            "failed_stage": self.failed_stage,
+            "has_observations": self.has_observations,
         }
 
 
@@ -130,7 +137,7 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
                 continue
             cf.fail("invalid_build_history")
         when = native.storage_instant(started)
-        if (not created <= when <= modified or when[0] > now
+        if (not created <= when <= modified or when > (now, "000")
                 or trigger == "ad_hoc" or item["is_skipped"] or status not in STARTED_STATUSES):
             cf.fail("invalid_build_history")
         instants.add(when)
@@ -140,7 +147,9 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     if not instants:
         return {"id": identity, "start": None}
     when = instants.pop()
-    if latest and latest["name"] in PRE_BUILD:
+    if (any(stage["status"] == "skipped" for stage in builds)
+            or (latest and (latest["name"] in PRE_BUILD
+                            or (latest["name"] == "build" and latest["status"] == "idle")))):
         cf.fail("invalid_build_history")
     if when[0] < month_start:
         return {"id": identity, "start": None}
@@ -150,66 +159,114 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     return {"id": identity, "start": key}
 
 
+def _page(client, path, per_page, cursor):
+    """Return a single monitor page and only the metadata needed for the next read."""
+    page, expected = cursor
+    if getattr(client, "requests", 0) >= getattr(client, "request_limit", cf.api.MAX_REQUESTS):
+        cf.fail("request_budget_exhausted")
+    if hasattr(client, "deadline") and client.clock() >= client.deadline:
+        raise cf.api.RequestDeadlineExceeded()
+    response = client.get("cloudflare", path, {"page": page, "per_page": per_page})
+    rows, info, counts = cf.envelope(response, page, allow_empty=True)
+    total, pages = counts["total_count"], cf.integer(info.get("total_pages"))
+    if (counts["per_page"] != per_page
+            or (not rows and (page != 1 or total or pages))
+            or (rows and not (page <= pages <= total <= pages * per_page))):
+        cf.fail("inconsistent_page_metadata")
+    if expected is not None and expected != (total, pages):
+        cf.fail("inventory_changed_during_pagination")
+    # The old 20-row plan stopped at page one above 800 deployments. A larger
+    # first page must not authorize another request for those histories.
+    if pages > cf.api.MAX_REQUESTS or total > cf.PAGE_SIZE * cf.api.MAX_REQUESTS:
+        return rows, None, "inventory_oversized"
+    if (pages != (total + per_page - 1) // per_page
+            or len(rows) != min(per_page, total - (page - 1) * per_page)):
+        return rows, None, "incomplete_inventory"
+    following = (page + 1, (total, pages)) if page < pages else None
+    return rows, following, None
+
+
+def _failure(exc):
+    if isinstance(exc, cf.api.RequestDeadlineExceeded):
+        return "request_deadline_exceeded"
+    return exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
+
+
 def collect(client, account: str, now: datetime) -> Scan:
-    """Reuse the caller's bounded read budget; never widen request or time limits."""
+    """Read each project's first page before spending the shared budget on history."""
     now = _utc(now)
     scope = _scope(account)
-    starts: set[str] = set()
-    status = "retained_scan_complete"
     path = f"/client/v4/accounts/{account}/pages/projects"
+    projects = {}
+    cursor = (1, None)
     try:
-        projects = cf.paginated(client, path, cf.project, per_page=10, allow_empty=True)
-        if len({project["name"] for project in projects}) != len(projects):
+        while cursor:
+            rows, cursor, problem = _page(client, path, 10, cursor)
+            if problem:
+                cf.fail(problem)
+            for row in rows:
+                project = cf.project(row)
+                if project["id"] in projects:
+                    cf.fail("duplicate_inventory_id")
+                projects[project["id"]] = project
+        if len({project["name"] for project in projects.values()}) != len(projects):
             cf.fail("duplicate_project_name")
     except INVALID as exc:
-        projects = []
-        status = exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
-    # Deployment UUIDs are account-wide identities. A record bound to two different
-    # projects is contradictory even if both copies claim the same build status.
-    # Keep the whole account's observations until all retained pages are processed.
-    claimed_projects: dict[str, str] = {}
-    seen: dict[str, tuple[str, str | None]] = {}
-    ambiguous: set[str] = set()
-    for project in projects:
-        def observe(row, project=project):
-            nonlocal status
-            # A second scope claim invalidates an identity even if that row's
-            # other fields are malformed and classification subsequently fails.
-            if (row.get("project_id") == project["id"]
-                    and row.get("project_name") == project["name"]):
-                claimed = _uuid(row.get("id"))
-                if claimed in claimed_projects and claimed_projects[claimed] != project["id"]:
-                    ambiguous.add(claimed)
-                    if status == "retained_scan_complete":
-                        status = "duplicate_inventory_id"
-                claimed_projects[claimed] = project["id"]
-            result = _classify(row, project, account, now)
-            identity, key = result["id"], result["start"]
-            current = (project["id"], key)
-            if identity in seen and seen[identity] != current:
-                ambiguous.add(identity)
-                if status == "retained_scan_complete":
-                    status = "duplicate_inventory_id"
-            seen[identity] = current
-            return result
+        # An incomplete account inventory cannot establish unique project bindings.
+        return Scan(_month(now), scope, now.isoformat(), frozenset(), False, _failure(exc),
+                    "project_inventory", False)
 
+    pending = deque((project, (1, None)) for project in projects.values())
+    claimed_projects: dict[str, str] = {}
+    seen: dict[str, str | None] = {}
+    ambiguous: set[str] = set()
+    failure = None
+    while pending:
+        project, cursor = pending.popleft()
         try:
-            cf.paginated(client, f"{path}/{project['name']}/deployments", observe,
-                         allow_empty=True, observe_oversized_page=True)
+            rows, following, page_failure = _page(
+                client, f"{path}/{project['name']}/deployments", DEPLOYMENTS_PER_PAGE, cursor,
+            )
         except INVALID as exc:
-            if status == "retained_scan_complete":
-                status = exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
-        if (getattr(client, "requests", 0) >= getattr(client, "request_limit", cf.api.MAX_REQUESTS)
-                or (hasattr(client, "deadline") and client.clock() >= client.deadline)):
-            if project is not projects[-1] and status == "retained_scan_complete":
-                status = "request_budget_exhausted"
-            break
-    # Individually validated rows remain a lower bound when the listing is
-    # incomplete; contradictory identities anywhere in the account are excluded.
-    starts.update(key for identity, (_, key) in seen.items()
-                  if key is not None and identity not in ambiguous)
-    return Scan(_month(now), scope, now.isoformat(), frozenset(starts),
-                status == "retained_scan_complete", status)
+            code = _failure(exc)
+            if code in {"request_budget_exhausted", "request_deadline_exceeded"}:
+                failure = code
+                break
+            failure = failure or code
+            continue
+        for row in rows:
+            identity = None
+            try:
+                # A conflicting project claim disqualifies even an otherwise malformed
+                # copy. Inspect the whole received page so a bad row cannot hide it.
+                if (row.get("project_id") == project["id"]
+                        and row.get("project_name") == project["name"]):
+                    identity = _uuid(row.get("id"))
+                    if claimed_projects.setdefault(identity, project["id"]) != project["id"]:
+                        ambiguous.add(identity)
+                        page_failure = page_failure or "duplicate_inventory_id"
+                item = _classify(row, project, account, now)
+                identity, key = item["id"], item["start"]
+                if identity in seen:
+                    page_failure = page_failure or "duplicate_inventory_id"
+                    if seen[identity] != key:
+                        ambiguous.add(identity)
+                seen[identity] = key
+            except INVALID as exc:
+                # An invalid history disqualifies every copy of this bound UUID.
+                if identity is not None:
+                    ambiguous.add(identity)
+                page_failure = page_failure or _failure(exc)
+        if page_failure:
+            failure = failure or page_failure
+        elif following:
+            pending.append((project, following))
+
+    starts = frozenset(key for identity, key in seen.items()
+                       if key is not None and identity not in ambiguous)
+    return Scan(_month(now), scope, now.isoformat(), starts, failure is None,
+                failure or "retained_scan_complete", "deployment_inventory" if failure else None,
+                bool(seen))
 
 
 def merge(previous: dict | None, scan: Scan, finished: datetime) -> dict:
