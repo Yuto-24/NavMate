@@ -2,6 +2,8 @@ import io
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -724,3 +726,257 @@ def test_pages_diagnostics_distinguish_stage_and_stop_without_exposing_history(
     assert ("一部取得・開始未確認" in report) == observed
     assert all(s not in report for s in ("SECRET", "::warning", "private-", ACCOUNT,
                                          PROJECT["id"], PROJECT["name"], "保持履歴の取得完了"))
+
+
+class _ProviderClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, duration):
+        assert duration >= 0
+        self.now += duration
+
+
+class _ProviderPages:
+    """Exercise the actual HTTP client with no network and a fake clock."""
+
+    def __init__(self, projects, deployments, *, headers=None, error_at=None, error_code=429):
+        self.projects = projects
+        self.deployments = deployments
+        self.clock = _ProviderClock()
+        self.calls = []
+        self.headers = headers
+        self.error_at = error_at
+        self.error_code = error_code
+
+    def open(self, request, timeout):
+        assert 0 < timeout <= 15
+        target = urlsplit(request.full_url)
+        assert target.netloc == "api.cloudflare.com"
+        query = parse_qs(target.query)
+        page, size = int(query["page"][0]), int(query["per_page"][0])
+        prefix = f"/client/v4/accounts/{ACCOUNT}/pages/projects"
+        assert target.path == prefix or target.path.startswith(prefix + "/")
+        self.calls.append((target.path, page, size, self.clock()))
+        count = len(self.calls)
+        if self.error_at == count:
+            raise HTTPError(request.full_url, self.error_code, "synthetic denial",
+                            {"Retry-After": "60"}, None)
+        rows = (self.projects if target.path == prefix
+                else self.deployments[target.path.split("/")[-2]])
+        batch = rows[(page - 1) * size:page * size]
+        response = io.BytesIO(json.dumps({
+            "success": True, "result": batch, "result_info": {
+                "page": page, "per_page": size, "count": len(batch),
+                "total_count": len(rows), "total_pages": (len(rows) + size - 1) // size,
+            },
+        }).encode())
+        response.status = 200
+        response.headers = (
+            self.headers(count) if self.headers is not None else {
+                "Ratelimit": f'"default";r={1200-count};t={max(1,300-int(self.clock()))}',
+                "Ratelimit-Policy": '"default";q=1200;w=300',
+            }
+        )
+        return response
+
+    def actual_client(self, *, previous=39):
+        provider = ledger.cf.api.Client({
+            "CLOUDFLARE_ACCOUNT_ID": ACCOUNT, "STATIC_CLOUDFLARE_READ_TOKEN": "synthetic",
+        }, opener=self, clock=self.clock, sleep=self.clock.sleep)
+        provider.requests = previous
+        provider.request_limit = 39  # Separate workflow mask used one prior request.
+        return provider
+
+
+@pytest.mark.parametrize("total", [825, 2027])
+def test_provider_budget_reads_past_old_800_and_shared_40_limits(total):
+    data = [row(deployment_trigger={"type": "ad_hoc"}, stages=[]) for _ in range(total - 1)]
+    data.append(row())
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: data})
+    provider = source.actual_client()
+    scan = ledger.collect(provider, ACCOUNT, NOW, provider_budget=True)
+    assert scan.retained_scan_complete and scan.summary()["observed_starts"] == 1
+    necessary = 1 + (total + 24) // 25
+    assert len(source.calls) == necessary  # project list plus necessary deployment pages
+    assert provider.requests == 39 + necessary
+    assert all(b[3] - a[3] >= .25 for a, b in zip(source.calls, source.calls[1:], strict=False))
+    assert source.clock() < 300
+
+
+def test_provider_budget_prioritizes_git_without_excluding_direct_projects():
+    projects = [
+        {"id": f"project-{i}", "name": f"project-{i}",
+         "source": {"type": "github" if i == 48 else "direct"}}
+        for i in range(50)
+    ]
+    deployments = {item["name"]: [row(
+        project_id=item["id"], project_name=item["name"],
+        deployment_trigger={"type": "ad_hoc"}, stages=[],
+    )] for item in projects}
+    deployments["project-48"] = [row(project_id="project-48", project_name="project-48")]
+    source = _ProviderPages(projects, deployments)
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.retained_scan_complete and scan.summary()["observed_starts"] == 1
+    assert len(source.calls) == 55
+    assert source.calls[5][0].endswith("/project-48/deployments")
+    assert set(c[0].split("/")[-2] for c in source.calls[5:]) == set(deployments)
+
+
+@pytest.mark.parametrize("header,expected", [
+    ('"default";r=40;t=30', "provider_rate_limit_remaining"),
+    ('"default";r=0;t=30', "provider_rate_limit_remaining"),
+    ('"default";r=41;t=300', "request_deadline_exceeded"),
+    ('"default";r=1201;t=30', "provider_rate_limit_unverified"),
+    ('"default";r=oops;t=30', "provider_rate_limit_unverified"),
+    ('"default";r=100;t=60,"tiny";r=1;t=20', "provider_rate_limit_remaining"),
+])
+def test_provider_budget_stops_at_remaining_reserve_or_deadline(header, expected):
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row()]}, headers=lambda _: {
+        "Ratelimit": header, "Ratelimit-Policy": '"default";q=1200;w=300,"tiny";q=10;w=60',
+    })
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == expected
+    assert scan.failed_stage == "deployment_inventory"
+    assert not scan.retained_scan_complete and scan.summary()["observed_starts"] is None
+    assert len(source.calls) == 1
+
+
+def test_provider_budget_429_stops_all_projects_preserving_previous_start():
+    projects = [PROJECT, {"id": "other-id", "name": "other-project"}]
+    source = _ProviderPages(projects, {
+        PROJECT["name"]: [row()], "other-project": [],
+    }, error_at=3)
+    provider = source.actual_client()
+    scan = ledger.collect(provider, ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "http_429"
+    assert scan.summary()["observed_starts"] == 1
+    assert len(source.calls) == 3
+    with pytest.raises(ledger.cf.api.ProbeError, match="http_429"):
+        provider.get("cloudflare", source.calls[-1][0], {"page": 1, "per_page": 25})
+    assert len(source.calls) == 3
+
+
+def test_provider_budget_without_headers_uses_quarter_rate():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row()]}, headers=lambda _: {})
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.retained_scan_complete
+    assert source.calls[1][3] - source.calls[0][3] >= 1.0
+
+
+def test_provider_budget_uses_last_known_reserve_when_next_header_missing():
+    data = [row() for _ in range(26)]
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: data}, headers=lambda i: (
+        {"Ratelimit": '"default";r=41;t=10', "Ratelimit-Policy": '"default";q=1200;w=300'}
+        if i == 1 else {}
+    ))
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert scan.summary()["observed_starts"] == 25
+    assert len(source.calls) == 2
+
+
+def test_provider_budget_hard_cap_accounts_for_earlier_calls_and_reserved_shared_capacity():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row()]})
+    provider = source.actual_client(previous=ledger.cf.api.PAGES_MONITOR_REQUESTS - 1)
+    scan = ledger.collect(provider, ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "request_budget_exhausted"
+    assert len(source.calls) == 1 and provider.requests == 1159
+
+
+def test_provider_budget_only_permits_existing_read_only_pages_targets():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: []})
+    provider = source.actual_client()
+    provider.begin_pages_monitor()
+    with pytest.raises(ledger.cf.api.ProbeError, match="invalid_scope"):
+        provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/subscriptions")
+    with pytest.raises(ledger.cf.api.ProbeError, match="invalid_scope"):
+        provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/pages/projects",
+                     {"page": 1, "per_page": 100})
+    assert not source.calls
+
+
+def test_ordinary_client_does_not_expand_without_explicit_pages_monitor_opt_in():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row()]})
+    provider = source.actual_client()
+    scan = ledger.collect(provider, ACCOUNT, NOW)
+    assert scan.status == "request_budget_exhausted"
+    assert not source.calls and provider.request_limit == 39
+
+
+def test_provider_budget_leaves_time_for_existing_audit_with_slow_earlier_probes():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: []})
+    provider = source.actual_client()
+    assert provider.deadline == 180
+    source.clock.sleep(180)
+    provider.begin_pages_monitor()
+    assert provider.deadline == 450  # 90-second audit and 60-second runner reserve
+    source.clock.sleep(270)
+    with pytest.raises(ledger.cf.api.RequestDeadlineExceeded):
+        provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/pages/projects",
+                     {"page": 1, "per_page": 10})
+    assert not source.calls
+
+
+def test_provider_budget_keeps_missing_policy_in_partial_headers():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row() for _ in range(26)]},
+        headers=lambda i: {
+            "Ratelimit": ('"default";r=1000;t=50,"tiny";r=2;t=10'
+                          if i == 1 else '"default";r=999;t=50'),
+            "Ratelimit-Policy": ('"default";q=1200;w=300,"tiny";q=10;w=60'
+                                 if i == 1 else '"default";q=1200;w=300'),
+        })
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert len(source.calls) == 2 and scan.summary()["observed_starts"] == 25
+
+
+def test_provider_budget_counts_failed_attempt_without_rate_headers():
+    second = {"id": "project-other", "name": "project-other"}
+    source = _ProviderPages([PROJECT, second], {PROJECT["name"]: [], second["name"]: [row()]},
+        headers=lambda _: {
+            "Ratelimit": '"default";r=41;t=10',
+            "Ratelimit-Policy": '"default";q=1200;w=300',
+        }, error_at=2, error_code=404)
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert len(source.calls) == 2 and scan.summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("failure", ["http-error", "non-200", "transport"])
+def test_provider_budget_tracks_prior_cloudflare_failure_before_pages(failure):
+    clock = _ProviderClock()
+    calls = []
+
+    def open_request(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            response = io.BytesIO(b'{"success": true}')
+            response.status = 200
+            response.headers = {
+                "Ratelimit": '"default";r=41;t=120',
+                "Ratelimit-Policy": '"default";q=1200;w=300',
+            }
+            return response
+        if failure == "http-error":
+            raise HTTPError(request.full_url, 403, "synthetic denial", {}, None)
+        if failure == "transport":
+            raise URLError("synthetic transport")
+        response = io.BytesIO()
+        response.status = 403
+        response.headers = {}
+        return response
+
+    provider = ledger.cf.api.Client({
+        "CLOUDFLARE_ACCOUNT_ID": ACCOUNT, "STATIC_CLOUDFLARE_READ_TOKEN": "synthetic",
+    }, opener=SimpleNamespace(open=open_request), clock=clock, sleep=clock.sleep)
+    provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/subscriptions")
+    with pytest.raises(ledger.cf.api.ProbeError):
+        provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/billing/history")
+    scan = ledger.collect(provider, ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert scan.failed_stage == "project_inventory"
+    assert len(calls) == 2 and scan.summary()["observed_starts"] is None
