@@ -2,6 +2,17 @@
 
 NavMate のRelease履歴です。公開日時はGitHub Releaseを正本とします。
 
+## 2.12.1
+
+### 利用者向け
+
+#### 修正
+- NAV LOGの方位と磁気偏差の表示が一致するように修正しました。
+- 磁気偏差を各レグの中央地点で計算するようにしました。
+
+### 開発者向け
+- NAV LOGの表示TCとMC・VARの整合、およびWMM2025の採用位置を各Physical Legの測地線距離中央点に変更 ([#829](https://github.com/Yuto-24/NavMate/pull/829))
+
 ## 2.12.0
 
 ### 利用者向け
