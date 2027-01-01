@@ -235,6 +235,7 @@ def collect(client, account: str, now: datetime) -> Scan:
             failure = failure or code
             continue
         for row in rows:
+            identity = None
             try:
                 # A conflicting project claim disqualifies even an otherwise malformed
                 # copy. Inspect the whole received page so a bad row cannot hide it.
@@ -252,6 +253,9 @@ def collect(client, account: str, now: datetime) -> Scan:
                         ambiguous.add(identity)
                 seen[identity] = key
             except INVALID as exc:
+                # An invalid history disqualifies every copy of this bound UUID.
+                if identity is not None:
+                    ambiguous.add(identity)
                 page_failure = page_failure or _failure(exc)
         if page_failure:
             failure = failure or page_failure

@@ -294,6 +294,34 @@ def test_malformed_rows_do_not_hide_later_conflicts_or_starts_on_the_same_page()
 
 
 @pytest.mark.parametrize("change", [
+    {"is_skipped": True}, {"deployment_trigger": {"type": "ad_hoc"}},
+], ids=["skipped", "ad_hoc"])
+@pytest.mark.parametrize("conflict_first", [False, True])
+@pytest.mark.parametrize("other_start", [False, True])
+def test_same_project_contradictory_history_excludes_only_its_uuid(
+    change, conflict_first, other_start,
+):
+    original = row()
+    conflict = dict(original, id=original["id"].upper(), **change)
+    pair = [conflict, original] if conflict_first else [original, conflict]
+    others = [row()] if other_start else []
+    source = client(pair + others)
+    result = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2 and not result.retained_scan_complete
+    assert result.status == "invalid_build_history"
+    assert result.public_summary()["observed_starts"] == (1 if other_start else None)
+    assert result.starts == ledger.collect(client(others), ACCOUNT, NOW).starts
+
+
+def test_unbound_bad_row_cannot_invalidate_the_previous_uuid():
+    valid = row()
+    source = client([valid, row(id="invalid"), row(project_id="wrong-project")])
+    result = ledger.collect(source, ACCOUNT, NOW)
+    assert source.requests == 2 and not result.retained_scan_complete
+    assert result.starts == ledger.collect(client([valid]), ACCOUNT, NOW).starts
+
+
+@pytest.mark.parametrize("change", [
     {"deployment_trigger": {"type": "ad_hoc"}}, {"is_skipped": True},
     {"latest_stage": {"name": "build", "status": "skipped", "started_on": None}},
     {"latest_stage": {"name": "build", "status": "idle", "started_on": None}},
@@ -311,7 +339,7 @@ def test_contradictory_or_future_start_never_counts_as_an_observation(change):
 @pytest.mark.parametrize(("failure", "observed"), [
     ("request_deadline_exceeded", 1), ("response_too_large", 1),
     ("inventory_changed_during_pagination", 1), ("duplicate_inventory_id", 1),
-    ("incomplete_inventory", 2),
+    ("incomplete_inventory", 2), ("invalid_build_history", None),
 ])
 def test_later_page_failure_keeps_only_verified_observations(failure, observed):
     elapsed = 0
@@ -330,6 +358,8 @@ def test_later_page_failure_keeps_only_verified_observations(failure, observed):
             items = [row()]
             if failure == "duplicate_inventory_id":
                 items = [dict(first, id=first["id"].upper()), row(stages=[], is_skipped=True)]
+            elif failure == "invalid_build_history":
+                items = [dict(first, is_skipped=True), row(stages=[], is_skipped=True)]
             elif failure == "inventory_changed_during_pagination":
                 total = 26
             elif failure == "request_deadline_exceeded":
