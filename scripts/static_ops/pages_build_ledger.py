@@ -195,7 +195,7 @@ def collect(client, account: str, now: datetime) -> Scan:
 
         try:
             cf.paginated(client, f"{path}/{project['name']}/deployments", observe,
-                         allow_empty=True)
+                         allow_empty=True, observe_oversized_page=True)
         except INVALID as exc:
             if status == "retained_scan_complete":
                 status = exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"

@@ -325,8 +325,9 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
     assert calls == expected + (["graphql"] if budget == "time" else [])
 
 
+@pytest.mark.parametrize("declared_pages,expected_deployment_reads", [(40, 35), (41, 1)])
 def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget(
-    monkeypatch, tmp_path, capsys,
+    monkeypatch, tmp_path, capsys, declared_pages, expected_deployment_reads,
 ):
     env = {
         "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
@@ -371,7 +372,7 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
                 )
                 for i in range(cf.PAGE_SIZE)
             ]
-            data = page(records, number, cf.PAGE_SIZE * cf.api.MAX_REQUESTS, cf.api.MAX_REQUESTS)
+            data = page(records, number, cf.PAGE_SIZE * declared_pages, declared_pages)
         else:
             data = responses[path]
         response = io.BytesIO(json.dumps(data).encode())
@@ -401,11 +402,45 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
     assert len(clients) == 2
     assert clients[1].request_limit == cf.api.MAX_REQUESTS - 1
     assert calls[:5] == ["accounts", "subscriptions", "graphql", "history", "projects"]
-    assert calls[5:] == ["deployments"] * (cf.api.MAX_REQUESTS - 5)
-    assert len(calls) == cf.api.MAX_REQUESTS
-    assert "今回の下限） 700 件 （一部取得・欠測あり" in report
+    assert calls[5:] == ["deployments"] * expected_deployment_reads
+    assert len(calls) == 5 + expected_deployment_reads <= cf.api.MAX_REQUESTS
+    count = cf.PAGE_SIZE * expected_deployment_reads
+    assert f"今回の下限） {count:,} 件 （一部取得・欠測あり" in report
     assert "月間500回枠の消費数 UNKNOWN" in report
     assert "Workers \u53d6\u5f97\u72b6\u614b OK" in report
     assert "Pages \u53d6\u5f97\u72b6\u614b UNKNOWN (REQUEST_BUDGET_EXHAUSTED)" in report
     assert "paid\uff09 \u8a18\u9332\u78ba\u8a8d" in report
     assert "12345" not in report and "private-invoice" not in report
+
+def test_oversized_inventory_observation_is_opt_in_and_does_not_fetch_another_page():
+    rows = [{"id": "a", "name": "a"}]
+    oversized = page(rows, total=41, total_pages=41)
+    for observe, expected_count in ((False, 0), (True, 1)):
+        client = Client([oversized])
+        observed = []
+
+        def normalize(row, observed=observed):
+            observed.append(row)
+            return cf.project(row)
+
+        with pytest.raises(cf.api.ProbeError, match="request_budget_exhausted"):
+            cf.paginated(client, "/projects", normalize, per_page=10,
+                         observe_oversized_page=observe)
+        assert len(observed) == expected_count
+        assert len(client.calls) == 1
+
+
+def test_oversized_inventory_never_observes_invalid_metadata():
+    response = page([{"id": "a", "name": "a"}], total=41, total_pages=41)
+    response["result_info"]["count"] = 2
+    client = Client([response])
+    observed = []
+
+    def normalize(row):
+        observed.append(row)
+        return cf.project(row)
+
+    with pytest.raises(cf.api.ProbeError, match="inconsistent_page_metadata"):
+        cf.paginated(client, "/projects", normalize, per_page=10,
+                     observe_oversized_page=True)
+    assert observed == [] and len(client.calls) == 1

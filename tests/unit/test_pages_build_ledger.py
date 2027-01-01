@@ -234,3 +234,36 @@ def test_account_wide_duplicate_uuid_is_conflicting(kind, other_start):
     assert not result.retained_scan_complete
     expected = 1 if other_start and kind != "malformed" else None
     assert result.public_summary()["observed_starts"] == expected
+
+@pytest.mark.parametrize("include_start", [False, True])
+def test_large_retained_history_keeps_only_first_page_observation(include_start):
+    rows = [
+        row(deployment_trigger={"type": "ad_hoc"}, stages=[]),
+        row(is_skipped=True, stages=[]),
+        row(stages=[{"name": "build", "status": "idle", "started_on": None}]),
+    ]
+    if include_start:
+        rows.append(row())
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, service, path, query):
+            assert service == "cloudflare"
+            self.calls.append(path)
+            if path.endswith("/projects"):
+                items, total, pages = [PROJECT], 1, 1
+            else:
+                items, total, pages = rows, 820, 41
+            return {"success": True, "result": items, "result_info": {
+                "page": query["page"], "per_page": query["per_page"], "count": len(items),
+                "total_count": total, "total_pages": pages,
+            }}
+
+    source = Client()
+    scan = ledger.collect(source, ACCOUNT, NOW)
+    assert len(source.calls) == 2
+    assert scan.status == "request_budget_exhausted"
+    assert not scan.retained_scan_complete
+    assert scan.public_summary()["observed_starts"] == (1 if include_start else None)

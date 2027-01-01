@@ -1358,7 +1358,10 @@ Firestore measurements being `UNKNOWN`.
   or unrecognized responses remain `UNKNOWN (HTTP_403)`. Raw reasons, details,
   identifiers and credentials stay hidden.
 - `REQUEST_BUDGET_EXHAUSTED` can occur immediately when a Pages inventory
-  reports more than 40 pages.
+  reports more than 40 pages. For the public deployment-start lower bound, validate
+  the already-returned first page before stopping; do not request a second page
+  from that oversized listing. A positive observed count remains partial evidence,
+  and no verified start remains UNKNOWN. Other inventory acceptance is unchanged.
 - `NO_PAID_INVOICE` means no matching record for the current UTC month.
 - `SUMMARY_ONLY` measurements never enter the gate. Utilization rates stay
   `UNKNOWN` without a confirmed plan.
