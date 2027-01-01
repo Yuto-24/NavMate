@@ -427,3 +427,14 @@ def test_partial_http_document_cannot_renew_even_when_body_is_parseable():
     result = limits.audit(NOW, limits.PublicClient(opener=SimpleNamespace(open=open_request)))
     assert result["status"] == "BLOCKED" and "limits_checked_at" not in result
     assert {check["status"] for check in result["checks"]} == {"incomplete_document_response"}
+
+
+def test_monitor_verifies_only_cloudflare_and_firestore_sources():
+    docs = documents()
+    del docs["github"]
+    result = limits.audit(NOW, Client(docs), include_github=False)
+    assert result["status"] == "OK"
+    assert {check["source"] for check in result["checks"]} == set(limits.MONITOR_SOURCES)
+    assert len(result["checks"]) == 3
+    assert result["limits"] == limits.MONITOR_LIMITS
+    assert len(result["limits"]) == 7

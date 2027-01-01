@@ -149,45 +149,6 @@ def render(started, finished, fragments, checks, partial, audit):
     row("Firestore 月間転送 (B)", "firestore_outbound_bytes",
         "月次転送量の指標と観測不能の条件が未確認")
 
-    row("GitHub Compute 付属枠 (USD)", None,
-        "公開OSSの標準GitHub-hosted runnerは対象外（キャッシュ等は別）")
-    key = "actions_cache_storage_bytes"
-    usage = fragments.get("github_cache_usage")
-    config = fragments.get("github_cache_configuration")
-    if usage and clock_ok and current(key, usage, finished):
-        row("GitHub キャッシュ (B)", key, "照会時の無料枠との差（約5分の遅延あり）",
-            usage["used"], confirmed=True)
-        if config:
-            limit = config["configured_limit"]
-            lines.append(f'| GitHub 設定上限 (B) | {usage["used"]:,} | — | '
-                         f'{max(0, limit - usage["used"]):,} | UNKNOWN | 上限 {limit:,} B |')
-        else:
-            row("GitHub 設定上限 (B)", None, reason("github_cache_configuration"))
-    else:
-        row("GitHub キャッシュ (B)", key, "期限切れ" if usage else reason("github_cache_usage"))
-    for sku, label in (
-        ("actions_storage", "Actions ストレージ"), ("packages_storage", "Packages"),
-        ("actions_cache_storage", "キャッシュ"),
-    ):
-        name = f"github_{sku}_summary"
-        summary = fragments.get(name)
-        label = f"GitHub {label} ({started:%Y-%m} UTC)"
-        if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
-            row(label, None, "期間切替・期限切れ")
-        elif summary and summary["unit"].lower() in ("gb-hr", "gb-hours", "gigabyte-hours"):
-            net = "明細の純額あり" if summary["netAmount"] > 0 else "明細の純額 0"
-            row(label, None, f"総数量 GB-hours / {net}（共有枠・課金抑止は未確認）",
-                summary["grossQuantity"])
-        elif not summary and statuses.get(name) == "http_404":
-            row(label, None, "HTTP 404（権限と対象を確認）")
-        else:
-            row(label, None, "集計単位・対象範囲が未確認" if summary else reason(name))
-    if "artifacts" in fragments and clock_ok:
-        count, size = fragments["artifacts"]
-        row("GitHub 有効アーティファクト (B)", None, f"対象リポジトリ {count:,} 件", size)
-    elif "artifacts" in statuses:
-        row("GitHub 有効アーティファクト (B)", None, reason("artifacts"))
-
     name = "cloudflare_pages_inventory"
     note = "履歴からビルド数を確定できません"
     if not clock_ok or (started.year, started.month) != (finished.year, finished.month):
@@ -246,7 +207,7 @@ def main(argv=()):
     fragments, checks = native.collect_fragments(os.environ, started, partial=partial)
     if argv:
         quota_details.collect(os.environ, started, fragments, checks, partial)
-    audit = verify_limits.audit(started)
+    audit = verify_limits.audit(started, include_github=False)
     print(render(started, datetime.now(UTC), fragments, checks, partial, audit))
     return 1
 

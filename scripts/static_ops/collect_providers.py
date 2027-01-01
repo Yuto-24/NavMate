@@ -338,6 +338,7 @@ def github_storage_summary(client, repository, sku, now):
 
 def collect_fragments(
     env, now, client=None, *, partial=None, daily_quota=None, diagnostics=None, before_pages=None,
+    include_github=False,
 ):
     """Return native fragments in memory for the collection gate, never for export."""
     client = client or api.Client(env, public_cache=True)
@@ -444,14 +445,17 @@ def collect_fragments(
             fail("invalid_scope")
         return repository
 
-    run("github_cache_usage", lambda: github_cache_usage(client, github_repository(), now))
-    if "github_cache_usage" in fragments:
-        run(
-            "github_cache_configuration",
-            lambda: github_cache_configuration(client, fragments["github_cache_usage"]),
-        )
-    else:
-        checks.append({"check": "github_cache_configuration", "status": "missing_verified_cache"})
+    if include_github:
+        run("github_cache_usage", lambda: github_cache_usage(client, github_repository(), now))
+        if "github_cache_usage" in fragments:
+            run(
+                "github_cache_configuration",
+                lambda: github_cache_configuration(client, fragments["github_cache_usage"]),
+            )
+        else:
+            checks.append({
+                "check": "github_cache_configuration", "status": "missing_verified_cache",
+            })
 
     def account():
         return api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
@@ -473,12 +477,13 @@ def collect_fragments(
     if before_pages is None:
         inventory("cloudflare_pages_inventory", cloudflare.pages_inventory)
 
-    for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
-        run(
-            f"github_{sku}_summary",
-            lambda sku=sku: github_storage_summary(client, github_repository(), sku, now),
-            success="summary_collected_not_quota_evidence",
-        )
+    if include_github:
+        for sku in ("actions_storage", "packages_storage", "actions_cache_storage"):
+            run(
+                f"github_{sku}_summary",
+                lambda sku=sku: github_storage_summary(client, github_repository(), sku, now),
+                success="summary_collected_not_quota_evidence",
+            )
     run(
         "cloudflare_worker_invocations",
         lambda: api.worker_invocations(client, account(), now),
@@ -506,10 +511,6 @@ def collect(env, now, client=None):
         "unresolved_evidence": [
             "cloudflare_free_plans_and_complete_account_usage",
             "firestore_outbound_counter_or_current_three_surface_audit",
-            "github_public_standard_runner",
-            "github_storage_sku_and_shared_included_allowance",
-            "github_cache_monthly_billing",
-            "github_automatic_billing_disabled",
             "official_limits_verified_renewal",
         ],
     }

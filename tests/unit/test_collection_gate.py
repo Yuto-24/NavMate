@@ -28,17 +28,26 @@ fixtures = load("gate_schema_fixtures", ROOT / "tests/unit/test_static_operation
 NOW = fixtures.NOW
 
 
-def evidence(now=NOW):
+def evidence(now=NOW, publication=False):
     report = fixtures.report(now)
-    for name, limit in gate.verify_limits.LIMITS.items():
+    if not publication:
+        del report["plans"]["github_runner"]
+        for key in ("github_owner", "github_repository"):
+            del report["scopes"][key]
+        for key in ("actions_storage_gb_hours", "actions_cache_storage_bytes"):
+            del report["metrics"][key]
+    limit_module = gate.verify_limits
+    expected_limits = limit_module.LIMITS if publication else limit_module.MONITOR_LIMITS
+    expected_sources = limit_module.SOURCES if publication else limit_module.MONITOR_SOURCES
+    for name, limit in expected_limits.items():
         report["metrics"][name]["limit"] = limit
     limits = {
         "status": "OK",
-        "limits": dict(gate.verify_limits.LIMITS),
+        "limits": dict(expected_limits),
         "limits_checked_at": now.isoformat(),
         "checks": [
             {"source": source, "url": url, "status": "verified", "sha256": "a" * 64}
-            for source, url in gate.verify_limits.SOURCES.items()
+            for source, url in expected_sources.items()
         ],
     }
     return {
@@ -51,15 +60,19 @@ def evidence(now=NOW):
     }
 
 
-def test_complete_nine_metric_collection_passes_both_gates():
-    assert gate.assemble(**evidence())["status"] == "OK"
-    assert gate.assemble(**evidence(), publication=True)["gate"] == "free-plans-only"
+def test_complete_mode_specific_collection_passes_both_gates():
+    assert gate.assemble(**evidence())["observations"] == 7
+    result = gate.assemble(**evidence(publication=True), publication=True)
+    assert result["gate"] == "free-plans-only"
 
 
-@pytest.mark.parametrize("name", sorted(gate.METRICS))
-@pytest.mark.parametrize("publication", [False, True])
+@pytest.mark.parametrize(
+    "name,publication",
+    [(name, False) for name in sorted(gate.METRICS)]
+    + [(name, True) for name in sorted(gate.PUBLICATION_METRICS)],
+)
 def test_every_metric_is_required_even_for_publication(name, publication):
-    data = evidence()
+    data = evidence(publication=publication)
     del data["metrics"][name]
     with pytest.raises(ValueError, match="incomplete_metric_collection"):
         gate.assemble(**data, publication=publication)
@@ -96,7 +109,7 @@ def test_one_bad_plan_timestamp_cannot_hide_behind_other_fresh_sources(hours):
     ],
 )
 def test_limits_must_be_semantically_verified_and_fresh(mutation):
-    data = evidence()
+    data = evidence(publication=True)
     mutation(data)
     with pytest.raises(ValueError):
         gate.assemble(**data, publication=True)
@@ -107,6 +120,8 @@ def test_publication_preserves_optional_usage_warning_behavior():
     data["metrics"]["workers_requests"]["used"] = 100_000
     with pytest.raises(ValueError):
         gate.assemble(**data)
+    data = evidence(publication=True)
+    data["metrics"]["workers_requests"]["used"] = 100_000
     assert gate.assemble(**data, publication=True)["status"] == "OK"
     data["metrics"]["workers_requests"]["observed_at"] = (NOW - timedelta(hours=37)).isoformat()
     with pytest.raises(ValueError):
@@ -114,7 +129,7 @@ def test_publication_preserves_optional_usage_warning_behavior():
 
 
 def test_paid_cache_cannot_be_hidden_by_plan_only_publication():
-    data = evidence()
+    data = evidence(publication=True)
     data["metrics"]["actions_cache_storage_bytes"]["billing"]["billed_amount_usd"] = 0.02
     with pytest.raises(ValueError):
         gate.assemble(**data, publication=True)
@@ -155,7 +170,7 @@ def test_no_report_fallback_or_native_data_export(monkeypatch, publication):
             {"PRIVATE-owner-data": "SECRET"}, [{"check": "firebase", "status": "no_data"}],
         ),
     )
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kwargs: evidence()["limits"])
     result = gate.evaluate(
         NoReportEnv(STATIC_QUOTA_REPORT="SECRET"), NOW,
         publication=publication, clock=lambda: NOW,
@@ -170,7 +185,7 @@ def test_no_report_fallback_or_native_data_export(monkeypatch, publication):
 def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publication):
     # A valid report at collection start must not authorize publication next month.
     started = NOW.replace(day=30, hour=23, minute=59, second=59)
-    data = evidence(started)
+    data = evidence(started, publication=publication)
     original = gate.assemble
     assert original(**data, publication=publication)["status"] == "OK"
     finished = started + timedelta(seconds=2)
@@ -181,7 +196,7 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
         return original(**{**data, "now": args[-1]}, **kwargs)
 
     monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: data["limits"])
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kwargs: data["limits"])
     monkeypatch.setattr(gate, "assemble", complete_collection)
     result = gate.evaluate({}, started, clock=lambda: finished, publication=publication)
     assert seen == [finished]
@@ -193,7 +208,7 @@ def test_collection_revalidates_after_provider_period_rollover(monkeypatch, publ
 
 def test_collection_blocks_backwards_evaluation_clock(monkeypatch):
     monkeypatch.setattr(gate.native, "collect_fragments", lambda *args, **kwargs: ({}, []))
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kwargs: evidence()["limits"])
     monkeypatch.setattr(gate, "assemble", lambda *args, **kwargs: pytest.fail("clock invalid"))
     assert gate.evaluate({}, NOW, clock=lambda: NOW - timedelta(seconds=1))["status"] == "BLOCKED"
 
@@ -219,7 +234,7 @@ def test_workers_private_analytics_never_satisfy_account_quota(monkeypatch, requ
     else:
         assert fragments[name]["requests"] == requests
         assert fragments[name]["queried_at"] == NOW.isoformat()
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: evidence()["limits"])
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args, **kwargs: evidence()["limits"])
     result = gate.evaluate(env, NOW, client=Client(), clock=lambda: NOW)
     assert result["status"] == "BLOCKED" and result["quota_status"] == "UNKNOWN"
     assert "workers_quota_coverage" in result["unresolved_evidence"]
@@ -236,3 +251,25 @@ def test_summary_unexpected_failure_never_prints_exception(monkeypatch, capsys):
         gate.main()
     assert exit.value.code == 1
     assert capsys.readouterr() == ("BLOCKED / UNKNOWN\n", "")
+
+def test_monitor_does_not_read_github_even_when_credentials_are_present():
+    class Client:
+        def get(self, service, *args, **kwargs):
+            assert service != "github"
+            raise gate.native.api.ProbeError("http_403")
+    env = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "owner",
+           "STATIC_ACTIONS_READ_TOKEN": "unused-credential"}
+    fragments, checks = gate.native.collect_fragments(env, NOW, Client())
+    assert all(not key.startswith("github_") for key in fragments)
+    assert all(not check["check"].startswith("github_") for check in checks)
+
+def test_monitor_schema_cannot_authorize_publication():
+    data = evidence()
+    report = {"schema_version": 3, "plans": data["plans"], "metrics": data["metrics"],
+              "scopes": data["scopes"], "plans_observed_at": NOW.isoformat(),
+              "limits_checked_at": NOW.isoformat()}
+    for collected in (True, False):
+        with pytest.raises(ValueError, match="Monitor-only"):
+            gate.operations.quota(
+                report, NOW, data["scopes"], publication=True, collected=collected,
+            )

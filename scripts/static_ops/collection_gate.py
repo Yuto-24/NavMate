@@ -1,4 +1,4 @@
-"""Fresh native collection -> complete schema-v2 validation -> redacted verdict.
+"""Fresh native collection -> mode-specific evidence validation -> redacted verdict.
 
 This entrypoint never accepts a report, a report path, or an operator-report fallback.
 Provider fragments and normalized billing quantities stay in process memory. Native
@@ -24,15 +24,18 @@ except ImportError:
     import verify_limits
 
 
-METRICS = frozenset({
+PUBLICATION_METRICS = frozenset({
     "pages_builds", "workers_requests", "firestore_reads", "firestore_writes",
     "firestore_deletes", "firestore_storage_bytes", "firestore_outbound_bytes",
     "actions_storage_gb_hours", "actions_cache_storage_bytes",
 })
-PLAN_FIELDS = frozenset({
+PUBLICATION_PLAN_FIELDS = frozenset({
     "cloudflare", "workers", "firebase", "github_runner", "automatic_billing",
 })
 
+
+METRICS = PUBLICATION_METRICS - {"actions_storage_gb_hours", "actions_cache_storage_bytes"}
+PLAN_FIELDS = PUBLICATION_PLAN_FIELDS - {"github_runner"}
 
 def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publication=False):
     """Validate a complete in-memory collection; never renew native timestamps.
@@ -40,19 +43,23 @@ def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publicat
     Only native adapters call this boundary in production. Arguments are also useful
     for offline tests of composition; the CLI has no JSON/file/report input surface.
     """
-    if set(plans) != PLAN_FIELDS or set(plan_observations) != PLAN_FIELDS:
+    plan_fields = PUBLICATION_PLAN_FIELDS if publication else PLAN_FIELDS
+    metric_fields = PUBLICATION_METRICS if publication else METRICS
+    sources = verify_limits.SOURCES if publication else verify_limits.MONITOR_SOURCES
+    verified_limits = verify_limits.LIMITS if publication else verify_limits.MONITOR_LIMITS
+    if set(plans) != plan_fields or set(plan_observations) != plan_fields:
         raise ValueError("incomplete_plan_collection")
-    if set(metrics) != METRICS:
+    if set(metrics) != metric_fields:
         raise ValueError("incomplete_metric_collection")
-    if limits.get("status") != "OK" or limits.get("limits") != verify_limits.LIMITS:
+    if limits.get("status") != "OK" or limits.get("limits") != verified_limits:
         raise ValueError("unverified_official_limits")
     checks = limits.get("checks", [])
     if (
-        len(checks) != len(verify_limits.SOURCES)
-        or {check.get("source") for check in checks} != set(verify_limits.SOURCES)
+        len(checks) != len(sources)
+        or {check.get("source") for check in checks} != set(sources)
         or any(
             check.get("status") != "verified"
-            or check.get("url") != verify_limits.SOURCES.get(check.get("source"))
+            or check.get("url") != sources.get(check.get("source"))
             or not re.fullmatch(r"[0-9a-f]{64}", check.get("sha256", ""))
             for check in checks
         )
@@ -66,7 +73,7 @@ def assemble(plans, plan_observations, metrics, scopes, limits, now, *, publicat
     if any(value > now for value in observed):
         raise ValueError("future_plan_observation")
     report = {
-        "schema_version": 2,
+        "schema_version": 2 if publication else 3,
         "plans": dict(plans),
         "plans_observed_at": min(observed).isoformat(),
         "limits_checked_at": limits["limits_checked_at"],
@@ -84,8 +91,7 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
     if summary and client is None:
         env = {key: env.get(key, "") for key in (
             "CLOUDFLARE_ACCOUNT_ID", "VITE_FIREBASE_PROJECT_ID",
-            "GITHUB_REPOSITORY", "GITHUB_REPOSITORY_OWNER",
-            "STATIC_ACTIONS_READ_TOKEN", "STATIC_CLOUDFLARE_READ_TOKEN",
+            "STATIC_CLOUDFLARE_READ_TOKEN",
             "STATIC_GOOGLE_ACCESS_TOKEN", "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT",
         )}
         client = native.api.Client(env, google_diagnostics=True)
@@ -104,24 +110,27 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         env, now, client, partial=partial, diagnostics=diagnostics,
         daily_quota=None if publication else daily,
         before_pages=collect_invoice if summary else None,
+        include_github=publication,
     )
-    limits = verify_limits.audit(now, limits_client)
+    limits = verify_limits.audit(now, limits_client, include_github=publication)
     plans = {}
     plan_observations = {}
     identity = fragments.get("firebase_identity_and_spark")
     if identity is not None:
         plans["firebase"] = identity["plan"]
         plan_observations["firebase"] = identity["observed_at"]
-    metrics = {name: fragments[name] for name in METRICS if name in fragments}
+    names = PUBLICATION_METRICS if publication else METRICS
+    metrics = {name: fragments[name] for name in names if name in fragments}
     cache = fragments.get("github_cache_configuration")
-    if cache is not None:
+    if publication and cache is not None:
         metrics["actions_cache_storage_bytes"] = cache
     scopes = {
         "cloudflare_account": env.get("CLOUDFLARE_ACCOUNT_ID", ""),
         "firebase_project": env.get("VITE_FIREBASE_PROJECT_ID", ""),
-        "github_owner": env.get("GITHUB_REPOSITORY_OWNER", ""),
-        "github_repository": env.get("GITHUB_REPOSITORY", ""),
     }
+    if publication:
+        scopes.update(github_owner=env.get("GITHUB_REPOSITORY_OWNER", ""),
+                      github_repository=env.get("GITHUB_REPOSITORY", ""))
     # Reachability, missing counters and net-zero billing are not replacements for
     # these still-unverified native evidence mappings. No fabricated plan/zero is
     # supplied to assemble(), including in publication mode.
@@ -129,10 +138,11 @@ def evaluate(env, now, *, client=None, limits_client=None, publication=False, cl
         "cloudflare_plans_and_account_coverage",
         "workers_quota_coverage",
         "firestore_outbound_current_audit",
-        "github_public_standard_runner",
-        "github_owner_shared_allowance_and_billing_control",
-        "github_cache_accrued_billing",
     ]
+    if publication:
+        missing.extend(["github_public_standard_runner",
+                        "github_owner_shared_allowance_and_billing_control",
+                        "github_cache_accrued_billing"])
     # Requests can cross a provider reset or freshness boundary. Validate at the
     # end of collection without relabeling earlier observations as fresh evidence.
     evaluated_at = (clock or (lambda: datetime.now(UTC)))()

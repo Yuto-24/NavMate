@@ -220,7 +220,7 @@ def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
     monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: NOW))
     env = {**ENV, "STATIC_ACTIONS_READ_TOKEN": "SECRET"}
     monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_, **kwargs: {
         "checks": [{"source": source, "status": "verified"} for source in ("github", "firestore")],
     })
     monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
@@ -230,11 +230,11 @@ def denied_summary(monkeypatch, capsys, bodies, *, spark=False):
     assert stopped.value.code == 1 and "BLOCKED" in out and not err
     assert calls == ["firebase.googleapis.com", "cloudbilling.googleapis.com",
                      "firestore.googleapis.com", *(["monitoring.googleapis.com"] * 3),
-                     "api.github.com", "api.github.com", *(["api.cloudflare.com"] * 4)]
+                     *(["api.cloudflare.com"] * 4)]
     rows = [line for line in out.splitlines() if line.startswith("| Firestore ")]
     assert len(rows) == 5
     assert "NOT_COLLECTED" in rows[4]
-    assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
+    assert "GitHub" not in out
     assert "Pages 取得状態 UNKNOWN (HTTP_403)" in out
     assert not any(value in out for value in (
         "SERVICE_DISABLED", "SECRET", "PRIVATE", "googleapis.com", project,
@@ -1022,19 +1022,16 @@ def test_summary_uses_only_runner_wif_and_cloudflare_read(monkeypatch):
         raise HTTPError(request.full_url, 403, "SECRET", {}, io.BytesIO(b"SECRET"))
 
     monkeypatch.setattr(p, "build_opener", lambda *_: SimpleNamespace(open=read))
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {"checks": [
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_, **kwargs: {"checks": [
         {"source": "github", "status": "verified"}, {"source": "firestore", "status": "SECRET"},
     ]})
     status, markdown = gate.evaluate(env, NOW, summary=True, clock=lambda: NOW)
     assert status == "BLOCKED" and "SECRET" not in markdown
-    assert "1 | 10,737,418,240 | <0.01%" in markdown
+    assert "GitHub" not in markdown
     assert "50,000" not in markdown and "記録確認" not in markdown
     github = [(url, auth) for url, auth in calls if url.startswith("https://api.github.com/")]
-    assert github == [(f"https://api.github.com/repos/owner/repo/actions/cache/{suffix}",
-                       "Bearer SECRET-RUNNER") for suffix in ("usage", "storage-limit")]
-    assert {auth for _, auth in calls} == {
-        "Bearer SECRET-RUNNER", "Bearer SECRET-CF", "Bearer SECRET-GCP",
-    }
+    assert not github
+    assert {auth for _, auth in calls} == {"Bearer SECRET-CF", "Bearer SECRET-GCP"}
     assert any("/billing/history?" in url and auth == "Bearer SECRET-CF" for url, auth in calls)
     assert all("SECRET-RUNNER" not in auth or (url, auth) in github for url, auth in calls)
 

@@ -309,9 +309,26 @@ information blocks upload; no project is implicitly created. This target read is
 or plan/billing evidence. Direct Upload is atomic; bounded canonical inventory polling and
 freshness checks remain after upload. No Actions cache/artifact/Packages persistence is added.
 
-### Schema v2
+### Monitoring scope from 2027-01-01 JST (#281)
 
-Start from [the deliberately incomplete example](static_quota.example.json). The Python
+The owner excluded GitHub Actions usage, account billing and cache configuration from
+recurring quota monitoring. Ordinary native collection, public Job Summary, private
+viewer and official-limit checks now cover Cloudflare and Firestore only. The quota
+job no longer needs Actions read permission or a GitHub billing/cache token. GitHub
+is neither a measured provider nor missing evidence. The workflow schedule, CI,
+failure-notification transport, release review and separate #123 publication safety
+gate are unchanged.
+
+The [schema-v3 monitor example](static_quota.example.json) contains seven metrics
+(the first five rows in the table below), Cloudflare account and Firebase project
+scopes, Free/Free/Spark and disabled automatic-billing plan evidence. Unknown,
+missing, stale and out-of-scope observations still fail; the outbound exception
+remains narrowly bounded. Schema v3 cannot authorize publication. Legacy schema v2
+and the original plan-only publication diagnostic retain all safety requirements.
+
+### Schema v2 (legacy diagnostic only)
+
+Start from [the deliberately incomplete legacy example](static_quota.publication-v2.example.json). The Python
 validator in `scripts/static_ops/operations.py` is the executable schema; it requires
 exact metric names and variant fields. The example contains null readings and placeholder
 evidence, and **must fail** until actual current observations replace them. Its free limits
@@ -434,6 +451,9 @@ Pyodide/jsDelivr, PyPI, JMA/RISH and OSM/GSI availability and acceptable-use pol
 external dependencies, with no paid account, unlimited-service or SLA assumption.
 
 ### Migration
+
+Current monitor reports use schema v3 without GitHub scopes, plan or metrics.
+The migration below applies only to the legacy v2 diagnostic.
 
 Do not automatically rewrite the live `STATIC_QUOTA_REPORT`. Prepare a private replacement:
 
@@ -1096,10 +1116,7 @@ On a billing HTTP error the monitor can still check usage for a verified single
 free-tier database. It excludes those observations from verified evidence.
 The plan, remaining quota and overall status cannot pass on this basis.
 
-The quota job's automatic `GITHUB_TOKEN` has [Actions read](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-storage-limit-for-a-repository)
-for the target repository's cache usage and storage-limit GETs. A separate
-`STATIC_GITHUB_READ_TOKEN` is required for personal monthly billing. See the
-[Plan read verification](#github-personal-billing-verification-281).
+The quota job no longer requests Actions read permission or personal GitHub credentials.
 Never paste credentials in chat, logs or artifacts. If Google
 authentication fails after checkout, the other checks still run and the job fails.
 The existing opt-in, schedule and publication settings are unchanged.
@@ -1234,9 +1251,8 @@ generate traffic, or repeatedly query wider history to turn no-data into zero.
 
 `cloudflare_inventory.py` validates private supporting inventory before any future
 plan/quota mapping. The collector uses a shared budget of 40 requests and 180 seconds.
-After Firebase and the GitHub cache usage and limit queries, it checks Cloudflare
-subscriptions and Pages inventories. The three monthly GitHub summaries and the Workers
-estimate use only the remaining budget. It uses only fixed account
+Ordinary collection checks Cloudflare subscriptions, Pages and Workers after Firebase.
+The public summary prioritizes Workers and billing checks before Pages pagination. It uses only fixed account
 endpoints. No raw response, contract row, Cloudflare quantity, build configuration or
 environment variable is emitted in the summary. Successful checks say
 `inventory_validated_not_evidence`; they do not fill any schema-v2 plan/metric or
@@ -1284,7 +1300,9 @@ plan-only migration interface remain diagnostic tools. The usage monitor uses
 legacy interface when collection fails. Static-only publication uses the separate gate above.
 
 The gate assembles an in-memory report only when all required plans, per-plan
-observations, nine metrics and official-limit attestations are available. It preserves
+observations, seven metrics and three official-limit attestations are available in
+ordinary monitor mode. The explicit legacy publication diagnostic retains nine
+metrics and all four sources. It preserves
 native observation timestamps and uses the oldest plan observation. Only the monitor
 invokes it with step-scoped read credentials. Collection failure
 stops the gate without consulting `STATIC_QUOTA_REPORT` or cached reports. Missing native
@@ -1352,9 +1370,8 @@ Firestore measurements being `UNKNOWN`.
   daily quota counts when the project, period, usage and matching limit series
   validate. Billing status remains visible if the database check fails. Disabled
   billing alone cannot establish Spark or utilization rates.
-- The runner token reads only the repository cache usage and configured limit. The
-  percentage uses the official free allowance. Each provider's limit check is independent.
-  A failed limit check leaves usage visible. Personal billing credentials stay private.
+- GitHub usage, configuration and billing are outside the monitoring scope.
+  A failed monitored-provider limit check leaves usage visible.
 - Actions logs step environment variables. The existing Cloudflare read token must return
   a single account from [GET /accounts](https://developers.cloudflare.com/api/accounts/methods/list/).
   The runner [masks the ID](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#masking-a-value-in-a-log)
@@ -1369,15 +1386,14 @@ Firestore measurements being `UNKNOWN`.
 
 ### Local quota inspection (#281)
 
-As of 2026-12-28 JST, quota monitoring is inactive.
-Only the catalog job runs on a schedule, and `STATIC_QUOTA_MONITOR_ENABLED` is unset.
+The catalog and quota jobs remain independently enabled; this change does not alter
+the opt-in setting.
 
 Run `python3 scripts/static_ops/quota_view.py` from the repository root in a private
 interactive terminal.
 The command uses the existing target variables (`VITE_FIREBASE_PROJECT_ID`,
-`CLOUDFLARE_ACCOUNT_ID`, `GITHUB_REPOSITORY`, `GITHUB_REPOSITORY_OWNER`) and approved
-read tokens (`STATIC_GOOGLE_ACCESS_TOKEN`, `STATIC_GITHUB_READ_TOKEN`,
-`STATIC_CLOUDFLARE_READ_TOKEN`).
+`CLOUDFLARE_ACCOUNT_ID`) and approved
+read tokens (`STATIC_GOOGLE_ACCESS_TOKEN`, `STATIC_CLOUDFLARE_READ_TOKEN`).
 The local viewer performs live queries, including official limit checks and provider reads.
 It does not auto-read CLI profiles, import reports, or save results.
 It exits with code 2 before querying in CI or non-TTY stdin/stdout environments.
@@ -1395,9 +1411,7 @@ It exits with code 1 and does not treat missing data as zero or success.
   or unverified categories such as `NOT_FOUND` leave daily usage and remaining capacity
   `UNKNOWN`. Workers invocations are also for reference only.
 - The viewer checks the official limits on each run. Only verified, matching counters
-  show remaining capacity and warnings at 80% or above. The GitHub cache difference
-  from the free allowance is separate from the configured limit and monthly charges.
-  GitHub updates the usage figure about every five minutes.
+  show remaining capacity and warnings at 80% or above.
 - The public `static-monitor` workflow never runs the viewer. On 2026-12-27 JST,
   [the scheduled run](https://github.com/Yuto-24/NavMate/actions/runs/52070012476)
   checked catalog freshness and skipped quota monitoring. Five consecutive catalog
@@ -1435,13 +1449,7 @@ never request this mode. It uses separate request budgets for each inventory.
   identities again after pagination. It counts retained UTC-month build stage
   starts, skips, direct uploads and unclassified records. Deleted history is
   unavailable. A count of retained starts cannot establish the monthly bill.
-- [GitHub Actions artifacts](https://docs.github.com/en/rest/actions/artifacts)
-  are counted and summed in bytes for the target repository after checking
-  pagination, IDs and expiry. Current storage cannot establish the owner's shared
-  allowance or accrued monthly charges. The viewer also displays gross monthly
-  quantities for verified SKU responses with recognized GB-hour units only.
-  It indicates a positive or zero net amount per returned SKU without printing
-  the amount or raw fields. Zero does not prove shared allowance headroom.
+
 
 **Read-only findings with local credentials, 2026-12-27 JST ([#745](https://github.com/Yuto-24/NavMate/pull/745)).**
 
@@ -1606,7 +1614,7 @@ Required gaps still produce `BLOCKED`. Scheduled retries would repeatedly alert 
 `python scripts/static_ops/collect_providers.py` now performs actual read-only collection
 for the verified mappings below, using the same scoped environment variables and bounded
 HTTP client as the probe. It always exits nonzero while the other required evidence is
-unsupported. Its output is a fixed-status diagnostic summary, **not** a schema-v2 report.
+unsupported. Its output is a fixed-status diagnostic summary, **not** a quota report.
 No fragments, billing rows, project metadata or tokens are exported. It neither reads
 `STATIC_QUOTA_REPORT` nor persists partial results for later reuse.
 
@@ -1637,8 +1645,8 @@ No fragments, billing rows, project metadata or tokens are exported. It neither 
   `endTime` to [nanosecond precision](https://protobuf.dev/reference/protobuf/google.protobuf/#timestamp).
   Equivalent timezone offsets and trailing fractional zeros are accepted.
 - The Workers adapter reads account-wide `workersInvocationsAdaptive` `sum.requests` from UTC midnight through query time as a non-public reference. It never treats empty results as zero.
-- The GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. The [public quota summary](#public-quota-summary-281) requires the runner token. The local collector can use anonymous access for public cache usage when no token is available. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
-- The GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. See [observed units](#github-personal-billing-verification-281). Complete billing coverage remains unverified.
+- Legacy diagnostic only: the GitHub cache adapter validates `full_name` for [Actions cache usage GET](https://docs.github.com/en/rest/actions/cache#get-github-actions-cache-usage-for-a-repository). Documented data can lag about 5 minutes. Ordinary collection no longer invokes this adapter. `probe_providers.py` remains standalone and token-only. Limit lookup requires usage success, preserves usage on failure, and marks limits above 10 GiB non-compliant.
+- Legacy diagnostic only: the GitHub Usage Summary adapter calls the preview [Billing Usage Summary](https://docs.github.com/en/rest/billing/usage#get-billing-usage-summary-for-a-user) endpoint when `Plan` read is available. It separately reads current UTC-month user-level `actions_storage`, user-level `packages_storage`, and target-repository `actions_cache_storage`. The [GitHub product and SKU reference](https://docs.github.com/en/billing/reference/product-and-sku-names) defines these SKUs. Validation checks user, year-month, product/SKU, and value. Units stay raw. The repository filter on the cache summary sets query scope. The response provides no verified repository echo. The adapter never infers shared quotas or billing controls from zero post-discount amounts. See [observed units](#github-personal-billing-verification-281). Complete billing coverage remains unverified.
 
 Incomplete evidence keeps `status` at `BLOCKED` and `quota_status` at `UNKNOWN`. Failed collection checks preserve fixed reason codes in `status` and report `observation` as `UNKNOWN`.
 
@@ -1710,15 +1718,16 @@ Permission references:
 ### Public official-limit verification
 
 `python scripts/static_ops/verify_limits.py` needs **no account credentials**. It fetches
-only four fixed HTTPS public documentation URLs, rejects redirects, limits response size
+three fixed HTTPS public documentation URLs in monitor mode, rejects redirects, limits response size
 and elapsed time, and checks the reviewed free-plan table columns, units, reset rules,
-single-free-database clause and GitHub shared/separate allowance semantics. Assertions
+single-free-database clause. Explicit publication diagnostic mode includes
+the fourth source and GitHub shared/separate allowance semantics. Assertions
 are bound to visible main-content sections and affirmative paragraph/list blocks;
 hidden/deleted/template content and historical or negated replacements cannot renew the
 timestamp. Changed or unrecognized markup fails closed for parser/source review.
 
-Only success across all four sources emits `limits_checked_at`, eight numeric limits,
-and source URLs/digests. It does not fabricate a static Actions accrued GB-hours limit
+Only success across all three monitor sources emits `limits_checked_at`, seven numeric limits,
+and source URLs/digests (four sources/eight limits in legacy diagnostic mode). It does not fabricate a static Actions accrued GB-hours limit
 or prove a particular account is within the shared pool. No input/cache/old-report path
 exists. Successful fixtures, HTTP status alone and a hash alone cannot renew anything.
 `verify_limits.py` verified all four sources on 2026-12-27 JST. Unattended acceptance remains pending. The existing monthly/release review contract

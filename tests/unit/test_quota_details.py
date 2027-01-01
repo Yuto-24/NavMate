@@ -167,9 +167,7 @@ def test_private_totals_do_not_expose_identifiers_or_imply_billing():
         "artifacts": (13, 80000),
     }
     out = view.render(NOW, NOW, fragments, [], {}, LIMITS)
-    assert "13.5 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
-    assert "明細の純額あり" in out
-    assert "80,000 | UNKNOWN | UNKNOWN" in out and "13 件" in out
+    assert all(x not in out for x in ("13.5", "GB-hours", "80,000", "GitHub"))
     assert "UNKNOWN | 500 | UNKNOWN" in out and "728" in out
     assert "SECRET" not in out and "723.8" not in out
     assert "13.5" not in view.render(NOW, NOW + timedelta(days=6), fragments, [], {}, LIMITS)
@@ -183,7 +181,7 @@ def test_details_only_on_explicit_terminal_request(monkeypatch, capsys):
         monkeypatch.setattr(stream, "isatty", lambda: True)
     monkeypatch.setattr(view.native, "collect_fragments", lambda *a, **k: ({}, []))
     monkeypatch.setattr(details, "collect", lambda *args: calls.append(True))
-    monkeypatch.setattr(view.verify_limits, "audit", lambda started: LIMITS)
+    monkeypatch.setattr(view.verify_limits, "audit", lambda started, **kwargs: LIMITS)
     assert view.main() == 1
     assert view.main(["--other"]) == 2
     assert calls == []
@@ -338,7 +336,7 @@ def test_monitor_uses_current_daily_quota_and_storage_with_bounded_reads(
         raise ValueError("incomplete_plan_collection")
 
     monkeypatch.setattr(gate, "assemble", assemble)
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *a: {"checks": []})
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *a, **kwargs: {"checks": []})
     result = gate.evaluate({"VITE_FIREBASE_PROJECT_ID": PROJECT}, NOW, client=connection,
                            clock=lambda: NOW)
     assert result["status"] == "BLOCKED"
@@ -493,7 +491,7 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
                 {"sum": {"requests": 932781}}]}]}}}
         raise details.api.ProbeError("SECRET\n::warning::")
 
-    def audit(*args):
+    def audit(*args, **kwargs):
         return {"checks": [{"source": source, "status": "verified"}
                            for source in ("firestore", "github")]}
     monkeypatch.setattr(gate.verify_limits, "audit", audit)
@@ -510,12 +508,11 @@ def test_summary_keeps_only_current_scoped_measurements(monkeypatch, case, capsy
         assert "STALE_OR_INVALID" in out
         assert all(x not in out for x in ("41,000", "536,870,912", "Spark", "記録確認", "OK"))
         return
-    assert "1,073,741,824 | 10,737,418,240 | 10.00%" in out
-    assert ("5,368,709,120" in out) == (case != "cache")
+    assert "GitHub" not in out and "5,368,709,120" not in out
     assert "536,870,912 | 1,073,741,824" in out
     assert "記録確認" in out and "未請求分 UNKNOWN" in out
     assert ("Workers 取得状態 OK" in out) == (case != "reset")
-    assert "GitHub 月次課金 UNKNOWN" in out
+    assert "GitHub" not in out
     if case == "reset":
         assert "41,000" not in out
         return
@@ -568,7 +565,7 @@ def test_summary_invoice_utc_month(monkeypatch, capsys, result, elapsed, expecte
     monkeypatch.setattr(gate, "datetime", SimpleNamespace(now=lambda tz: next(times)))
     monkeypatch.setattr(sys, "argv", ["collection_gate.py", "--summary"])
     monkeypatch.setattr(gate, "os", SimpleNamespace(environ={"CLOUDFLARE_ACCOUNT_ID": "a" * 32}))
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {"checks": []})
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_, **kwargs: {"checks": []})
 
     def get(self, service, path, query=None, **kwargs):
         if not path.endswith("/billing/history"):
@@ -637,7 +634,7 @@ def test_summary_daily_project_evidence_never_enters_gate(monkeypatch, capsys, c
                 raise details.api.ProbeError("http_403")
         raise details.api.ProbeError("http_403\n::warning::SECRET")
 
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_: {
+    monkeypatch.setattr(gate.verify_limits, "audit", lambda *_, **kwargs: {
         "checks": [{"source": "firestore", "status": "verified"}],
     })
     assemble = gate.assemble

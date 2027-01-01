@@ -261,7 +261,7 @@ def test_inventory_collection_cannot_clear_gate_or_export_contracts(monkeypatch,
     summary = collection.collect(env, NOW, Client(responses()))
     assert summary["status"] == "BLOCKED"
     monkeypatch.setattr(
-        gate.verify_limits, "audit", lambda *args: {"status": "BLOCKED", "checks": []},
+        gate.verify_limits, "audit", lambda *args, **kwargs: {"status": "BLOCKED", "checks": []},
     )
     result = gate.evaluate(env, NOW, client=Client(responses()), publication=publication,
                            clock=lambda: NOW)
@@ -293,7 +293,7 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
         nonlocal elapsed
         path = request.full_url.split("?")[0].rsplit("/", 1)[1]
         calls.append(path)
-        if budget == "time" and path in {"summary", "graphql"}:
+        if budget == "time" and path == "graphql":
             elapsed = client.deadline
         response = io.BytesIO(json.dumps(responses.get(path, {})).encode())
         response.status = 200
@@ -301,9 +301,11 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
 
     client = cf.api.Client(env, opener=SimpleNamespace(open=open_request), clock=lambda: elapsed)
     if budget == "requests":
-        client.requests = cf.api.MAX_REQUESTS - len(responses)
+        client.requests = cf.api.MAX_REQUESTS - 3
     monkeypatch.setattr(gate.native.api, "Client", lambda *args, **kwargs: client)
-    monkeypatch.setattr(gate.verify_limits, "audit", lambda *args: {"status": "OK", "checks": []})
+    monkeypatch.setattr(
+        gate.verify_limits, "audit", lambda *args, **kwargs: {"status": "OK", "checks": []},
+    )
     monkeypatch.setattr(gate, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(sys, "argv", ["collection_gate.py"])
     with pytest.raises(SystemExit) as exit_info:
@@ -316,12 +318,11 @@ def test_monitor_prioritizes_inventory_over_optional_reads(monkeypatch, capsys, 
     checks = {item["check"]: item for item in result["collection"]}
     for name in ("cloudflare_subscriptions_inventory", "cloudflare_pages_inventory"):
         assert checks[name]["status"] == "inventory_validated_not_evidence"
-    for name in ("github_actions_storage_summary", "github_packages_storage_summary",
-                 "github_actions_cache_storage_summary", "cloudflare_worker_invocations"):
-        assert checks[name]["status"] == "request_budget_exhausted"
-        assert checks[name]["observation"] == "UNKNOWN"
-    assert set(calls[:5]) == set(responses)
-    assert calls[5:] == ([] if budget == "requests" else ["summary"])
+    assert checks["cloudflare_worker_invocations"]["status"] == "request_budget_exhausted"
+    assert checks["cloudflare_worker_invocations"]["observation"] == "UNKNOWN"
+    assert not any(key.startswith("github_") for key in checks)
+    expected = ["subscriptions", "projects", "deployments"]
+    assert calls == expected + (["graphql"] if budget == "time" else [])
 
 
 def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget(
@@ -381,7 +382,7 @@ def test_public_summary_collects_workers_and_invoice_before_pages_exhaust_budget
     capsys.readouterr()
     assert output.read_text() == f"account={ACCOUNT}\n"
     monkeypatch.setattr(
-        gate.verify_limits, "audit", lambda *args: {"status": "BLOCKED", "checks": []},
+        gate.verify_limits, "audit", lambda *args, **kwargs: {"status": "BLOCKED", "checks": []},
     )
     status, report = gate.evaluate(env, NOW, summary=True, clock=lambda: NOW)
     assert status == "BLOCKED"

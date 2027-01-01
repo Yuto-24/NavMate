@@ -304,7 +304,6 @@ def test_collection_summary_does_not_export_native_usage_or_project_identity():
     result = c.collect(env, NOW, Client(responses))
     assert {check["status"] for check in result["checks"]} == {
         "fragment_collected_not_complete_report", "missing_or_invalid_scope",
-        "summary_collected_not_quota_evidence",
     }
     assert result["status"] == "BLOCKED"
     assert "123456789" not in json.dumps(result) and "firebase-project" not in json.dumps(result)
@@ -340,7 +339,7 @@ def test_cache_configuration_failure_keeps_scoped_usage_and_no_default():
                 return {"full_name": "Owner/Repo", "active_caches_size_in_bytes": 123456789}
             raise c.api.ProbeError("http_402")
 
-    fragments, checks = c.collect_fragments(GITHUB, NOW, Partial())
+    fragments, checks = c.collect_fragments(GITHUB, NOW, Partial(), include_github=True)
     assert fragments["github_cache_usage"]["used"] == 123456789
     assert "configured_limit" not in fragments["github_cache_usage"]
     assert "github_cache_configuration" not in fragments
@@ -427,7 +426,7 @@ def test_unknown_billing_rows_do_not_mask_other_collections(change):
     bad = summary()
     change(bad)
     client = Client([{}, bad, summary("packages_storage"), summary("actions_cache_storage")])
-    fragments, checks = c.collect_fragments(GITHUB, NOW, client)
+    fragments, checks = c.collect_fragments(GITHUB, NOW, client, include_github=True)
     assert "github_actions_storage_summary" not in fragments
     assert "github_packages_storage_summary" in fragments
     assert "github_actions_cache_storage_summary" in fragments
