@@ -471,9 +471,16 @@ def test_summary_monitor_known_subscription_gap_is_not_failure(status):
 @pytest.mark.parametrize("status", [
     "http_429", "http_503", "transport_failed", "invalid_shape",
     "invalid_page_metadata", "inconsistent_page_metadata", "request_budget_exhausted",
+    "invalid_subscription_record_type", "invalid_subscription_frequency_type",
+    "invalid_subscription_frequency_enum", "invalid_subscription_state_type",
+    "invalid_subscription_state_enum", "invalid_subscription_rate_plan_type",
+    "invalid_subscription_externally_managed_type", "invalid_subscription_is_contract_type",
+    "invalid_subscription_rate_plan_sets_type",
 ])
 def test_summary_monitor_subscription_real_fault_still_fails(status):
     data = summary_evidence()
     del data["fragments"]["cloudflare_subscriptions_inventory"]
     data["checks"][0]["status"] = status
     assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 契約情報の取得失敗"]
+    expected = "INVALID_RESPONSE" if status == "invalid_shape" else status.upper()
+    assert gate.quota_summary.reason(status) == expected
