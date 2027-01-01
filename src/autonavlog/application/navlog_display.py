@@ -716,6 +716,26 @@ def _magnetic_heading(zone: SectionResult) -> NavLogDisplayCell:
     )
 
 
+def _align_true_courses(rows: list[NavLogDisplayRow]) -> None:
+    previous_text = None
+    for row in rows:
+        tc = row.tc
+        mc = row.mc.effective_value
+        variation = row.variation.effective_value
+        if (
+            isinstance(tc.effective_value, float)
+            and isinstance(mc, float)
+            and isinstance(variation, float)
+        ):
+            text = _bearing(round_half_up(mc % 360.0, 1.0) - round_half_up(variation, 1.0))
+            if tc.state == DisplayCellState.DISPLAY_VALUE:
+                tc.text = text
+            elif tc.state == DisplayCellState.INHERIT and text != previous_text:
+                row.tc = _display(text, tc.effective_value, manual=tc.manual)
+        if row.tc.state != DisplayCellState.INHERIT:
+            previous_text = row.tc.text
+
+
 def _zone_cells(zone: SectionResult) -> dict[str, NavLogDisplayCell]:
     return {
         "toat": _from_adopted(
@@ -966,6 +986,11 @@ def refresh_thirty_degree_cut(outcome: CalculationOutcome) -> None:
         row.thirty_degree_cut_seconds = _cut_from_zones(
             outcome.sections[prior:start], outbound,
         )
+
+
+def refresh_saved_navlog(outcome: CalculationOutcome) -> None:
+    refresh_thirty_degree_cut(outcome)
+    _align_true_courses(outcome.display_rows)
 
 
 def build_navlog_display_rows(
@@ -1362,6 +1387,7 @@ def build_navlog_display_rows(
             )
         )
 
+    _align_true_courses(rows)
     if rounding_mode:
         for row in rows:
             # Keep exact effective values and inheritance, including #225's EOC

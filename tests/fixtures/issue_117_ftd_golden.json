@@ -92,13 +92,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.5046551542257225,
+        "value": 7.547632696389276,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 291.93335461590516,
+        "value": 291.9763321580687,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -122,7 +122,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 292.0237466794275,
+        "value": 292.0667242215911,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -222,13 +222,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.5046551542257225,
+        "value": 7.547632696389276,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 291.93335461590516,
+        "value": 291.9763321580687,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -252,7 +252,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 289.1867880364705,
+        "value": 289.22976557863404,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -352,13 +352,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.582071348970882,
+        "value": 7.6974185825402195,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 19.772524965812124,
+        "value": 19.887872199381462,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -382,7 +382,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 9.076876938725142,
+        "value": 9.19222417229448,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -482,13 +482,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.582071348970882,
+        "value": 7.6974185825402195,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 19.772524965812124,
+        "value": 19.887872199381462,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -512,7 +512,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 8.99474366475624,
+        "value": 9.110090898325579,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -612,13 +612,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.814102105838301,
+        "value": 7.834092511933985,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 337.9601708233626,
+        "value": 337.9801612294583,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -642,7 +642,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 328.11544985681326,
+        "value": 328.13544026290896,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -742,13 +742,13 @@
         "warnings": []
       },
       "variation_deg_east": {
-        "value": 7.858439347240865,
+        "value": 7.87575442955631,
         "status": "FIXED_RULE",
         "source": "AUTOMATIC",
         "warnings": []
       },
       "magnetic_course_deg": {
-        "value": 323.06374555818456,
+        "value": 323.0810606405,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []
@@ -772,7 +772,7 @@
         "warnings": []
       },
       "magnetic_heading_deg": {
-        "value": 323.06374555818456,
+        "value": 323.0810606405,
         "status": "AUTO",
         "source": "AUTOMATIC",
         "warnings": []

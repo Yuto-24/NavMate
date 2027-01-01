@@ -11,9 +11,10 @@ from typing import Any
 from autonavlog.domain.airport_vor import AIRPORT_VORS
 from autonavlog.domain.planning import DepartureVorSelection
 
+from .geodesy import GeodesicLeg
 from .wmm import declination
 
-VARIATION_RULE_VERSION = "WMM2025_V1"
+VARIATION_RULE_VERSION = "WMM2025_GEODESIC_MIDPOINT_V2"
 
 
 @dataclass(frozen=True)
@@ -26,9 +27,9 @@ def model_date(flight_date: date) -> date:
     return min(max(flight_date, date(2025, 1, 1)), date(2029, 12, 31))
 
 
-def variation_for_leg(
+def variation_at_point(
     latitude_deg: float, longitude_deg: float, altitude_ft: float, flight_date: date,
-) -> VariationDecision:
+) -> float:
     if not (
         -90 <= latitude_deg <= 90 and -180 <= longitude_deg <= 180 and isfinite(altitude_ft)
     ):
@@ -36,7 +37,16 @@ def variation_for_leg(
     applied = model_date(flight_date)
     days = (applied - date(applied.year, 1, 1)).days
     year = applied.year + days / (366 if isleap(applied.year) else 365)
-    west = -declination(latitude_deg, longitude_deg, altitude_ft * 0.0003048, year)
+    return -declination(latitude_deg, longitude_deg, altitude_ft * 0.0003048, year)
+
+
+def variation_for_leg(
+    latitude_deg: float, longitude_deg: float, altitude_ft: float, flight_date: date,
+    *, geodesic: GeodesicLeg,
+) -> VariationDecision:
+    west = variation_at_point(
+        geodesic.midpoint_latitude_deg, geodesic.midpoint_longitude_deg, altitude_ft, flight_date,
+    )
     return VariationDecision(
         degrees_east=west,
         metadata={
@@ -44,8 +54,10 @@ def variation_for_leg(
             "method": "WMM2025",
             "departure_latitude_deg": latitude_deg,
             "departure_longitude_deg": longitude_deg,
+            "reference_latitude_deg": geodesic.midpoint_latitude_deg,
+            "reference_longitude_deg": geodesic.midpoint_longitude_deg,
             "altitude_ft_msl": altitude_ft,
-            "model_date": applied.isoformat(),
+            "model_date": model_date(flight_date).isoformat(),
             "degrees_east": west,
         },
     )

@@ -11,6 +11,7 @@ from autonavlog.domain.enums import DisplayCellState, FlightPhase
 from autonavlog.domain.planning import RjfmCoordinate, load_persisted_ui_state
 from autonavlog.nav.geodesy import geodesic_leg
 from autonavlog.nav.rounding import round_half_up
+from autonavlog.nav.variation import variation_at_point
 from autonavlog.weather.fake_provider import FakeWeatherProvider
 
 
@@ -155,7 +156,11 @@ def test_umk_physical_navlog_groups_rjfm_through_omaru_with_direct_parent_course
     assert parent.tc.effective_value == pytest.approx(
         expected_direct.initial_true_course_deg
     )
-    variation = outcome.sections[0].variation_deg_east.adopted()
+    variation = variation_at_point(
+        expected_direct.midpoint_latitude_deg, expected_direct.midpoint_longitude_deg,
+        working.ordered_sections()[0].planned_altitude_ft_msl, working.flight_date,
+    )
+    assert variation != outcome.sections[0].variation_deg_east.adopted()
     assert parent.variation.effective_value == pytest.approx(variation)
     assert parent.mc.effective_value == pytest.approx(
         (expected_direct.initial_true_course_deg + variation) % 360.0
