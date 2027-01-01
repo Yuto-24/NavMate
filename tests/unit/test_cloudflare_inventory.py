@@ -543,3 +543,31 @@ def test_monitor_contract_complete_does_not_claim_free_plan():
         Client([page([subscription()])]), ACCOUNT, monitor_diagnostics=diagnostics,
     )
     assert value["coverage"] == "subscription_inventory_not_plan" and not diagnostics
+
+
+@pytest.mark.parametrize("errors", [False, {}, "", None, 0])
+def test_monitor_contract_invalid_errors_type_not_known_unknown(errors):
+    diagnostics = {}
+    response = page([])
+    response["errors"] = errors
+    del response["result_info"]
+    with pytest.raises(cf.api.ProbeError, match="invalid_inventory_response"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics=diagnostics)
+
+
+@pytest.mark.parametrize("info", [
+    {"page": 1, "total_pages": 2},
+    {"page": 1, "total_count": 2},
+    {"page": 1, "per_page": 10, "total_count": 2},
+])
+def test_monitor_contract_empty_declared_history_is_fault(info):
+    response = page([])
+    response["result_info"] = info
+    with pytest.raises(cf.api.ProbeError, match="incomplete_inventory|inconsistent_page_metadata"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics={})
+
+
+def test_monitor_contract_short_first_page_is_fault():
+    response = page([subscription()], total=2, total_pages=1)
+    with pytest.raises(cf.api.ProbeError, match="inconsistent_page_metadata"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics={})

@@ -235,6 +235,10 @@ def observe_subscription_metadata(response, diagnostics):
     if (not isinstance(response, dict) or response.get("success") is not True
             or not isinstance(response.get("result"), list)):
         fail("invalid_inventory_response")
+    if "errors" in response and not isinstance(response["errors"], list):
+        fail("invalid_inventory_response")
+    if "messages" in response and not isinstance(response["messages"], list):
+        fail("invalid_inventory_response")
     if response.get("errors") or response.get("error"):
         fail("provider_error")
     rows = response["result"]
@@ -315,11 +319,16 @@ def observe_subscription_metadata(response, diagnostics):
         if "total_count" in counts and "total_pages" in counts:
             if (counts["total_pages"] > 1) != (counts["total_count"] > len(rows)):
                 fail("inconsistent_page_metadata")
+        if {"total_count", "per_page"} <= counts.keys():
+            if len(rows) != min(counts["total_count"], counts["per_page"]):
+                fail("inconsistent_page_metadata")
         if {"total_count", "total_pages", "per_page"} <= counts.keys():
             expected = (counts["total_count"] + counts["per_page"] - 1) // counts["per_page"]
             if counts["total_pages"] not in ({0, 1} if expected == 0 else {expected}):
                 fail("inconsistent_page_metadata")
-        if not rows and counts.get("total_count", 0) > 0:
+        if not rows and (
+            counts.get("total_count", 0) > 0 or counts.get("total_pages", 1) > 1
+        ):
             fail("incomplete_inventory")
     if counts.get("total_count", len(rows)) > len(rows) or counts.get("total_pages", 1) > 1:
         fail("unsupported_subscription_pagination")
@@ -334,7 +343,7 @@ def observe_subscription_metadata(response, diagnostics):
 
 
 def subscriptions_inventory(client, account, *, monitor_diagnostics=None):
-    """Accept only explicit single-page coverage; pagination inputs are undocumented."""
+    """Accept only explicit single-page coverage without extra requests."""
     account = text(account, r"[a-f0-9]{32}")
     response = client.get("cloudflare", f"/client/v4/accounts/{account}/subscriptions")
     if monitor_diagnostics is not None:
