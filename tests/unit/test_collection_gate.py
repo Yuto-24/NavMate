@@ -482,4 +482,5 @@ def test_summary_monitor_subscription_real_fault_still_fails(status):
     del data["fragments"]["cloudflare_subscriptions_inventory"]
     data["checks"][0]["status"] = status
     assert gate.quota_summary.monitor_errors(**data) == ["Cloudflare 契約情報の取得失敗"]
-    assert gate.quota_summary.reason(status) == status.upper()
+    expected = "INVALID_RESPONSE" if status == "invalid_shape" else status.upper()
+    assert gate.quota_summary.reason(status) == expected
