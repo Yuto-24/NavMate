@@ -2459,17 +2459,17 @@ class AutoNavLogWebApplication:
             end = nodes.get(section.to_node_id)
             if start is None or end is None:
                 continue
-            true_course = geodesic_leg(
+            leg = geodesic_leg(
                 start.latitude_deg,
                 start.longitude_deg,
                 end.latitude_deg,
                 end.longitude_deg,
-            ).initial_true_course_deg
+            )
             variation = variation_for_leg(
                 start.latitude_deg, start.longitude_deg,
-                section.planned_altitude_ft_msl, project.flight_date,
+                section.planned_altitude_ft_msl, project.flight_date, geodesic=leg,
             ).degrees_east
-            magnetic_course = magnetic_course_deg(true_course, variation)
+            magnetic_course = magnetic_course_deg(leg.initial_true_course_deg, variation)
             vfr_cruising_altitude_magnetic_course = operational_magnetic_course_deg(
                 magnetic_course
             )

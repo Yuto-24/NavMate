@@ -274,7 +274,7 @@ def test_inbound_operational_profile_preserves_physical_route_and_uses_formula(
             start.latitude_deg, start.longitude_deg,
             target_altitude if result.phase == FlightPhase.VISUAL_ARRIVAL
             else physical.planned_altitude_ft_msl,
-            project.flight_date,
+            project.flight_date, geodesic=leg,
         ).degrees_east
         assert result.variation_deg_east.adopted() == pytest.approx(variation, abs=1e-9)
         expected_mc = (leg.initial_true_course_deg + variation) % 360

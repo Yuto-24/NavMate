@@ -284,7 +284,7 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
     from autonavlog.domain.enums import VisualReferenceRole
     from autonavlog.domain.project import VisualReference
     from autonavlog.nav.geodesy import geodesic_leg, point_along_leg
-    from autonavlog.nav.variation import variation_for_leg
+    from autonavlog.nav.variation import variation_at_point
     from autonavlog.nav.wind_triangle import solve_wind_triangle
 
     app = LocalApplication(ROOT / "data")
@@ -316,6 +316,11 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
         assert any(z["to_name"] == "CP:ABEAM" for z in zones)
         assert len(zones) >= 3
         variation = value(zones[0], "variation_deg_east")
+        midpoint = point_along_leg(vor.latitude_deg, vor.longitude_deg, course, 25)
+        expected = variation_at_point(
+            *midpoint, project.ordered_sections()[0].planned_altitude_ft_msl, project.flight_date,
+        )
+        assert variation == pytest.approx(expected, abs=1e-12)
         for zone in zones:
             assert value(zone, "true_course_deg") == pytest.approx(course + 7 - variation)
             assert value(zone, "variation_deg_east") == variation
@@ -341,12 +346,15 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
         assert later
         for zone in later:
             leg = next(s for s in project.sections if str(s.id) == zone["section_id"])
-            start = project.ordered_nodes()[leg.sequence]
-            expected = variation_for_leg(
-                start.latitude_deg, start.longitude_deg, leg.planned_altitude_ft_msl,
-                project.flight_date,
+            start, end = project.ordered_nodes()[leg.sequence:leg.sequence + 2]
+            path = geodesic_leg(
+                start.latitude_deg, start.longitude_deg, end.latitude_deg, end.longitude_deg,
             )
-            assert value(zone, "variation_deg_east") == expected.degrees_east
+            expected = variation_at_point(
+                path.midpoint_latitude_deg, path.midpoint_longitude_deg,
+                leg.planned_altitude_ft_msl, project.flight_date,
+            )
+            assert value(zone, "variation_deg_east") == expected
         rows = [r for r in outcome["display_rows"] if r["section_id"] == first_id]
         assert int(rows[0]["mc"]["text"]) == display_mc
         assert rows[0]["tc"]["effective_value"] == pytest.approx(course + 7 - variation)
@@ -391,6 +399,7 @@ def test_saved_navlog_restores_display_tc_without_changing_calculation():
 
 
 def test_vor_tc_correction_preserves_manual_route_input_and_physical_wind():
+    from autonavlog.nav.geodesy import point_along_leg
     from autonavlog.nav.wind_triangle import solve_wind_triangle
 
     app = LocalApplication(ROOT / "data")
@@ -398,9 +407,14 @@ def test_vor_tc_correction_preserves_manual_route_input_and_physical_wind():
         app.dispatch("confirmRoute", ole_request())
         origin = app.session.project.ordered_nodes()[0]
         origin.manual_true_course_deg = 87.5
+        origin.manual_distance_nm = 45
         state = json.loads(app.dispatch("calculate"))
         zone = state["outcome"]["sections"][0]
         assert origin.manual_true_course_deg == 87.5
+        midpoint = point_along_leg(origin.latitude_deg, origin.longitude_deg, 87, 25)
+        metadata = zone["variation_deg_east"]["automatic_metadata"]
+        assert metadata["reference_latitude_deg"] == pytest.approx(midpoint[0], abs=1e-10)
+        assert metadata["reference_longitude_deg"] == pytest.approx(midpoint[1], abs=1e-10)
         variation = value(zone, "variation_deg_east")
         assert value(zone, "true_course_deg") == pytest.approx(94.5 - variation)
         assert zone["true_course_deg"]["adopted_source"] == "MANUAL"
