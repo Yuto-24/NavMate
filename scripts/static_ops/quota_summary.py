@@ -67,7 +67,9 @@ def mask_account():
 def invoice_record(client, env, now, diagnostics=None):
     try:
         account = native.api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}")
-        return quota_details.cloudflare_billing_history(client, account, now, monitor=True)
+        return quota_details.cloudflare_billing_history(
+            client, account, now, monitor=True, diagnostics=diagnostics,
+        )
     except INVALID as error:
         if diagnostics is not None:
             diagnostics["invoice"] = (str(error) if isinstance(error, native.api.ProbeError)
@@ -104,8 +106,107 @@ def worker_reference(fragment, account, started):
             f"観測時刻 {started:%Y-%m-%d %H:%M:%S} UTC）")
 
 
+def monitor_errors(started, finished, scopes, fragments, partial, checks, audit, diagnostics):
+    """Evaluate the observation-only monitor, never the publication gate."""
+    started = native.api.utc_observation_time(started)
+    finished = native.api.utc_observation_time(finished)
+    errors = []
+    codes = {item["check"]: item["status"] for item in checks}
+    def add(label):
+        if label not in errors:
+            errors.append(label)
+
+    if not timedelta(0) <= finished - started <= timedelta(hours=36):
+        add("観測時刻が不正")
+    try:
+        limits_checked = operations.instant(audit["limits_checked_at"])
+        fresh_limits = finished - timedelta(days=31) <= limits_checked <= finished
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        fresh_limits = False
+    if (not fresh_limits or audit.get("status") != "OK"
+            or audit.get("limits") != verify_limits.MONITOR_LIMITS
+            or len(audit["checks"]) != len(verify_limits.MONITOR_SOURCES)
+            or {check.get("source") for check in audit["checks"]}
+            != set(verify_limits.MONITOR_SOURCES)
+            or any(check.get("status") != "verified"
+                   or check.get("url") != verify_limits.MONITOR_SOURCES.get(check.get("source"))
+                   or not re.fullmatch(r"[a-f0-9]{64}", check.get("sha256", ""))
+                   for check in audit["checks"])):
+        add("公式無料枠の確認失敗")
+    project = scopes.get("firebase_project")
+    identity = fragments.get("firebase_identity_and_spark", {})
+    try:
+        identity_time = operations.instant(identity["observed_at"])
+        identity_current = finished - timedelta(hours=36) <= identity_time <= finished
+    except INVALID:
+        identity_current = False
+    if (not identity_current or not project or identity.get("project") != project
+            or identity.get("plan") != "Spark"):
+        add("Firebase 無料プラン・課金無効の確認失敗")
+    daily_status = codes.get("daily_quota")
+    if daily_status != "quota_response_validated":
+        add("Firestore 日次利用量の取得失敗")
+    for key, label in (
+        ("firestore_reads", "Firestore 読み取り"),
+        ("firestore_writes", "Firestore 書き込み"),
+        ("firestore_deletes", "Firestore 削除"),
+        ("firestore_storage_bytes", "Firestore 保存量"),
+        ("firestore_outbound_bytes", "Firestore 送信量"),
+    ):
+        metric = fragments.get(key) or partial.get(key)
+        value = observation(key, metric, project, finished)
+        if metric is not None and (
+            metric.get("limit") != verify_limits.MONITOR_LIMITS[key]
+            or metric.get("observation") != "counter"
+            or metric.get("unit") != ("bytes" if key.endswith("_bytes") else "count")
+        ):
+            value = None
+        if value is None:
+            if metric is None and (key == "firestore_outbound_bytes"
+                                   or (key == "firestore_deletes" and codes.get(key) == "no_data"
+                                       and daily_status == "quota_response_validated")):
+                continue
+            add(label + "の取得失敗")
+        elif value[0] * 5 > verify_limits.MONITOR_LIMITS[key] * 4:
+            add(label + "が無料枠の80%超")
+    for key, label in (
+        ("cloudflare_subscriptions_inventory", "Cloudflare 契約情報"),
+        ("cloudflare_pages_inventory", "Cloudflare Pages"),
+    ):
+        if codes.get(key) != "inventory_validated_not_evidence" or key not in fragments:
+            add(label + "の取得失敗")
+    subscriptions = fragments.get("cloudflare_subscriptions_inventory", {})
+    if any(row["price"] > 0 and row["state"] in {"Provisioned", "Paid", "AwaitingPayment"}
+           for row in subscriptions.get("subscriptions", [])):
+        add("Cloudflare 有料契約を確認")
+    pages = fragments.get("pages_observed_builds", {})
+    if (started.strftime("%Y-%m") != finished.strftime("%Y-%m")
+            or pages.get("month") != started.strftime("%Y-%m")):
+        add("Cloudflare Pagesの観測期間不一致")
+    elif type(pages.get("observed_starts")) is int and pages["observed_starts"] >= 0:
+        if pages["observed_starts"] * 5 > verify_limits.MONITOR_LIMITS["pages_builds"] * 4:
+            add("Cloudflare Pagesの確認済み下限が無料枠の80%超")
+    else:
+        add("Cloudflare Pagesの観測値不正")
+    worker_key = "cloudflare_worker_invocations"
+    workers = fragments.get(worker_key)
+    if started.date() != finished.date():
+        add("Cloudflare Workersの観測期間不一致")
+    elif (codes.get(worker_key) == "analytics_collected_not_quota_evidence"
+          and worker_reference(workers, scopes.get("cloudflare_account"), started)):
+        if workers["requests"] * 5 > verify_limits.MONITOR_LIMITS["workers_requests"] * 4:
+            add("Cloudflare Workersの参考値が無料枠の80%超")
+    elif codes.get(worker_key) != "invocations_empty":
+        add("Cloudflare Workersの取得失敗")
+    if "invoice" in diagnostics:
+        add("Cloudflare 請求履歴の取得失敗")
+    if diagnostics.get("positive_bill") is True:
+        add("Cloudflare 当月の正額請求を確認")
+    return errors
+
+
 def render(status, started, finished, scopes, fragments, partial, checks, audit, invoice,
-           diagnostics):
+           diagnostics, errors=None):
     started = native.api.utc_observation_time(started)
     finished = native.api.utc_observation_time(finished)
     current = timedelta(0) <= finished - started <= timedelta(hours=36)
@@ -133,7 +234,10 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
     same_month = started.strftime("%Y-%m") == finished.strftime("%Y-%m")
     paid = current and same_month and invoice is True
     invoice_code = diagnostics.get("invoice", "no_paid_invoice" if same_month else "period_changed")
-    blocked = "（必要なプラン等の確認証拠が不足）" if status == "BLOCKED" else ""
+    blocked = (
+        "（取得・閾値・課金の異常あり）" if status == "BLOCKED"
+        else "（取得可能な項目で異常なし・UNKNOWNを含む）"
+    )
     lines = [
         "## NavMate 無料枠と使用状況",
         "",
@@ -240,6 +344,8 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
         f"- Cloudflare 当月請求書（UTC・paid） {'記録確認' if paid else unknown(invoice_code)}",
         "- Cloudflare 未請求分 UNKNOWN (NOT_COLLECTED)",
     ])
+    if errors:
+        lines.extend(["", "### 異常", "", *[f"- {label}" for label in errors]])
     return "\n".join(lines)
 
 

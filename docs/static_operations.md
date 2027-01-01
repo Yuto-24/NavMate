@@ -1330,7 +1330,13 @@ Complete unattended collection remains unverified for [#281, free-tier monitorin
 The [December 28 decision](https://github.com/Yuto-24/NavMate/issues/281) covers
 the `quota-monitor` Job Summary only. The job stays skipped without its own opt-in.
 `collection_gate.py --summary` writes a fixed set of labels, numbers, UTC timestamps
-and states to the summary. Incomplete evidence still yields `BLOCKED` and exit 1.
+and states to the summary.
+
+無料枠監視の結果は GitHub Actions の Job Summary に出力します。取得可能な指標が公式無料枠の 80% を超えた場合は異常と判定し、終了コード 1 で終了します（80% ちょうどは正常です）。Firestore の読取・書込・削除・保存量は有効な値のみを判定対象とします。Cloudflare Pages は実消費が不明なまま確認済みビルド開始数の下限に基づき、Cloudflare Workers は正確な無料枠消費や適用プランが不明なままアカウント集計の参考値に基づき警報します。
+
+Firestore 削除の NO_DATA、送信量、Cloudflare の未請求総額、確定請求書の記録なしといった既知の欠測は 0 と扱わず、欠測単独では異常にしません。一方、Spark プランかつ課金無効を確認できない場合、既存の取得異常、公式上限の検証異常、正額請求や明示的な有料契約がある場合は異常として扱います。アカウントの請求額や契約名は公開しません。
+
+The strict diagnostic and publication evidence contracts remain separate.
 
 The [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52445651673#summary-162239131620)
 passed catalog and Google authentication checks. The quota job exited 1
@@ -1396,8 +1402,10 @@ Firestore measurements being `UNKNOWN`.
 #### Cloudflare observations in the public summary
 
 For [#281](https://github.com/Yuto-24/NavMate/issues/281), the owner authorized
-two account-wide figures in this job only. Both are display-only. The monitor
-publishes no identifiers, project names, individual history or billing amounts.
+two account-wide figures in this job only.
+Pages は実消費が不明なまま確認済みビルド開始数の下限に基づき、
+Workers は正確な無料枠消費と適用プランが不明なままアカウント集計の参考値に基づき警報します。
+The monitor publishes no identifiers, project names, individual history or billing amounts.
 It adds no endpoint, retry, storage, permission or scheduled run.
 
 - **Workers.** The existing `workersInvocationsAdaptive` query returns
