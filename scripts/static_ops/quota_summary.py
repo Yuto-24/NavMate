@@ -46,6 +46,11 @@ REASONS = frozenset({
     "subscription_metadata_unavailable", "subscription_fields_unavailable",
     "unsupported_subscription_pagination", "unsupported_rate_plan",
     "invalid_subscription_shape", "invalid_subscription_price", "invalid_page_metadata",
+    "invalid_subscription_record_type", "invalid_subscription_frequency_type",
+    "invalid_subscription_frequency_enum", "invalid_subscription_state_type",
+    "invalid_subscription_state_enum", "invalid_subscription_rate_plan_type",
+    "invalid_subscription_externally_managed_type", "invalid_subscription_is_contract_type",
+    "invalid_subscription_rate_plan_sets_type",
     "invalid_inventory_response", "invalid_inventory_timestamp", "invalid_inventory_field",
 })
 

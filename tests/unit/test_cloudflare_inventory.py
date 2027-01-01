@@ -486,7 +486,7 @@ def test_oversized_inventory_never_observes_invalid_metadata():
     ("partial_page", "unsupported_subscription_pagination"),
     ("empty", "no_data"),
     ("malformed_metadata", "invalid_page_metadata"),
-    ("malformed_optional", "invalid_subscription_shape"),
+    ("malformed_optional", "invalid_subscription_rate_plan_sets_type"),
     ("contradictory", "inconsistent_page_metadata"),
     ("duplicate", "duplicate_inventory_id"),
 ])
@@ -570,4 +570,49 @@ def test_monitor_contract_empty_declared_history_is_fault(info):
 def test_monitor_contract_short_first_page_is_fault():
     response = page([subscription()], total=2, total_pages=1)
     with pytest.raises(cf.api.ProbeError, match="inconsistent_page_metadata"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics={})
+
+@pytest.mark.parametrize("paid_first", [False, True])
+def test_empty_subscription_object_is_missing_without_hiding_paid_row(paid_first):
+    row = subscription()
+    row["price"] = 5
+    rows = [row, {}] if paid_first else [{}, row]
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_fields_unavailable"):
+        cf.subscriptions_inventory(Client([page(rows)]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"positive_subscription": True}
+
+
+def test_empty_subscription_object_remains_strictly_unverified():
+    response = page([{}])
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_shape"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT)
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_fields_unavailable"):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert not diagnostics
+
+
+@pytest.mark.parametrize(("field", "value", "reason"), [
+    ("frequency", None, "invalid_subscription_frequency_type"),
+    ("frequency", "unrecognized", "invalid_subscription_frequency_enum"),
+    ("state", 5, "invalid_subscription_state_type"),
+    ("state", "unrecognized", "invalid_subscription_state_enum"),
+    ("rate_plan", None, "invalid_subscription_rate_plan_type"),
+    ("externally_managed", None, "invalid_subscription_externally_managed_type"),
+    ("is_contract", 0, "invalid_subscription_is_contract_type"),
+    ("sets", None, "invalid_subscription_rate_plan_sets_type"),
+])
+def test_monitor_subscription_shape_fault_has_fixed_field_reason(field, value, reason):
+    row = subscription()
+    target = row["rate_plan"] if field in {"externally_managed", "is_contract", "sets"} else row
+    target[field] = value
+    with pytest.raises(cf.api.ProbeError, match=reason):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT, monitor_diagnostics={})
+
+
+def test_monitor_subscription_record_is_not_an_object():
+    response = page([{}])
+    response["result"] = [None]
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_record_type"):
         cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics={})

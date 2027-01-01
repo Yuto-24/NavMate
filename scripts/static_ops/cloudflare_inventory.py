@@ -246,8 +246,10 @@ def observe_subscription_metadata(response, diagnostics):
     unsupported_rate = False
     ids = set()
     for row in rows:
-        if not isinstance(row, dict) or not row:
-            fail("invalid_subscription_shape")
+        if not isinstance(row, dict):
+            fail("invalid_subscription_record_type")
+        # All official subscription fields are optional. An empty object has
+        # no usable contract evidence, but does not make the envelope malformed.
         complete_keys = {
             "id", "currency", "price", "current_period_start", "current_period_end",
             "frequency", "state", "rate_plan",
@@ -269,17 +271,20 @@ def observe_subscription_metadata(response, diagnostics):
         end = timestamp(row["current_period_end"]) if "current_period_end" in row else None
         if start is not None and end is not None and end <= start:
             fail("invalid_inventory_timestamp")
-        if "frequency" in row and row["frequency"] not in (
-            "weekly", "monthly", "quarterly", "yearly",
-        ):
-            fail("invalid_subscription_shape")
-        if "state" in row and (not isinstance(row["state"], str)
-                               or row["state"] not in SUBSCRIPTION_STATES):
-            fail("invalid_subscription_shape")
+        if "frequency" in row:
+            if not isinstance(row["frequency"], str):
+                fail("invalid_subscription_frequency_type")
+            if row["frequency"] not in ("weekly", "monthly", "quarterly", "yearly"):
+                fail("invalid_subscription_frequency_enum")
+        if "state" in row:
+            if not isinstance(row["state"], str):
+                fail("invalid_subscription_state_type")
+            if row["state"] not in SUBSCRIPTION_STATES:
+                fail("invalid_subscription_state_enum")
         if "rate_plan" in row:
             rate = row["rate_plan"]
             if not isinstance(rate, dict):
-                fail("invalid_subscription_shape")
+                fail("invalid_subscription_rate_plan_type")
             missing_fields |= not {
                 "id", "currency", "scope", "public_name",
                 "externally_managed", "is_contract", "sets",
@@ -289,12 +294,13 @@ def observe_subscription_metadata(response, diagnostics):
             for key in ("currency", "scope", "public_name"):
                 if key in rate:
                     text(rate[key])
-            for key in ("externally_managed", "is_contract"):
-                if key in rate and type(rate[key]) is not bool:
-                    fail("invalid_subscription_shape")
+            if "externally_managed" in rate and type(rate["externally_managed"]) is not bool:
+                fail("invalid_subscription_externally_managed_type")
+            if "is_contract" in rate and type(rate["is_contract"]) is not bool:
+                fail("invalid_subscription_is_contract_type")
             if "sets" in rate:
                 if not isinstance(rate["sets"], list):
-                    fail("invalid_subscription_shape")
+                    fail("invalid_subscription_rate_plan_sets_type")
                 for value in rate["sets"]:
                     text(value)
         if "price" in row and row["price"] > 0 and row.get("state") in {
