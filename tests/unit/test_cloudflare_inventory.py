@@ -595,7 +595,6 @@ def test_empty_subscription_object_remains_strictly_unverified():
 
 @pytest.mark.parametrize(("field", "value", "reason"), [
     ("frequency", None, "invalid_subscription_frequency_type"),
-    ("frequency", "unrecognized", "invalid_subscription_frequency_enum"),
     ("state", 5, "invalid_subscription_state_type"),
     ("state", "unrecognized", "invalid_subscription_state_enum"),
     ("rate_plan", None, "invalid_subscription_rate_plan_type"),
@@ -616,3 +615,62 @@ def test_monitor_subscription_record_is_not_an_object():
     response["result"] = [None]
     with pytest.raises(cf.api.ProbeError, match="invalid_subscription_record_type"):
         cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics={})
+
+@pytest.mark.parametrize("paid_first", [False, True])
+def test_monitor_unknown_frequency_still_observes_paid_rows(paid_first):
+    unknown = subscription()
+    unknown["frequency"] = "future-renewal"
+    unknown["id"] = "unknown-frequency"
+    paid = subscription()
+    paid["price"] = 5
+    rows = [paid, unknown] if paid_first else [unknown, paid]
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_frequency_unavailable"):
+        cf.subscriptions_inventory(Client([page(rows)]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"positive_subscription": True}
+
+
+def test_monitor_unknown_frequency_does_not_hide_paid_same_row():
+    row = subscription()
+    row.update(frequency="future-renewal", price=5)
+    diagnostics = {}
+    connection = Client([page([row])])
+    with pytest.raises(cf.api.ProbeError, match="subscription_frequency_unavailable"):
+        cf.subscriptions_inventory(connection, ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"positive_subscription": True}
+    assert len(connection.calls) == 1
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_shape"):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT)
+
+
+@pytest.mark.parametrize(("field", "value", "reason"), [
+    ("state", "unrecognized", "invalid_subscription_state_enum"),
+    ("price", None, "invalid_subscription_price"),
+    ("rate_plan", None, "invalid_subscription_rate_plan_type"),
+])
+def test_monitor_unknown_frequency_does_not_hide_other_error(field, value, reason):
+    row = subscription()
+    row.update(frequency="future-renewal")
+    row[field] = value
+    with pytest.raises(cf.api.ProbeError, match=reason):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT, monitor_diagnostics={})
+
+
+def test_monitor_unknown_frequency_remains_unknown_without_paid_evidence():
+    row = subscription()
+    row["frequency"] = "future-renewal"
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError, match="subscription_frequency_unavailable"):
+        cf.subscriptions_inventory(Client([page([row])]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert not diagnostics
+
+
+def test_monitor_unknown_frequency_does_not_hide_malformed_later_row():
+    unknown = subscription()
+    unknown.update(id="unknown-frequency", frequency="future-renewal")
+    invalid = subscription()
+    invalid["state"] = None
+    with pytest.raises(cf.api.ProbeError, match="invalid_subscription_state_type"):
+        cf.subscriptions_inventory(
+            Client([page([unknown, invalid])]), ACCOUNT, monitor_diagnostics={},
+        )
