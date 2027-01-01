@@ -196,3 +196,41 @@ def test_public_summary_invalidates_count_across_utc_month():
     )
     assert "今回の下限） UNKNOWN （UTC月切替" in report
     assert "99 件" not in report
+
+
+@pytest.mark.parametrize("kind", ["skipped", "started", "malformed"])
+@pytest.mark.parametrize("other_start", [True, False])
+def test_account_wide_duplicate_uuid_is_conflicting(kind, other_start):
+    other_project = {"id": "other-project-id", "name": "other-project"}
+    original = row()
+    collision = dict(
+        original, id=original["id"].upper(), project_id=other_project["id"],
+        project_name=other_project["name"],
+    )
+    if kind == "skipped":
+        collision.update(is_skipped=True, stages=[])
+    elif kind == "malformed":
+        collision.update(stages=[{"name": "build", "status": "success", "started_on": None}])
+    second_rows = [collision]
+    if other_start:
+        second_rows.append(row(project_id=other_project["id"], project_name=other_project["name"]))
+
+    class Client:
+        def get(self, service, path, query):
+            assert service == "cloudflare"
+            if path.endswith("/projects"):
+                rows = [PROJECT, other_project]
+            elif f"/{PROJECT['name']}/deployments" in path:
+                rows = [original]
+            else:
+                rows = second_rows
+            return {"success": True, "result": rows, "result_info": {
+                "page": query["page"], "per_page": query["per_page"], "count": len(rows),
+                "total_count": len(rows), "total_pages": 1,
+            }}
+
+    result = ledger.collect(Client(), ACCOUNT, NOW)
+    assert result.status == "duplicate_inventory_id"
+    assert not result.retained_scan_complete
+    expected = 1 if other_start and kind != "malformed" else None
+    assert result.public_summary()["observed_starts"] == expected

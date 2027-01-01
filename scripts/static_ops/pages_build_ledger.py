@@ -88,13 +88,14 @@ class Scan:
 
 def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     item = cf.deployment(row, project)
+    identity = _uuid(item["id"])
     created = native.storage_instant(row["created_on"])
     modified = native.storage_instant(row["modified_on"])
     if not created <= modified:
         cf.fail("invalid_build_history")
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     if modified[0] < month_start:
-        return {"id": item["id"], "start": None}
+        return {"id": identity, "start": None}
     trigger = row.get("deployment_trigger", {}).get("type")
     if trigger not in TRIGGERS and not item["is_skipped"]:
         cf.fail("invalid_build_history")
@@ -118,7 +119,7 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
     if not builds:
         if (trigger == "ad_hoc" or item["is_skipped"]
                 or (latest and latest["name"] in PRE_BUILD)):
-            return {"id": item["id"], "start": None}
+            return {"id": identity, "start": None}
         cf.fail("invalid_build_history")
     instants = set()
     for stage in builds:
@@ -137,15 +138,14 @@ def _classify(row: dict, project: dict, account: str, now: datetime) -> dict:
         # Current/past representations disagree. There is no reliable attempt ID.
         cf.fail("invalid_build_history")
     if not instants:
-        return {"id": item["id"], "start": None}
+        return {"id": identity, "start": None}
     when = instants.pop()
     if latest and latest["name"] in PRE_BUILD:
         cf.fail("invalid_build_history")
     if when[0] < month_start:
-        return {"id": item["id"], "start": None}
+        return {"id": identity, "start": None}
     # The retry API does not establish a new attempt identity for an unchanged
     # deployment ID. A revised timestamp must not increment this lower bound.
-    identity = _uuid(item["id"])
     key = _digest("navmate-pages-build-deployment-v2", account, identity)
     return {"id": identity, "start": key}
 
@@ -164,16 +164,33 @@ def collect(client, account: str, now: datetime) -> Scan:
     except INVALID as exc:
         projects = []
         status = exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
+    # Deployment UUIDs are account-wide identities. A record bound to two different
+    # projects is contradictory even if both copies claim the same build status.
+    # Keep the whole account's observations until all retained pages are processed.
+    claimed_projects: dict[str, str] = {}
+    seen: dict[str, tuple[str, str | None]] = {}
+    ambiguous: set[str] = set()
     for project in projects:
-        seen: dict[str, str | None] = {}
-        ambiguous: set[str] = set()
-
-        def observe(row, project=project, seen=seen, ambiguous=ambiguous):
+        def observe(row, project=project):
+            nonlocal status
+            # A second scope claim invalidates an identity even if that row's
+            # other fields are malformed and classification subsequently fails.
+            if (row.get("project_id") == project["id"]
+                    and row.get("project_name") == project["name"]):
+                claimed = _uuid(row.get("id"))
+                if claimed in claimed_projects and claimed_projects[claimed] != project["id"]:
+                    ambiguous.add(claimed)
+                    if status == "retained_scan_complete":
+                        status = "duplicate_inventory_id"
+                claimed_projects[claimed] = project["id"]
             result = _classify(row, project, account, now)
             identity, key = result["id"], result["start"]
-            if identity in seen and seen[identity] != key:
+            current = (project["id"], key)
+            if identity in seen and seen[identity] != current:
                 ambiguous.add(identity)
-            seen[identity] = key
+                if status == "retained_scan_complete":
+                    status = "duplicate_inventory_id"
+            seen[identity] = current
             return result
 
         try:
@@ -182,16 +199,15 @@ def collect(client, account: str, now: datetime) -> Scan:
         except INVALID as exc:
             if status == "retained_scan_complete":
                 status = exc.summary_code if isinstance(exc, cf.api.ProbeError) else "invalid_shape"
-        # Individually validated rows from validly paginated pages remain a
-        # lower bound even if the listing is incomplete. Conflicting duplicate
-        # deployment rows in the same scan are never counted.
-        starts.update(key for identity, key in seen.items() if key is not None
-                      and identity not in ambiguous)
         if (getattr(client, "requests", 0) >= getattr(client, "request_limit", cf.api.MAX_REQUESTS)
                 or (hasattr(client, "deadline") and client.clock() >= client.deadline)):
             if project is not projects[-1] and status == "retained_scan_complete":
                 status = "request_budget_exhausted"
             break
+    # Individually validated rows remain a lower bound when the listing is
+    # incomplete; contradictory identities anywhere in the account are excluded.
+    starts.update(key for identity, (_, key) in seen.items()
+                  if key is not None and identity not in ambiguous)
     return Scan(_month(now), scope, now.isoformat(), frozenset(starts),
                 status == "retained_scan_complete", status)
 
