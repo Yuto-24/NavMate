@@ -1402,8 +1402,10 @@ Firestore measurements being `UNKNOWN`.
 #### Cloudflare observations in the public summary
 
 For [#281](https://github.com/Yuto-24/NavMate/issues/281), the owner authorized
-two account-wide figures in this job only. Both are display-only. The monitor
-publishes no identifiers, project names, individual history or billing amounts.
+two account-wide figures in this job only.
+Pages は実消費が不明なまま確認済みビルド開始数の下限に基づき、
+Workers は正確な無料枠消費と適用プランが不明なままアカウント集計の参考値に基づき警報します。
+The monitor publishes no identifiers, project names, individual history or billing amounts.
 It adds no endpoint, retry, storage, permission or scheduled run.
 
 - **Workers.** The existing `workersInvocationsAdaptive` query returns
