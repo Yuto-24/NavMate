@@ -476,3 +476,70 @@ def test_oversized_inventory_never_observes_invalid_metadata():
         cf.paginated(client, "/projects", normalize, per_page=10,
                      observe_oversized_page=True)
     assert observed == [] and len(client.calls) == 1
+
+
+@pytest.mark.parametrize(("case", "expected"), [
+    ("missing_metadata", "subscription_metadata_unavailable"),
+    ("partial_metadata", "subscription_metadata_unavailable"),
+    ("missing_optional", "subscription_fields_unavailable"),
+    ("unknown_rate", "unsupported_rate_plan"),
+    ("partial_page", "unsupported_subscription_pagination"),
+    ("empty", "no_data"),
+    ("malformed_metadata", "invalid_page_metadata"),
+    ("malformed_optional", "invalid_subscription_shape"),
+    ("contradictory", "inconsistent_page_metadata"),
+    ("duplicate", "duplicate_inventory_id"),
+])
+def test_monitor_contract_unknown_is_separate_from_malformed(case, expected):
+    row = subscription()
+    rows = [row]
+    if case == "empty":
+        rows = []
+    if case == "duplicate":
+        rows = [row, row]
+    if case == "missing_optional":
+        del row["rate_plan"]["sets"]
+    if case == "malformed_optional":
+        row["rate_plan"]["sets"] = False
+    if case == "unknown_rate":
+        row["rate_plan"]["id"] = "future-product"
+    response = page(rows)
+    if case == "missing_metadata":
+        del response["result_info"]
+    elif case == "partial_metadata":
+        del response["result_info"]["per_page"]
+    elif case == "malformed_metadata":
+        response["result_info"] = []
+    elif case == "contradictory":
+        response["result_info"]["count"] = 2
+    elif case == "partial_page":
+        response["result_info"].update(total_count=2, total_pages=2, per_page=1)
+    connection = Client([response])
+    with pytest.raises(cf.api.ProbeError, match=expected):
+        cf.subscriptions_inventory(connection, ACCOUNT, monitor_diagnostics={})
+    assert len(connection.calls) == 1
+
+
+@pytest.mark.parametrize("absence", ["metadata", "fields", "rate"])
+def test_monitor_contract_paid_record_not_hidden_by_unknown(absence):
+    row = subscription()
+    row["price"] = 5
+    if absence == "fields":
+        del row["rate_plan"]["sets"]
+    if absence == "rate":
+        row["rate_plan"]["id"] = "future-product"
+    response = page([row])
+    if absence == "metadata":
+        del response["result_info"]
+    diagnostics = {}
+    with pytest.raises(cf.api.ProbeError):
+        cf.subscriptions_inventory(Client([response]), ACCOUNT, monitor_diagnostics=diagnostics)
+    assert diagnostics == {"positive_subscription": True}
+
+
+def test_monitor_contract_complete_does_not_claim_free_plan():
+    diagnostics = {}
+    value = cf.subscriptions_inventory(
+        Client([page([subscription()])]), ACCOUNT, monitor_diagnostics=diagnostics,
+    )
+    assert value["coverage"] == "subscription_inventory_not_plan" and not diagnostics
