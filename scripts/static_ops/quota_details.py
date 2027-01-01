@@ -234,7 +234,10 @@ def cloudflare_billing_history(client, account, now, *, monitor=False, diagnosti
                     fail("invalid_billing_event")
                 amounts.append(amount)
             if monitor:
-                if diagnostics is not None and any(amount > 0 for amount in amounts):
+                # Gross charges may be fully discounted; do not alert on nominal
+                # amount when the provider reports zero due.
+                positive_due = amounts[1] > 0 or (kind == "invoice" and amounts[0] > 0)
+                if diagnostics is not None and positive_due:
                     diagnostics["positive_bill"] = True
                 paid_invoice |= kind == "invoice" and status == "paid" and amounts[1] == 0
                 continue

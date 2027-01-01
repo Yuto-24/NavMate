@@ -376,6 +376,7 @@ def summary_evidence():
         ("cloudflare_pages_inventory", "inventory_validated_not_evidence"),
         ("cloudflare_worker_invocations", "analytics_collected_not_quota_evidence"),
         ("firestore_deletes", "no_data"),
+        ("daily_quota", "quota_response_validated"),
     )]
     return dict(started=NOW, finished=NOW, scopes=data["scopes"], fragments=fragments,
                 partial={}, checks=checks, audit=data["limits"], diagnostics={})
@@ -408,7 +409,7 @@ def test_summary_monitor_rejects_observed_faults(failure):
     if failure == "read":
         del data["fragments"]["firestore_reads"]
     elif failure == "delete":
-        data["checks"][-1]["status"] = "http_429"
+        data["checks"][3]["status"] = "http_429"
     elif failure == "pages":
         data["checks"][1]["status"] = "http_429"
     elif failure == "worker":
@@ -442,3 +443,12 @@ def test_summary_evaluation_ok_with_known_unknowns(monkeypatch):
     status, out = gate.evaluate(env, NOW, client=object(), summary=True, clock=lambda: NOW)
     assert status == "OK"
     assert "UNKNOWN" in out and "総合判定 **OK**" in out
+
+
+@pytest.mark.parametrize("status", ["invalid_quota_series", "http_429"])
+def test_summary_monitor_daily_failure_is_not_known_delete_no_data(status):
+    data = summary_evidence()
+    data["checks"][-1]["status"] = status
+    errors = gate.quota_summary.monitor_errors(**data)
+    assert "Firestore 日次利用量の取得失敗" in errors
+    assert "Firestore 削除の取得失敗" in errors

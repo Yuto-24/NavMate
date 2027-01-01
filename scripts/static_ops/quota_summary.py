@@ -143,6 +143,9 @@ def monitor_errors(started, finished, scopes, fragments, partial, checks, audit,
     if (not identity_current or not project or identity.get("project") != project
             or identity.get("plan") != "Spark"):
         add("Firebase 無料プラン・課金無効の確認失敗")
+    daily_status = codes.get("daily_quota")
+    if daily_status != "quota_response_validated":
+        add("Firestore 日次利用量の取得失敗")
     for key, label in (
         ("firestore_reads", "Firestore 読み取り"),
         ("firestore_writes", "Firestore 書き込み"),
@@ -160,7 +163,8 @@ def monitor_errors(started, finished, scopes, fragments, partial, checks, audit,
             value = None
         if value is None:
             if metric is None and (key == "firestore_outbound_bytes"
-                                   or (key == "firestore_deletes" and codes.get(key) == "no_data")):
+                                   or (key == "firestore_deletes" and codes.get(key) == "no_data"
+                                       and daily_status == "quota_response_validated")):
                 continue
             add(label + "の取得失敗")
         elif value[0] * 5 > verify_limits.MONITOR_LIMITS[key] * 4:

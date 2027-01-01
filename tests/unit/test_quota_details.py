@@ -679,3 +679,23 @@ def test_summary_daily_project_evidence_never_enters_gate(monkeypatch, capsys, c
         assert "HTTP_429" in out
     elif case in {"wrong_project", "extra_database", "billing_enabled"}:
         assert not queries
+
+
+@pytest.mark.parametrize(("kind", "gross", "due", "positive"), [
+    ("charge", 42, 0, False),
+    ("charge", 42, 1, True),
+    ("invoice", 42, 0, True),
+    ("invoice", 0, 0, False),
+])
+def test_monitor_billing_only_flags_confirmed_positive_due(kind, gross, due, positive):
+    row = billing_event(1, kind=kind, amount=gross)
+    if kind == "invoice":
+        row.update(invoice_id="PRIVATE", amount_to_pay=gross, amount_remaining=due)
+    else:
+        row["amount_to_pay"] = due
+    diagnostics = {}
+    details.cloudflare_billing_history(
+        client(billing_page([row])), "a" * 32, NOW, monitor=True, diagnostics=diagnostics,
+    )
+    assert diagnostics.get("positive_bill", False) is positive
+    assert not any(value == "PRIVATE" for value in diagnostics.values())
