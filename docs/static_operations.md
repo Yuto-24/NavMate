@@ -1406,9 +1406,9 @@ It adds no endpoint, retry, storage, permission or scheduled run.
   The Free plan, billable count and utilization remain `UNKNOWN`.
 - **Pages.** The lower bound counts distinct deployments with a verified build
   start this UTC month **in this run**. Direct Upload (`ad_hoc`), skipped and
-  unstarted builds do not count. Conflicting deployment identities are excluded
-  across projects. A partial scan shows a positive lower bound or `UNKNOWN`,
-  distinguishing validated rows without a confirmed start from no usable rows.
+  unstarted builds do not count. A partial scan shows a positive lower bound or
+  `UNKNOWN`. It distinguishes validated rows without a confirmed start from
+  a scan with no usable rows.
   Only a complete scan of retained records can show zero observed starts. A UTC
   month change discards the figure. Deleted or unseen builds and retry accounting
   leave actual consumption of the monthly 500-build allowance `UNKNOWN`.
@@ -1418,14 +1418,37 @@ After Workers and invoice checks the monitor reads
 in batches of 10 and 25 respectively. It requires a complete project list with
 unique names and IDs before following any project path. It reads one deployment
 page per project per round so a long history cannot monopolize the first reads.
-A bad deployment row stops further pages for that project. The monitor still
-checks the rest of the received page for valid starts and contradictory IDs.
+A bad row in the deployment list stops further pages for that project. The
+monitor still checks the rest of the page for valid starts and contradictory IDs.
 The 800-record threshold preserves the previous 40 × 20 request plan. Without it,
 801–1,000 deployments would fit in 40 pages at the new size and trigger more reads.
+
+The [project list](https://developers.cloudflare.com/api/pages/methods/list/)
+can also supply `latest_deployment` and `canonical_deployment`. A missing or
+null deployment provides no evidence. The monitor checks each deployment
+against its parent project ID and name, then applies the same UUID, trigger,
+skip, timestamp and build-stage checks as for the normal list. The canonical
+deployment must be production, even though the API example shows preview.
+The monitor discards raw project pages and uses their observations only after
+verifying the complete project inventory. These observations never change
+which pages it reads.
+
+Matching copies across these fields and the deployment list count once.
+A repeated UUID within the normal list still interrupts that listing. The
+monitor excludes a verified UUID if any bound copy has invalid history or if
+copies disagree on project, environment, trigger, skip flag, creation time or
+build start in the same scan. It compares times in UTC to nanosecond precision.
+If two skipped records conflict, the scan is incomplete and cannot show zero.
+A record without a verified project binding and UUID cannot invalidate another record.
+A verified start found only in a project still counts, with partial coverage.
+The summary never carries observations between runs.
 
 The failure stage is `PROJECT_INVENTORY` or `DEPLOYMENT_INVENTORY`.
 The [earlier run](https://github.com/Yuto-24/NavMate/actions/runs/53130925245)
 used a single budget code and cannot identify which limit stopped the scan.
+The [run after #834](https://github.com/Yuto-24/NavMate/actions/runs/53145355633)
+exhausted the shared budget during deployment listing. Its summary cannot establish
+whether any project record carried a usable build start.
 
 | Diagnostic | Meaning |
 | --- | --- |
