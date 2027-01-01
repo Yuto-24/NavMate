@@ -73,8 +73,14 @@ def envelope(response, page, *, allow_empty=False):
 
 def paginated(
     client, path, normalize, *, per_page=PAGE_SIZE, plan_requests=False, allow_empty=False,
+    observe_oversized_page=False,
 ):
-    """Read every declared Pages page; reject gaps, repeats and observed drift."""
+    """Read every declared Pages page; reject gaps, repeats and observed drift.
+
+    A lower-bound observer may opt into validating rows of the already-returned
+    oversized first page before the same budget failure. Never fetch another
+    page or return an incomplete inventory as complete.
+    """
     result = []
     ids = set()
     expected = None
@@ -96,7 +102,8 @@ def paginated(
             or not total_pages <= counts["total_count"] <= total_pages * per_page
         ):
             fail("inconsistent_page_metadata")
-        if not plan_requests and total_pages > api.MAX_REQUESTS:
+        oversized = not plan_requests and total_pages > api.MAX_REQUESTS
+        if oversized and not observe_oversized_page:
             fail("request_budget_exhausted")
         snapshot = (counts["total_count"], total_pages, counts["per_page"])
         if expected is not None and snapshot != expected:
@@ -119,6 +126,10 @@ def paginated(
             result.append(item)
         if len(result) > counts["total_count"]:
             fail("inconsistent_page_metadata")
+        if oversized:
+            # The observer has seen validated rows from the response we already
+            # received. The original request plan is unchanged.
+            fail("request_budget_exhausted")
         if page == total_pages:
             if len(result) != counts["total_count"]:
                 fail("incomplete_inventory")
