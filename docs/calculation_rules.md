@@ -15,8 +15,8 @@ SR22性能値については、Cirrus Design SR22 AFM/POH P/N 13772-006 Revision
 - 通常のVARは同梱の[WMM2025](data_provenance.md#磁気偏差)を使い、各Physical Leg始点の緯度・経度、計画高度、飛行日から端末内で計算します。モデルの高度には計画高度（ft MSL）をkmに換算した値を近似値として使います。
 - 飛行日が2025年1月1日〜2029年12月31日の期間外の場合は、最寄りの有効日を適用し、適用日を主表の下に表示します。
 - 西偏差を正として`MC = TC + VAR`、右WCAを正として`MH = MC + WCA`とします。
-- MCは丸め前のTCとVARから算出し、各値を最後に1°単位で四捨五入して表示するため、WMM2025のVARが小数になる場合は「表示TC + 表示VAR」と「表示MC」に1°のずれが生じることがあります。
-- VOR Tracking ModeでもVARはWMM2025で求めた通常の偏差を維持します。第1 Physical Legに限り、補正前の採用TCから「通常VAR − 出発VORの公示Declination」を減じた値をNAV LOGのTCとして表示します（`TC_表示 = TC_採用 − (VAR_通常 − Declination_VOR)`）。補正前の採用TCは、手動TCが指定されていればその値、なければ元LegのWGS84初期方位です。このTCに通常VARを加えてMCを求めるため、MCは出発VORのCRSと一致します。RCA・C'k Point・EOCで分割されても同じ補正を適用します。WCA・GS・ETEなどの風計算には補正前の採用TCを使い、`MH = MC + WCA`を維持します。第2 Leg以降・Mode OFF・到着処理には補正しません。
+- MCは丸め前のTCとVARから算出します。NAV LOGの表示MCと表示VARはそれぞれ1°単位で四捨五入し、表示TCは「表示MC − 表示VAR」で求めます。方位は360°で循環し、北は360と表示します。
+- VOR Tracking ModeでもVARはWMM2025で求めた通常の偏差を維持します。第1 Physical Legに限り、補正前の採用TCから「通常VAR − 出発VORの公示Declination」を減じた値を丸め前のTCとして算出します（`TC_丸め前 = TC_採用 − (VAR_通常 − Declination_VOR)`）。補正前の採用TCは、手動TCが指定されていればその値、なければ元LegのWGS84初期方位です。このTCに通常VARを加えてMCを求めるため、MCは出発VORのCRSと一致します。RCA・C'k Point・EOCで分割されても同じ補正を適用します。WCA・GS・ETEなどの風計算には補正前の採用TCを使い、`MH = MC + WCA`を維持します。第2 Leg以降・Mode OFF・到着処理には補正しません。
 - VOR Tracking Modeの第1 Legで表示するTCは、補正前の採用TC（手動指定値またはWGS84初期真方位）を出発VORのCRSに合わせた値です。MC/MHは出発VORの磁気基準であり、現地の磁気方位計との一致は保証しません。経路上の各点へのVOR Radialは同じ出発点からのWGS84初期方位なので、途中の局所接線方位の変化をMCへ加えません。VOR/DME列の選局はこの基準を変更しません。
 - 保存済みデータの互換性は維持しつつ、MCに加える磁気偏差の符号は常に西正とします。
 - NAV LOGへ表示するMHは、同じ行に表示する丸め済みMCとWCAから作り、画面上の算術を一致させます。

@@ -20,7 +20,7 @@ from autonavlog.application.arrival import (
 from autonavlog.application.calculation_service import CalculationService
 from autonavlog.application.checkpoints import project_check_points
 from autonavlog.application.navlog_display import (
-    refresh_thirty_degree_cut,
+    refresh_saved_navlog,
     reproject_route_node_labels,
 )
 from autonavlog.application.project_fingerprints import forecast_selection_fingerprint
@@ -334,9 +334,9 @@ class AutoNavLogWebApplication:
             if recovery.last_calculation is not None:
                 self._assert_project_owner(recovery.last_calculation.project, session.owner_id)
             if recovery.outcome is not None:
-                refresh_thirty_degree_cut(recovery.outcome)
+                refresh_saved_navlog(recovery.outcome)
             if recovery.last_calculation is not None:
-                refresh_thirty_degree_cut(recovery.last_calculation.outcome)
+                refresh_saved_navlog(recovery.last_calculation.outcome)
             session.last_calculation = recovery.last_calculation
             session.project = (
                 None if recovery.project is None else recovery.project.model_copy(deep=True)
@@ -1863,7 +1863,7 @@ class AutoNavLogWebApplication:
             LOGGER.exception("Ignoring invalid last-good calculation")
             restore_warning = "前回の計算結果を安全に復元できませんでした。再計算してください。"
         if record is not None:
-            refresh_thirty_degree_cut(record.outcome)
+            refresh_saved_navlog(record.outcome)
         session.last_calculation = (
             None if record is None else WorkingCalculation(
                 project=record.project, outcome=record.outcome,

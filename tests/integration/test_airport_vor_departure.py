@@ -349,6 +349,8 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
             assert value(zone, "variation_deg_east") == expected.degrees_east
         rows = [r for r in outcome["display_rows"] if r["section_id"] == first_id]
         assert int(rows[0]["mc"]["text"]) == display_mc
+        assert rows[0]["tc"]["effective_value"] == pytest.approx(course + 7 - variation)
+        assert (int(rows[0]["tc"]["text"]) + int(rows[0]["variation"]["text"])) % 360 == display_mc
         checked = 0
         for row in rows:
             if row["mh"]["text"] is not None:
@@ -364,6 +366,28 @@ def test_ole_radial_split_zones_and_display_arithmetic(course, display_mc, round
     finally:
         app.close()
 
+
+
+def test_saved_navlog_restores_display_tc_without_changing_calculation():
+    app = LocalApplication(ROOT / "data")
+    try:
+        app.dispatch("confirmRoute", ole_request(87.499))
+        app.dispatch("updateProject", {
+            **update(app.session.project),
+            "arrival_altitude_mode": "MANUAL_NON_STANDARD_ENTRY",
+            "manual_vrep_altitude_ft_msl": 2500,
+            "manual_vrep_reason": "VOR radial arithmetic fixture",
+        })
+        state = json.loads(app.dispatch("calculate"))
+        recovery = state["workingRecovery"]
+        assert state["outcome"]["display_rows"][0]["tc"]["text"] == "086"
+        for saved in (recovery["outcome"], recovery["last_calculation"]["outcome"]):
+            saved["display_rows"][0]["tc"]["text"] = "087"
+        restored = json.loads(app.dispatch("bootstrap", recovery))
+        assert restored["outcome"] == state["outcome"]
+        assert restored["workingRecovery"]["last_calculation"]["outcome"] == state["outcome"]
+    finally:
+        app.close()
 
 
 def test_vor_tc_correction_preserves_manual_route_input_and_physical_wind():
