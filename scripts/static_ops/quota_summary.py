@@ -15,7 +15,7 @@ UNKNOWN = "UNKNOWN"
 SUBSCRIPTION_UNKNOWN = frozenset({
     "http_403", "no_data", "subscription_metadata_unavailable",
     "subscription_fields_unavailable", "unsupported_subscription_pagination",
-    "unsupported_rate_plan",
+    "unsupported_rate_plan", "subscription_frequency_unavailable",
 })
 GOOGLE_DENIAL_LABELS = {
     "google_denied": "アクセス拒否",
@@ -44,6 +44,7 @@ REASONS = frozenset({
     "inventory_oversized", "request_deadline_exceeded",
     "not_collected", "period_changed", "not_verified", "stale_or_invalid",
     "subscription_metadata_unavailable", "subscription_fields_unavailable",
+    "subscription_frequency_unavailable",
     "unsupported_subscription_pagination", "unsupported_rate_plan",
     "invalid_subscription_shape", "invalid_subscription_price", "invalid_page_metadata",
     "invalid_subscription_record_type", "invalid_subscription_frequency_type",

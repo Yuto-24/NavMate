@@ -244,6 +244,7 @@ def observe_subscription_metadata(response, diagnostics):
     rows = response["result"]
     missing_fields = False
     unsupported_rate = False
+    unsupported_frequency = False
     ids = set()
     for row in rows:
         if not isinstance(row, dict):
@@ -275,7 +276,9 @@ def observe_subscription_metadata(response, diagnostics):
             if not isinstance(row["frequency"], str):
                 fail("invalid_subscription_frequency_type")
             if row["frequency"] not in ("weekly", "monthly", "quarterly", "yearly"):
-                fail("invalid_subscription_frequency_enum")
+                # The renewal interval is not needed to detect a positive
+                # subscription price or active state. Keep validating all rows.
+                unsupported_frequency = True
         if "state" in row:
             if not isinstance(row["state"], str):
                 fail("invalid_subscription_state_type")
@@ -346,6 +349,8 @@ def observe_subscription_metadata(response, diagnostics):
         fail("subscription_fields_unavailable")
     if unsupported_rate:
         fail("unsupported_rate_plan")
+    if unsupported_frequency:
+        fail("subscription_frequency_unavailable")
 
 
 def subscriptions_inventory(client, account, *, monitor_diagnostics=None):
