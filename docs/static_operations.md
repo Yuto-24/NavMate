@@ -1341,6 +1341,8 @@ NavMate の無料枠監視および公開予定の Job Summary では、Cloudfla
 
 一方で、取得データの型不正・矛盾・重複、通信失敗、HTTP 429 や 5xx、無効な JSON、予算枯渇は引き続き異常として扱います。また、明示的な有料契約の観測や正額請求が確認された場合は、`UNKNOWN` が併存していても異常と判定します。既存の公式上限 80% 超判定、公開安全確認、認証・頻度・利用 API・課金は従来どおりです。なお、Job Summary を含む公開出力には、請求額・契約名・識別子を記載しません。
 
+Cloudflare のアカウント契約一覧 API（[公式仕様](https://developers.cloudflare.com/api/accounts/subscriptions/methods/get/)）では、200 レスポンスに含まれる契約オブジェクトの全属性が任意とされています。そのため、NavMate 無料枠監視では空の契約オブジェクトを型エラーとせず、契約項目未取得を示す固定理由付きの `UNKNOWN` として Job Summary に記録し、それ単独では監視を失敗にしません。同一レスポンス内の他行に明示的な有料契約がある場合は従来どおり検出を継続します。一方、契約レコード自体の型違反、`frequency` / `state` の型・列挙違反、`rate_plan` の型違反、`externally_managed` / `is_contract` / `sets` の型違反については、引き続き項目ごとの固定理由付きで 異常 として扱います。いずれの場合も Job Summary には契約情報の実値・契約名・請求額・識別子を出力せず、80% 超の閾値、既存の公開制御、利用 API、認証、実行頻度、費用にも変更はありません。
+
 The strict diagnostic and publication evidence contracts remain separate.
 
 The [manual run](https://github.com/Yuto-24/NavMate/actions/runs/52445651673#summary-162239131620)
