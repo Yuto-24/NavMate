@@ -322,9 +322,6 @@ def collect(env, now, fragments, checks, partial):
     project = identity["project"] if identity else partial.get("verified_project")
     if project:
         run("daily_quota", lambda: firestore_quota(api.Client(env), project, now))
-    cache = fragments.get("github_cache_usage")
-    if cache:
-        run("artifacts", lambda: artifacts(api.Client(env), cache["scope"], now))
     run("cloudflare_billing_history", lambda: cloudflare_billing_history(
         api.Client(env), api.identifier(env, "CLOUDFLARE_ACCOUNT_ID", r"[a-f0-9]{32}"), now
     ))

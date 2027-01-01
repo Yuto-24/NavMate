@@ -42,8 +42,8 @@ def test_all_live_gates_collect_without_operator_report_or_reusable_output():
     for step in COLLECTION:
         assert "shell: bash" in step and "set -euo pipefail" in step
         assert 'collection_gate.py --summary >> "$GITHUB_STEP_SUMMARY"' in step
-        assert "GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}" in step
-        assert "GITHUB_REPOSITORY: ${{ github.repository }}" in step
+        assert "GITHUB_REPOSITORY_OWNER:" not in step
+        assert "GITHUB_REPOSITORY:" not in step
         assert "${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}" in step
         assert "STATIC_GITHUB_READ_TOKEN" not in step
         assert "STATIC_CLOUDFLARE_BILLING_READ_TOKEN" not in step
@@ -93,7 +93,7 @@ def test_only_quota_monitor_gets_short_lived_read_credentials():
     for workflow in (PRODUCTION, MONITOR.split("  quota-monitor:")[0]):
         assert "id-token:" not in workflow and "STATIC_QUOTA_GOOGLE" not in workflow
     assert "cron: '53 * * * *'" in MONITOR
-    assert "contents: read\n      actions: read\n      id-token: write" in job
+    assert "contents: read\n      id-token: write" in job
     assert "STATIC_GOOGLE_SERVICE_ACCOUNT" not in job and "credentials_json" not in job
     auth = next(step for step in steps(job) if "id: quota-google" in step)
     assert "google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093" in auth
@@ -112,7 +112,8 @@ def test_only_quota_monitor_gets_short_lived_read_credentials():
     collect, = COLLECTION
     assert "steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID" in collect
     assert "&& steps.quota-cloudflare.outputs.account || ''" in collect
-    assert "STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}" in collect
+    assert "STATIC_ACTIONS_READ_TOKEN" not in collect
+    assert "actions: read" not in job
     assert (
         "STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT: "
         "${{ secrets.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT }}" in collect

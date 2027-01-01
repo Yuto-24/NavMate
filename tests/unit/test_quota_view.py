@@ -55,11 +55,13 @@ def test_local_entrypoint_never_emits_native_fields(monkeypatch, capsys):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(view.native, "collect_fragments", collect)
-    monkeypatch.setattr(view.verify_limits, "audit", lambda started: calls == [started] and LIMITS)
+    monkeypatch.setattr(
+        view.verify_limits, "audit", lambda started, **kwargs: calls == [started] and LIMITS,
+    )
     assert view.main() == 1
     out = capsys.readouterr().out
     assert "SECRET" not in out and "123456789" not in out
-    assert "402" in out and "80%" in out and "BLOCKED" in out
+    assert "402" not in out and "GitHub" not in out and "BLOCKED" in out
 
 
 def test_estimates_and_subtotals_never_get_remaining_quota():
@@ -80,16 +82,12 @@ def test_estimates_and_subtotals_never_get_remaining_quota():
     assert "1,073,740,800" not in stale
 
 
-def test_free_headroom_requires_current_verified_limits_and_keeps_config_separate():
-    fragments = {"github_cache_usage": cache()}
-    out = view.render(NOW, NOW, fragments, [], {}, {"status": "BLOCKED"})
-    assert "9,663,676,416 | UNKNOWN | UNKNOWN" in out
-    assert "80%" not in out
-    fragments["github_cache_configuration"] = dict(cache(), configured_limit=9 * 1024**3)
-    out = view.render(NOW, NOW, fragments, [], {}, LIMITS)
-    assert "9,663,676,416 | 10,737,418,240 | 1,073,741,824" in out
-    assert "9,663,676,416 | — | 0" in out
-    assert "80%" in out
+def test_github_data_never_rendered_even_if_injected():
+    fragments = {"github_cache_usage": cache(),
+                 "github_cache_configuration": dict(cache(), configured_limit=9 * 1024**3)}
+    for audit in ({"status": "BLOCKED"}, LIMITS):
+        out = view.render(NOW, NOW, fragments, [], {}, audit)
+        assert "GitHub" not in out and "9,663,676,416" not in out
 
 
 def test_missing_billing_never_grants_spark_or_remaining_capacity():
@@ -104,21 +102,11 @@ def test_missing_billing_never_grants_spark_or_remaining_capacity():
     assert "80%" not in out
 
 
-def test_monthly_gigabyte_hours_and_absent_skus_in_private_cli(monkeypatch, capsys):
+def test_private_cli_does_not_read_github(monkeypatch, capsys):
     class Client:
-        def get(self, service, path, query=None):
-            if path.endswith("/actions/cache/usage"):
-                raise view.native.api.ProbeError("missing_credential")
-            assert service == "github" and path == "/users/owner/settings/billing/usage/summary"
-            row = {
-                "product": "Actions", "sku": "actions_storage", "unitType": "gigabyte-hours",
-                "grossQuantity": 1234.567, "grossAmount": 42.17, "discountAmount": 42.17,
-                "netAmount": 0,
-            }
-            return {
-                "user": "owner", "timePeriod": {k: query[k] for k in ("year", "month")},
-                "usageItems": [row] if query["sku"] == "actions_storage" else [],
-            }
+        def get(self, service, *args, **kwargs):
+            assert service != "github"
+            raise view.native.api.ProbeError("missing_credential")
 
     monkeypatch.setattr(view, "datetime", SimpleNamespace(now=lambda zone: NOW))
     monkeypatch.setattr(view.os, "environ", {
@@ -127,16 +115,10 @@ def test_monthly_gigabyte_hours_and_absent_skus_in_private_cli(monkeypatch, caps
     for stream in (sys.stdin, sys.stdout):
         monkeypatch.setattr(stream, "isatty", lambda: True)
     monkeypatch.setattr(view.native.api, "Client", lambda *a, **kw: Client())
-    monkeypatch.setattr(view.verify_limits, "audit", lambda started: LIMITS)
+    monkeypatch.setattr(view.verify_limits, "audit", lambda started, **kwargs: LIMITS)
     assert view.main(["--details"]) == 1
     out = capsys.readouterr().out
-    assert "1,234.567 | UNKNOWN | UNKNOWN" in out and "GB-hours" in out
-    assert "明細の純額 0" in out and "42.17" not in out
-    assert "GitHub Actions ストレージ (2026-10 UTC)" in out
-    assert "| GitHub Compute 付属枠 (USD) | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |" in out
-    assert "BLOCKED" in out and "80%" not in out
-    for label in ("Packages", "キャッシュ"):
-        assert f"| GitHub {label} (2026-10 UTC) | UNKNOWN | UNKNOWN | UNKNOWN" in out
+    assert "GitHub" not in out and "BLOCKED" in out
 
 
 def test_inventory_and_spark_do_not_establish_invoice_or_outbound():

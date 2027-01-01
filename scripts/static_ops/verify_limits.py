@@ -6,6 +6,7 @@ This audit does not establish account plans, consumption or billing prevention.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -38,6 +39,9 @@ LIMITS = {
     "actions_cache_storage_bytes": 10 * 1024**3,
 }
 
+
+MONITOR_SOURCES = {name: url for name, url in SOURCES.items() if name != "github"}
+MONITOR_LIMITS = {name: value for name, value in LIMITS.items() if not name.startswith("actions_")}
 
 def normalize(value):
     return " ".join(value.split())
@@ -344,10 +348,10 @@ class PublicClient:
             raise ProbeError("transport_failed") from None
 
 
-def audit(now, client=None):
+def audit(now, client=None, *, include_github=True):
     client = client or PublicClient()
     checks = []
-    for name, url in SOURCES.items():
+    for name, url in (SOURCES if include_github else MONITOR_SOURCES).items():
         try:
             raw = client.read(name)
             verify(name, raw)
@@ -365,12 +369,18 @@ def audit(now, client=None):
             checks.append({"source": name, "url": url, "status": "invalid_document"})
     result = {"status": "BLOCKED", "checks": checks}
     if all(check["status"] == "verified" for check in checks):
-        result.update(status="OK", limits_checked_at=now.isoformat(), limits=dict(LIMITS))
+        result.update(
+            status="OK", limits_checked_at=now.isoformat(),
+            limits=dict(LIMITS if include_github else MONITOR_LIMITS),
+        )
     return result
 
 
 def main():
-    result = audit(datetime.now(UTC))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--publication", action="store_true")
+    args = parser.parse_args()
+    result = audit(datetime.now(UTC), include_github=args.publication)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result["status"] == "OK" else 1)
 

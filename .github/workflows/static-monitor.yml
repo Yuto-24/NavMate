@@ -36,7 +36,6 @@ jobs:
     if: vars.STATIC_QUOTA_MONITOR_ENABLED == 'true' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-      actions: read
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -73,10 +72,7 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ steps.quota-cloudflare.outputs.account == vars.CLOUDFLARE_ACCOUNT_ID && steps.quota-cloudflare.outputs.account || '' }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
-          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
           STATIC_CLOUDFLARE_READ_TOKEN: ${{ secrets.STATIC_CLOUDFLARE_READ_TOKEN }}
-          STATIC_ACTIONS_READ_TOKEN: ${{ github.token }}
           STATIC_GOOGLE_ACCESS_TOKEN: ${{ steps.quota-google.outcome == 'success' && steps.quota-google.outputs.access_token || '' }}
           STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT: ${{ secrets.STATIC_QUOTA_GOOGLE_CONSUMER_PROJECT }}
         shell: bash

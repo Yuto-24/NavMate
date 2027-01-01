@@ -90,7 +90,6 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
     codes = {item["check"]: item["status"] for item in checks}
     verified = {item["source"] for item in audit["checks"] if item["status"] == "verified"}
     project = scopes["firebase_project"]
-    repo = scopes["github_repository"]
     identity = fragments.get("firebase_identity_and_spark", {})
     spark = current and identity.get("project") == project and identity.get("plan") == "Spark"
 
@@ -123,12 +122,12 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
     ]
 
     def row(label, key, metric, provider, confirmed):
-        scope = project if provider == "firestore" else repo
+        scope = project
         value = observation(key, metric, scope, finished)
         limit = verify_limits.LIMITS[key] if current and provider in verified else None
         ceiling = f"{limit:,}" if limit else unknown("not_verified")
         used = rate = observed = UNKNOWN
-        check = key if provider == "firestore" else "github_cache_usage"
+        check = key
         code = codes.get(check, "not_collected")
         if (code == "missing_daily_quota" and "daily_quota" not in fragments
                 and "daily_quota" not in partial):
@@ -157,16 +156,6 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
             metric = partial.get(key)
         row("Firestore " + label, key, metric, "firestore", spark)
 
-    cache = row("GitHub Actions キャッシュ（B）", "actions_cache_storage_bytes",
-                fragments.get("github_cache_usage"), "github", True)
-    config = fragments.get("github_cache_configuration")
-    configured = unknown(codes["github_cache_configuration"] if config is None
-                         else "stale_or_invalid")
-    if current and cache and observation("actions_cache_storage_bytes", config, repo, finished):
-        size = config.get("configured_limit")
-        if type(size) is int and 0 < size <= verify_limits.LIMITS["actions_cache_storage_bytes"]:
-            configured = f"{size:,}"
-
     def fetched(name):
         if name == "cloudflare_worker_invocations" and started.date() != finished.date():
             return unknown("period_changed")
@@ -180,14 +169,12 @@ def render(status, started, finished, scopes, fragments, partial, checks, audit,
 
     lines.extend([
         "",
-        f"- GitHub Actions キャッシュ設定上限（B） {configured}",
         f"- Cloudflare Pages 取得状態 {fetched('cloudflare_pages_inventory')}",
         f"- Cloudflare Workers 取得状態 {fetched('cloudflare_worker_invocations')}",
         "",
         "### 課金確認状態",
         "",
         f"- Firebase 課金 {billing}",
-        "- GitHub 月次課金 UNKNOWN (NOT_COLLECTED)",
         f"- Cloudflare 当月請求書（UTC・paid） {'記録確認' if paid else unknown(invoice_code)}",
         "- Cloudflare 未請求分 UNKNOWN (NOT_COLLECTED)",
     ])

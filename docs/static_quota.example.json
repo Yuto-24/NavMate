@@ -1,10 +1,9 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "plans": {
     "cloudflare": "Free",
     "workers": "Free",
     "firebase": "Spark",
-    "github_runner": "public-standard",
     "automatic_billing": false
   },
   "limits_checked_at": "REPLACE_WITH_TIMEZONE_TIMESTAMP",
@@ -97,52 +96,11 @@
       "observation": "provider_unobservable",
       "unit": "bytes",
       "reason": "spark_no_usage_counter"
-    },
-    "actions_storage_gb_hours": {
-      "observation": "accrued_billing",
-      "unit": "GB-hours",
-      "used": null,
-      "billed_amount_usd": null,
-      "observed_at": "REPLACE_WITH_TIMEZONE_TIMESTAMP",
-      "scope": "REPLACE_WITH_GITHUB_OWNER",
-      "window": {
-        "start": "REPLACE_WITH_CURRENT_UTC_MONTH_START",
-        "end": "REPLACE_WITH_NEXT_UTC_MONTH_START"
-      },
-      "source": "REPLACE_WITH_OWNER_ACTIONS_STORAGE_BILLING_EVIDENCE",
-      "shared_allowance": {
-        "coverage": "actions_artifacts_and_packages",
-        "status": "within_included",
-        "billed_amount_usd": null,
-        "source": "REPLACE_WITH_OWNER_SHARED_ALLOWANCE_AND_BILLING_EVIDENCE"
-      }
-    },
-    "actions_cache_storage_bytes": {
-      "observation": "counter",
-      "unit": "bytes",
-      "used": null,
-      "limit": 10737418240,
-      "configured_limit": null,
-      "configuration_source": "REPLACE_WITH_REPOSITORY_CACHE_LIMIT_SETTINGS_EVIDENCE",
-      "observed_at": "REPLACE_WITH_TIMEZONE_TIMESTAMP",
-      "scope": "REPLACE_WITH_OWNER_SLASH_REPOSITORY",
-      "window": "instant",
-      "source": "REPLACE_WITH_REPOSITORY_CACHE_USAGE_EVIDENCE",
-      "billing": {
-        "window": {
-          "start": "REPLACE_WITH_CURRENT_UTC_MONTH_START",
-          "end": "REPLACE_WITH_NEXT_UTC_MONTH_START"
-        },
-        "billed_amount_usd": null,
-        "source": "REPLACE_WITH_CURRENT_MONTH_CACHE_BILLING_EVIDENCE"
-      }
     }
   },
   "scopes": {
     "cloudflare_account": "REPLACE_WITH_ACCOUNT_ID",
-    "firebase_project": "REPLACE_WITH_PROJECT_ID",
-    "github_owner": "REPLACE_WITH_GITHUB_OWNER",
-    "github_repository": "REPLACE_WITH_OWNER_SLASH_REPOSITORY"
+    "firebase_project": "REPLACE_WITH_PROJECT_ID"
   },
   "plans_observed_at": "REPLACE_WITH_TIMEZONE_TIMESTAMP"
 }

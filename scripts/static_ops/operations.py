@@ -125,24 +125,26 @@ def quota(
         return validate_quota(report, now, scopes, publication=publication, collected=collected)
     except (KeyError, TypeError, AttributeError, OverflowError) as error:
         raise ValueError(
-            "Malformed quota evidence; see docs/static_operations.md (schema v2)"
+            "Malformed quota evidence; see docs/static_operations.md"
         ) from error
 
 
 def validate_quota(
     report: dict, now: datetime, scopes: dict, *, publication: bool, collected: bool = False
 ) -> dict:
-    if (
-        report["plans"]
-        != {
-            "cloudflare": "Free",
-            "workers": "Free",
-            "firebase": "Spark",
-            "github_runner": "public-standard",
-            "automatic_billing": False,
-        }
-        or report["plans"]["automatic_billing"] is not False
-    ):
+    monitor_v3 = type(report.get("schema_version")) is int and report["schema_version"] == 3
+    if publication and monitor_v3:
+        raise ValueError("Monitor-only schema v3 cannot authorize publication")
+    expected_plans = {
+        "cloudflare": "Free",
+        "workers": "Free",
+        "firebase": "Spark",
+        "github_runner": "public-standard",
+        "automatic_billing": False,
+    }
+    if monitor_v3:
+        del expected_plans["github_runner"]
+    if report["plans"] != expected_plans or report["plans"]["automatic_billing"] is not False:
         raise ValueError("Free-only plan / disabled billing evidence required")
     checked = instant(report["limits_checked_at"])
     if not now - timedelta(days=31) <= checked <= now:
@@ -150,11 +152,13 @@ def validate_quota(
     # Publication still accepts the original three-scope plan-only report. The new
     # repository scope belongs to cache monitoring, not the Direct Upload gate.
     plan_scopes = {"cloudflare_account", "firebase_project", "github_owner"}
+    if monitor_v3:
+        plan_scopes.remove("github_owner")
     reported_scopes = report["scopes"]
-    if not isinstance(reported_scopes, dict) or set(reported_scopes) not in (
-        plan_scopes,
-        plan_scopes | {"github_repository"},
-    ):
+    allowed_scopes = (
+        (plan_scopes,) if monitor_v3 else (plan_scopes, plan_scopes | {"github_repository"})
+    )
+    if not isinstance(reported_scopes, dict) or set(reported_scopes) not in allowed_scopes:
         raise ValueError("Plan evidence differs from deployment target scopes")
     for key in reported_scopes:
         evidence_text(scopes.get(key), key)
@@ -165,14 +169,16 @@ def validate_quota(
     if publication and not collected:
         # Optional TAF/Sync exhaustion must not cause an unrelated MSM feed outage.
         return {"status": "OK", "gate": "free-plans-only", "checked_at": now.isoformat()}
-    if type(report.get("schema_version")) is not int or report["schema_version"] != 2:
+    if not monitor_v3 and (
+        type(report.get("schema_version")) is not int or report["schema_version"] != 2
+    ):
         raise ValueError(
             "Quota schema_version 2 required: replace actions_storage_bytes with provider-native "
             "billing and separate cache evidence; see docs/static_operations.md#migration"
         )
-    if set(reported_scopes) != plan_scopes | {"github_repository"}:
+    if not monitor_v3 and set(reported_scopes) != plan_scopes | {"github_repository"}:
         raise ValueError("Quota v2 requires github_repository scope for separate cache evidence")
-    if not re.fullmatch(
+    if not monitor_v3 and not re.fullmatch(
         re.escape(scopes["github_owner"]) + r"/[^/\s]+", scopes["github_repository"]
     ):
         raise ValueError("GitHub repository scope must belong to the target owner")
@@ -187,9 +193,12 @@ def validate_quota(
         "actions_storage_gb_hours",
         "actions_cache_storage_bytes",
     }
+    if monitor_v3:
+        required -= {"actions_storage_gb_hours", "actions_cache_storage_bytes"}
     metrics = report["metrics"]
     if not isinstance(metrics, dict) or set(metrics) != required:
-        raise ValueError("Incomplete/unexpected quota metrics; migrate to quota schema v2")
+        schema = 3 if monitor_v3 else 2
+        raise ValueError(f"Incomplete/unexpected quota metrics; migrate to quota schema v{schema}")
     unobservable = []
     for name, metric in metrics.items():
         observed = instant(metric["observed_at"])
@@ -285,7 +294,9 @@ def validate_quota(
         "observations": len(metrics),
         "checked_at": now.isoformat(),
         "unobservable": unobservable,
-        "actions_storage_evaluation": "accrued_billing_and_shared_allowance",
+        **({} if monitor_v3 else {
+            "actions_storage_evaluation": "accrued_billing_and_shared_allowance",
+        }),
     }
 
 
@@ -524,17 +535,15 @@ def main() -> None:
     args = parser.parse_args()
     now = datetime.now(UTC)
     if args.command == "quota":
-        result = quota(
-            json.loads(os.environ["STATIC_QUOTA_REPORT"]),
-            now,
-            {
-                "cloudflare_account": os.environ["CLOUDFLARE_ACCOUNT_ID"],
-                "firebase_project": os.environ["VITE_FIREBASE_PROJECT_ID"],
-                "github_owner": os.environ["GITHUB_REPOSITORY_OWNER"],
-                "github_repository": os.environ.get("GITHUB_REPOSITORY", ""),
-            },
-            publication=args.publication,
-        )
+        report = json.loads(os.environ["STATIC_QUOTA_REPORT"])
+        scopes = {
+            "cloudflare_account": os.environ["CLOUDFLARE_ACCOUNT_ID"],
+            "firebase_project": os.environ["VITE_FIREBASE_PROJECT_ID"],
+        }
+        if args.publication or report.get("schema_version") != 3:
+            scopes.update(github_owner=os.environ["GITHUB_REPOSITORY_OWNER"],
+                          github_repository=os.environ.get("GITHUB_REPOSITORY", ""))
+        result = quota(report, now, scopes, publication=args.publication)
     elif args.command == "monitor":
         result = monitor(args.origin, now)
     elif args.command == "restore-wx":
