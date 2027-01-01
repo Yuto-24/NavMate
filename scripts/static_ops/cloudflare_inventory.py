@@ -245,7 +245,21 @@ def observe_subscription_metadata(response, diagnostics):
     missing_fields = False
     unsupported_rate = False
     unsupported_frequency = False
+    auxiliary_issues = set()
     ids = set()
+
+    def unknown_aux(field):
+        auxiliary_issues.add(field)
+        # Only fixed, non-sensitive field names are retained.
+        diagnostics["subscription_auxiliary_fields"] = sorted(auxiliary_issues)
+
+    def auxiliary_text(field, value):
+        try:
+            return text(value)
+        except api.ProbeError:
+            unknown_aux(field)
+            return None
+
     for row in rows:
         if not isinstance(row, dict):
             fail("invalid_subscription_record_type")
@@ -262,7 +276,7 @@ def observe_subscription_metadata(response, diagnostics):
                 fail("duplicate_inventory_id")
             ids.add(identity)
         if "currency" in row:
-            text(row["currency"])
+            auxiliary_text("currency", row["currency"])
         if "price" in row:
             price = row["price"]
             if (type(price) not in (int, float) or price < 0
@@ -272,44 +286,50 @@ def observe_subscription_metadata(response, diagnostics):
         end = timestamp(row["current_period_end"]) if "current_period_end" in row else None
         if start is not None and end is not None and end <= start:
             fail("invalid_inventory_timestamp")
-        if "frequency" in row:
-            if not isinstance(row["frequency"], str):
-                fail("invalid_subscription_frequency_type")
-            if row["frequency"] not in ("weekly", "monthly", "quarterly", "yearly"):
-                # The renewal interval is not needed to detect a positive
-                # subscription price or active state. Keep validating all rows.
-                unsupported_frequency = True
         if "state" in row:
             if not isinstance(row["state"], str):
                 fail("invalid_subscription_state_type")
             if row["state"] not in SUBSCRIPTION_STATES:
                 fail("invalid_subscription_state_enum")
+        if "price" in row and row["price"] > 0:
+            if "state" not in row:
+                diagnostics["positive_subscription_state_unknown"] = True
+            elif row["state"] in {"Provisioned", "Paid", "AwaitingPayment"}:
+                diagnostics["positive_subscription"] = True
+
+        # Renewal and rate-plan descriptors are not inputs to the positive
+        # price/active-state monitor. Preserve their uncertainty without
+        # preventing inspection of later records or altering the strict gate.
+        if "frequency" in row:
+            if not isinstance(row["frequency"], str):
+                unknown_aux("frequency")
+            elif row["frequency"] not in ("weekly", "monthly", "quarterly", "yearly"):
+                unsupported_frequency = True
         if "rate_plan" in row:
             rate = row["rate_plan"]
             if not isinstance(rate, dict):
-                fail("invalid_subscription_rate_plan_type")
+                unknown_aux("rate_plan")
+                continue
             missing_fields |= not {
                 "id", "currency", "scope", "public_name",
                 "externally_managed", "is_contract", "sets",
             } <= rate.keys()
             if "id" in rate:
-                unsupported_rate |= text(rate["id"]) not in SUBSCRIPTION_RATE_IDS
+                rate_id = auxiliary_text("rate_plan.id", rate["id"])
+                if rate_id is not None:
+                    unsupported_rate |= rate_id not in SUBSCRIPTION_RATE_IDS
             for key in ("currency", "scope", "public_name"):
                 if key in rate:
-                    text(rate[key])
-            if "externally_managed" in rate and type(rate["externally_managed"]) is not bool:
-                fail("invalid_subscription_externally_managed_type")
-            if "is_contract" in rate and type(rate["is_contract"]) is not bool:
-                fail("invalid_subscription_is_contract_type")
+                    auxiliary_text("rate_plan." + key, rate[key])
+            for key in ("externally_managed", "is_contract"):
+                if key in rate and type(rate[key]) is not bool:
+                    unknown_aux("rate_plan." + key)
             if "sets" in rate:
                 if not isinstance(rate["sets"], list):
-                    fail("invalid_subscription_rate_plan_sets_type")
-                for value in rate["sets"]:
-                    text(value)
-        if "price" in row and row["price"] > 0 and row.get("state") in {
-            "Provisioned", "Paid", "AwaitingPayment",
-        }:
-            diagnostics["positive_subscription"] = True
+                    unknown_aux("rate_plan.sets")
+                else:
+                    for value in rate["sets"]:
+                        auxiliary_text("rate_plan.sets", value)
 
     info = response.get("result_info")
     if "result_info" in response and not isinstance(info, dict):
@@ -347,6 +367,8 @@ def observe_subscription_metadata(response, diagnostics):
         fail("no_data")
     if missing_fields:
         fail("subscription_fields_unavailable")
+    if auxiliary_issues:
+        fail("subscription_auxiliary_unavailable")
     if unsupported_rate:
         fail("unsupported_rate_plan")
     if unsupported_frequency:
