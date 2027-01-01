@@ -230,14 +230,22 @@ class PagesRateBudget:
         if (raw_rates is not None and not rates) or (raw_policies is not None and not policies):
             self.invalid = True
         if rates:
-            self.rates = rates
-            self.observed_at = self.clock()
-        elif self.rates:
-            # Missing later headers cannot erase last known shared headroom.
-            self.rates = {name: (max(0, remaining - 1), reset)
-                          for name, (remaining, reset) in self.rates.items()}
+            now = self.clock()
+            # Missing policies cannot erase their existing limits. Keep their
+            # decremented capacity and original absolute reset times.
+            self.rates = {
+                **{name: (remaining, max(0, self.observed_at + reset - now))
+                   for name, (remaining, reset) in self.rates.items()},
+                **rates,
+            }
+            self.observed_at = now
         if policies:
-            self.policies = policies
+            self.policies = {**self.policies, **policies}
+
+    def consume(self):
+        # Every attempted request may consume capacity, even without a response.
+        self.rates = {name: (max(0, remaining - 1), reset)
+                      for name, (remaining, reset) in self.rates.items()}
 
     def before(self):
         now = self.clock()
@@ -269,6 +277,7 @@ class PagesRateBudget:
         if self.clock() >= self.deadline:
             raise RequestDeadlineExceeded()
         self.last_start = self.clock()
+        self.consume()
 
 
 class Client:
@@ -312,6 +321,22 @@ class Client:
             self.cloudflare_policies, self.cloudflare_observed_at, self.cloudflare_last_start,
             self.cloudflare_rate_invalid,
         )
+
+    def _observe_cloudflare_headers(self, headers):
+        if self.pages_monitor is not None:
+            self.pages_monitor.observe(headers)
+            return
+        # Record shared quota headers without delaying earlier probes.
+        tracker = PagesRateBudget(
+            self.clock, self.sleep, self.deadline, self.cloudflare_rates,
+            self.cloudflare_policies, self.cloudflare_observed_at,
+            self.cloudflare_last_start, self.cloudflare_rate_invalid,
+        )
+        tracker.observe(headers)
+        self.cloudflare_rates = tracker.rates
+        self.cloudflare_policies = tracker.policies
+        self.cloudflare_observed_at = tracker.observed_at
+        self.cloudflare_rate_invalid = tracker.invalid
 
     def plan_inventory(self, remaining_requests):
         """Reserve one validated inventory's remaining pages and final project read."""
@@ -427,32 +452,25 @@ class Client:
         cloudflare_rest = service == "cloudflare" and graphql is None
         if cloudflare_rest:
             self.cloudflare_last_start = self.clock()
+        if service == "cloudflare" and self.pages_monitor is None:
+            # Later response headers can refresh these estimates; errors cannot
+            # silently restore capacity consumed by the preceding attempt.
+            self.cloudflare_rates = {
+                name: (max(0, remaining - 1), reset)
+                for name, (remaining, reset) in self.cloudflare_rates.items()
+            }
         try:
             with self.opener.open(
                 Request(url, data=body, headers=headers),
                 timeout=min(15, deadline - self.clock()),
             ) as response:
+                if cloudflare_rest:
+                    self._observe_cloudflare_headers(getattr(response, "headers", {}))
                 if response.status == 429 and service == "cloudflare":
                     self.cloudflare_throttled = True
                     raise ProbeError("http_429")
                 if response.status != 200:
                     raise ProbeError("unexpected_http_status")
-                if cloudflare_rest:
-                    headers_received = getattr(response, "headers", {})
-                    if self.pages_monitor is not None:
-                        self.pages_monitor.observe(headers_received)
-                    else:
-                        # Record shared quota headers without delaying earlier probes.
-                        tracker = PagesRateBudget(
-                            self.clock, self.sleep, deadline, self.cloudflare_rates,
-                            self.cloudflare_policies, self.cloudflare_observed_at,
-                            self.cloudflare_last_start, self.cloudflare_rate_invalid,
-                        )
-                        tracker.observe(headers_received)
-                        self.cloudflare_rates = tracker.rates
-                        self.cloudflare_policies = tracker.policies
-                        self.cloudflare_observed_at = tracker.observed_at
-                        self.cloudflare_rate_invalid = tracker.invalid
                 raw = bytearray()
                 while True:
                     if self.clock() >= deadline:
@@ -469,6 +487,8 @@ class Client:
             if self.clock() >= deadline:
                 raise RequestDeadlineExceeded()
         except HTTPError as error:
+            if cloudflare_rest:
+                self._observe_cloudflare_headers(getattr(error, "headers", {}))
             if service == "cloudflare" and error.code == 429:
                 self.cloudflare_throttled = True
             # Never print the URL, reason, body or headers; these can contain secrets.

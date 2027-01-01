@@ -2,7 +2,7 @@ import io
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -743,13 +743,14 @@ class _ProviderClock:
 class _ProviderPages:
     """Exercise the actual HTTP client with no network and a fake clock."""
 
-    def __init__(self, projects, deployments, *, headers=None, error_at=None):
+    def __init__(self, projects, deployments, *, headers=None, error_at=None, error_code=429):
         self.projects = projects
         self.deployments = deployments
         self.clock = _ProviderClock()
         self.calls = []
         self.headers = headers
         self.error_at = error_at
+        self.error_code = error_code
 
     def open(self, request, timeout):
         assert 0 < timeout <= 15
@@ -762,7 +763,8 @@ class _ProviderPages:
         self.calls.append((target.path, page, size, self.clock()))
         count = len(self.calls)
         if self.error_at == count:
-            raise HTTPError(request.full_url, 429, "synthetic denial", {"Retry-After": "60"}, None)
+            raise HTTPError(request.full_url, self.error_code, "synthetic denial",
+                            {"Retry-After": "60"}, None)
         rows = (self.projects if target.path == prefix
                 else self.deployments[target.path.split("/")[-2]])
         batch = rows[(page - 1) * size:page * size]
@@ -917,3 +919,64 @@ def test_provider_budget_leaves_time_for_existing_audit_with_slow_earlier_probes
         provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/pages/projects",
                      {"page": 1, "per_page": 10})
     assert not source.calls
+
+
+def test_provider_budget_keeps_missing_policy_in_partial_headers():
+    source = _ProviderPages([PROJECT], {PROJECT["name"]: [row() for _ in range(26)]},
+        headers=lambda i: {
+            "Ratelimit": ('"default";r=1000;t=50,"tiny";r=2;t=10'
+                          if i == 1 else '"default";r=999;t=50'),
+            "Ratelimit-Policy": ('"default";q=1200;w=300,"tiny";q=10;w=60'
+                                 if i == 1 else '"default";q=1200;w=300'),
+        })
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert len(source.calls) == 2 and scan.summary()["observed_starts"] == 25
+
+
+def test_provider_budget_counts_failed_attempt_without_rate_headers():
+    second = {"id": "project-other", "name": "project-other"}
+    source = _ProviderPages([PROJECT, second], {PROJECT["name"]: [], second["name"]: [row()]},
+        headers=lambda _: {
+            "Ratelimit": '"default";r=41;t=10',
+            "Ratelimit-Policy": '"default";q=1200;w=300',
+        }, error_at=2, error_code=404)
+    scan = ledger.collect(source.actual_client(), ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert len(source.calls) == 2 and scan.summary()["observed_starts"] is None
+
+
+@pytest.mark.parametrize("failure", ["http-error", "non-200", "transport"])
+def test_provider_budget_tracks_prior_cloudflare_failure_before_pages(failure):
+    clock = _ProviderClock()
+    calls = []
+
+    def open_request(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            response = io.BytesIO(b'{"success": true}')
+            response.status = 200
+            response.headers = {
+                "Ratelimit": '"default";r=41;t=120',
+                "Ratelimit-Policy": '"default";q=1200;w=300',
+            }
+            return response
+        if failure == "http-error":
+            raise HTTPError(request.full_url, 403, "synthetic denial", {}, None)
+        if failure == "transport":
+            raise URLError("synthetic transport")
+        response = io.BytesIO()
+        response.status = 403
+        response.headers = {}
+        return response
+
+    provider = ledger.cf.api.Client({
+        "CLOUDFLARE_ACCOUNT_ID": ACCOUNT, "STATIC_CLOUDFLARE_READ_TOKEN": "synthetic",
+    }, opener=SimpleNamespace(open=open_request), clock=clock, sleep=clock.sleep)
+    provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/subscriptions")
+    with pytest.raises(ledger.cf.api.ProbeError):
+        provider.get("cloudflare", f"/client/v4/accounts/{ACCOUNT}/billing/history")
+    scan = ledger.collect(provider, ACCOUNT, NOW, provider_budget=True)
+    assert scan.status == "provider_rate_limit_remaining"
+    assert scan.failed_stage == "project_inventory"
+    assert len(calls) == 2 and scan.summary()["observed_starts"] is None
